@@ -1,0 +1,111 @@
+/* UnifiedWealth Design Tokens
+ * Inspired by FinSight dark fintech aesthetic with WCAG-AA contrast refinements
+ * and light theme support via [data-theme="light"].
+ */
+
+:root {
+  /* Typography */
+  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "Segoe UI", Roboto, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+
+  /* Core Surfaces (Dark Default) */
+  --bg-canvas: #0b0d0e;
+  --bg-surface: #131618;
+  --bg-surface-elevated: #181c20;
+  --bg-surface-subtle: #1c2126;
+  --bg-surface-hover: #21272d;
+  --bg-overlay: rgba(8, 10, 11, 0.78);
+
+  /* Borders */
+  --border-subtle: #23282d;
+  --border-default: #2d333a;
+  --border-strong: #3b434c;
+
+  /* Text */
+  --text-primary: #f3f5f7;
+  --text-secondary: #a2abb5;
+  --text-muted: #7c8590;
+  --text-inverse: #09110d;
+
+  /* Brand & Semantic Accents */
+  --accent-emerald: #10b981;
+  --accent-emerald-bright: #22c55e;
+  --accent-emerald-bg: rgba(16, 185, 129, 0.14);
+  --accent-emerald-border: rgba(16, 185, 129, 0.32);
+
+  --accent-blue: #3b82f6;
+  --accent-blue-bg: rgba(59, 130, 246, 0.14);
+
+  --accent-purple: #8b5cf6;
+  --accent-purple-bg: rgba(139, 92, 246, 0.14);
+
+  --accent-amber: #f59e0b;
+  --accent-amber-bg: rgba(245, 158, 11, 0.14);
+
+  --accent-red: #ef4444;
+  --accent-red-bg: rgba(239, 68, 68, 0.14);
+
+  --accent-slate: #64748b;
+  --accent-slate-bg: rgba(100, 116, 139, 0.16);
+
+  /* Chart Tokens */
+  --chart-grid: rgba(255, 255, 255, 0.06);
+  --chart-stroke: #10b981;
+  --chart-fill-start: rgba(16, 185, 129, 0.28);
+  --chart-fill-end: rgba(16, 185, 129, 0.0);
+
+  /* Radii */
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --radius-xl: 18px;
+  --radius-pill: 9999px;
+
+  /* Spacing */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+
+  /* Shadows */
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.35);
+  --shadow-popover: 0 12px 32px rgba(0, 0, 0, 0.55);
+
+  /* Layout */
+  --nav-height: 64px;
+  --container-max: 1380px;
+}
+
+[data-theme="light"] {
+  --bg-canvas: #f4f6f8;
+  --bg-surface: #ffffff;
+  --bg-surface-elevated: #f9fafb;
+  --bg-surface-subtle: #eef1f4;
+  --bg-surface-hover: #e5e9ee;
+  --bg-overlay: rgba(15, 23, 42, 0.45);
+
+  --border-subtle: #e2e6eb;
+  --border-default: #cfd6de;
+  --border-strong: #b4bec9;
+
+  --text-primary: #0f172a;
+  --text-secondary: #475569;
+  --text-muted: #64748b;
+  --text-inverse: #ffffff;
+
+  --accent-emerald: #059669;
+  --accent-emerald-bright: #10b981;
+  --accent-emerald-bg: rgba(5, 150, 105, 0.11);
+  --accent-emerald-border: rgba(5, 150, 105, 0.28);
+
+  --chart-grid: rgba(15, 23, 42, 0.08);
+  --chart-stroke: #059669;
+  --chart-fill-start: rgba(5, 150, 105, 0.22);
+  --chart-fill-end: rgba(5, 150, 105, 0.0);
+
+  --shadow-card: 0 1px 3px rgba(15, 23, 42, 0.06);
+  --shadow-popover: 0 12px 28px rgba(15, 23, 42, 0.14);
+}

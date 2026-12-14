@@ -1,0 +1,149 @@
+'use client';
+
+import { useState } from 'react';
+import { Card } from '@/components/common/Card';
+import { formatCurrency, formatPercent } from '@/utils/format';
+import styles from './AllocationDonutChart.module.css';
+
+const PALETTE = [
+  '#10b981', // Emerald
+  '#3b82f6', // Blue
+  '#8b5cf6', // Purple
+  '#f59e0b', // Amber
+  '#64748b', // Slate
+  '#ec4899', // Rose
+];
+
+export function AllocationDonutChart({
+  byAssetClass = [],
+  byBrokerage = [],
+  byCurrency = [],
+  currency = 'CAD',
+}) {
+  const [dimension, setDimension] = useState('asset');
+  const [activeIndex, setActiveIndex] = useState(null);
+
+  const activeItems =
+    dimension === 'brokerage'
+      ? byBrokerage
+      : dimension === 'currency'
+        ? byCurrency
+        : byAssetClass;
+
+  const total = activeItems.reduce((sum, item) => sum + Number(item.value || 0), 0);
+
+  const radius = 62;
+  const circumference = 2 * Math.PI * radius;
+
+  const segments = activeItems.reduce((acc, item, index) => {
+    const share = total > 0 ? Number(item.value || 0) / total : 0;
+    const prevOffset = acc.length > 0 ? acc[acc.length - 1].nextOffset : 0;
+    const strokeLength = share * circumference;
+    acc.push({
+      ...item,
+      index,
+      sharePct: share * 100,
+      color: PALETTE[index % PALETTE.length],
+      strokeLength,
+      dashOffset: -prevOffset,
+      nextOffset: prevOffset + strokeLength,
+    });
+    return acc;
+  }, []);
+
+  const selector = (
+    <select
+      aria-label="Allocation breakdown dimension"
+      className={styles.select}
+      value={dimension}
+      onChange={(e) => {
+        setDimension(e.target.value);
+        setActiveIndex(null);
+      }}
+    >
+      <option value="asset">By Asset Class</option>
+      <option value="brokerage">By Brokerage</option>
+      <option value="currency">By Currency</option>
+    </select>
+  );
+
+  return (
+    <Card title="Asset Allocation" actions={selector}>
+      {segments.length === 0 || total <= 0 ? (
+        <div className={styles.empty}>No holdings available to compute allocation.</div>
+      ) : (
+        <div className={styles.layout}>
+          <div className={styles.donutWrap}>
+            <svg viewBox="0 0 164 164" className={styles.donutSvg} role="img" aria-label="Allocation donut chart">
+              <circle
+                cx="82"
+                cy="82"
+                r={radius}
+                fill="none"
+                stroke="var(--bg-surface-subtle)"
+                strokeWidth="18"
+              />
+              {segments.map((seg) => (
+                <circle
+                  key={seg.label}
+                  cx="82"
+                  cy="82"
+                  r={radius}
+                  fill="none"
+                  stroke={seg.color}
+                  strokeWidth={activeIndex === seg.index ? 22 : 18}
+                  strokeDasharray={`${seg.strokeLength} ${circumference}`}
+                  strokeDashoffset={seg.dashOffset}
+                  onMouseEnter={() => setActiveIndex(seg.index)}
+                  onMouseLeave={() => setActiveIndex(null)}
+                />
+              ))}
+            </svg>
+            <div className={styles.centerLabel}>
+              <span className={`${styles.centerAmount} tabular-nums`}>
+                {formatCurrency(
+                  activeIndex !== null && segments[activeIndex]
+                    ? segments[activeIndex].value
+                    : total,
+                  currency,
+                  { compact: total >= 1000000 }
+                )}
+              </span>
+              <span className={styles.centerCaption}>
+                {activeIndex !== null && segments[activeIndex]
+                  ? segments[activeIndex].label
+                  : `Total (${currency})`}
+              </span>
+            </div>
+          </div>
+
+          <div className={styles.rows}>
+            {segments.map((seg) => (
+              <div
+                key={seg.label}
+                className={`${styles.row} ${activeIndex === seg.index ? styles.rowActive : ''}`}
+                onMouseEnter={() => setActiveIndex(seg.index)}
+                onMouseLeave={() => setActiveIndex(null)}
+              >
+                <div className={styles.labelCell}>
+                  <span
+                    className={styles.dot}
+                    style={{ backgroundColor: seg.color }}
+                    aria-hidden="true"
+                  />
+                  <span className={styles.name}>{seg.label}</span>
+                </div>
+                <span className={`${styles.pct} tabular-nums`}>
+                  {formatPercent(seg.sharePct, { decimals: 1 })}
+                </span>
+                <span className={`${styles.val} tabular-nums`}>
+                  {formatCurrency(seg.value, currency)}
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+    </Card>
+  );
+}

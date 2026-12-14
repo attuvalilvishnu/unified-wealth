@@ -1,0 +1,405 @@
+/**
+ * Core UnifiedWealth Portfolio Calculation Engine.
+ * Enforces strict CAD/USD separation & conversion, transparent cost-basis reliability,
+ * and net-of-cashflow performance metrics.
+ */
+
+export function convertCurrency(amount, fromCurrency, toCurrency, usdToCadRate) {
+  if (amount === null || amount === undefined || Number.isNaN(Number(amount))) {
+    return null;
+  }
+  const num = Number(amount);
+  const from = (fromCurrency || 'CAD').toUpperCase();
+  const to = (toCurrency || 'CAD').toUpperCase();
+
+  if (from === to) return num;
+  if (!usdToCadRate || Number(usdToCadRate) <= 0) return null;
+
+  const rate = Number(usdToCadRate);
+  if (from === 'USD' && to === 'CAD') return num * rate;
+  if (from === 'CAD' && to === 'USD') return num / rate;
+  return null;
+}
+
+export function normalizeAssetClass(assetType) {
+  const raw = (assetType || '').toLowerCase();
+  if (raw === 'etf' || raw === 'etfs') return 'ETFs';
+  if (raw === 'bond' || raw === 'bonds' || raw === 'fixed income') return 'Bonds';
+  if (raw === 'cash') return 'Cash';
+  if (raw === 'real estate' || raw === 'reit') return 'Real Estate';
+  if (raw === 'crypto') return 'Crypto';
+  if (raw === 'equity' || raw === 'stock' || raw === 'stocks') return 'Stocks';
+  return 'Other';
+}
+
+export function computeNetDepositsInCurrency(
+  transactions = [],
+  targetCurrency = 'CAD',
+  usdToCadRate = null,
+  { startDate = null, endDate = null } = {}
+) {
+  const target = targetCurrency === 'USD' ? 'USD' : 'CAD';
+  let netFlow = 0;
+  let flowCount = 0;
+  let fxMissingForFlow = false;
+
+  for (const tx of transactions) {
+    const type = (tx.transactionType || '').toUpperCase();
+    const isDeposit =
+      type === 'DEPOSIT' || type === 'CONTRIBUTION' || type === 'TRANSFER_IN';
+    const isWithdrawal = type === 'WITHDRAWAL' || type === 'TRANSFER_OUT';
+    if (!isDeposit && !isWithdrawal) continue;
+
+    const txDate = (tx.transactionDate || '').slice(0, 10);
+    if (startDate && txDate && txDate <= startDate) continue;
+    if (endDate && txDate && txDate > endDate) continue;
+
+    const rawAmount = Number(tx.totalAmount || 0);
+    if (!Number.isFinite(rawAmount) || rawAmount === 0) continue;
+
+    const signedNative = isWithdrawal ? -Math.abs(rawAmount) : Math.abs(rawAmount);
+    const converted = convertCurrency(signedNative, tx.currency || 'CAD', target, usdToCadRate);
+    if (converted === null) {
+      fxMissingForFlow = true;
+      continue;
+    }
+    netFlow += converted;
+    flowCount += 1;
+  }
+
+  return {
+    netDeposits: fxMissingForFlow ? null : netFlow,
+    flowCount,
+    fxMissingForFlow,
+  };
+}
+
+export function computePerformanceMetrics({
+  snapshots = [],
+  transactions = [],
+  currency = 'CAD',
+  usdToCadRate = null,
+} = {}) {
+  if (!Array.isArray(snapshots) || snapshots.length < 2) {
+    return {
+      hasSufficientData: false,
+      startDate: null,
+      endDate: null,
+      startValue: null,
+      endValue: null,
+      portfolioGrowthValue: null,
+      portfolioGrowthPct: null,
+      netDeposits: null,
+      investmentReturnValue: null,
+      investmentReturnPct: null,
+    };
+  }
+
+  const target = currency === 'USD' ? 'USD' : 'CAD';
+  const sorted = [...snapshots].sort((a, b) =>
+    String(a.snapshotDate).localeCompare(String(b.snapshotDate))
+  );
+  const first = sorted[0];
+  const last = sorted[sorted.length - 1];
+
+  const startValue = Number(target === 'USD' ? first.totalValueUsd : first.totalValueCad);
+  const endValue = Number(target === 'USD' ? last.totalValueUsd : last.totalValueCad);
+
+  if (!Number.isFinite(startValue) || !Number.isFinite(endValue) || startValue <= 0) {
+    return {
+      hasSufficientData: false,
+      startDate: first.snapshotDate,
+      endDate: last.snapshotDate,
+      startValue: null,
+      endValue: null,
+      portfolioGrowthValue: null,
+      portfolioGrowthPct: null,
+      netDeposits: null,
+      investmentReturnValue: null,
+      investmentReturnPct: null,
+    };
+  }
+
+  const portfolioGrowthValue = endValue - startValue;
+  const portfolioGrowthPct = (portfolioGrowthValue / startValue) * 100;
+
+  // Adjust for external cash flows (deposits / withdrawals) when available
+  let netDeposits = null;
+  const flowSummary = computeNetDepositsInCurrency(transactions, target, usdToCadRate, {
+    startDate: first.snapshotDate,
+    endDate: last.snapshotDate,
+  });
+
+  if (flowSummary.flowCount > 0 && flowSummary.netDeposits !== null) {
+    netDeposits = flowSummary.netDeposits;
+  } else if (
+    first.totalInvestedCad !== null &&
+    first.totalInvestedCad !== undefined &&
+    last.totalInvestedCad !== null &&
+    last.totalInvestedCad !== undefined
+  ) {
+    const startInv =
+      target === 'USD' && first.fxRateUsed
+        ? Number(first.totalInvestedCad) / Number(first.fxRateUsed)
+        : Number(first.totalInvestedCad);
+    const endInv =
+      target === 'USD' && last.fxRateUsed
+        ? Number(last.totalInvestedCad) / Number(last.fxRateUsed)
+        : Number(last.totalInvestedCad);
+    if (Number.isFinite(startInv) && Number.isFinite(endInv)) {
+      netDeposits = endInv - startInv;
+    }
+  }
+
+  let investmentReturnValue = null;
+  let investmentReturnPct = null;
+  if (netDeposits !== null && Number.isFinite(netDeposits)) {
+    investmentReturnValue = portfolioGrowthValue - netDeposits;
+    const avgCapital = startValue + netDeposits * 0.5;
+    if (avgCapital > 0) {
+      investmentReturnPct = (investmentReturnValue / avgCapital) * 100;
+    }
+  }
+
+  return {
+    hasSufficientData: true,
+    startDate: first.snapshotDate,
+    endDate: last.snapshotDate,
+    startValue,
+    endValue,
+    portfolioGrowthValue,
+    portfolioGrowthPct,
+    netDeposits,
+    investmentReturnValue,
+    investmentReturnPct,
+  };
+}
+
+export function buildPortfolioSummary({
+  holdings = [],
+  accounts = [],
+  snapshots = [],
+  fxRate = { rate: 1.432, source: 'Bank of Canada', recordedAt: null },
+  displayCurrency = 'CAD',
+}) {
+  const usdToCad = Number(fxRate?.rate) > 0 ? Number(fxRate.rate) : null;
+  const target = displayCurrency === 'USD' ? 'USD' : 'CAD';
+
+  let holdingsCadNative = 0;
+  let holdingsUsdNative = 0;
+  let holdingsValueCad = 0;
+  let holdingsValueUsd = 0;
+  let cashCadNative = 0;
+  let cashUsdNative = 0;
+
+  let hasCadAssets = false;
+  let hasUsdAssets = false;
+  let fxMissingForConversion = false;
+
+  let reliableCostBasisCount = 0;
+  let investedDisplayTotal = 0;
+  let unrealizedGainDisplayTotal = 0;
+  let reliableMarketValueForGain = 0;
+
+  const assetBuckets = new Map();
+  const brokerageBuckets = new Map();
+  const currencyBuckets = new Map();
+
+  const addBucket = (map, key, val) => {
+    if (val === null || Number.isNaN(val) || val <= 0) return;
+    map.set(key, (map.get(key) || 0) + val);
+  };
+
+  for (const acct of accounts) {
+    const cash = Number(acct.cashBalance || 0);
+    const curr = (acct.currency || 'CAD').toUpperCase();
+    if (cash > 0) {
+      if (curr === 'USD') hasUsdAssets = true;
+      else hasCadAssets = true;
+    }
+    if (curr === 'USD') cashUsdNative += cash;
+    else cashCadNative += cash;
+
+    const cashDisplay = convertCurrency(cash, curr, target, usdToCad);
+    if (cash > 0 && cashDisplay === null) {
+      fxMissingForConversion = true;
+    }
+    if (cashDisplay !== null && cashDisplay > 0) {
+      addBucket(assetBuckets, 'Cash', cashDisplay);
+      addBucket(brokerageBuckets, acct.brokerageName || 'Manual', cashDisplay);
+      addBucket(currencyBuckets, curr, cashDisplay);
+    }
+  }
+
+  const enrichedHoldings = holdings.map((h) => {
+    const curr = (h.currency || 'CAD').toUpperCase();
+    const qty = Number(h.quantity || 0);
+    const currentPrice =
+      h.currentPrice !== null && h.currentPrice !== undefined ? Number(h.currentPrice) : null;
+    const rawMarketValue =
+      h.marketValue !== null && h.marketValue !== undefined
+        ? Number(h.marketValue)
+        : currentPrice !== null
+          ? qty * currentPrice
+          : 0;
+
+    if (rawMarketValue > 0) {
+      if (curr === 'USD') hasUsdAssets = true;
+      else hasCadAssets = true;
+    }
+
+    if (curr === 'USD') holdingsUsdNative += rawMarketValue;
+    else holdingsCadNative += rawMarketValue;
+
+    const valueCad = convertCurrency(rawMarketValue, curr, 'CAD', usdToCad);
+    const valueUsd = convertCurrency(rawMarketValue, curr, 'USD', usdToCad);
+    const valueDisplay = target === 'USD' ? valueUsd : valueCad;
+
+    if (rawMarketValue > 0 && valueDisplay === null) {
+      fxMissingForConversion = true;
+    }
+
+    if (valueCad !== null) holdingsValueCad += valueCad;
+    if (valueUsd !== null) holdingsValueUsd += valueUsd;
+
+    const hasAvgCost =
+      h.averageCost !== null &&
+      h.averageCost !== undefined &&
+      !Number.isNaN(Number(h.averageCost)) &&
+      Number(h.averageCost) >= 0;
+
+    const costBasisReliable = h.costBasisReliable !== false && hasAvgCost;
+    let costTotalNative = null;
+    let unrealizedGainNative = null;
+    let unrealizedGainPct = null;
+
+    if (costBasisReliable) {
+      reliableCostBasisCount += 1;
+      costTotalNative = qty * Number(h.averageCost);
+      unrealizedGainNative = rawMarketValue - costTotalNative;
+      unrealizedGainPct =
+        costTotalNative > 0 ? (unrealizedGainNative / costTotalNative) * 100 : null;
+
+      const costDisplay = convertCurrency(costTotalNative, curr, target, usdToCad);
+      const gainDisplay = convertCurrency(unrealizedGainNative, curr, target, usdToCad);
+      if (costDisplay !== null) investedDisplayTotal += costDisplay;
+      if (gainDisplay !== null) unrealizedGainDisplayTotal += gainDisplay;
+      if (valueDisplay !== null) reliableMarketValueForGain += valueDisplay;
+    }
+
+    const assetCategory = normalizeAssetClass(h.assetType);
+    const brokerageName = h.brokerageName || 'Manual';
+
+    if (valueDisplay !== null) {
+      addBucket(assetBuckets, assetCategory, valueDisplay);
+      addBucket(brokerageBuckets, brokerageName, valueDisplay);
+      addBucket(currencyBuckets, curr, valueDisplay);
+    }
+
+    return {
+      ...h,
+      currency: curr,
+      quantity: qty,
+      currentPrice,
+      marketValueNative: rawMarketValue,
+      marketValueCad: valueCad,
+      marketValueUsd: valueUsd,
+      marketValueDisplay: valueDisplay,
+      costBasisReliable,
+      costTotalNative,
+      unrealizedGainNative,
+      unrealizedGainDisplay:
+        unrealizedGainNative !== null
+          ? convertCurrency(unrealizedGainNative, curr, target, usdToCad)
+          : null,
+      unrealizedGainPct,
+    };
+  });
+
+  const canComputeCad = !hasUsdAssets || usdToCad !== null;
+  const canComputeUsd = !hasCadAssets || usdToCad !== null;
+
+  const cashTotalCad = canComputeCad
+    ? cashCadNative + (convertCurrency(cashUsdNative, 'USD', 'CAD', usdToCad) ?? 0)
+    : null;
+  const cashTotalUsd = canComputeUsd
+    ? cashUsdNative + (convertCurrency(cashCadNative, 'CAD', 'USD', usdToCad) ?? 0)
+    : null;
+
+  const totalPortfolioCad = canComputeCad ? holdingsValueCad + cashTotalCad : null;
+  const totalPortfolioUsd = canComputeUsd ? holdingsValueUsd + cashTotalUsd : null;
+
+  const totalPortfolioDisplay = target === 'USD' ? totalPortfolioUsd : totalPortfolioCad;
+  const totalCashDisplay = target === 'USD' ? cashTotalUsd : cashTotalCad;
+
+  const toAllocationArray = (map) =>
+    Array.from(map.entries())
+      .map(([label, value]) => ({ label, value }))
+      .sort((a, b) => b.value - a.value);
+
+  const holdingsWithWeight = enrichedHoldings
+    .map((h) => ({
+      ...h,
+      weightPct:
+        totalPortfolioDisplay && totalPortfolioDisplay > 0 && h.marketValueDisplay !== null
+          ? (h.marketValueDisplay / totalPortfolioDisplay) * 100
+          : 0,
+    }))
+    .sort((a, b) => (b.marketValueDisplay ?? -1) - (a.marketValueDisplay ?? -1));
+
+  const snapshotChangePct = computePeriodDelta(snapshots, target);
+
+  return {
+    displayCurrency: target,
+    fxRate: {
+      rate: usdToCad,
+      source: fxRate?.source || 'Unavailable',
+      recordedAt: fxRate?.recordedAt || null,
+      stale: Boolean(fxRate?.stale),
+      unavailable: Boolean(fxRate?.unavailable || fxMissingForConversion),
+    },
+    totals: {
+      totalPortfolioCad,
+      totalPortfolioUsd,
+      totalPortfolioDisplay,
+      totalCashCad: cashTotalCad,
+      totalCashUsd: cashTotalUsd,
+      totalCashDisplay,
+      cashCadNative,
+      cashUsdNative,
+      holdingsCadNative,
+      holdingsUsdNative,
+      investedDisplay:
+        reliableCostBasisCount > 0 && !fxMissingForConversion ? investedDisplayTotal : null,
+      unrealizedGainDisplay:
+        reliableCostBasisCount > 0 && !fxMissingForConversion ? unrealizedGainDisplayTotal : null,
+      unrealizedGainPct:
+        reliableCostBasisCount > 0 && investedDisplayTotal > 0 && !fxMissingForConversion
+          ? (unrealizedGainDisplayTotal / investedDisplayTotal) * 100
+          : null,
+      reliableMarketValueForGain,
+      reliableCostBasisCount,
+      totalHoldingsCount: holdings.length,
+      hasIncompleteCostBasis: reliableCostBasisCount < holdings.length,
+      snapshotChangePct,
+      fxMissingForConversion,
+    },
+    allocations: {
+      byAssetClass: toAllocationArray(assetBuckets),
+      byBrokerage: toAllocationArray(brokerageBuckets),
+      byCurrency: toAllocationArray(currencyBuckets),
+    },
+    holdings: holdingsWithWeight,
+    topHoldings: holdingsWithWeight.slice(0, 5),
+  };
+}
+
+function computePeriodDelta(snapshots, currency) {
+  if (!Array.isArray(snapshots) || snapshots.length < 2) return null;
+  const latest = snapshots[snapshots.length - 1];
+  const prev = snapshots[snapshots.length - 2];
+  const currVal = Number(currency === 'USD' ? latest.totalValueUsd : latest.totalValueCad);
+  const prevVal = Number(currency === 'USD' ? prev.totalValueUsd : prev.totalValueCad);
+  if (!prevVal || prevVal <= 0) return null;
+  return ((currVal - prevVal) / prevVal) * 100;
+}

@@ -1,0 +1,190 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { resetRateLimiter } from '@/lib/validation/rateLimit';
+
+vi.mock('@/lib/supabase/server', () => ({
+  getAuthenticatedContext: vi.fn(),
+  createClient: vi.fn(),
+}));
+
+vi.mock('@/lib/portfolio/snapshots', async (importOriginal) => {
+  const actual = await importOriginal();
+  return {
+    ...actual,
+    recordPortfolioSnapshot: vi.fn().mockResolvedValue({ id: 'snap-1' }),
+  };
+});
+
+vi.mock('@/lib/snaptrade/sync', () => ({
+  createBrokeragePortalUrl: vi.fn().mockResolvedValue('https://app.snaptrade.com/portal'),
+  syncSnapTradePortfolio: vi.fn().mockResolvedValue({
+    connectionsSynced: 1,
+    accountsSynced: 1,
+    holdingsSynced: 2,
+    transactionsSynced: 1,
+    warnings: [],
+    syncedAt: '2026-12-13T12:00:00Z',
+  }),
+}));
+
+import { getAuthenticatedContext } from '@/lib/supabase/server';
+import { POST as manualPost, DELETE as manualDelete } from '@/app/api/holdings/manual/route';
+import { PATCH as profilePatch } from '@/app/api/profile/route';
+import { POST as csvImportPost } from '@/app/api/csv/import/route';
+import { POST as snaptradeConnectPost } from '@/app/api/snaptrade/connect/route';
+import { POST as snaptradeSyncPost } from '@/app/api/snaptrade/sync/route';
+
+describe('Protected API routes & error handling', () => {
+  const originalEnv = { ...process.env };
+
+  beforeEach(() => {
+    resetRateLimiter();
+  });
+
+  afterEach(() => {
+    process.env = { ...originalEnv };
+    vi.clearAllMocks();
+  });
+
+  it('returns 503 when Supabase is unconfigured and 401 when unauthenticated', async () => {
+    getAuthenticatedContext.mockResolvedValueOnce({ configured: false, user: null });
+    const res503 = await manualPost(new Request('http://localhost/api/holdings/manual', { method: 'POST' }));
+    expect(res503.status).toBe(503);
+
+    getAuthenticatedContext.mockResolvedValueOnce({ configured: true, user: null });
+    const res401 = await profilePatch(new Request('http://localhost/api/profile', { method: 'PATCH' }));
+    expect(res401.status).toBe(401);
+  });
+
+  it('validates manual holdings input and persists valid holdings', async () => {
+    const insertSingle = vi.fn().mockResolvedValue({
+      data: { id: 'mh-1', ticker: 'XEQT.TO', quantity: 50, currency: 'CAD' },
+      error: null,
+    });
+    const mockSupabase = {
+      from: vi.fn(() => ({
+        insert: () => ({
+          select: () => ({ single: insertSingle }),
+        }),
+        delete: () => ({
+          eq: () => ({
+            eq: async () => ({ error: null }),
+          }),
+        }),
+      })),
+    };
+
+    getAuthenticatedContext.mockResolvedValue({
+      configured: true,
+      user: { id: 'user-1', email: 'test@example.com' },
+      supabase: mockSupabase,
+    });
+
+    const badReq = new Request('http://localhost/api/holdings/manual', {
+      method: 'POST',
+      body: JSON.stringify({ ticker: '', quantity: -5, currency: 'EUR' }),
+    });
+    const badRes = await manualPost(badReq);
+    expect(badRes.status).toBe(400);
+
+    const goodReq = new Request('http://localhost/api/holdings/manual', {
+      method: 'POST',
+      body: JSON.stringify({ ticker: 'xeqt.to', quantity: 50, currency: 'CAD', averageCost: 30 }),
+    });
+    const goodRes = await manualPost(goodReq);
+    expect(goodRes.status).toBe(201);
+    const body = await goodRes.json();
+    expect(body.holding.ticker).toBe('XEQT.TO');
+
+    const delRes = await manualDelete(
+      new Request('http://localhost/api/holdings/manual?id=mh-1', { method: 'DELETE' })
+    );
+    expect(delRes.status).toBe(200);
+  });
+
+  it('prevents CSV holdings import from double-counting a SnapTrade-synced account (409)', async () => {
+    const mockSupabase = {
+      from: vi.fn((table) => {
+        if (table === 'transactions') {
+          return { select: () => ({ eq: async () => ({ data: [] }) }) };
+        }
+        if (table === 'investment_accounts') {
+          return {
+            select: () => ({
+              eq: async () => ({
+                data: [
+                  {
+                    id: 'acct-1',
+                    account_name: 'Questrade TFSA',
+                    brokerage_name: 'Questrade',
+                    currency: 'CAD',
+                    sync_source: 'snaptrade',
+                  },
+                ],
+              }),
+            }),
+          };
+        }
+        if (table === 'holdings') {
+          return { select: () => ({ eq: async () => ({ data: [] }) }) };
+        }
+        return {};
+      }),
+    };
+
+    getAuthenticatedContext.mockResolvedValue({
+      configured: true,
+      user: { id: 'user-1', email: 'test@example.com' },
+      supabase: mockSupabase,
+    });
+
+    const csvText =
+      'Symbol,Account Name,Qty,Avg Price,Price,Mkt Val,Currency\nXEQT.TO,Questrade TFSA,10,30,34,340,CAD';
+    const res = await csvImportPost(
+      new Request('http://localhost/api/csv/import', {
+        method: 'POST',
+        body: JSON.stringify({ csvText, filename: 'qt.csv' }),
+      })
+    );
+
+    expect(res.status).toBe(409);
+    const data = await res.json();
+    expect(data.error).toContain('already synced via SnapTrade');
+  });
+
+  it('enforces SnapTrade owner email and rate limits on connect/sync', async () => {
+    process.env.SNAPTRADE_MODE = 'personal';
+    process.env.SNAPTRADE_CLIENT_ID = 'mock-id';
+    process.env.SNAPTRADE_CONSUMER_KEY = 'mock-secret';
+    process.env.SNAPTRADE_OWNER_EMAIL = 'owner@example.com';
+
+    getAuthenticatedContext.mockResolvedValue({
+      configured: true,
+      user: { id: 'user-2', email: 'stranger@example.com' },
+      supabase: {},
+    });
+
+    const forbidden = await snaptradeConnectPost(
+      new Request('http://localhost/api/snaptrade/connect', { method: 'POST', body: '{}' })
+    );
+    expect(forbidden.status).toBe(403);
+
+    getAuthenticatedContext.mockResolvedValue({
+      configured: true,
+      user: { id: 'user-1', email: 'owner@example.com' },
+      supabase: {},
+    });
+
+    const okConnect = await snaptradeConnectPost(
+      new Request('http://localhost/api/snaptrade/connect', { method: 'POST', body: '{}' })
+    );
+    expect(okConnect.status).toBe(200);
+
+    // Exhaust 10/min sync rate limit
+    for (let i = 0; i < 10; i++) {
+      const r = await snaptradeSyncPost();
+      expect(r.status).toBe(200);
+    }
+    const limited = await snaptradeSyncPost();
+    expect(limited.status).toBe(429);
+  });
+});

@@ -1,0 +1,89 @@
+/**
+ * Formatting helpers for currency, percentages, quantities, and dates.
+ * Always keeps CAD and USD visually explicit so values are never conflated.
+ */
+
+export function formatCurrency(value, currency = 'CAD', options = {}) {
+  if (value === null || value === undefined || Number.isNaN(Number(value))) {
+    return '—';
+  }
+  const { compact = false, showCode = false, decimals = 2 } = options;
+  const num = Number(value);
+  const abs = Math.abs(num);
+
+  if (compact && abs >= 1000) {
+    const formatted = new Intl.NumberFormat('en-CA', {
+      style: 'currency',
+      currency,
+      notation: 'compact',
+      maximumFractionDigits: 1,
+    }).format(num);
+    return showCode ? `${formatted} ${currency}` : formatted;
+  }
+
+  const formatted = new Intl.NumberFormat('en-CA', {
+    style: 'currency',
+    currency,
+    minimumFractionDigits: decimals,
+    maximumFractionDigits: decimals,
+  }).format(num);
+
+  return showCode ? `${formatted} ${currency}` : formatted;
+}
+
+export function formatSignedCurrency(value, currency = 'CAD') {
+  if (value === null || value === undefined || Number.isNaN(Number(value))) {
+    return '—';
+  }
+  const num = Number(value);
+  const sign = num > 0 ? '+' : num < 0 ? '-' : '';
+  return `${sign}${formatCurrency(Math.abs(num), currency)}`;
+}
+
+export function formatPercent(value, { signed = false, decimals = 2 } = {}) {
+  if (value === null || value === undefined || Number.isNaN(Number(value))) {
+    return '—';
+  }
+  const num = Number(value);
+  const sign = signed && num > 0 ? '+' : '';
+  return `${sign}${num.toFixed(decimals)}%`;
+}
+
+export function formatQuantity(value) {
+  if (value === null || value === undefined || Number.isNaN(Number(value))) {
+    return '—';
+  }
+  const num = Number(value);
+  return Number.isInteger(num)
+    ? num.toLocaleString('en-CA')
+    : num.toLocaleString('en-CA', { minimumFractionDigits: 2, maximumFractionDigits: 4 });
+}
+
+export function formatShortDate(dateValue) {
+  if (!dateValue) return '—';
+  const date = new Date(dateValue);
+  if (Number.isNaN(date.getTime())) return String(dateValue);
+  return new Intl.DateTimeFormat('en-CA', {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+    timeZone: 'UTC',
+  }).format(date);
+}
+
+export function formatRelativeTime(dateValue, nowMs = null) {
+  if (!dateValue) return 'Never';
+  const date = new Date(dateValue);
+  if (Number.isNaN(date.getTime())) return 'Unknown';
+  if (nowMs === null) {
+    return formatShortDate(dateValue);
+  }
+  const diffMs = nowMs - date.getTime();
+  const diffMins = Math.floor(diffMs / 60000);
+  if (diffMins < 1) return 'Just now';
+  if (diffMins < 60) return `${diffMins}m ago`;
+  const diffHours = Math.floor(diffMins / 60);
+  if (diffHours < 24) return `${diffHours}h ago`;
+  const diffDays = Math.floor(diffHours / 24);
+  return `${diffDays}d ago`;
+}

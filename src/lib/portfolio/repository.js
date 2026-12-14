@@ -1,0 +1,179 @@
+import { getLatestUsdToCadRate } from '@/lib/currency/fx';
+import {
+  SAMPLE_ACCOUNTS,
+  SAMPLE_CONNECTIONS,
+  SAMPLE_FX_RATE,
+  SAMPLE_HOLDINGS,
+  SAMPLE_SNAPSHOTS,
+  SAMPLE_TRANSACTIONS,
+} from '@/lib/sample/portfolioSample';
+import {
+  mapAccountRow,
+  mapHoldingRow,
+  mapManualHoldingRow,
+  mapSnapshotRow,
+  mapTransactionRow,
+} from './snapshots';
+
+export function mapConnectionRow(row, accountCountByConn = new Map()) {
+  return {
+    id: row.id,
+    brokerageName: row.brokerage_name,
+    provider: row.provider,
+    externalConnectionId: row.external_connection_id || null,
+    connectionStatus: row.connection_status,
+    lastErrorMessage: row.last_error_message || null,
+    lastSyncedAt: row.last_synced_at || row.updated_at || null,
+    accountCount: accountCountByConn.get(row.id) || 0,
+  };
+}
+
+export function mapCsvImportRow(row) {
+  return {
+    id: row.id,
+    filename: row.filename,
+    brokerage: row.brokerage,
+    importType: row.import_type,
+    importStatus: row.import_status,
+    importedRows: row.imported_rows || 0,
+    duplicateRows: row.duplicate_rows || 0,
+    rejectedRows: row.rejected_rows || 0,
+    createdAt: row.created_at,
+  };
+}
+
+/**
+ * Loads all user portfolio entities from Supabase when configured + authenticated,
+ * or returns realistic sample data when running without Supabase env configuration.
+ */
+export async function loadPortalPortfolioData(ctx) {
+  if (!ctx?.configured || !ctx?.supabase || !ctx?.user) {
+    return {
+      isSample: true,
+      connections: SAMPLE_CONNECTIONS,
+      accounts: SAMPLE_ACCOUNTS,
+      holdings: SAMPLE_HOLDINGS,
+      transactions: SAMPLE_TRANSACTIONS,
+      snapshots: SAMPLE_SNAPSHOTS,
+      csvHistory: [],
+      fxRate: SAMPLE_FX_RATE,
+    };
+  }
+
+  const { supabase, user } = ctx;
+
+  const [
+    { data: rawConnections },
+    { data: rawAccounts },
+    { data: rawHoldings },
+    { data: rawManual },
+    { data: rawTransactions },
+    { data: rawSnapshots },
+    { data: rawCsvHistory },
+    fxRate,
+  ] = await Promise.all([
+    supabase
+      .from('brokerage_connections')
+      .select('*')
+      .eq('user_id', user.id)
+      .order('created_at', { ascending: false }),
+    supabase
+      .from('investment_accounts')
+      .select('*')
+      .eq('user_id', user.id)
+      .order('brokerage_name', { ascending: true }),
+    supabase
+      .from('holdings')
+      .select('*')
+      .eq('user_id', user.id)
+      .order('ticker', { ascending: true }),
+    supabase
+      .from('manual_holdings')
+      .select('*')
+      .eq('user_id', user.id)
+      .order('created_at', { ascending: false }),
+    supabase
+      .from('transactions')
+      .select('*')
+      .eq('user_id', user.id)
+      .order('transaction_date', { ascending: false })
+      .limit(500),
+    supabase
+      .from('portfolio_snapshots')
+      .select('*')
+      .eq('user_id', user.id)
+      .order('snapshot_date', { ascending: true })
+      .limit(1000),
+    supabase
+      .from('csv_imports')
+      .select('*')
+      .eq('user_id', user.id)
+      .order('created_at', { ascending: false })
+      .limit(50),
+    getLatestUsdToCadRate({ supabase }),
+  ]);
+
+  const connectionStatusMap = new Map(
+    (rawConnections || []).map((c) => [c.id, c.connection_status])
+  );
+  const accountCountByConn = new Map();
+  for (const acct of rawAccounts || []) {
+    if (acct.brokerage_connection_id) {
+      accountCountByConn.set(
+        acct.brokerage_connection_id,
+        (accountCountByConn.get(acct.brokerage_connection_id) || 0) + 1
+      );
+    }
+  }
+
+  const connections = (rawConnections || []).map((c) =>
+    mapConnectionRow(c, accountCountByConn)
+  );
+  const accounts = (rawAccounts || []).map((a) => mapAccountRow(a, connectionStatusMap));
+  const accountMap = new Map(accounts.map((a) => [a.id, a]));
+
+  const manualHoldings = (rawManual || []).map(mapManualHoldingRow);
+
+  // Include synthetic account cards for manual holdings grouped by brokerage + account name
+  const manualAccountMap = new Map();
+  for (const mh of manualHoldings) {
+    const existing = manualAccountMap.get(mh.accountId);
+    const val = Number(mh.marketValue || 0);
+    if (existing) {
+      existing.totalBalance += val;
+    } else {
+      manualAccountMap.set(mh.accountId, {
+        id: mh.accountId,
+        brokerageName: mh.brokerageName,
+        accountName: mh.accountName,
+        accountType: mh.accountType || 'Manual',
+        currency: mh.currency,
+        cashBalance: 0,
+        totalBalance: val,
+        syncSource: 'manual',
+        connectionStatus: 'manual',
+        lastSyncedAt: mh.priceAsOf,
+      });
+    }
+  }
+
+  const allAccounts = [...accounts, ...Array.from(manualAccountMap.values())];
+  const holdings = [
+    ...(rawHoldings || []).map((h) => mapHoldingRow(h, accountMap)),
+    ...manualHoldings,
+  ];
+  const transactions = (rawTransactions || []).map((t) => mapTransactionRow(t, accountMap));
+  const snapshots = (rawSnapshots || []).map(mapSnapshotRow);
+  const csvHistory = (rawCsvHistory || []).map(mapCsvImportRow);
+
+  return {
+    isSample: false,
+    connections,
+    accounts: allAccounts,
+    holdings,
+    transactions,
+    snapshots,
+    csvHistory,
+    fxRate,
+  };
+}

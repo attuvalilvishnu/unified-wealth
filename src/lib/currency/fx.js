@@ -1,0 +1,186 @@
+import { createAdminClient } from '@/lib/supabase/admin';
+
+const BOC_VALET_URL =
+  'https://www.bankofcanada.ca/valet/observations/FXUSDCAD/json?recent=1';
+const FRANKFURTER_URL = 'https://api.frankfurter.app/latest?from=USD&to=CAD';
+
+function todayUtcDate() {
+  return new Date().toISOString().slice(0, 10);
+}
+
+function isOlderThanDays(dateStr, days) {
+  if (!dateStr) return true;
+  const parsed = new Date(dateStr);
+  if (Number.isNaN(parsed.getTime())) return true;
+  const ageMs = Date.now() - parsed.getTime();
+  return ageMs > days * 24 * 60 * 60 * 1000;
+}
+
+/**
+ * Fetches live USD -> CAD rate from Bank of Canada Valet API, falling back to Frankfurter.
+ * Never throws; returns null when all external providers are unreachable.
+ */
+export async function fetchLiveUsdToCadRate({ fetchImpl = fetch, timeoutMs = 4000 } = {}) {
+  const fetchWithTimeout = async (url) => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      return await fetchImpl(url, {
+        signal: controller.signal,
+        headers: { Accept: 'application/json' },
+        cache: 'no-store',
+      });
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+
+  // 1. Primary: Bank of Canada Valet API (no API key required)
+  try {
+    const res = await fetchWithTimeout(BOC_VALET_URL);
+    if (res?.ok) {
+      const json = await res.json();
+      const obs = Array.isArray(json?.observations) ? json.observations[0] : null;
+      const rawVal = obs?.FXUSDCAD?.v;
+      const rate = Number(rawVal);
+      if (Number.isFinite(rate) && rate > 0) {
+        const rateDate = typeof obs?.d === 'string' ? obs.d : todayUtcDate();
+        return {
+          baseCurrency: 'USD',
+          targetCurrency: 'CAD',
+          rate,
+          source: 'Bank of Canada',
+          rateDate,
+          recordedAt: new Date().toISOString(),
+          stale: false,
+          unavailable: false,
+        };
+      }
+    }
+  } catch {
+    // Fall through to secondary provider
+  }
+
+  // 2. Fallback: Frankfurter (ECB reference rate)
+  try {
+    const res = await fetchWithTimeout(FRANKFURTER_URL);
+    if (res?.ok) {
+      const json = await res.json();
+      const rate = Number(json?.rates?.CAD);
+      if (Number.isFinite(rate) && rate > 0) {
+        const rateDate = typeof json?.date === 'string' ? json.date : todayUtcDate();
+        return {
+          baseCurrency: 'USD',
+          targetCurrency: 'CAD',
+          rate,
+          source: 'Frankfurter (ECB)',
+          rateDate,
+          recordedAt: new Date().toISOString(),
+          stale: false,
+          unavailable: false,
+        };
+      }
+    }
+  } catch {
+    // Graceful fallback handled by caller
+  }
+
+  return null;
+}
+
+/**
+ * Resolves the USD -> CAD exchange rate for portfolio calculations:
+ * 1) Return today's cached rate from Supabase `fx_rates` if present.
+ * 2) Fetch live rate from Bank of Canada / Frankfurter and persist via service role if available.
+ * 3) Fall back to the most recent stored rate in `fx_rates` (flagged stale if > 3 days old).
+ * 4) If nothing is available, return `{ rate: null, unavailable: true }` so UI handles it transparently.
+ */
+export async function getLatestUsdToCadRate({
+  supabase = null,
+  adminClient = createAdminClient(),
+  fetchImpl = fetch,
+} = {}) {
+  const today = todayUtcDate();
+
+  if (supabase) {
+    const { data: todayRows } = await supabase
+      .from('fx_rates')
+      .select('base_currency, target_currency, exchange_rate, source, rate_date, recorded_at')
+      .eq('base_currency', 'USD')
+      .eq('target_currency', 'CAD')
+      .eq('rate_date', today)
+      .order('recorded_at', { ascending: false })
+      .limit(1);
+
+    const cachedToday = Array.isArray(todayRows) ? todayRows[0] : null;
+    if (cachedToday && Number(cachedToday.exchange_rate) > 0) {
+      return {
+        baseCurrency: 'USD',
+        targetCurrency: 'CAD',
+        rate: Number(cachedToday.exchange_rate),
+        source: cachedToday.source,
+        rateDate: cachedToday.rate_date,
+        recordedAt: cachedToday.recorded_at,
+        stale: false,
+        unavailable: false,
+      };
+    }
+  }
+
+  const live = await fetchLiveUsdToCadRate({ fetchImpl });
+  if (live) {
+    if (adminClient) {
+      try {
+        await adminClient.from('fx_rates').upsert(
+          {
+            base_currency: 'USD',
+            target_currency: 'CAD',
+            exchange_rate: live.rate,
+            source: live.source,
+            rate_date: live.rateDate,
+            recorded_at: live.recordedAt,
+          },
+          { onConflict: 'base_currency,target_currency,rate_date,source' }
+        );
+      } catch {
+        // Non-fatal: still return the live rate for this request
+      }
+    }
+    return live;
+  }
+
+  if (supabase) {
+    const { data: latestRows } = await supabase
+      .from('fx_rates')
+      .select('base_currency, target_currency, exchange_rate, source, rate_date, recorded_at')
+      .eq('base_currency', 'USD')
+      .eq('target_currency', 'CAD')
+      .order('rate_date', { ascending: false })
+      .limit(1);
+
+    const latest = Array.isArray(latestRows) ? latestRows[0] : null;
+    if (latest && Number(latest.exchange_rate) > 0) {
+      return {
+        baseCurrency: 'USD',
+        targetCurrency: 'CAD',
+        rate: Number(latest.exchange_rate),
+        source: `${latest.source} (Cached)`,
+        rateDate: latest.rate_date,
+        recordedAt: latest.recorded_at,
+        stale: isOlderThanDays(latest.rate_date, 3),
+        unavailable: false,
+      };
+    }
+  }
+
+  return {
+    baseCurrency: 'USD',
+    targetCurrency: 'CAD',
+    rate: null,
+    source: 'Unavailable',
+    rateDate: null,
+    recordedAt: null,
+    stale: true,
+    unavailable: true,
+  };
+}

@@ -1,0 +1,228 @@
+import { getLatestUsdToCadRate } from '@/lib/currency/fx';
+import {
+  buildPortfolioSummary,
+  computeNetDepositsInCurrency,
+} from './calculator';
+
+export function mapAccountRow(row, connectionStatusMap = new Map()) {
+  return {
+    id: row.id,
+    brokerageConnectionId: row.brokerage_connection_id || null,
+    externalAccountId: row.external_account_id || null,
+    brokerageName: row.brokerage_name || 'Account',
+    accountName: row.account_name || 'Investment Account',
+    accountType: row.account_type || 'Investment',
+    currency: row.currency || 'CAD',
+    cashBalance: Number(row.cash_balance || 0),
+    totalBalance: Number(row.total_balance || 0),
+    syncSource: row.sync_source || 'snaptrade',
+    connectionStatus: row.brokerage_connection_id
+      ? connectionStatusMap.get(row.brokerage_connection_id) || row.sync_source || 'connected'
+      : row.sync_source || 'manual',
+    lastSyncedAt: row.last_synced_at || row.updated_at || null,
+  };
+}
+
+export function mapHoldingRow(row, accountMap = new Map()) {
+  const acct = accountMap.get(row.account_id);
+  const qty = Number(row.quantity || 0);
+  const price =
+    row.current_price !== null && row.current_price !== undefined
+      ? Number(row.current_price)
+      : null;
+  const avgCost =
+    row.average_cost !== null && row.average_cost !== undefined
+      ? Number(row.average_cost)
+      : null;
+
+  return {
+    id: row.id,
+    accountId: row.account_id,
+    accountName: acct?.accountName || 'Account',
+    brokerageName: acct?.brokerageName || 'Brokerage',
+    ticker: row.ticker,
+    securityName: row.security_name || row.ticker,
+    assetType: row.asset_type || 'Other',
+    quantity: qty,
+    averageCost: avgCost,
+    costBasisReliable: Boolean(row.cost_basis_reliable && avgCost !== null),
+    currentPrice: price,
+    currency: row.currency || 'CAD',
+    marketValue:
+      row.market_value !== null && row.market_value !== undefined
+        ? Number(row.market_value)
+        : price !== null
+          ? Number((qty * price).toFixed(4))
+          : null,
+    source: row.source || 'snaptrade',
+    priceAsOf: row.price_as_of || row.updated_at || null,
+  };
+}
+
+export function mapManualHoldingRow(row) {
+  const qty = Number(row.quantity || 0);
+  const avgCost =
+    row.average_cost !== null && row.average_cost !== undefined
+      ? Number(row.average_cost)
+      : null;
+  const currentPrice =
+    row.current_price !== null && row.current_price !== undefined
+      ? Number(row.current_price)
+      : avgCost;
+
+  return {
+    id: row.id,
+    accountId: `manual:${row.brokerage || 'Manual'}:${row.account_name || 'Manual Account'}`,
+    accountName: row.account_name || 'Manual Account',
+    brokerageName: row.brokerage || 'Manual',
+    accountType: row.account_type || 'Investment',
+    ticker: row.ticker,
+    securityName: row.security_name || row.ticker,
+    assetType: row.asset_type || 'Other',
+    quantity: qty,
+    averageCost: avgCost,
+    costBasisReliable: avgCost !== null && avgCost >= 0,
+    currentPrice,
+    currency: row.currency || 'CAD',
+    marketValue: currentPrice !== null ? Number((qty * currentPrice).toFixed(4)) : null,
+    source: 'manual',
+    priceAsOf: row.updated_at || row.created_at || null,
+  };
+}
+
+export function mapTransactionRow(row, accountMap = new Map()) {
+  const acct = accountMap.get(row.account_id);
+  return {
+    id: row.id,
+    accountId: row.account_id,
+    brokerageName: acct?.brokerageName || 'Brokerage',
+    accountName: acct?.accountName || 'Account',
+    ticker: row.ticker || null,
+    transactionType: row.transaction_type,
+    quantity: Number(row.quantity || 0),
+    price: Number(row.price || 0),
+    fees: Number(row.fees || 0),
+    totalAmount: Number(row.total_amount || 0),
+    currency: row.currency || 'CAD',
+    description: row.description || '',
+    source: row.source || 'snaptrade',
+    transactionDate: row.transaction_date,
+  };
+}
+
+export function mapSnapshotRow(row) {
+  return {
+    id: row.id,
+    snapshotDate: row.snapshot_date,
+    totalValueCad: Number(row.total_value_cad || 0),
+    totalValueUsd: Number(row.total_value_usd || 0),
+    totalInvestedCad:
+      row.total_invested_cad !== null && row.total_invested_cad !== undefined
+        ? Number(row.total_invested_cad)
+        : null,
+    totalCashCad:
+      row.total_cash_cad !== null && row.total_cash_cad !== undefined
+        ? Number(row.total_cash_cad)
+        : null,
+    netDepositsCad:
+      row.net_deposits_cad !== null && row.net_deposits_cad !== undefined
+        ? Number(row.net_deposits_cad)
+        : null,
+    fxRateUsed:
+      row.fx_rate_used !== null && row.fx_rate_used !== undefined
+        ? Number(row.fx_rate_used)
+        : null,
+    snapshotSource: row.snapshot_source || 'computed',
+  };
+}
+
+/**
+ * Recomputes today's portfolio totals from current Supabase holdings/accounts
+ * and upserts the daily `portfolio_snapshots` record for the user.
+ */
+export async function recordPortfolioSnapshot({
+  supabase,
+  userId,
+  fxRate = null,
+  snapshotSource = 'computed',
+}) {
+  if (!supabase || !userId) return null;
+
+  const resolvedFx = fxRate || (await getLatestUsdToCadRate({ supabase }));
+
+  const [
+    { data: rawAccounts },
+    { data: rawHoldings },
+    { data: rawManual },
+    { data: rawTransactions },
+  ] = await Promise.all([
+    supabase.from('investment_accounts').select('*').eq('user_id', userId),
+    supabase.from('holdings').select('*').eq('user_id', userId),
+    supabase.from('manual_holdings').select('*').eq('user_id', userId),
+    supabase.from('transactions').select('*').eq('user_id', userId),
+  ]);
+
+  const accounts = (rawAccounts || []).map((a) => mapAccountRow(a));
+  const accountMap = new Map(accounts.map((a) => [a.id, a]));
+  const holdings = [
+    ...(rawHoldings || []).map((h) => mapHoldingRow(h, accountMap)),
+    ...(rawManual || []).map(mapManualHoldingRow),
+  ];
+  const transactions = (rawTransactions || []).map((t) => mapTransactionRow(t, accountMap));
+
+  if (accounts.length === 0 && holdings.length === 0) {
+    return null;
+  }
+
+  const summary = buildPortfolioSummary({
+    holdings,
+    accounts,
+    fxRate: resolvedFx,
+    displayCurrency: 'CAD',
+  });
+
+  if (
+    summary.totals.totalPortfolioCad === null ||
+    summary.totals.totalPortfolioUsd === null
+  ) {
+    return null;
+  }
+
+  const netDeposits = computeNetDepositsInCurrency(
+    transactions,
+    'CAD',
+    resolvedFx?.rate || null
+  );
+
+  const today = new Date().toISOString().slice(0, 10);
+  const payload = {
+    user_id: userId,
+    total_value_cad: Number(summary.totals.totalPortfolioCad.toFixed(2)),
+    total_value_usd: Number(summary.totals.totalPortfolioUsd.toFixed(2)),
+    total_invested_cad:
+      summary.totals.investedDisplay !== null
+        ? Number(summary.totals.investedDisplay.toFixed(2))
+        : null,
+    total_cash_cad:
+      summary.totals.totalCashCad !== null
+        ? Number(summary.totals.totalCashCad.toFixed(2))
+        : null,
+    net_deposits_cad:
+      netDeposits.netDeposits !== null ? Number(netDeposits.netDeposits.toFixed(2)) : null,
+    fx_rate_used: resolvedFx?.rate ? Number(resolvedFx.rate.toFixed(6)) : null,
+    snapshot_source: snapshotSource,
+    snapshot_date: today,
+  };
+
+  const { data, error } = await supabase
+    .from('portfolio_snapshots')
+    .upsert(payload, { onConflict: 'user_id,snapshot_date' })
+    .select('*')
+    .single();
+
+  if (error) {
+    return null;
+  }
+
+  return mapSnapshotRow(data);
+}

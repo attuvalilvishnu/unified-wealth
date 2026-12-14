@@ -1,0 +1,324 @@
+'use client';
+
+import { useId, useMemo, useState } from 'react';
+import { Card } from '@/components/common/Card';
+import { computePerformanceMetrics } from '@/lib/portfolio/calculator';
+import { formatCurrency, formatPercent, formatShortDate } from '@/utils/format';
+import styles from './PerformanceAreaChart.module.css';
+
+const TIMEFRAMES = ['1M', '3M', '6M', '1Y', 'ALL'];
+
+function filterByTimeframe(series, timeframe) {
+  if (!Array.isArray(series) || series.length === 0) return [];
+  if (timeframe === 'ALL') return series;
+
+  const latestDate = new Date(series[series.length - 1].snapshotDate);
+  const cutoff = new Date(latestDate);
+  if (timeframe === '1M') cutoff.setMonth(cutoff.getMonth() - 1);
+  else if (timeframe === '3M') cutoff.setMonth(cutoff.getMonth() - 3);
+  else if (timeframe === '6M') cutoff.setMonth(cutoff.getMonth() - 6);
+  else if (timeframe === '1Y') cutoff.setFullYear(cutoff.getFullYear() - 1);
+
+  const filtered = series.filter((pt) => new Date(pt.snapshotDate) >= cutoff);
+  return filtered.length >= 2 ? filtered : series;
+}
+
+export function PerformanceAreaChart({
+  snapshots = [],
+  transactions = [],
+  fxRate = null,
+  currency = 'CAD',
+  isSample = false,
+}) {
+  const [timeframe, setTimeframe] = useState('1Y');
+  const [hoverIndex, setHoverIndex] = useState(null);
+  const gradientId = useId();
+
+  const filteredSnapshots = useMemo(
+    () => filterByTimeframe(snapshots, timeframe),
+    [snapshots, timeframe]
+  );
+
+  const metrics = useMemo(
+    () =>
+      computePerformanceMetrics({
+        snapshots: filteredSnapshots,
+        transactions,
+        currency,
+        usdToCadRate: fxRate?.rate || null,
+      }),
+    [filteredSnapshots, transactions, currency, fxRate]
+  );
+
+  const points = useMemo(() => {
+    return filteredSnapshots.map((item) => ({
+      date: item.snapshotDate,
+      value: currency === 'USD' ? Number(item.totalValueUsd) : Number(item.totalValueCad),
+      invested:
+        item.totalInvestedCad !== null && item.totalInvestedCad !== undefined
+          ? currency === 'USD' && item.fxRateUsed
+            ? Number(item.totalInvestedCad) / Number(item.fxRateUsed)
+            : Number(item.totalInvestedCad)
+          : null,
+    }));
+  }, [filteredSnapshots, currency]);
+
+  const chartGeometry = useMemo(() => {
+    if (points.length < 2) return null;
+
+    const width = 680;
+    const height = 220;
+    const padLeft = 58;
+    const padRight = 14;
+    const padTop = 16;
+    const padBottom = 26;
+    const plotW = width - padLeft - padRight;
+    const plotH = height - padTop - padBottom;
+
+    const values = points.map((p) => p.value);
+    const minRaw = Math.min(...values);
+    const maxRaw = Math.max(...values);
+    const span = maxRaw - minRaw || Math.max(maxRaw * 0.1, 1000);
+    const yMin = Math.max(0, minRaw - span * 0.14);
+    const yMax = maxRaw + span * 0.12;
+    const yRange = yMax - yMin || 1;
+
+    const coords = points.map((pt, idx) => {
+      const x = padLeft + (idx / (points.length - 1)) * plotW;
+      const y = padTop + (1 - (pt.value - yMin) / yRange) * plotH;
+      return { ...pt, x, y };
+    });
+
+    const linePath = coords
+      .map((c, idx) => `${idx === 0 ? 'M' : 'L'} ${c.x.toFixed(1)} ${c.y.toFixed(1)}`)
+      .join(' ');
+
+    const areaPath = `${linePath} L ${coords[coords.length - 1].x.toFixed(1)} ${(
+      padTop + plotH
+    ).toFixed(1)} L ${coords[0].x.toFixed(1)} ${(padTop + plotH).toFixed(1)} Z`;
+
+    const yTicks = [0, 0.25, 0.5, 0.75, 1].map((t) => {
+      const val = yMin + t * yRange;
+      const y = padTop + (1 - t) * plotH;
+      return { value: val, y };
+    });
+
+    const xTickIndices =
+      coords.length <= 4
+        ? coords.map((_, i) => i)
+        : [0, Math.floor((coords.length - 1) * 0.33), Math.floor((coords.length - 1) * 0.66), coords.length - 1];
+
+    return {
+      width,
+      height,
+      padTop,
+      padBottom,
+      padLeft,
+      padRight,
+      plotH,
+      coords,
+      linePath,
+      areaPath,
+      yTicks,
+      xTickIndices,
+    };
+  }, [points]);
+
+  const activeIdx =
+    hoverIndex !== null && chartGeometry
+      ? Math.min(Math.max(hoverIndex, 0), chartGeometry.coords.length - 1)
+      : chartGeometry
+        ? chartGeometry.coords.length - 1
+        : null;
+
+  const activePoint =
+    chartGeometry && activeIdx !== null ? chartGeometry.coords[activeIdx] : null;
+  const firstPoint = chartGeometry ? chartGeometry.coords[0] : null;
+  const changePct =
+    activePoint && firstPoint && firstPoint.value > 0
+      ? ((activePoint.value - firstPoint.value) / firstPoint.value) * 100
+      : null;
+
+  const timeframeControl = (
+    <div className={styles.timeframeGroup} role="group" aria-label="Performance timeframe">
+      {TIMEFRAMES.map((tf) => (
+        <button
+          key={tf}
+          type="button"
+          className={`${styles.tfBtn} ${timeframe === tf ? styles.tfBtnActive : ''}`}
+          onClick={() => {
+            setTimeframe(tf);
+            setHoverIndex(null);
+          }}
+        >
+          {tf}
+        </button>
+      ))}
+    </div>
+  );
+
+  return (
+    <Card
+      title="Portfolio Performance"
+      subtitle={
+        isSample
+          ? 'Sample portfolio value history (includes deposits & market movement)'
+          : 'Portfolio market value over stored daily snapshots'
+      }
+      actions={timeframeControl}
+    >
+      {!chartGeometry ? (
+        <div className={styles.insufficient}>
+          <strong>Insufficient historical snapshots</strong>
+          <span>
+            Portfolio performance charts appear once at least 2 daily snapshots are stored. Sync an
+            account or import historical data to start tracking snapshots.
+          </span>
+        </div>
+      ) : (
+        <div className={styles.wrapper}>
+          <div className={styles.chartBox}>
+            <svg
+              viewBox={`0 0 ${chartGeometry.width} ${chartGeometry.height}`}
+              className={styles.svg}
+              role="img"
+              aria-label="Portfolio performance area chart"
+              onMouseLeave={() => setHoverIndex(null)}
+              onMouseMove={(e) => {
+                const rect = e.currentTarget.getBoundingClientRect();
+                const relX = ((e.clientX - rect.left) / rect.width) * chartGeometry.width;
+                let closest = 0;
+                let minDist = Infinity;
+                chartGeometry.coords.forEach((c, idx) => {
+                  const d = Math.abs(c.x - relX);
+                  if (d < minDist) {
+                    minDist = d;
+                    closest = idx;
+                  }
+                });
+                setHoverIndex(closest);
+              }}
+            >
+              <defs>
+                <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stopColor="var(--chart-stroke)" stopOpacity="0.34" />
+                  <stop offset="100%" stopColor="var(--chart-stroke)" stopOpacity="0.0" />
+                </linearGradient>
+              </defs>
+
+              {chartGeometry.yTicks.map((tick) => (
+                <g key={tick.y}>
+                  <line
+                    x1={chartGeometry.padLeft}
+                    y1={tick.y}
+                    x2={chartGeometry.width - chartGeometry.padRight}
+                    y2={tick.y}
+                    stroke="var(--chart-grid)"
+                    strokeWidth="1"
+                  />
+                  <text
+                    x={chartGeometry.padLeft - 8}
+                    y={tick.y + 4}
+                    textAnchor="end"
+                    className={styles.axisLabel}
+                  >
+                    {formatCurrency(tick.value, currency, { compact: true })}
+                  </text>
+                </g>
+              ))}
+
+              {chartGeometry.xTickIndices.map((idx) => {
+                const pt = chartGeometry.coords[idx];
+                return (
+                  <text
+                    key={`${pt.date}-${idx}`}
+                    x={pt.x}
+                    y={chartGeometry.height - 6}
+                    textAnchor={
+                      idx === 0
+                        ? 'start'
+                        : idx === chartGeometry.coords.length - 1
+                          ? 'end'
+                          : 'middle'
+                    }
+                    className={styles.axisLabel}
+                  >
+                    {formatShortDate(pt.date)}
+                  </text>
+                );
+              })}
+
+              <path d={chartGeometry.areaPath} fill={`url(#${gradientId})`} />
+              <path
+                d={chartGeometry.linePath}
+                fill="none"
+                stroke="var(--chart-stroke)"
+                strokeWidth="2.4"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+
+              {activePoint && (
+                <g>
+                  <line
+                    x1={activePoint.x}
+                    y1={chartGeometry.padTop}
+                    x2={activePoint.x}
+                    y2={chartGeometry.padTop + chartGeometry.plotH}
+                    stroke="var(--border-strong)"
+                    strokeDasharray="3 3"
+                    strokeWidth="1"
+                  />
+                  <circle
+                    cx={activePoint.x}
+                    cy={activePoint.y}
+                    r="6"
+                    fill="var(--accent-emerald-bg)"
+                    stroke="var(--chart-stroke)"
+                    strokeWidth="2.5"
+                  />
+                </g>
+              )}
+            </svg>
+
+            {activePoint && (
+              <div className={styles.tooltip}>
+                <div className={styles.tooltipDate}>{formatShortDate(activePoint.date)}</div>
+                <div className={`${styles.tooltipValue} tabular-nums`}>
+                  {formatCurrency(activePoint.value, currency)}
+                </div>
+                {changePct !== null && (
+                  <div
+                    className={`${styles.tooltipDelta} tabular-nums ${
+                      changePct >= 0 ? styles.positive : styles.negative
+                    }`}
+                  >
+                    {changePct >= 0 ? '↑' : '↓'} {formatPercent(Math.abs(changePct))} ({timeframe}{' '}
+                    growth)
+                  </div>
+                )}
+                {activePoint.invested !== null && (
+                  <div className={`${styles.tooltipMeta} tabular-nums`}>
+                    Invested: {formatCurrency(activePoint.invested, currency)}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+          <p className={styles.footnote}>
+            {metrics.investmentReturnPct !== null ? (
+              <>
+                {timeframe} portfolio growth:{' '}
+                <strong>{formatPercent(metrics.portfolioGrowthPct, { signed: true })}</strong> · Est.
+                market return (net of cash flows):{' '}
+                <strong>{formatPercent(metrics.investmentReturnPct, { signed: true })}</strong>
+              </>
+            ) : (
+              'Note: Snapshot growth reflects both net deposits/withdrawals and market price changes.'
+            )}
+          </p>
+        </div>
+      )}
+    </Card>
+  );
+}

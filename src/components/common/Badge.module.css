@@ -1,0 +1,55 @@
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border-radius: var(--radius-pill);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.3;
+  white-space: nowrap;
+  border: 1px solid transparent;
+}
+
+.emerald {
+  background-color: var(--accent-emerald-bg);
+  color: var(--accent-emerald-bright);
+  border-color: rgba(16, 185, 129, 0.22);
+}
+
+.blue {
+  background-color: var(--accent-blue-bg);
+  color: #60a5fa;
+  border-color: rgba(59, 130, 246, 0.22);
+}
+
+.purple {
+  background-color: var(--accent-purple-bg);
+  color: #a78bfa;
+  border-color: rgba(139, 92, 246, 0.22);
+}
+
+.amber {
+  background-color: var(--accent-amber-bg);
+  color: #fbbf24;
+  border-color: rgba(245, 158, 11, 0.22);
+}
+
+.red {
+  background-color: var(--accent-red-bg);
+  color: #f87171;
+  border-color: rgba(239, 68, 68, 0.22);
+}
+
+.neutral {
+  background-color: var(--bg-surface-subtle);
+  color: var(--text-secondary);
+  border-color: var(--border-subtle);
+}
+
+.dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background-color: currentColor;
+}
