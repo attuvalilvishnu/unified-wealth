@@ -1,6 +1,7 @@
 'use client';
 
 import { useRef } from 'react';
+import Link from 'next/link';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { Sparkline } from '@/components/charts/Sparkline';
 import { InstrumentLogo } from '@/components/common/InstrumentLogo';
@@ -52,7 +53,11 @@ export function HoldingsWatchStrip({ holdings = [] }) {
           const isPositive = hasChange ? Number(item.dayChangePct) >= 0 : (item.unrealizedGainPct ?? 0) >= 0;
 
           return (
-            <div key={item.id} className={styles.tickerTile}>
+            <Link
+              key={item.id}
+              href={`/holdings/${encodeURIComponent(item.ticker)}`}
+              className={styles.tickerTile}
+            >
               <div className={styles.tileTop}>
                 <div className={styles.symbolWrap}>
                   <InstrumentLogo
@@ -98,7 +103,7 @@ export function HoldingsWatchStrip({ holdings = [] }) {
                   </span>
                 )}
               </div>
-            </div>
+            </Link>
           );
         })}
       </div>

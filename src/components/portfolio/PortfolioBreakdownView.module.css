@@ -653,7 +653,15 @@
 }
 
 .tableRow:hover {
-  background-color: rgba(255, 255, 255, 0.02);
+  background-color: rgba(255, 255, 255, 0.03);
+}
+
+.tableRow:hover .holdingSymbol {
+  color: #2dd4bf;
+}
+
+.tableRow {
+  cursor: pointer;
 }
 
 [data-theme="light"] .tableRow:hover {

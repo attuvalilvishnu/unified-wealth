@@ -1,0 +1,441 @@
+import React from 'react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+vi.mock('next/navigation', () => ({
+  useRouter: () => ({
+    push: vi.fn(),
+    refresh: vi.fn(),
+  }),
+}));
+
+import { PreferencesProvider } from '@/components/layout/PreferencesContext';
+import { HoldingDetailClient } from '@/components/holdings/HoldingDetailClient';
+import { PortfolioBreakdownView } from '@/components/portfolio/PortfolioBreakdownView';
+import { getInstrumentCatalogProfile } from '@/lib/market/etfCatalog';
+import {
+  clearInstrumentMarketCache,
+  fetchInstrumentMarketData,
+  parseYahooQuoteSummary,
+} from '@/lib/market/instrumentMarketData';
+import { formatCurrency } from '@/utils/format';
+import {
+  SAMPLE_ACCOUNTS,
+  SAMPLE_FX_RATE,
+  SAMPLE_HOLDINGS,
+  SAMPLE_SNAPSHOTS,
+  SAMPLE_TRANSACTIONS,
+} from '@/lib/sample/portfolioSample';
+
+describe('Holding Detail & ETF Catalog', () => {
+  const originalFetch = global.fetch;
+
+  beforeEach(() => {
+    global.fetch = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        symbol: 'XEQT.TO',
+        yahooSymbol: 'XEQT.TO',
+        liveAvailable: true,
+        quote: {
+          price: 43.25,
+          previousClose: 43.03,
+          dayChange: 0.22,
+          dayChangePct: 0.51,
+          fiftyTwoWeekLow: 34.1,
+          fiftyTwoWeekHigh: 45.8,
+          currency: 'CAD',
+          exchangeName: 'TSX',
+        },
+        history: [
+          { date: '2026-09-15', close: 40.5 },
+          { date: '2026-10-15', close: 41.8 },
+          { date: '2026-11-15', close: 42.6 },
+          { date: '2026-12-15', close: 43.25 },
+        ],
+      }),
+    });
+  });
+
+  afterEach(() => {
+    global.fetch = originalFetch;
+    vi.restoreAllMocks();
+  });
+
+  it('returns XEQT.TO catalog metadata with MER, underlying ETFs, look-through stocks, sectors, and regions', () => {
+    const xeqtDotTo = getInstrumentCatalogProfile('XEQT.TO');
+    const xeqtBare = getInstrumentCatalogProfile('XEQT');
+
+    expect(xeqtDotTo).not.toBeNull();
+    expect(xeqtBare?.symbol).toBe('XEQT.TO');
+    expect(xeqtDotTo.merPct).toBe(0.2);
+    expect(xeqtDotTo.dividendFrequency).toBe('Quarterly');
+    expect(xeqtDotTo.underlyingEtfs.map((e) => e.symbol)).toEqual(
+      expect.arrayContaining(['ITOT', 'XIC.TO', 'XEF', 'XEC'])
+    );
+    expect(xeqtDotTo.topHoldings.map((h) => h.symbol)).toEqual(
+      expect.arrayContaining(['NVDA', 'AAPL', 'MSFT', 'RY.TO'])
+    );
+    expect(xeqtDotTo.sectorAllocation.length).toBeGreaterThan(3);
+    expect(xeqtDotTo.geographicAllocation.length).toBeGreaterThan(2);
+  });
+
+  it('provides catalog coverage across major user ETFs, equities, and crypto', () => {
+    for (const ticker of ['VOO', 'SCHD', 'VFV.TO', 'VDY.TO', 'QQQM', 'BTC', 'NVDA']) {
+      const profile = getInstrumentCatalogProfile(ticker);
+      expect(profile).not.toBeNull();
+      expect(profile.name).toBeTruthy();
+    }
+  });
+
+  it('renders HoldingDetailClient for XEQT with MER, dividend yield, underlying stocks/ETFs toggle, allocations, accounts, and dividends', async () => {
+    const xeqtDividends = [
+      {
+        id: 'div-xeqt-1',
+        accountId: SAMPLE_ACCOUNTS[0].id,
+        ticker: 'XEQT.TO',
+        transactionType: 'DIVIDEND',
+        totalAmount: 145.25,
+        currency: 'CAD',
+        transactionDate: '2026-10-01',
+      },
+      ...SAMPLE_TRANSACTIONS,
+    ];
+
+    render(
+      <PreferencesProvider initialCurrency="CAD" initialTheme="dark">
+        <HoldingDetailClient
+          symbol="XEQT.TO"
+          accounts={SAMPLE_ACCOUNTS}
+          holdings={SAMPLE_HOLDINGS}
+          transactions={xeqtDividends}
+          fxRate={SAMPLE_FX_RATE}
+          isSample
+        />
+      </PreferencesProvider>
+    );
+
+    expect(screen.getByRole('heading', { name: 'XEQT' })).toBeInTheDocument();
+    expect(screen.getByText('0.20%')).toBeInTheDocument();
+    expect(screen.getByText('1.92%')).toBeInTheDocument();
+    expect(screen.getByText('Sector Breakdown')).toBeInTheDocument();
+    expect(screen.getByText('Geographic Exposure')).toBeInTheDocument();
+
+    // Underlying stocks shown initially; toggling Underlying ETFs shows ITOT / XEC
+    expect(screen.getByText('NVIDIA Corp.')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('tab', { name: 'Underlying ETFs' }));
+    expect(screen.getByText('ITOT')).toBeInTheDocument();
+    expect(screen.getByText('XEC')).toBeInTheDocument();
+
+    // Held across accounts & personal dividends
+    expect(screen.getByText(/Held Across Your Accounts/)).toBeInTheDocument();
+    expect(screen.getAllByText(/\$145\.25/).length).toBeGreaterThanOrEqual(2);
+
+    await waitFor(() => {
+      expect(screen.getByText(/52W Low:/)).toBeInTheDocument();
+    });
+  });
+
+  it('links PortfolioBreakdownView donut chart pills and holding rows to /holdings/[symbol]', () => {
+    render(
+      <PreferencesProvider initialCurrency="CAD" initialTheme="dark">
+        <PortfolioBreakdownView
+          accounts={SAMPLE_ACCOUNTS}
+          holdings={SAMPLE_HOLDINGS}
+          snapshots={SAMPLE_SNAPSHOTS}
+          transactions={SAMPLE_TRANSACTIONS}
+          fxRate={SAMPLE_FX_RATE}
+          isSample
+        />
+      </PreferencesProvider>
+    );
+
+    const xeqtLinks = screen.getAllByRole('link', { name: /XEQT/i });
+    expect(xeqtLinks.length).toBeGreaterThanOrEqual(2);
+    for (const link of xeqtLinks) {
+      expect(link).toHaveAttribute('href', '/holdings/XEQT.TO');
+    }
+  });
+
+  it('formats USD currency without US$ prefix and defaults US holding pages to USD', () => {
+    expect(formatCurrency(34, 'USD')).toBe('$34.00');
+    expect(formatCurrency(-34.5, 'USD')).toBe('-$34.50');
+    expect(formatCurrency(12500, 'USD', { compact: true })).not.toContain('US$');
+
+    const { container } = render(
+      <PreferencesProvider initialCurrency="CAD" initialTheme="dark">
+        <HoldingDetailClient
+          symbol="VOO"
+          accounts={SAMPLE_ACCOUNTS}
+          holdings={SAMPLE_HOLDINGS}
+          transactions={SAMPLE_TRANSACTIONS}
+          fxRate={SAMPLE_FX_RATE}
+          isSample
+        />
+      </PreferencesProvider>
+    );
+
+    const usdBtn = screen.getByRole('button', { name: 'USD' });
+    const cadBtn = screen.getByRole('button', { name: 'CAD' });
+    expect(usdBtn.className).toContain('currencyBtnActive');
+    expect(cadBtn.className).not.toContain('currencyBtnActive');
+    expect(container.textContent).not.toContain('US$');
+
+    fireEvent.click(cadBtn);
+    expect(cadBtn.className).toContain('currencyBtnActive');
+  });
+
+  it('parses live Yahoo quoteSummary fundamentals (MER, yield, AUM, P/E, top holdings, sectors)', () => {
+    const parsed = parseYahooQuoteSummary({
+      summaryDetail: {
+        currency: 'USD',
+        yield: { raw: 0.0128 },
+        totalAssets: { raw: 590200000000 },
+        trailingPE: { raw: 26.42 },
+        exDividendDate: { fmt: '2026-12-18' },
+      },
+      fundProfile: {
+        categoryName: 'Large Blend',
+        family: 'Vanguard',
+        feesExpensesInvestment: {
+          annualReportExpenseRatio: { raw: 0.0003 },
+        },
+      },
+      topHoldings: {
+        holdings: [
+          { symbol: 'AAPL', holdingName: 'Apple Inc', holdingPercent: { raw: 0.0712 } },
+          { symbol: 'NVDA', holdingName: 'NVIDIA Corp', holdingPercent: { raw: 0.0684 } },
+        ],
+        sectorWeightings: [
+          { technology: { raw: 0.318 } },
+          { financial_services: { raw: 0.136 } },
+        ],
+      },
+      assetProfile: {
+        longBusinessSummary: 'Tracks the S&P 500 Index.',
+      },
+      price: {
+        longName: 'Vanguard S&P 500 ETF',
+        exchangeName: 'NYSEArca',
+      },
+    });
+
+    expect(parsed.merPct).toBe(0.03);
+    expect(parsed.dividendYieldPct).toBe(1.28);
+    expect(parsed.aumLabel).toBe('$590.2B USD');
+    expect(parsed.trailingPE).toBe(26.42);
+    expect(parsed.exDividendDate).toBe('2026-12-18');
+    expect(parsed.topHoldings).toEqual([
+      { symbol: 'AAPL', name: 'Apple Inc', sector: null, weightPct: 7.12 },
+      { symbol: 'NVDA', name: 'NVIDIA Corp', sector: null, weightPct: 6.84 },
+    ]);
+    expect(parsed.sectorAllocation).toEqual([
+      { name: 'Information Technology', weightPct: 31.8 },
+      { name: 'Financials', weightPct: 13.6 },
+    ]);
+  });
+
+  it('hydrates live Yahoo Finance fundamentals for an uncataloged ticker', async () => {
+    global.fetch = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        symbol: 'CUSTOMETF',
+        yahooSymbol: 'CUSTOMETF',
+        liveAvailable: true,
+        fundamentalsLive: true,
+        quote: {
+          price: 55.1,
+          previousClose: 54.0,
+          dayChange: 1.1,
+          dayChangePct: 2.04,
+          currency: 'USD',
+          exchangeName: 'NYSEArca',
+          instrumentType: 'ETF',
+        },
+        history: [
+          { date: '2026-11-01', close: 51.0 },
+          { date: '2026-12-15', close: 55.1 },
+        ],
+        fundamentals: {
+          name: 'Global Innovation ETF',
+          exchange: 'NYSEArca',
+          currency: 'USD',
+          merPct: 0.35,
+          dividendYieldPct: 2.15,
+          exDividendDate: '2026-12-20',
+          aumLabel: '$2.5B USD',
+          trailingPE: 19.8,
+          category: 'Global Thematic Equity',
+          issuer: 'Custom Funds',
+          description: 'Live Yahoo description for custom ETF.',
+          topHoldings: [
+            { symbol: 'TSM', name: 'Taiwan Semiconductor', sector: null, weightPct: 8.5 },
+          ],
+          sectorAllocation: [{ name: 'Information Technology', weightPct: 64.0 }],
+        },
+      }),
+    });
+
+    render(
+      <PreferencesProvider initialCurrency="CAD" initialTheme="dark">
+        <HoldingDetailClient
+          symbol="CUSTOMETF"
+          accounts={SAMPLE_ACCOUNTS}
+          holdings={SAMPLE_HOLDINGS}
+          transactions={SAMPLE_TRANSACTIONS}
+          fxRate={SAMPLE_FX_RATE}
+          isSample
+        />
+      </PreferencesProvider>
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText('Live Yahoo Finance')).toBeInTheDocument();
+    });
+    expect(screen.getByText('0.35%')).toBeInTheDocument();
+    expect(screen.getByText('2.15%')).toBeInTheDocument();
+    expect(screen.getByText('$2.5B USD')).toBeInTheDocument();
+    expect(screen.getByText('Taiwan Semiconductor')).toBeInTheDocument();
+    expect(screen.getByText('Live Yahoo description for custom ETF.')).toBeInTheDocument();
+  });
+
+  it('fetches chart and quoteSummary with Mozilla/5.0 UA and fc.yahoo.com cookie', async () => {
+    clearInstrumentMarketCache();
+    const calls = [];
+    global.fetch = vi.fn(async (url, init = {}) => {
+      calls.push({ url: String(url), headers: init.headers || {} });
+
+      if (String(url).includes('fc.yahoo.com')) {
+        return {
+          ok: false,
+          status: 404,
+          headers: {
+            getSetCookie: () => ['A3=testcookie123; Path=/; Domain=.yahoo.com'],
+          },
+        };
+      }
+
+      if (String(url).includes('/v1/test/getcrumb')) {
+        return {
+          ok: true,
+          status: 200,
+          text: async () => 'crumbXYZ',
+        };
+      }
+
+      if (String(url).includes('/v8/finance/chart/')) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            chart: {
+              result: [
+                {
+                  meta: {
+                    symbol: 'XEQT.TO',
+                    currency: 'CAD',
+                    regularMarketPrice: 43.2,
+                    previousClose: 43.0,
+                    fiftyTwoWeekLow: 38.6,
+                    fiftyTwoWeekHigh: 46.5,
+                  },
+                  timestamp: [1765756800, 1765843200],
+                  indicators: { quote: [{ close: [43.0, 43.2] }] },
+                },
+              ],
+            },
+          }),
+        };
+      }
+
+      if (String(url).includes('/v10/finance/quoteSummary/')) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            quoteSummary: {
+              result: [
+                {
+                  summaryDetail: { currency: 'CAD', yield: { raw: 0.0163 } },
+                  fundProfile: {
+                    feesExpensesInvestment: { annualReportExpenseRatio: { raw: 0.002 } },
+                  },
+                  topHoldings: {
+                    holdings: [
+                      { symbol: 'ITOT', holdingName: 'iShares Core US', holdingPercent: { raw: 0.45 } },
+                    ],
+                  },
+                },
+              ],
+            },
+          }),
+        };
+      }
+
+      return { ok: false, status: 404 };
+    });
+
+    const data = await fetchInstrumentMarketData('XEQT.TO');
+
+    expect(data.liveAvailable).toBe(true);
+    expect(data.fundamentalsLive).toBe(true);
+    expect(data.history).toHaveLength(2);
+    expect(data.fundamentals?.merPct).toBe(0.2);
+
+    const chartCall = calls.find((c) => c.url.includes('/v8/finance/chart/'));
+    const summaryCall = calls.find((c) => c.url.includes('/v10/finance/quoteSummary/'));
+    expect(chartCall?.url).toContain('range=10y');
+    expect(chartCall?.headers['User-Agent']).toBe('Mozilla/5.0');
+    expect(chartCall?.headers.Cookie).toContain('A3=testcookie123');
+    expect(summaryCall?.headers['User-Agent']).toBe('Mozilla/5.0');
+    expect(summaryCall?.headers.Cookie).toContain('A3=testcookie123');
+  });
+
+  it('supports 5Y and 10Y chart ranges and shows Since label when ETF history is shorter than 10Y', async () => {
+    global.fetch = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        symbol: 'XEQT.TO',
+        yahooSymbol: 'XEQT.TO',
+        liveAvailable: true,
+        fundamentalsLive: false,
+        quote: {
+          price: 43.25,
+          previousClose: 43.03,
+          dayChange: 0.22,
+          dayChangePct: 0.51,
+          currency: 'CAD',
+        },
+        history: [
+          { date: '2019-08-14', close: 20.0 },
+          { date: '2021-12-20', close: 27.5 },
+          { date: '2024-12-15', close: 34.0 },
+          { date: '2026-12-15', close: 43.25 },
+        ],
+        fundamentals: null,
+      }),
+    });
+
+    render(
+      <PreferencesProvider initialCurrency="CAD" initialTheme="dark">
+        <HoldingDetailClient
+          symbol="XEQT.TO"
+          accounts={SAMPLE_ACCOUNTS}
+          holdings={SAMPLE_HOLDINGS}
+          transactions={SAMPLE_TRANSACTIONS}
+          fxRate={SAMPLE_FX_RATE}
+          isSample
+        />
+      </PreferencesProvider>
+    );
+
+    const btn5y = await screen.findByRole('button', { name: '5Y' });
+    const btn10y = screen.getByRole('button', { name: '10Y' });
+
+    fireEvent.click(btn5y);
+    expect(screen.getByText('Past 5Y')).toBeInTheDocument();
+
+    fireEvent.click(btn10y);
+    expect(screen.getByText(/Since Aug 14, 2019/)).toBeInTheDocument();
+  });
+});

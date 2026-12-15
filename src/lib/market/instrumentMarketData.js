@@ -1,0 +1,573 @@
+import { getInstrumentCatalogProfile, normalizeLookupSymbol } from './etfCatalog';
+
+const CHART_TIMEOUT_MS = 5000;
+const AUTH_TIMEOUT_MS = 4000;
+const SUMMARY_TIMEOUT_MS = 4500;
+const COINGECKO_TIMEOUT_MS = 4500;
+const AUTH_TTL_MS = 20 * 60 * 1000;
+const SYMBOL_CACHE_TTL_MS = 15 * 60 * 1000;
+const MAX_SYMBOL_CACHE = 100;
+
+const UA = 'Mozilla/5.0';
+
+const YAHOO_SECTOR_LABELS = {
+  technology: 'Information Technology',
+  financial_services: 'Financials',
+  healthcare: 'Health Care',
+  consumer_cyclical: 'Consumer Discretionary',
+  consumer_defensive: 'Consumer Staples',
+  communication_services: 'Communication Services',
+  industrials: 'Industrials',
+  energy: 'Energy',
+  basic_materials: 'Materials',
+  utilities: 'Utilities',
+  realestate: 'Real Estate',
+};
+
+const COINGECKO_IDS = {
+  BTC: 'bitcoin',
+  ETH: 'ethereum',
+};
+
+let cachedAuth = null;
+const symbolCache = new Map();
+
+export function clearInstrumentMarketCache() {
+  cachedAuth = null;
+  symbolCache.clear();
+}
+
+function rawNum(field) {
+  if (field === null || field === undefined) return null;
+  const candidate =
+    typeof field === 'object' && 'raw' in field ? Number(field.raw) : Number(field);
+  return Number.isFinite(candidate) ? candidate : null;
+}
+
+function formatCompactMoney(val, currency) {
+  if (!Number.isFinite(val) || val <= 0) return null;
+  const ccy = currency ? ` ${String(currency).toUpperCase()}` : '';
+  if (val >= 1e12) {
+    return `$${(val / 1e12).toFixed(2)}T${ccy}`;
+  }
+  if (val >= 1e9) {
+    return `$${(val / 1e9).toFixed(1)}B${ccy}`;
+  }
+  if (val >= 1e6) {
+    return `$${(val / 1e6).toFixed(1)}M${ccy}`;
+  }
+  return `$${Math.round(val).toLocaleString('en-CA')}${ccy}`;
+}
+
+function extractCookiesFromResponse(res) {
+  const rawSetCookies =
+    typeof res.headers?.getSetCookie === 'function'
+      ? res.headers.getSetCookie()
+      : res.headers?.get('set-cookie')
+        ? [res.headers.get('set-cookie')]
+        : [];
+
+  const pairs = [];
+  for (const headerVal of rawSetCookies) {
+    if (!headerVal) continue;
+    const firstPart = String(headerVal).split(';')[0]?.trim();
+    if (firstPart && firstPart.includes('=')) {
+      pairs.push(firstPart);
+    }
+  }
+  return pairs.join('; ');
+}
+
+async function fetchYahooAuth(forceRefresh = false) {
+  const now = Date.now();
+  if (!forceRefresh && cachedAuth && cachedAuth.expiresAt > now) {
+    return { cookie: cachedAuth.cookie, crumb: cachedAuth.crumb };
+  }
+
+  const controllerA = new AbortController();
+  const timerA = setTimeout(() => controllerA.abort(), AUTH_TIMEOUT_MS);
+  let cookie = '';
+
+  try {
+    const resA = await fetch('https://fc.yahoo.com', {
+      headers: { 'User-Agent': UA },
+      redirect: 'manual',
+      signal: controllerA.signal,
+      cache: 'no-store',
+    });
+    cookie = extractCookiesFromResponse(resA);
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timerA);
+  }
+
+  if (!cookie) return null;
+
+  const controllerB = new AbortController();
+  const timerB = setTimeout(() => controllerB.abort(), AUTH_TIMEOUT_MS);
+
+  try {
+    const resB = await fetch('https://query2.finance.yahoo.com/v1/test/getcrumb', {
+      headers: {
+        'User-Agent': UA,
+        Cookie: cookie,
+      },
+      signal: controllerB.signal,
+      cache: 'no-store',
+    });
+    if (!resB.ok) {
+      return { cookie, crumb: null };
+    }
+    const crumb = (await resB.text()).trim();
+    if (!crumb || crumb.includes('<')) {
+      return { cookie, crumb: null };
+    }
+
+    cachedAuth = {
+      cookie,
+      crumb,
+      expiresAt: Date.now() + AUTH_TTL_MS,
+    };
+    return { cookie, crumb };
+  } catch {
+    return { cookie, crumb: null };
+  } finally {
+    clearTimeout(timerB);
+  }
+}
+
+/**
+ * Normalizes a Yahoo Finance quoteSummary `result[0]` object into clean
+ * ETF/equity fundamentals for HoldingDetailClient.
+ */
+export function parseYahooQuoteSummary(result, currencyFallback = 'USD') {
+  if (!result || typeof result !== 'object') return null;
+
+  const summaryDetail = result.summaryDetail || {};
+  const fundProfile = result.fundProfile || {};
+  const fees = fundProfile.feesExpensesInvestment || {};
+  const topHoldingsMod = result.topHoldings || {};
+  const assetProfile = result.assetProfile || {};
+  const stats = result.defaultKeyStatistics || {};
+  const priceMod = result.price || {};
+
+  const currency =
+    summaryDetail.currency || priceMod.currency || currencyFallback || null;
+
+  // Expense Ratio (MER)
+  const rawExpense =
+    rawNum(fees.annualReportExpenseRatio) ??
+    rawNum(stats.annualReportExpenseRatio) ??
+    rawNum(summaryDetail.expenseRatio);
+  const merPct =
+    rawExpense !== null && rawExpense >= 0
+      ? Number((rawExpense * 100).toFixed(2))
+      : null;
+
+  // Dividend Yield & Rate
+  const rawYield =
+    rawNum(summaryDetail.yield) ??
+    rawNum(stats.yield) ??
+    rawNum(summaryDetail.dividendYield) ??
+    rawNum(summaryDetail.trailingAnnualDividendYield);
+  const dividendYieldPct =
+    rawYield !== null && rawYield >= 0
+      ? Number((rawYield * 100).toFixed(2))
+      : null;
+
+  const dividendRate = rawNum(summaryDetail.dividendRate);
+  const exDividendDate = summaryDetail.exDividendDate?.fmt || null;
+
+  // AUM & Market Cap
+  const rawTotalAssets =
+    rawNum(summaryDetail.totalAssets) ??
+    rawNum(fundProfile.totalAssets) ??
+    rawNum(stats.totalAssets);
+  const aumLabel = formatCompactMoney(rawTotalAssets, currency);
+
+  const rawMarketCap =
+    rawNum(priceMod.marketCap) ?? rawNum(summaryDetail.marketCap);
+  const marketCapLabel = formatCompactMoney(rawMarketCap, currency);
+
+  // Valuation & Risk
+  const rawPE = rawNum(summaryDetail.trailingPE);
+  const trailingPE = rawPE !== null ? Number(rawPE.toFixed(2)) : null;
+
+  const rawBeta = rawNum(summaryDetail.beta) ?? rawNum(stats.beta3Year);
+  const beta = rawBeta !== null ? Number(rawBeta.toFixed(2)) : null;
+
+  const category = fundProfile.categoryName || assetProfile.industry || null;
+  const issuer = fundProfile.family || null;
+  const sector = assetProfile.sector || null;
+  const industry = assetProfile.industry || null;
+  const headquarters =
+    [assetProfile.city, assetProfile.state || assetProfile.country]
+      .filter(Boolean)
+      .join(', ') || null;
+  const description = assetProfile.longBusinessSummary || null;
+  const name = priceMod.longName || priceMod.shortName || null;
+  const exchange = priceMod.exchangeName || null;
+
+  // Top Holdings
+  const rawHoldings = Array.isArray(topHoldingsMod.holdings)
+    ? topHoldingsMod.holdings
+    : [];
+  const topHoldings = rawHoldings
+    .map((item) => {
+      const pctRaw = rawNum(item?.holdingPercent);
+      const weightPct = pctRaw !== null ? Number((pctRaw * 100).toFixed(2)) : 0;
+      const sym = String(item?.symbol || '').trim().toUpperCase();
+      if (!sym || weightPct <= 0) return null;
+      return {
+        symbol: sym,
+        name: String(item?.holdingName || sym).trim(),
+        sector: null,
+        weightPct,
+      };
+    })
+    .filter(Boolean);
+
+  // Sector Allocation
+  const rawSectors = Array.isArray(topHoldingsMod.sectorWeightings)
+    ? topHoldingsMod.sectorWeightings
+    : [];
+  const sectorAllocation = [];
+  for (const entry of rawSectors) {
+    if (!entry || typeof entry !== 'object') continue;
+    for (const [key, val] of Object.entries(entry)) {
+      const w = rawNum(val);
+      if (w !== null && w > 0) {
+        sectorAllocation.push({
+          name: YAHOO_SECTOR_LABELS[key] || key,
+          weightPct: Number((w * 100).toFixed(1)),
+        });
+      }
+    }
+  }
+  sectorAllocation.sort((a, b) => b.weightPct - a.weightPct);
+
+  return {
+    name,
+    exchange,
+    currency,
+    merPct,
+    dividendYieldPct,
+    dividendRate,
+    exDividendDate,
+    aumLabel,
+    marketCapLabel,
+    trailingPE,
+    beta,
+    category,
+    issuer,
+    sector,
+    industry,
+    headquarters,
+    description,
+    topHoldings,
+    sectorAllocation,
+  };
+}
+
+async function fetchYahooChart(yahooSymbol, auth = null, retried = false) {
+  const resolvedAuth = auth || (await fetchYahooAuth(retried));
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), CHART_TIMEOUT_MS);
+
+  try {
+    const host = retried ? 'query2.finance.yahoo.com' : 'query1.finance.yahoo.com';
+    const url = `https://${host}/v8/finance/chart/${encodeURIComponent(
+      yahooSymbol
+    )}?range=10y&interval=1d`;
+
+    const headers = {
+      'User-Agent': UA,
+      Accept: 'application/json',
+      ...(resolvedAuth?.cookie ? { Cookie: resolvedAuth.cookie } : {}),
+    };
+
+    const res = await fetch(url, {
+      signal: controller.signal,
+      headers,
+      cache: 'no-store',
+    });
+
+    if ((res.status === 401 || res.status === 403 || res.status === 429) && !retried) {
+      const freshAuth = await fetchYahooAuth(true);
+      return fetchYahooChart(yahooSymbol, freshAuth, true);
+    }
+
+    if (!res.ok) return null;
+    const payload = await res.json();
+    const result = payload?.chart?.result?.[0];
+    if (!result || !result.meta) return null;
+
+    const meta = result.meta;
+    const timestamps = Array.isArray(result.timestamp) ? result.timestamp : [];
+    const closes = Array.isArray(result.indicators?.quote?.[0]?.close)
+      ? result.indicators.quote[0].close
+      : [];
+
+    const byDate = new Map();
+    for (let i = 0; i < timestamps.length; i += 1) {
+      const ts = Number(timestamps[i]);
+      const closeVal = Number(closes[i]);
+      if (!Number.isFinite(ts) || !Number.isFinite(closeVal) || closeVal <= 0) continue;
+      const dateStr = new Date(ts * 1000).toISOString().slice(0, 10);
+      byDate.set(dateStr, Number(closeVal.toFixed(4)));
+    }
+
+    const history = Array.from(byDate.entries())
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([date, close]) => ({ date, close }));
+
+    const regularMarketPrice = Number(meta.regularMarketPrice);
+    const previousClose = Number(
+      meta.previousClose ??
+        meta.chartPreviousClose ??
+        (history.length >= 2 ? history[history.length - 2].close : NaN)
+    );
+
+    const price = Number.isFinite(regularMarketPrice) ? regularMarketPrice : null;
+    const prevClose = Number.isFinite(previousClose) && previousClose > 0 ? previousClose : null;
+    const dayChange = price !== null && prevClose !== null ? price - prevClose : null;
+    const dayChangePct =
+      dayChange !== null && prevClose ? (dayChange / prevClose) * 100 : null;
+
+    const high52 = Number(meta.fiftyTwoWeekHigh);
+    const low52 = Number(meta.fiftyTwoWeekLow);
+    const dayHigh = Number(meta.regularMarketDayHigh);
+    const dayLow = Number(meta.regularMarketDayLow);
+    const volume = Number(meta.regularMarketVolume);
+
+    return {
+      yahooSymbol: meta.symbol || yahooSymbol,
+      quote: {
+        price,
+        previousClose: prevClose,
+        dayChange,
+        dayChangePct,
+        fiftyTwoWeekHigh: Number.isFinite(high52) ? high52 : null,
+        fiftyTwoWeekLow: Number.isFinite(low52) ? low52 : null,
+        dayHigh: Number.isFinite(dayHigh) ? dayHigh : null,
+        dayLow: Number.isFinite(dayLow) ? dayLow : null,
+        volume: Number.isFinite(volume) ? volume : null,
+        currency: meta.currency || null,
+        exchangeName: meta.fullExchangeName || meta.exchangeName || null,
+        longName: meta.longName || meta.shortName || null,
+        instrumentType: meta.instrumentType || null,
+      },
+      history,
+    };
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function fetchYahooQuoteSummary(
+  yahooSymbol,
+  currencyFallback = null,
+  auth = null,
+  retried = false
+) {
+  const resolvedAuth = auth?.crumb ? auth : await fetchYahooAuth(retried);
+  if (!resolvedAuth?.crumb) return null;
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), SUMMARY_TIMEOUT_MS);
+
+  try {
+    const modules =
+      'summaryDetail,fundProfile,topHoldings,assetProfile,defaultKeyStatistics,price';
+    const url = `https://query2.finance.yahoo.com/v10/finance/quoteSummary/${encodeURIComponent(
+      yahooSymbol
+    )}?modules=${modules}&crumb=${encodeURIComponent(resolvedAuth.crumb)}`;
+
+    const res = await fetch(url, {
+      signal: controller.signal,
+      headers: {
+        'User-Agent': UA,
+        Cookie: resolvedAuth.cookie,
+        Accept: 'application/json',
+      },
+      cache: 'no-store',
+    });
+
+    if ((res.status === 401 || res.status === 403 || res.status === 429) && !retried) {
+      const freshAuth = await fetchYahooAuth(true);
+      return fetchYahooQuoteSummary(yahooSymbol, currencyFallback, freshAuth, true);
+    }
+
+    if (!res.ok) return null;
+    const payload = await res.json();
+    const result = payload?.quoteSummary?.result?.[0];
+    return parseYahooQuoteSummary(result, currencyFallback);
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function fetchCoinGeckoHistory(symbol) {
+  const baseSym = symbol.split(/[-/]/)[0];
+  const coinId = COINGECKO_IDS[baseSym];
+  if (!coinId) return null;
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), COINGECKO_TIMEOUT_MS);
+
+  try {
+    const url = `https://api.coingecko.com/api/v3/coins/${coinId}/market_chart?vs_currency=cad&days=365&interval=daily`;
+    const res = await fetch(url, {
+      signal: controller.signal,
+      headers: {
+        'User-Agent': UA,
+        Accept: 'application/json',
+      },
+      cache: 'no-store',
+    });
+    if (!res.ok) return null;
+    const payload = await res.json();
+    const prices = Array.isArray(payload?.prices) ? payload.prices : [];
+    if (prices.length === 0) return null;
+
+    const byDate = new Map();
+    for (const entry of prices) {
+      const ts = Number(entry?.[0]);
+      const val = Number(entry?.[1]);
+      if (!Number.isFinite(ts) || !Number.isFinite(val) || val <= 0) continue;
+      const dateStr = new Date(ts).toISOString().slice(0, 10);
+      byDate.set(dateStr, Number(val.toFixed(4)));
+    }
+
+    const history = Array.from(byDate.entries())
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([date, close]) => ({ date, close }));
+    if (history.length === 0) return null;
+
+    const closeVals = history.map((h) => h.close);
+    const price = closeVals[closeVals.length - 1];
+    const prevClose = closeVals.length >= 2 ? closeVals[closeVals.length - 2] : price;
+    const dayChange = price - prevClose;
+    const dayChangePct = prevClose > 0 ? (dayChange / prevClose) * 100 : 0;
+
+    return {
+      yahooSymbol: `${baseSym}-CAD`,
+      quote: {
+        price,
+        previousClose: prevClose,
+        dayChange,
+        dayChangePct,
+        fiftyTwoWeekHigh: Math.max(...closeVals),
+        fiftyTwoWeekLow: Math.min(...closeVals),
+        dayHigh: null,
+        dayLow: null,
+        volume: null,
+        currency: 'CAD',
+        exchangeName: 'CoinGecko Spot',
+        longName: baseSym === 'BTC' ? 'Bitcoin' : 'Ethereum',
+        instrumentType: 'CRYPTOCURRENCY',
+      },
+      history,
+    };
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * Fetches live quote metadata, 1Y daily price history, and live Yahoo Finance
+ * quoteSummary fundamentals (MER, yield, AUM, P/E, top holdings, sector weights),
+ * caching per symbol and never throwing if offline/rate-limited.
+ */
+export async function fetchInstrumentMarketData(rawSymbol) {
+  const symbol = normalizeLookupSymbol(rawSymbol);
+  const catalogProfile = getInstrumentCatalogProfile(symbol);
+  const primaryYahooSymbol = catalogProfile?.yahooSymbol || symbol;
+
+  if (!primaryYahooSymbol) {
+    return {
+      symbol,
+      yahooSymbol: symbol,
+      liveAvailable: false,
+      fundamentalsLive: false,
+      quote: null,
+      history: [],
+      fundamentals: null,
+    };
+  }
+
+  const useCache = process.env.NODE_ENV !== 'test';
+  if (useCache) {
+    const cached = symbolCache.get(symbol);
+    if (cached && cached.expiresAt > Date.now()) {
+      return cached.value;
+    }
+  }
+
+  const auth = await fetchYahooAuth();
+
+  let [parsedChart, fundamentals] = await Promise.all([
+    fetchYahooChart(primaryYahooSymbol, auth),
+    fetchYahooQuoteSummary(primaryYahooSymbol, catalogProfile?.currency || null, auth),
+  ]);
+
+  let resolvedYahooSymbol = parsedChart?.yahooSymbol || primaryYahooSymbol;
+
+  if (
+    !parsedChart &&
+    !primaryYahooSymbol.includes('.') &&
+    !primaryYahooSymbol.includes('-')
+  ) {
+    const fallbackSym = `${primaryYahooSymbol}.TO`;
+    const [fbChart, fbFundamentals] = await Promise.all([
+      fetchYahooChart(fallbackSym, auth),
+      fetchYahooQuoteSummary(fallbackSym, catalogProfile?.currency || 'CAD', auth),
+    ]);
+    if (fbChart || fbFundamentals) {
+      parsedChart = fbChart;
+      fundamentals = fbFundamentals || fundamentals;
+      resolvedYahooSymbol = fbChart?.yahooSymbol || fallbackSym;
+    }
+  }
+
+  if (!parsedChart) {
+    const baseSym = symbol.split(/[-/]/)[0];
+    if (baseSym === 'BTC' || baseSym === 'ETH') {
+      const cgChart = await fetchCoinGeckoHistory(symbol);
+      if (cgChart) {
+        parsedChart = cgChart;
+        resolvedYahooSymbol = cgChart.yahooSymbol;
+      }
+    }
+  }
+
+  const result = {
+    symbol,
+    yahooSymbol: resolvedYahooSymbol,
+    liveAvailable: Boolean(parsedChart),
+    fundamentalsLive: Boolean(fundamentals),
+    quote: parsedChart?.quote || null,
+    history: parsedChart?.history || [],
+    fundamentals: fundamentals || null,
+  };
+
+  if (useCache && (result.liveAvailable || result.fundamentalsLive)) {
+    if (symbolCache.size >= MAX_SYMBOL_CACHE) {
+      const oldestKey = symbolCache.keys().next().value;
+      if (oldestKey) symbolCache.delete(oldestKey);
+    }
+    symbolCache.set(symbol, {
+      expiresAt: Date.now() + SYMBOL_CACHE_TTL_MS,
+      value: result,
+    });
+  }
+
+  return result;
+}

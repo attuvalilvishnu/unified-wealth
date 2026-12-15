@@ -1,6 +1,7 @@
 'use client';
 
 import { useMemo, useState } from 'react';
+import Link from 'next/link';
 import { ArrowUpDown, Plus, Search, Trash2 } from 'lucide-react';
 import { Badge } from '@/components/common/Badge';
 import { Button } from '@/components/common/Button';
@@ -329,7 +330,11 @@ export function HoldingsView({
                   {filtered.map((h) => (
                     <tr key={h.id}>
                       <td>
-                        <div className={`${styles.symbolCell} ${styles.symbolCellWithLogo}`} title={h.securityName || h.ticker}>
+                        <Link
+                          href={`/holdings/${encodeURIComponent(h.ticker)}`}
+                          className={`${styles.symbolCell} ${styles.symbolCellWithLogo}`}
+                          title={h.securityName || h.ticker}
+                        >
                           <InstrumentLogo
                             symbol={h.ticker}
                             assetType={h.assetType}
@@ -339,7 +344,7 @@ export function HoldingsView({
                           <span className={styles.ticker}>
                             {formatSymbol(h.ticker)} <Badge tone="neutral">{h.currency}</Badge>
                           </span>
-                        </div>
+                        </Link>
                       </td>
                       <td>
                         <div className={styles.symbolCell}>
@@ -411,7 +416,10 @@ export function HoldingsView({
               {filtered.map((h) => (
                 <article key={h.id} className={styles.mobileItem}>
                   <div className={styles.mobileTop}>
-                    <div className={styles.mobileSymbolWrap}>
+                    <Link
+                      href={`/holdings/${encodeURIComponent(h.ticker)}`}
+                      className={styles.mobileSymbolWrap}
+                    >
                       <InstrumentLogo
                         symbol={h.ticker}
                         assetType={h.assetType}
@@ -426,7 +434,7 @@ export function HoldingsView({
                           {h.brokerageName} ({h.accountName})
                         </div>
                       </div>
-                    </div>
+                    </Link>
                     <Badge tone="blue">{h.assetType || 'Other'}</Badge>
                   </div>
 

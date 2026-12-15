@@ -23,18 +23,24 @@ export function formatCurrency(value, currency = 'CAD', options = {}) {
     const formatted = new Intl.NumberFormat('en-CA', {
       style: 'currency',
       currency,
+      currencyDisplay: 'narrowSymbol',
       notation: 'compact',
       maximumFractionDigits: 1,
-    }).format(num);
+    })
+      .format(num)
+      .replace(/^(-?)(?:US|CA)\$/, '$1$');
     return showCode ? `${formatted} ${currency}` : formatted;
   }
 
   const formatted = new Intl.NumberFormat('en-CA', {
     style: 'currency',
     currency,
+    currencyDisplay: 'narrowSymbol',
     minimumFractionDigits: decimals,
     maximumFractionDigits: decimals,
-  }).format(num);
+  })
+    .format(num)
+    .replace(/^(-?)(?:US|CA)\$/, '$1$');
 
   return showCode ? `${formatted} ${currency}` : formatted;
 }

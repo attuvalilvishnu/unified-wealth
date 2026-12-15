@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import {
   Check,
   ChevronDown,
@@ -92,6 +93,13 @@ function filterSnapshotsForPeriod(snapshots, period) {
   return subset.length >= 2 ? subset : sorted;
 }
 
+function getSliceHref(slice) {
+  if (!slice) return null;
+  if (slice.label === 'CASH') return '/accounts/cash';
+  if (slice.label === 'OTHER') return null;
+  return `/holdings/${encodeURIComponent(slice.rawTicker || slice.label)}`;
+}
+
 export function PortfolioBreakdownView({
   accounts = [],
   holdings = [],
@@ -100,6 +108,7 @@ export function PortfolioBreakdownView({
   fxRate = null,
   isSample = false,
 }) {
+  const router = useRouter();
   const { displayCurrency, setDisplayCurrency } = usePreferences();
   const [selectedBrokerage, setSelectedBrokerage] = useState('ALL');
   const [selectedAccountType, setSelectedAccountType] = useState('ALL');
@@ -732,6 +741,14 @@ export function PortfolioBreakdownView({
                       className={styles.ringSegment}
                       onMouseEnter={() => setHoveredSlice(slice.index)}
                       onMouseLeave={() => setHoveredSlice(null)}
+                      onClick={() => {
+                        const href = getSliceHref(slice);
+                        if (href) {
+                          router.push(href);
+                        } else {
+                          setHoveredSlice((prev) => (prev === slice.index ? null : slice.index));
+                        }
+                      }}
                     />
                   ))}
                 </g>
@@ -740,23 +757,9 @@ export function PortfolioBreakdownView({
               {/* Floating Callout Pill Badges around the Ring */}
               {ringGeometry.slices.map((slice) => {
                 const avatar = getSymbolAvatarStyle(slice.label);
-                return (
-                  <button
-                    key={`pill-${slice.label}-${slice.index}`}
-                    type="button"
-                    className={`${styles.floatingPill} ${
-                      hoveredSlice === slice.index ? styles.floatingPillActive : ''
-                    }`}
-                    style={{
-                      left: `${slice.pillLeftPct}%`,
-                      top: `${slice.pillTopPct}%`,
-                    }}
-                    onMouseEnter={() => setHoveredSlice(slice.index)}
-                    onMouseLeave={() => setHoveredSlice(null)}
-                    onClick={() =>
-                      setHoveredSlice((prev) => (prev === slice.index ? null : slice.index))
-                    }
-                  >
+                const sliceHref = getSliceHref(slice);
+                const pillContent = (
+                  <>
                     {slice.label !== 'OTHER' && slice.label !== 'CASH' ? (
                       <InstrumentLogo
                         symbol={slice.rawTicker || slice.label}
@@ -774,6 +777,48 @@ export function PortfolioBreakdownView({
                       </span>
                     )}
                     <span className="tabular-nums">{slice.pct.toFixed(1)}%</span>
+                  </>
+                );
+
+                if (sliceHref) {
+                  return (
+                    <Link
+                      key={`pill-${slice.label}-${slice.index}`}
+                      href={sliceHref}
+                      className={`${styles.floatingPill} ${
+                        hoveredSlice === slice.index ? styles.floatingPillActive : ''
+                      }`}
+                      style={{
+                        left: `${slice.pillLeftPct}%`,
+                        top: `${slice.pillTopPct}%`,
+                      }}
+                      aria-label={`${slice.label} ${slice.pct.toFixed(1)}% — view details`}
+                      onMouseEnter={() => setHoveredSlice(slice.index)}
+                      onMouseLeave={() => setHoveredSlice(null)}
+                    >
+                      {pillContent}
+                    </Link>
+                  );
+                }
+
+                return (
+                  <button
+                    key={`pill-${slice.label}-${slice.index}`}
+                    type="button"
+                    className={`${styles.floatingPill} ${
+                      hoveredSlice === slice.index ? styles.floatingPillActive : ''
+                    }`}
+                    style={{
+                      left: `${slice.pillLeftPct}%`,
+                      top: `${slice.pillTopPct}%`,
+                    }}
+                    onMouseEnter={() => setHoveredSlice(slice.index)}
+                    onMouseLeave={() => setHoveredSlice(null)}
+                    onClick={() =>
+                      setHoveredSlice((prev) => (prev === slice.index ? null : slice.index))
+                    }
+                  >
+                    {pillContent}
                   </button>
                 );
               })}
@@ -972,7 +1017,11 @@ export function PortfolioBreakdownView({
                   item.securityName.trim().toUpperCase() !== item.symbol.toUpperCase();
 
                 return (
-                  <div key={item.symbol} className={styles.tableRow} role="row">
+                  <Link
+                    key={item.symbol}
+                    href={`/holdings/${encodeURIComponent(item.rawTicker || item.symbol)}`}
+                    className={styles.tableRow}
+                  >
                     {/* Col 1: Holdings */}
                     <div className={styles.cellHolding}>
                       <InstrumentLogo
@@ -1065,7 +1114,7 @@ export function PortfolioBreakdownView({
                         <span className={styles.holdingPnlMuted}>—</span>
                       )}
                     </div>
-                  </div>
+                  </Link>
                 );
               })}
             </div>

@@ -524,7 +524,11 @@ export function AccountDetailClient({
               </div>
             ) : (
               summary.holdings.map((h) => (
-                <div key={h.id} className={styles.holdingItem}>
+                <Link
+                  key={h.id}
+                  href={`/holdings/${encodeURIComponent(h.ticker)}`}
+                  className={styles.holdingItem}
+                >
                   <div className={styles.holdingLeft}>
                     <InstrumentLogo
                       symbol={h.ticker}
@@ -570,7 +574,7 @@ export function AccountDetailClient({
                       </span>
                     )}
                   </div>
-                </div>
+                </Link>
               ))
             )}
           </div>
