@@ -64,6 +64,43 @@ export function normalizeRegisteredType(accountType) {
   return REGISTERED_ACCOUNT_TYPES.includes(upper) ? upper : null;
 }
 
+/**
+ * Returns the CRA RRSP deadline (60th day of taxYear + 1, rolled to Monday if weekend)
+ * as YYYY-MM-DD. Contributions on or before this date count toward taxYear.
+ */
+export function getRrspDeadlineForTaxYear(taxYear) {
+  const yr = Number(taxYear);
+  if (!Number.isFinite(yr)) return null;
+  const dt = new Date(Date.UTC(yr + 1, 0, 60));
+  const dow = dt.getUTCDay();
+  if (dow === 6) {
+    dt.setUTCDate(dt.getUTCDate() + 2);
+  } else if (dow === 0) {
+    dt.setUTCDate(dt.getUTCDate() + 1);
+  }
+  return dt.toISOString().slice(0, 10);
+}
+
+/**
+ * Maps a transaction date to its contribution year:
+ * - RRSP follows the CRA first-60-days rule (Jan 1 – deadline counts toward prior tax year).
+ * - TFSA, FHSA, and RESP use standard calendar years.
+ */
+export function getContributionYear(dateStr, registeredType) {
+  const raw = String(dateStr || '').trim();
+  const match = raw.match(/^(\d{4})(?:-(\d{2})-(\d{2}))?/);
+  if (!match) return null;
+  const calYear = Number(match[1]);
+  if (registeredType === 'RRSP' && match[2] && match[3]) {
+    const cleanDate = `${match[1]}-${match[2]}-${match[3]}`;
+    const priorDeadline = getRrspDeadlineForTaxYear(calYear - 1);
+    if (priorDeadline && cleanDate <= priorDeadline) {
+      return String(calYear - 1);
+    }
+  }
+  return String(calYear);
+}
+
 export function classifyCashflowTransaction(tx) {
   if (!tx) return null;
   const type = String(tx.transactionType || '').trim().toUpperCase();
@@ -184,6 +221,7 @@ export function buildRegisteredContributions({
   fxRate = null,
   targetCurrency = 'CAD',
   excludedTransactionIds = [],
+  excludedOverrides = {},
 } = {}) {
   const rate = fxRate?.rate ?? (typeof fxRate === 'number' ? fxRate : null);
   const currency = targetCurrency === 'USD' ? 'USD' : 'CAD';
@@ -252,8 +290,7 @@ export function buildRegisteredContributions({
     const baseKind = classifyCashflowTransaction(tx);
     if (!baseKind) continue;
 
-    const yearMatch = String(tx?.transactionDate || '').match(/^(\d{4})/);
-    const year = yearMatch ? yearMatch[1] : null;
+    const year = getContributionYear(txDateStr || tx?.transactionDate, registeredType);
     if (!year) continue;
 
     const rawAbs = Math.abs(Number(tx.totalAmount || 0));
@@ -264,9 +301,14 @@ export function buildRegisteredContributions({
     }
 
     const txId = tx?.id ? String(tx.id) : null;
+    const hasOverride = Boolean(
+      txId && excludedOverrides && Object.prototype.hasOwnProperty.call(excludedOverrides, txId)
+    );
+    const isExcludedFlag = hasOverride
+      ? Boolean(excludedOverrides[txId])
+      : Boolean(tx?.isTransferExcluded) || Boolean(txId && excludedSet.has(txId));
     const isManualTransfer =
-      Boolean(txId && excludedSet.has(txId)) &&
-      (baseKind === 'contribution' || baseKind === 'withdrawal');
+      isExcludedFlag && (baseKind === 'contribution' || baseKind === 'withdrawal');
 
     const kind = isManualTransfer ? 'transfer' : baseKind;
     const isAutoTransfer = baseKind === 'transfer';

@@ -283,6 +283,7 @@ export async function syncSnapTradePortfolio({
         }
 
         // Safety fallback: if account exceeds 10,000 rows, explicitly pull full dividend & cashflow history
+        let fallbackTxList = [];
         if (txList.length >= TX_PAGE_SIZE * MAX_TX_PAGES) {
           for (const typeFilter of [
             'DIVIDEND,SUBSTITUTE_DIVIDEND,STOCK_DIVIDEND,CAPITAL_GAINS_LONG,CAPITAL_GAINS_SHORT',
@@ -299,7 +300,7 @@ export async function syncSnapTradePortfolio({
                 ? filteredRes.data.data
                 : [];
               if (filteredRows.length > 0) {
-                txList = txList.concat(filteredRows);
+                fallbackTxList = fallbackTxList.concat(filteredRows);
               }
             } catch {
               // Optional type-specific safety pull
@@ -307,16 +308,65 @@ export async function syncSnapTradePortfolio({
           }
         }
 
-        if (txList.length > 0) {
+        if (txList.length > 0 || fallbackTxList.length > 0) {
           const dedupedByHash = new Map();
+          const seenExternalIds = new Set();
+          const noIdCounts = new Map();
+
           for (const activity of txList) {
-            const mapped = mapSnapTradeActivity({
+            let mapped = mapSnapTradeActivity({
               activity,
               dbAccountId: dbAccount.id,
               userId,
+              occurrenceIndex: 0,
             });
+            if (mapped.external_transaction_id) {
+              if (seenExternalIds.has(mapped.external_transaction_id)) {
+                continue;
+              }
+              seenExternalIds.add(mapped.external_transaction_id);
+            } else {
+              const noIdKey = `${mapped.transaction_date}|${mapped.transaction_type}|${
+                mapped.ticker || ''
+              }|${mapped.quantity}|${mapped.total_amount}|${mapped.currency}`;
+              const occurrenceIndex = noIdCounts.get(noIdKey) || 0;
+              noIdCounts.set(noIdKey, occurrenceIndex + 1);
+              if (occurrenceIndex > 0) {
+                mapped = mapSnapTradeActivity({
+                  activity,
+                  dbAccountId: dbAccount.id,
+                  userId,
+                  occurrenceIndex,
+                });
+              }
+            }
             if (!dedupedByHash.has(mapped.dedup_hash)) {
               dedupedByHash.set(mapped.dedup_hash, mapped);
+            }
+          }
+
+          for (const activity of fallbackTxList) {
+            const baseMapped = mapSnapTradeActivity({
+              activity,
+              dbAccountId: dbAccount.id,
+              userId,
+              occurrenceIndex: 0,
+            });
+            if (baseMapped.external_transaction_id) {
+              if (seenExternalIds.has(baseMapped.external_transaction_id)) {
+                continue;
+              }
+              seenExternalIds.add(baseMapped.external_transaction_id);
+            } else {
+              const noIdKey = `${baseMapped.transaction_date}|${baseMapped.transaction_type}|${
+                baseMapped.ticker || ''
+              }|${baseMapped.quantity}|${baseMapped.total_amount}|${baseMapped.currency}`;
+              if (noIdCounts.has(noIdKey)) {
+                continue;
+              }
+            }
+            if (!dedupedByHash.has(baseMapped.dedup_hash)) {
+              dedupedByHash.set(baseMapped.dedup_hash, baseMapped);
             }
           }
 

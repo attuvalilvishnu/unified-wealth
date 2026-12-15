@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import {
   buildRegisteredContributions,
   classifyCashflowTransaction,
+  getContributionYear,
+  getRrspDeadlineForTaxYear,
   normalizeRegisteredType,
 } from '@/lib/portfolio/contributions';
 
@@ -261,5 +263,108 @@ describe('Registered account contributions', () => {
     const rrspManual = withManual.byType.find((r) => r.accountType === 'RRSP');
     expect(rrspManual.totalContributions).toBeCloseTo(1700, 2);
     expect(rrspManual.totalTransfers).toBeCloseTo(20000 + 2150 + 5000 + 5000 + 12683.8, 2);
+  });
+
+  it('attributes first-60-days RRSP contributions (Jan 1 - Mar 2) to the prior tax year while keeping TFSA/FHSA/RESP on calendar years', () => {
+    expect(getRrspDeadlineForTaxYear(2023)).toBe('2024-02-29'); // leap year
+    expect(getRrspDeadlineForTaxYear(2024)).toBe('2025-03-03'); // Sat Mar 1 -> Mon Mar 3
+    expect(getRrspDeadlineForTaxYear(2025)).toBe('2026-03-02'); // Sun Mar 1 -> Mon Mar 2
+    expect(getRrspDeadlineForTaxYear(2026)).toBe('2027-03-01');
+
+    expect(getContributionYear('2026-02-28', 'RRSP')).toBe('2025');
+    expect(getContributionYear('2026-03-02', 'RRSP')).toBe('2025');
+    expect(getContributionYear('2026-03-03', 'RRSP')).toBe('2026');
+    expect(getContributionYear('2026-02-15', 'TFSA')).toBe('2026');
+    expect(getContributionYear('2026-02-15', 'FHSA')).toBe('2026');
+
+    const res = buildRegisteredContributions({
+      accounts: [
+        { id: 'ws-rrsp', brokerageName: 'Wealthsimple', accountName: 'WS RRSP', accountType: 'RRSP' },
+        { id: 'qt-rrsp', brokerageName: 'Questrade', accountName: 'QT RRSP', accountType: 'RRSP' },
+        { id: 'ws-tfsa', brokerageName: 'Wealthsimple', accountName: 'WS TFSA', accountType: 'TFSA' },
+      ],
+      transactions: [
+        {
+          id: 'ws-f60-1',
+          accountId: 'ws-rrsp',
+          transactionType: 'INTERNAL_CASH_TRANSFER_IN',
+          totalAmount: 2000,
+          currency: 'CAD',
+          transactionDate: '2026-02-28',
+        },
+        {
+          id: 'ws-f60-2',
+          accountId: 'ws-rrsp',
+          transactionType: 'INTERNAL_CASH_TRANSFER_IN',
+          totalAmount: 1049.11,
+          currency: 'CAD',
+          transactionDate: '2026-03-02',
+        },
+        {
+          id: 'qt-2026-1',
+          accountId: 'qt-rrsp',
+          transactionType: 'CONTRIBUTION',
+          totalAmount: 500,
+          currency: 'CAD',
+          transactionDate: '2026-07-22',
+        },
+        {
+          id: 'tfsa-feb',
+          accountId: 'ws-tfsa',
+          transactionType: 'CONTRIBUTION',
+          totalAmount: 1000,
+          currency: 'CAD',
+          transactionDate: '2026-02-15',
+        },
+      ],
+    });
+
+    const rrsp = res.byType.find((r) => r.accountType === 'RRSP');
+    const tfsa = res.byType.find((r) => r.accountType === 'TFSA');
+
+    // Wealthsimple Jan-Mar 2 entries land in 2025; only Questrade post-deadline lands in 2026
+    expect(rrsp.byYearMap['2025'].contributions).toBeCloseTo(3049.11, 2);
+    expect(rrsp.byYearMap['2026'].contributions).toBeCloseTo(500, 2);
+    expect(res.byAccountId['ws-rrsp'].byYearMap['2026']).toBeUndefined();
+    expect(res.byAccountId['ws-rrsp'].byYearMap['2025'].contributions).toBeCloseTo(3049.11, 2);
+    expect(tfsa.byYearMap['2026'].contributions).toBeCloseTo(1000, 2);
+  });
+
+  it('honors database-persisted isTransferExcluded flags and excludedOverrides toggling', () => {
+    const accounts = [
+      { id: 'ws-rrsp', brokerageName: 'Wealthsimple', accountName: 'WS RRSP', accountType: 'RRSP' },
+    ];
+    const transactions = [
+      {
+        id: 'sweep-1',
+        accountId: 'ws-rrsp',
+        transactionType: 'INTERNAL_CASH_TRANSFER_IN',
+        totalAmount: 4.77,
+        currency: 'CAD',
+        transactionDate: '2026-04-27',
+        isTransferExcluded: true,
+      },
+      {
+        id: 'sweep-2',
+        accountId: 'ws-rrsp',
+        transactionType: 'INTERNAL_CASH_TRANSFER_IN',
+        totalAmount: 0.04,
+        currency: 'CAD',
+        transactionDate: '2026-04-28',
+        isTransferExcluded: true,
+      },
+    ];
+
+    const excluded = buildRegisteredContributions({ accounts, transactions });
+    expect(excluded.byAccountId['ws-rrsp'].totalContributions).toBe(0);
+    expect(excluded.byAccountId['ws-rrsp'].totalTransfers).toBeCloseTo(4.81, 2);
+
+    const reIncluded = buildRegisteredContributions({
+      accounts,
+      transactions,
+      excludedOverrides: { 'sweep-1': false },
+    });
+    expect(reIncluded.byAccountId['ws-rrsp'].totalContributions).toBeCloseTo(4.77, 2);
+    expect(reIncluded.byAccountId['ws-rrsp'].totalTransfers).toBeCloseTo(0.04, 2);
   });
 });

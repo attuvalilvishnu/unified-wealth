@@ -2,7 +2,7 @@
 
 import { useMemo, useState, useSyncExternalStore } from 'react';
 import Link from 'next/link';
-import { Link2, RefreshCw, Unlink, Upload } from 'lucide-react';
+import { Link2, Pencil, RefreshCw, Unlink, Upload } from 'lucide-react';
 import { Badge } from '@/components/common/Badge';
 import { Button } from '@/components/common/Button';
 import { Card } from '@/components/common/Card';
@@ -55,6 +55,73 @@ export function AccountsView({
   const [hideZeroBalance, setHideZeroBalance] = useState(true);
   const [reviewOpen, setReviewOpen] = useState(false);
   const [reviewTypeFilter, setReviewTypeFilter] = useState('ALL');
+  const [transferOverrides, setTransferOverrides] = useState({});
+  const [nicknameOverrides, setNicknameOverrides] = useState({});
+  const [editingAccountId, setEditingAccountId] = useState(null);
+  const [nicknameDraft, setNicknameDraft] = useState('');
+  const [savingNickname, setSavingNickname] = useState(false);
+
+  const effectiveAccounts = useMemo(
+    () =>
+      accounts.map((acct) => {
+        if (!Object.prototype.hasOwnProperty.call(nicknameOverrides, acct.id)) {
+          return acct;
+        }
+        const nick = nicknameOverrides[acct.id];
+        return {
+          ...acct,
+          nickname: nick,
+          accountName: nick || acct.rawAccountName || acct.accountName,
+        };
+      }),
+    [accounts, nicknameOverrides]
+  );
+
+  const startRename = (acct) => {
+    setErrorMsg('');
+    setEditingAccountId(acct.id);
+    setNicknameDraft(acct.nickname || acct.accountName || '');
+  };
+
+  const cancelRename = () => {
+    setEditingAccountId(null);
+    setNicknameDraft('');
+  };
+
+  const handleSaveNickname = async (acct) => {
+    if (!acct?.id || savingNickname) return;
+    const trimmed = nicknameDraft.trim().slice(0, 60);
+    const nextNickname = trimmed.length > 0 ? trimmed : null;
+    setSavingNickname(true);
+    setErrorMsg('');
+    setNicknameOverrides((prev) => ({ ...prev, [acct.id]: nextNickname }));
+    setEditingAccountId(null);
+
+    if (isSample) {
+      setSavingNickname(false);
+      return;
+    }
+
+    try {
+      const res = await fetch('/api/accounts/nickname', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ accountId: acct.id, nickname: nextNickname }),
+      });
+      if (!res.ok) {
+        throw new Error('Could not save account nickname.');
+      }
+    } catch (err) {
+      setNicknameOverrides((prev) => {
+        const copy = { ...prev };
+        delete copy[acct.id];
+        return copy;
+      });
+      setErrorMsg(err?.message || 'Could not save account nickname.');
+    } finally {
+      setSavingNickname(false);
+    }
+  };
 
   const excludedTransferIds = useSyncExternalStore(
     subscribeExcludedTransferIds,
@@ -65,14 +132,46 @@ export function AccountsView({
   const contributions = useMemo(
     () =>
       buildRegisteredContributions({
-        accounts,
+        accounts: effectiveAccounts,
         transactions,
         fxRate,
         targetCurrency: displayCurrency,
         excludedTransactionIds: excludedTransferIds,
+        excludedOverrides: transferOverrides,
       }),
-    [accounts, transactions, fxRate, displayCurrency, excludedTransferIds]
+    [effectiveAccounts, transactions, fxRate, displayCurrency, excludedTransferIds, transferOverrides]
   );
+
+  const handleToggleTransferFlag = async (item) => {
+    if (!item?.rawId) return;
+    const txId = item.rawId;
+    const nextExcluded = !item.isManualTransfer;
+
+    setTransferOverrides((prev) => ({ ...prev, [txId]: nextExcluded }));
+
+    if (isSample) {
+      toggleExcludedTransferId(txId);
+      return;
+    }
+
+    try {
+      const res = await fetch('/api/transactions/transfer', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ transactionId: txId, isTransferExcluded: nextExcluded }),
+      });
+      if (!res.ok) {
+        throw new Error('Failed updating transfer flag');
+      }
+    } catch (err) {
+      setTransferOverrides((prev) => {
+        const copy = { ...prev };
+        delete copy[txId];
+        return copy;
+      });
+      setErrorMsg(err?.message || 'Could not update transfer exclusion.');
+    }
+  };
 
   const reviewedCashflows = useMemo(() => {
     const list = contributions.cashflowTransactions || [];
@@ -82,19 +181,19 @@ export function AccountsView({
 
   const zeroBalanceCount = useMemo(
     () =>
-      accounts.filter(
+      effectiveAccounts.filter(
         (acct) => Number(acct.totalBalance || 0) === 0 && Number(acct.cashBalance || 0) === 0
       ).length,
-    [accounts]
+    [effectiveAccounts]
   );
 
   const visibleBaseAccounts = useMemo(() => {
-    if (!hideZeroBalance) return accounts;
-    const nonZero = accounts.filter(
+    if (!hideZeroBalance) return effectiveAccounts;
+    const nonZero = effectiveAccounts.filter(
       (acct) => Number(acct.totalBalance || 0) !== 0 || Number(acct.cashBalance || 0) !== 0
     );
-    return nonZero.length > 0 ? nonZero : accounts;
-  }, [accounts, hideZeroBalance]);
+    return nonZero.length > 0 ? nonZero : effectiveAccounts;
+  }, [effectiveAccounts, hideZeroBalance]);
 
   const brokerageOptions = useMemo(() => {
     const counts = new Map();
@@ -509,7 +608,7 @@ export function AccountsView({
                 </table>
               </div>
               <p className={styles.contribNote}>
-                Account-to-account transfers (e.g. RRSP-to-RRSP 146(16) transfers, in-kind stock moves, and matched same-type transfers) are automatically excluded from contributions. Use &ldquo;Review Transfers&rdquo; to exclude any other internal transfer.
+                RRSP follows the CRA contribution year (first 60 days — e.g. Jan 1 to Mar 2, 2026 — count toward the prior year). Account-to-account transfers (e.g. RRSP-to-RRSP 146(16) transfers, in-kind stock moves, and matched same-type transfers) are automatically excluded from contributions. Use &ldquo;Review Transfers&rdquo; to exclude any other internal transfer.
               </p>
 
               {reviewOpen && (
@@ -576,6 +675,13 @@ export function AccountsView({
                               <tr key={`rev-row-${item.id}`}>
                                 <td className="tabular-nums">
                                   {formatShortDate(item.transactionDate)}
+                                  {item.accountType === 'RRSP' &&
+                                    item.year !== item.transactionDate.slice(0, 4) && (
+                                      <span className={styles.contribSubBrokerage}>
+                                        {' '}
+                                        (Tax yr {item.year})
+                                      </span>
+                                    )}
                                 </td>
                                 <td>
                                   <strong>{item.accountType}</strong> · {item.brokerageName}
@@ -594,7 +700,7 @@ export function AccountsView({
                                     <button
                                       type="button"
                                       className={styles.reviewActionBtn}
-                                      onClick={() => toggleExcludedTransferId(item.rawId)}
+                                      onClick={() => handleToggleTransferFlag(item)}
                                     >
                                       {item.isManualTransfer
                                         ? 'Count as Contribution'
@@ -704,63 +810,118 @@ export function AccountsView({
                 subtitle={`${items.length} ${items.length === 1 ? 'account' : 'accounts'}`}
               >
                 <div className={styles.accountsGrid}>
-                  {items.map((acct) => (
-                    <Link
-                      key={acct.id}
-                      href={`/accounts/${encodeURIComponent(acct.id)}`}
-                      className={styles.acctCard}
-                    >
-                      <div className={styles.acctTop}>
-                        <div>
-                          <div className={styles.acctName}>{acct.accountName}</div>
-                          <div className={styles.acctMeta}>
-                            {acct.brokerageName} · {acct.accountType}
+                  {items.map((acct) => {
+                    const isEditing = editingAccountId === acct.id;
+                    return (
+                      <div key={acct.id} className={styles.acctCard}>
+                        <div className={styles.acctTop}>
+                          <div className={styles.acctTitleCol}>
+                            {isEditing ? (
+                              <form
+                                className={styles.renameForm}
+                                onSubmit={(e) => {
+                                  e.preventDefault();
+                                  handleSaveNickname(acct);
+                                }}
+                              >
+                                <input
+                                  type="text"
+                                  className={styles.renameInput}
+                                  aria-label={`Nickname for ${acct.rawAccountName || acct.accountName}`}
+                                  placeholder={acct.rawAccountName || acct.accountName}
+                                  value={nicknameDraft}
+                                  onChange={(e) => setNicknameDraft(e.target.value)}
+                                  onKeyDown={(e) => {
+                                    if (e.key === 'Escape') cancelRename();
+                                  }}
+                                  autoFocus
+                                  maxLength={60}
+                                />
+                                <button
+                                  type="submit"
+                                  className={styles.renameSaveBtn}
+                                  disabled={savingNickname}
+                                >
+                                  Save
+                                </button>
+                                <button
+                                  type="button"
+                                  className={styles.renameCancelBtn}
+                                  onClick={cancelRename}
+                                >
+                                  Cancel
+                                </button>
+                              </form>
+                            ) : (
+                              <div className={styles.acctNameRow}>
+                                <Link
+                                  href={`/accounts/${encodeURIComponent(acct.id)}`}
+                                  className={styles.acctNameLink}
+                                >
+                                  <span className={styles.acctName}>{acct.accountName}</span>
+                                </Link>
+                                <button
+                                  type="button"
+                                  className={styles.renameIconBtn}
+                                  onClick={() => startRename(acct)}
+                                  aria-label={`Rename ${acct.accountName}`}
+                                  title="Set account nickname"
+                                >
+                                  <Pencil size={13} aria-hidden="true" />
+                                </button>
+                              </div>
+                            )}
+                            <div className={styles.acctMeta}>
+                              {acct.brokerageName} · {acct.accountType}
+                              {acct.maskedAccountNumber ? ` · ${acct.maskedAccountNumber}` : ''}
+                            </div>
                           </div>
+                          <Badge tone={statusTone(acct.connectionStatus || acct.syncSource)} dot>
+                            {acct.currency}
+                          </Badge>
                         </div>
-                        <Badge tone={statusTone(acct.connectionStatus || acct.syncSource)} dot>
-                          {acct.currency}
-                        </Badge>
-                      </div>
 
-                      <div
-                        className={`${styles.acctStats} ${
-                          contributions.byAccountId[acct.id]?.totalContributions > 0
-                            ? styles.acctStatsFour
-                            : ''
-                        }`}
-                      >
-                        <div>
-                          <span className={styles.statLabel}>Total Balance</span>
-                          <span className={`${styles.statVal} tabular-nums`}>
-                            {formatCurrency(acct.totalBalance, acct.currency)}
-                          </span>
-                        </div>
-                        <div>
-                          <span className={styles.statLabel}>Cash</span>
-                          <span className={`${styles.statVal} tabular-nums`}>
-                            {formatCurrency(acct.cashBalance, acct.currency)}
-                          </span>
-                        </div>
-                        {contributions.byAccountId[acct.id]?.totalContributions > 0 && (
+                        <Link
+                          href={`/accounts/${encodeURIComponent(acct.id)}`}
+                          className={`${styles.acctStats} ${
+                            contributions.byAccountId[acct.id]?.totalContributions > 0
+                              ? styles.acctStatsFour
+                              : ''
+                          }`}
+                        >
                           <div>
-                            <span className={styles.statLabel}>Contributed</span>
+                            <span className={styles.statLabel}>Total Balance</span>
                             <span className={`${styles.statVal} tabular-nums`}>
-                              {formatCurrency(
-                                contributions.byAccountId[acct.id].totalContributions,
-                                displayCurrency
-                              )}
+                              {formatCurrency(acct.totalBalance, acct.currency)}
                             </span>
                           </div>
-                        )}
-                        <div>
-                          <span className={styles.statLabel}>Last Sync</span>
-                          <span className={styles.statVal}>
-                            <RelativeTime date={acct.lastSyncedAt} />
-                          </span>
-                        </div>
+                          <div>
+                            <span className={styles.statLabel}>Cash</span>
+                            <span className={`${styles.statVal} tabular-nums`}>
+                              {formatCurrency(acct.cashBalance, acct.currency)}
+                            </span>
+                          </div>
+                          {contributions.byAccountId[acct.id]?.totalContributions > 0 && (
+                            <div>
+                              <span className={styles.statLabel}>Contributed</span>
+                              <span className={`${styles.statVal} tabular-nums`}>
+                                {formatCurrency(
+                                  contributions.byAccountId[acct.id].totalContributions,
+                                  displayCurrency
+                                )}
+                              </span>
+                            </div>
+                          )}
+                          <div>
+                            <span className={styles.statLabel}>Last Sync</span>
+                            <span className={styles.statVal}>
+                              <RelativeTime date={acct.lastSyncedAt} />
+                            </span>
+                          </div>
+                        </Link>
                       </div>
-                    </Link>
-                  ))}
+                    );
+                  })}
                 </div>
               </Card>
             ))}

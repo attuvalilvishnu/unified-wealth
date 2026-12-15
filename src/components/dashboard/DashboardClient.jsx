@@ -40,6 +40,9 @@ function statusTone(status) {
 }
 
 function cleanAccountLabel(acct) {
+  if (acct?.nickname && String(acct.nickname).trim()) {
+    return String(acct.nickname).trim();
+  }
   const rawType = String(acct.accountType || '').trim();
   const upper = rawType.toUpperCase();
   if (upper === 'TFSA' || upper === 'RRSP' || upper === 'FHSA' || upper === 'RESP') {
@@ -422,6 +425,7 @@ export function DashboardClient({
                   <span className={styles.wsAccountTitle}>{acct.shortLabel}</span>
                   <span className={styles.wsAccountSub}>
                     {acct.brokerageName} · {acct.currency}
+                    {acct.maskedAccountNumber ? ` · ${acct.maskedAccountNumber}` : ''}
                   </span>
                 </div>
                 <div className={styles.wsAccountRight}>

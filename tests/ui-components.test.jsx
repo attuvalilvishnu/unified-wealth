@@ -87,6 +87,7 @@ describe('Responsive UI & financial component rendering', () => {
           accounts={SAMPLE_ACCOUNTS}
           transactions={SAMPLE_TRANSACTIONS}
           fxRate={SAMPLE_FX_RATE}
+          isSample
         />
         <TransactionsView transactions={SAMPLE_TRANSACTIONS} />
         <SettingsView connections={SAMPLE_CONNECTIONS} csvHistory={[]} />
@@ -96,6 +97,15 @@ describe('Responsive UI & financial component rendering', () => {
     expect(screen.getByText('Accounts & Brokerages')).toBeInTheDocument();
     expect(screen.getByText('Registered Account Contributions')).toBeInTheDocument();
     expect(screen.getAllByText('Total Until Now').length).toBeGreaterThanOrEqual(1);
+
+    // Inline account nickname editing works without leaving the page
+    const firstRenameBtn = screen.getAllByRole('button', { name: /^Rename / })[0];
+    fireEvent.click(firstRenameBtn);
+    const renameInput = screen.getByRole('textbox', { name: /^Nickname for / });
+    fireEvent.change(renameInput, { target: { value: 'Core Retirement' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(screen.getAllByText('Core Retirement').length).toBeGreaterThanOrEqual(1);
+
     expect(screen.getByText('Transactions')).toBeInTheDocument();
     expect(screen.getByText('Settings')).toBeInTheDocument();
     expect(screen.getByText(/Missing historical transactions are never estimated/i)).toBeInTheDocument();

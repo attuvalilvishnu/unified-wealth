@@ -2,7 +2,7 @@
 
 import { useMemo, useState, useSyncExternalStore } from 'react';
 import Link from 'next/link';
-import { ChevronLeft, ChevronRight, Eye, EyeOff } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Eye, EyeOff, Pencil } from 'lucide-react';
 import { AllocationDonutChart } from '@/components/charts/AllocationDonutChart';
 import { PerformanceAreaChart } from '@/components/charts/PerformanceAreaChart';
 import { Badge } from '@/components/common/Badge';
@@ -18,6 +18,7 @@ import {
   getExcludedTransferIdsSnapshot,
   normalizeRegisteredType,
   subscribeExcludedTransferIds,
+  toggleExcludedTransferId,
 } from '@/lib/portfolio/contributions';
 import { computePortfolioSectorBreakdown } from '@/lib/portfolio/sectorBreakdown';
 import {
@@ -31,6 +32,9 @@ import {
 import styles from './AccountDetailClient.module.css';
 
 function cleanAccountTitle(acct) {
+  if (acct?.nickname && String(acct.nickname).trim()) {
+    return String(acct.nickname).trim();
+  }
   const rawType = String(acct?.accountType || '').trim();
   const upper = rawType.toUpperCase();
   if (upper === 'TFSA' || upper === 'RRSP' || upper === 'FHSA' || upper === 'RESP') {
@@ -334,6 +338,14 @@ export function AccountDetailClient({
       .sort((a, b) => b.value - a.value);
   }, [isCashView, scopedAccounts, summary.allocations.byCurrency, displayCurrency, fxRate]);
 
+  const [reviewOpen, setReviewOpen] = useState(false);
+  const [transferOverrides, setTransferOverrides] = useState({});
+  const [transferError, setTransferError] = useState('');
+  const [nicknameOverride, setNicknameOverride] = useState(undefined);
+  const [editingNickname, setEditingNickname] = useState(false);
+  const [nicknameDraft, setNicknameDraft] = useState('');
+  const [savingNickname, setSavingNickname] = useState(false);
+
   const excludedTransferIds = useSyncExternalStore(
     subscribeExcludedTransferIds,
     getExcludedTransferIdsSnapshot,
@@ -343,17 +355,108 @@ export function AccountDetailClient({
   const registeredType =
     !isCashView && targetAccount ? normalizeRegisteredType(targetAccount.accountType) : null;
 
-  const accountContribution = useMemo(() => {
-    if (!registeredType || !targetAccount) return null;
+  const { accountContribution, accountCashflows } = useMemo(() => {
+    if (!registeredType || !targetAccount) {
+      return { accountContribution: null, accountCashflows: [] };
+    }
     const res = buildRegisteredContributions({
       accounts: [targetAccount],
       transactions: scopedTransactions,
       fxRate,
       targetCurrency: displayCurrency,
       excludedTransactionIds: excludedTransferIds,
+      excludedOverrides: transferOverrides,
     });
-    return res.byAccountId[targetAccount.id] || null;
-  }, [registeredType, targetAccount, scopedTransactions, fxRate, displayCurrency, excludedTransferIds]);
+    return {
+      accountContribution: res.byAccountId[targetAccount.id] || null,
+      accountCashflows: res.cashflowTransactions || [],
+    };
+  }, [
+    registeredType,
+    targetAccount,
+    scopedTransactions,
+    fxRate,
+    displayCurrency,
+    excludedTransferIds,
+    transferOverrides,
+  ]);
+
+  const handleToggleTransferFlag = async (item) => {
+    if (!item?.rawId) return;
+    setTransferError('');
+    const txId = item.rawId;
+    const nextExcluded = !item.isManualTransfer;
+
+    setTransferOverrides((prev) => ({ ...prev, [txId]: nextExcluded }));
+
+    if (isSample) {
+      toggleExcludedTransferId(txId);
+      return;
+    }
+
+    try {
+      const res = await fetch('/api/transactions/transfer', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ transactionId: txId, isTransferExcluded: nextExcluded }),
+      });
+      if (!res.ok) {
+        throw new Error('Could not save transfer exclusion.');
+      }
+    } catch (err) {
+      setTransferOverrides((prev) => {
+        const copy = { ...prev };
+        delete copy[txId];
+        return copy;
+      });
+      setTransferError(err?.message || 'Could not save transfer exclusion.');
+    }
+  };
+
+  const displayTargetAccount = useMemo(() => {
+    if (!targetAccount) return null;
+    if (nicknameOverride === undefined) return targetAccount;
+    return {
+      ...targetAccount,
+      nickname: nicknameOverride,
+      accountName: nicknameOverride || targetAccount.rawAccountName || targetAccount.accountName,
+    };
+  }, [targetAccount, nicknameOverride]);
+
+  const handleSaveAccountNickname = async (e) => {
+    e.preventDefault();
+    if (!displayTargetAccount?.id || savingNickname) return;
+    const trimmed = nicknameDraft.trim().slice(0, 60);
+    const nextNickname = trimmed.length > 0 ? trimmed : null;
+    setSavingNickname(true);
+    setTransferError('');
+    setNicknameOverride(nextNickname);
+    setEditingNickname(false);
+
+    if (isSample) {
+      setSavingNickname(false);
+      return;
+    }
+
+    try {
+      const res = await fetch('/api/accounts/nickname', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          accountId: displayTargetAccount.id,
+          nickname: nextNickname,
+        }),
+      });
+      if (!res.ok) {
+        throw new Error('Could not save account nickname.');
+      }
+    } catch (err) {
+      setNicknameOverride(undefined);
+      setTransferError(err?.message || 'Could not save account nickname.');
+    } finally {
+      setSavingNickname(false);
+    }
+  };
 
   const maskOrFormat = (val, curr = displayCurrency) => {
     if (hideBalances) return '$••••••';
@@ -424,11 +527,61 @@ export function AccountDetailClient({
           <span className={styles.heroEyebrow}>
             {isCashView
               ? 'Cash & Save'
-              : `${targetAccount.brokerageName} · ${targetAccount.currency}`}
+              : `${displayTargetAccount.brokerageName} · ${displayTargetAccount.currency}${
+                  displayTargetAccount.maskedAccountNumber
+                    ? ` · ${displayTargetAccount.maskedAccountNumber}`
+                    : ''
+                }`}
           </span>
-          <h1 className={styles.heroTitle}>
-            {isCashView ? 'Cash & Liquidity' : cleanAccountTitle(targetAccount)}
-          </h1>
+          {!isCashView && editingNickname ? (
+            <form className={styles.heroRenameForm} onSubmit={handleSaveAccountNickname}>
+              <input
+                type="text"
+                className={styles.heroRenameInput}
+                aria-label="Account nickname"
+                placeholder={displayTargetAccount.rawAccountName || displayTargetAccount.accountName}
+                value={nicknameDraft}
+                onChange={(e) => setNicknameDraft(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Escape') setEditingNickname(false);
+                }}
+                autoFocus
+                maxLength={60}
+              />
+              <button type="submit" className={styles.renameSaveBtn} disabled={savingNickname}>
+                Save
+              </button>
+              <button
+                type="button"
+                className={styles.renameCancelBtn}
+                onClick={() => setEditingNickname(false)}
+              >
+                Cancel
+              </button>
+            </form>
+          ) : (
+            <div className={styles.heroTitleRow}>
+              <h1 className={styles.heroTitle}>
+                {isCashView ? 'Cash & Liquidity' : cleanAccountTitle(displayTargetAccount)}
+              </h1>
+              {!isCashView && displayTargetAccount && (
+                <button
+                  type="button"
+                  className={styles.renameIconBtn}
+                  aria-label="Rename account"
+                  title="Set account nickname"
+                  onClick={() => {
+                    setNicknameDraft(
+                      displayTargetAccount.nickname || cleanAccountTitle(displayTargetAccount)
+                    );
+                    setEditingNickname(true);
+                  }}
+                >
+                  <Pencil size={14} aria-hidden="true" />
+                </button>
+              )}
+            </div>
+          )}
         </div>
 
         <div className={styles.heroAmountRow}>
@@ -497,7 +650,22 @@ export function AccountDetailClient({
       {registeredType && accountContribution && (
         <Card
           title={`${registeredType} Contributions`}
-          subtitle={`Annual and cumulative contributions until now (${displayCurrency})`}
+          subtitle={
+            registeredType === 'RRSP'
+              ? `CRA RRSP contribution years (first 60 days count toward the prior year · ${displayCurrency})`
+              : `Annual and cumulative contributions until now (${displayCurrency})`
+          }
+          actions={
+            accountCashflows.length > 0 && (
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => setReviewOpen((open) => !open)}
+              >
+                {reviewOpen ? 'Hide Transfers' : `Review Transfers (${accountCashflows.length})`}
+              </Button>
+            )
+          }
         >
           <div className={styles.contribKpiRow}>
             <div className={styles.contribKpi}>
@@ -507,16 +675,18 @@ export function AccountDetailClient({
               </span>
             </div>
 
-            {accountContribution.byYear[0] && (
-              <div className={styles.contribKpi}>
-                <span className={styles.contribKpiLabel}>
-                  {accountContribution.byYear[0].year} Contributions
-                </span>
-                <span className={`${styles.contribKpiVal} tabular-nums`}>
-                  {maskOrFormat(accountContribution.byYear[0].contributions, displayCurrency)}
-                </span>
-              </div>
-            )}
+            {(() => {
+              const currYear = String(new Date().getFullYear());
+              const currAmt = accountContribution.byYearMap[currYear]?.contributions || 0;
+              return (
+                <div className={styles.contribKpi}>
+                  <span className={styles.contribKpiLabel}>{currYear} Contributions</span>
+                  <span className={`${styles.contribKpiVal} tabular-nums`}>
+                    {maskOrFormat(currAmt, displayCurrency)}
+                  </span>
+                </div>
+              );
+            })()}
 
             {accountContribution.totalWithdrawals > 0 && (
               <div className={styles.contribKpi}>
@@ -594,6 +764,82 @@ export function AccountDetailClient({
                   </div>
                 ));
               })()}
+            </div>
+          )}
+
+          {transferError && <p className={styles.transferErr}>{transferError}</p>}
+
+          {reviewOpen && accountCashflows.length > 0 && (
+            <div className={styles.reviewWrap}>
+              <table className={styles.reviewTable}>
+                <thead>
+                  <tr>
+                    <th>Date</th>
+                    <th>Description</th>
+                    <th className={styles.numCol}>Amount</th>
+                    <th>Status</th>
+                    <th className={styles.numCol}>Action</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {accountCashflows.map((item) => {
+                    const canToggle =
+                      item.rawId &&
+                      item.kind !== 'grant' &&
+                      (!item.isAutoTransfer || item.isManualTransfer);
+                    const badgeTone =
+                      item.kind === 'contribution'
+                        ? 'emerald'
+                        : item.kind === 'grant'
+                          ? 'blue'
+                          : item.kind === 'withdrawal'
+                            ? 'red'
+                            : 'neutral';
+                    const statusLabel =
+                      item.kind === 'contribution'
+                        ? 'Contribution'
+                        : item.kind === 'grant'
+                          ? 'RESP Grant'
+                          : item.kind === 'withdrawal'
+                            ? 'Withdrawal'
+                            : 'Transfer (Excluded)';
+
+                    return (
+                      <tr key={`acct-rev-${item.id}`}>
+                        <td className="tabular-nums">
+                          {formatShortDate(item.transactionDate)}
+                          {item.accountType === 'RRSP' &&
+                            item.year !== item.transactionDate.slice(0, 4) && (
+                              <span className={styles.wsRowSub}> (Tax yr {item.year})</span>
+                            )}
+                        </td>
+                        <td className={styles.reviewDesc} title={item.description}>
+                          {item.description}
+                        </td>
+                        <td className={`${styles.numCol} tabular-nums`}>
+                          {maskOrFormat(item.amount, displayCurrency)}
+                        </td>
+                        <td>
+                          <Badge tone={badgeTone}>{statusLabel}</Badge>
+                        </td>
+                        <td className={styles.numCol}>
+                          {canToggle ? (
+                            <button
+                              type="button"
+                              className={styles.reviewActionBtn}
+                              onClick={() => handleToggleTransferFlag(item)}
+                            >
+                              {item.isManualTransfer ? 'Count as Contribution' : 'Mark as Transfer'}
+                            </button>
+                          ) : (
+                            <span className={styles.wsRowSub}>Auto</span>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
             </div>
           )}
         </Card>

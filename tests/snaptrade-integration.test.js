@@ -43,6 +43,7 @@ describe('SnapTrade client, mapper, and sync service', () => {
         id: 'ext-acct-1',
         connection_id: 'auth-1',
         display_name: 'TFSA Margin',
+        masked_account_number: '****8443',
         raw_type: 'TFSA',
       },
       balances: {
@@ -55,6 +56,8 @@ describe('SnapTrade client, mapper, and sync service', () => {
       nowIso,
     });
     expect(acct.brokerage_name).toBe('Questrade');
+    expect(acct.masked_account_number).toBe('****8443');
+    expect('nickname' in acct).toBe(false);
     expect(acct.cash_balance).toBe(2100.25);
     expect(acct.total_balance).toBe(45200.5);
 
@@ -310,5 +313,103 @@ describe('SnapTrade client, mapper, and sync service', () => {
     );
     expect(result.transactionsSynced).toBe(1120);
     expect(upsertedBatches).toEqual([500, 500, 120]);
+  });
+
+  it('preserves multiple same-day identical ID-less Questrade contributions with distinct deterministic dedup hashes', async () => {
+    const identicalDayContribs = [
+      // Three $50 contributions on 2026-07-23 with transaction_id: null
+      { transaction_id: null, date: '2026-07-23T00:00:00Z', type: 'CONTRIBUTION', units: 0, price: 0, fee: 0, amount: 50, description: 'CON 5393686315', priced_in: { currency: 'CAD' } },
+      { transaction_id: null, date: '2026-07-23T00:00:00Z', type: 'CONTRIBUTION', units: 0, price: 0, fee: 0, amount: 50, description: 'CON 5393686315', priced_in: { currency: 'CAD' } },
+      { transaction_id: null, date: '2026-07-23T00:00:00Z', type: 'CONTRIBUTION', units: 0, price: 0, fee: 0, amount: 50, description: 'CON 5393686315', priced_in: { currency: 'CAD' } },
+      // Two $500 contributions on 2026-08-31 with transaction_id: null
+      { transaction_id: null, date: '2026-08-31T00:00:00Z', type: 'CONTRIBUTION', units: 0, price: 0, fee: 0, amount: 500, description: 'CON 5393686315', priced_in: { currency: 'CAD' } },
+      { transaction_id: null, date: '2026-08-31T00:00:00Z', type: 'CONTRIBUTION', units: 0, price: 0, fee: 0, amount: 500, description: 'CON 5393686315', priced_in: { currency: 'CAD' } },
+    ];
+
+    const mockSnaptrade = {
+      connections: {
+        listBrokerageAuthorizations: vi.fn().mockResolvedValue({
+          data: [{ id: 'auth-qt', brokerage: { name: 'Questrade' }, disabled: false }],
+        }),
+      },
+      accountInformation: {
+        listAllUserAccounts: vi.fn().mockResolvedValue({
+          data: {
+            results: [
+              { id: 'acct-qt-rrsp', connection_id: 'auth-qt', display_name: 'Individual RRSP', raw_type: 'RRSP' },
+            ],
+          },
+        }),
+        getAccountBalancesV2: vi.fn().mockResolvedValue({
+          data: { net_value: { currency: 'CAD', amount: 25000 }, cash: [] },
+        }),
+        getAllAccountPositions: vi.fn().mockResolvedValue({ data: { results: [] } }),
+        getAccountTransactions: vi.fn().mockResolvedValue({
+          data: { data: identicalDayContribs, pagination: { total: 5 } },
+        }),
+      },
+    };
+
+    const upsertedRows = [];
+    const mockSupabase = {
+      from: vi.fn((table) => {
+        if (table === 'brokerage_connections') {
+          return {
+            upsert: () => ({
+              select: () => ({
+                single: async () => ({
+                  data: { id: 'db-conn-qt', external_connection_id: 'auth-qt', brokerage_name: 'Questrade' },
+                  error: null,
+                }),
+              }),
+            }),
+          };
+        }
+        if (table === 'investment_accounts') {
+          return {
+            upsert: () => ({
+              select: () => ({
+                single: async () => ({ data: { id: 'db-acct-qt' }, error: null }),
+              }),
+            }),
+          };
+        }
+        if (table === 'holdings') {
+          return {
+            delete: () => ({
+              eq: () => ({ eq: () => ({ eq: async () => ({ error: null }) }) }),
+            }),
+          };
+        }
+        if (table === 'transactions') {
+          return {
+            upsert: async (rows) => {
+              upsertedRows.push(...rows);
+              return { error: null };
+            },
+          };
+        }
+        return {};
+      }),
+    };
+
+    const result = await syncSnapTradePortfolio({
+      supabase: mockSupabase,
+      userId: 'user-1',
+      snaptrade: mockSnaptrade,
+    });
+
+    expect(result.transactionsSynced).toBe(5);
+    expect(upsertedRows).toHaveLength(5);
+
+    const uniqueHashes = new Set(upsertedRows.map((r) => r.dedup_hash));
+    expect(uniqueHashes.size).toBe(5);
+
+    const legacyFirstHash = mapSnapTradeActivity({
+      activity: identicalDayContribs[0],
+      dbAccountId: 'db-acct-qt',
+      userId: 'user-1',
+    }).dedup_hash;
+    expect(upsertedRows[0].dedup_hash).toBe(legacyFirstHash);
   });
 });

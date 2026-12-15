@@ -76,6 +76,7 @@ export function mapSnapTradeAccount({
     external_account_id: account.id,
     brokerage_name: brokerageName,
     account_name: account.display_name || account.name || `${brokerageName} ${account.raw_type || 'Account'}`,
+    masked_account_number: account.masked_account_number || account.number || null,
     account_type: account.raw_type || account.kind || 'Investment',
     currency: netCurrency,
     cash_balance: Number.isFinite(cashTotal) ? cashTotal : 0,
@@ -131,14 +132,24 @@ export function buildTransactionDedupHash({
   units,
   amount,
   currency,
+  occurrenceIndex = 0,
 }) {
-  const payload = externalTransactionId
-    ? `snaptrade:${accountId}:${externalTransactionId}`
-    : `tx:${accountId}:${transactionDate}:${type}:${ticker}:${units}:${amount}:${currency}`;
+  let payload;
+  if (externalTransactionId) {
+    payload = `snaptrade:${accountId}:${externalTransactionId}`;
+  } else {
+    const base = `tx:${accountId}:${transactionDate}:${type}:${ticker}:${units}:${amount}:${currency}`;
+    payload = occurrenceIndex > 0 ? `${base}#${occurrenceIndex}` : base;
+  }
   return crypto.createHash('sha256').update(payload).digest('hex');
 }
 
-export function mapSnapTradeActivity({ activity, dbAccountId, userId }) {
+export function mapSnapTradeActivity({
+  activity,
+  dbAccountId,
+  userId,
+  occurrenceIndex = 0,
+}) {
   const ticker = activity?.instrument?.symbol
     ? String(activity.instrument.symbol).trim().toUpperCase()
     : null;
@@ -159,6 +170,7 @@ export function mapSnapTradeActivity({ activity, dbAccountId, userId }) {
     units,
     amount: totalAmount,
     currency,
+    occurrenceIndex,
   });
 
   return {

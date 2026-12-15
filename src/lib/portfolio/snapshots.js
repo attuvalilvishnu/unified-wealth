@@ -6,12 +6,17 @@ import {
 } from './calculator';
 
 export function mapAccountRow(row, connectionStatusMap = new Map()) {
+  const nickname = row.nickname ? String(row.nickname).trim() : null;
+  const rawAccountName = row.account_name || 'Investment Account';
   return {
     id: row.id,
     brokerageConnectionId: row.brokerage_connection_id || null,
     externalAccountId: row.external_account_id || null,
     brokerageName: row.brokerage_name || 'Account',
-    accountName: row.account_name || 'Investment Account',
+    accountName: nickname || rawAccountName,
+    rawAccountName,
+    nickname,
+    maskedAccountNumber: row.masked_account_number || null,
     accountType: row.account_type || 'Investment',
     currency: row.currency || 'CAD',
     cashBalance: Number(row.cash_balance || 0),
@@ -108,6 +113,7 @@ export function mapTransactionRow(row, accountMap = new Map()) {
     description: row.description || '',
     source: row.source || 'snaptrade',
     transactionDate: row.transaction_date,
+    isTransferExcluded: Boolean(row.is_transfer_excluded),
   };
 }
 
