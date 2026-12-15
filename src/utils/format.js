@@ -39,13 +39,13 @@ export function formatCurrency(value, currency = 'CAD', options = {}) {
   return showCode ? `${formatted} ${currency}` : formatted;
 }
 
-export function formatSignedCurrency(value, currency = 'CAD') {
+export function formatSignedCurrency(value, currency = 'CAD', options = {}) {
   if (value === null || value === undefined || Number.isNaN(Number(value))) {
     return '—';
   }
   const num = Number(value);
   const sign = num > 0 ? '+' : num < 0 ? '-' : '';
-  return `${sign}${formatCurrency(Math.abs(num), currency)}`;
+  return `${sign}${formatCurrency(Math.abs(num), currency, options)}`;
 }
 
 export function formatPercent(value, { signed = false, decimals = 2 } = {}) {

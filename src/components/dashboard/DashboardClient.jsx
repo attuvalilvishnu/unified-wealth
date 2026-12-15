@@ -20,6 +20,7 @@ import { EmptyState } from '@/components/common/EmptyState';
 import { RelativeTime } from '@/components/common/RelativeTime';
 import { usePreferences } from '@/components/layout/PreferencesContext';
 import { buildPortfolioSummary } from '@/lib/portfolio/calculator';
+import { buildDividendAnalytics } from '@/lib/portfolio/dividends';
 import {
   formatCurrency,
   formatPercent,
@@ -125,6 +126,17 @@ export function DashboardClient({
         displayCurrency,
       }),
     [holdings, accounts, snapshots, fxRate, displayCurrency]
+  );
+
+  const dividendSummary = useMemo(
+    () =>
+      buildDividendAnalytics({
+        transactions,
+        holdings,
+        fxRate,
+        displayCurrency,
+      }),
+    [transactions, holdings, fxRate, displayCurrency]
   );
 
   const maskOrFormat = (val, curr = displayCurrency) => {
@@ -295,7 +307,7 @@ export function DashboardClient({
           </div>
         </Link>
 
-        <Link href="/holdings" className={styles.wsTile}>
+        <Link href="/portfolio" className={styles.wsTile}>
           <div className={styles.wsTileTop}>
             <span className={styles.wsTileLabel}>Invest</span>
             <span className={`${styles.wsTileValue} tabular-nums`}>
@@ -325,7 +337,7 @@ export function DashboardClient({
       </section>
 
       {/* Wealthsimple "N holdings >" Pill Bar */}
-      <Link href="/holdings" className={styles.wsHoldingsBar}>
+      <Link href="/portfolio" className={styles.wsHoldingsBar}>
         <div className={styles.wsHoldingsLeft}>
           <div className={styles.wsBadgeStack} aria-hidden="true">
             {(distinctSymbols.length > 0 ? distinctSymbols.slice(0, 3) : ['ETF']).map(
@@ -343,6 +355,28 @@ export function DashboardClient({
             {distinctSymbols.length || summary.holdings.length}{' '}
             {(distinctSymbols.length || summary.holdings.length) === 1 ? 'holding' : 'holdings'}
           </span>
+        </div>
+        <ChevronRight size={18} className={styles.wsChevron} />
+      </Link>
+
+      {/* Wealthsimple "Dividends >" Quick Summary Bar */}
+      <Link href="/dividends" className={styles.wsHoldingsBar}>
+        <div className={styles.wsHoldingsLeft}>
+          <span className={`${styles.wsStackChip} ${styles.wsPositiveText}`} style={{ marginLeft: 0, borderColor: 'var(--accent-emerald-border)' }}>
+            DIV
+          </span>
+          <div>
+            <div className={styles.wsHoldingsCount}>
+              Dividends · {maskOrFormat(dividendSummary.totals.totalEarned)} earned
+            </div>
+            <div className={`${styles.wsAccountSub} tabular-nums`}>
+              Est. {dividendSummary.nextYear}:{' '}
+              <span className={styles.wsPositiveText}>
+                {maskOrFormat(dividendSummary.totals.expectedNextYear)}/yr
+              </span>{' '}
+              (~{maskOrFormat(dividendSummary.totals.expectedNextYearMonthly)}/mo)
+            </div>
+          </div>
         </div>
         <ChevronRight size={18} className={styles.wsChevron} />
       </Link>

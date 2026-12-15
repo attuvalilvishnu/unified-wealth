@@ -17,6 +17,7 @@ import { HoldingsView } from '@/components/holdings/HoldingsView';
 import { AccountsView } from '@/components/accounts/AccountsView';
 import { TransactionsView } from '@/components/transactions/TransactionsView';
 import { SettingsView } from '@/components/settings/SettingsView';
+import { PortfolioBreakdownView } from '@/components/portfolio/PortfolioBreakdownView';
 import {
   SAMPLE_ACCOUNTS,
   SAMPLE_CONNECTIONS,
@@ -86,5 +87,33 @@ describe('Responsive UI & financial component rendering', () => {
     expect(screen.getByText('Transactions')).toBeInTheDocument();
     expect(screen.getByText('Settings')).toBeInTheDocument();
     expect(screen.getByText(/Missing historical transactions are never estimated/i)).toBeInTheDocument();
+  });
+
+  it('renders PortfolioBreakdownView with brokerage tabs, ring chart, and consolidated holdings', () => {
+    render(
+      <PreferencesProvider initialCurrency="CAD" initialTheme="dark">
+        <PortfolioBreakdownView
+          accounts={SAMPLE_ACCOUNTS}
+          holdings={SAMPLE_HOLDINGS}
+          snapshots={SAMPLE_SNAPSHOTS}
+          transactions={SAMPLE_TRANSACTIONS}
+          fxRate={SAMPLE_FX_RATE}
+          isSample
+        />
+      </PreferencesProvider>
+    );
+
+    expect(screen.getByText('Portfolio Breakdown')).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'All' })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Wealthsimple' })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Questrade' })).toBeInTheDocument();
+
+    const periodSelect = screen.getByLabelText('Return timeframe');
+    expect(periodSelect).toHaveValue('ALL');
+    fireEvent.change(periodSelect, { target: { value: 'TODAY' } });
+    expect(periodSelect).toHaveValue('TODAY');
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Wealthsimple' }));
+    expect(screen.getByRole('tab', { name: 'Wealthsimple' })).toHaveAttribute('aria-selected', 'true');
   });
 });

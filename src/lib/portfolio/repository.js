@@ -97,7 +97,7 @@ export async function loadPortalPortfolioData(ctx) {
       .select('*')
       .eq('user_id', user.id)
       .order('transaction_date', { ascending: false })
-      .limit(500),
+      .limit(5000),
     supabase
       .from('portfolio_snapshots')
       .select('*')

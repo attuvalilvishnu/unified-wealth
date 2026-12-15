@@ -8,9 +8,11 @@ import {
   Bell,
   Briefcase,
   ChevronDown,
+  Coins,
   LayoutDashboard,
   LogOut,
   Menu,
+  PieChart,
   Search,
   Settings,
   Wallet,
@@ -21,7 +23,9 @@ import styles from './TopNav.module.css';
 
 const NAV_ITEMS = [
   { href: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
+  { href: '/portfolio', label: 'Portfolio', icon: PieChart },
   { href: '/holdings', label: 'Holdings', icon: Briefcase },
+  { href: '/dividends', label: 'Dividends', icon: Coins },
   { href: '/accounts', label: 'Accounts', icon: Wallet },
   { href: '/transactions', label: 'Transactions', icon: ArrowLeftRight },
   { href: '/settings', label: 'Settings', icon: Settings },

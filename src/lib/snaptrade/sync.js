@@ -259,9 +259,27 @@ export async function syncSnapTradePortfolio({
         const txRes = await snaptrade.accountInformation.getAccountTransactions({
           ...authParams,
           accountId: acct.id,
-          limit: 100,
+          limit: 250,
         });
-        const txList = Array.isArray(txRes?.data?.data) ? txRes.data.data : [];
+        let txList = Array.isArray(txRes?.data?.data) ? [...txRes.data.data] : [];
+
+        // Also ensure full dividend history is pulled even if recent BUY/SELL volume exceeds 250 rows
+        if (txList.length >= 250) {
+          try {
+            const divRes = await snaptrade.accountInformation.getAccountTransactions({
+              ...authParams,
+              accountId: acct.id,
+              type: 'DIVIDEND,SUBSTITUTE_DIVIDEND,STOCK_DIVIDEND,CAPITAL_GAINS_LONG,CAPITAL_GAINS_SHORT',
+              limit: 500,
+            });
+            const divList = Array.isArray(divRes?.data?.data) ? divRes.data.data : [];
+            if (divList.length > 0) {
+              txList = [...txList, ...divList];
+            }
+          } catch {
+            // Optional dividend-specific filter
+          }
+        }
         if (txList.length > 0) {
           const mappedTx = txList.map((activity) =>
             mapSnapTradeActivity({

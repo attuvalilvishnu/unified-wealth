@@ -1,0 +1,55 @@
+import { describe, expect, it } from 'vitest';
+import { buildDividendAnalytics } from '@/lib/portfolio/dividends';
+
+describe('Dividend analytics & next-year projection engine', () => {
+  const fxRate = { rate: 1.4 };
+
+  it('computes lifetime earned, monthly/yearly totals, and projects next year from active holdings only', () => {
+    const transactions = [
+      // Monthly payer VDY.TO (currently held)
+      { id: '1', ticker: 'VDY.TO', transactionType: 'DIVIDEND', totalAmount: 10, currency: 'CAD', transactionDate: '2026-07-15', brokerageName: 'Wealthsimple', accountName: 'TFSA' },
+      { id: '2', ticker: 'VDY.TO', transactionType: 'DIVIDEND', totalAmount: 10, currency: 'CAD', transactionDate: '2026-08-15', brokerageName: 'Wealthsimple', accountName: 'TFSA' },
+      { id: '3', ticker: 'VDY.TO', transactionType: 'DIVIDEND', totalAmount: 10, currency: 'CAD', transactionDate: '2026-09-15', brokerageName: 'Wealthsimple', accountName: 'TFSA' },
+      { id: '4', ticker: 'VDY.TO', transactionType: 'DIVIDEND', totalAmount: 10, currency: 'CAD', transactionDate: '2026-10-15', brokerageName: 'Wealthsimple', accountName: 'TFSA' },
+      { id: '5', ticker: 'VDY.TO', transactionType: 'DIVIDEND', totalAmount: 10, currency: 'CAD', transactionDate: '2026-11-15', brokerageName: 'Wealthsimple', accountName: 'TFSA' },
+      // Quarterly payer XEQT.TO (currently held)
+      { id: '6', ticker: 'XEQT.TO', transactionType: 'DIVIDEND', totalAmount: 40, currency: 'CAD', transactionDate: '2026-06-30', brokerageName: 'Wealthsimple', accountName: 'TFSA' },
+      { id: '7', ticker: 'XEQT.TO', transactionType: 'DIVIDEND', totalAmount: 42, currency: 'CAD', transactionDate: '2026-09-30', brokerageName: 'Wealthsimple', accountName: 'TFSA' },
+      // USD payer SCHD ($20 USD = $28 CAD)
+      { id: '8', ticker: 'SCHD', transactionType: 'DIVIDEND', totalAmount: 20, currency: 'USD', transactionDate: '2026-09-28', brokerageName: 'Questrade', accountName: 'RRSP' },
+      // Previously held payer that was SOLD (not in holdings) — counts toward earned so far, $0 for next year
+      { id: '9', ticker: 'SOLD.TO', transactionType: 'DIVIDEND', totalAmount: 25, currency: 'CAD', transactionDate: '2025-11-10', brokerageName: 'Wealthsimple', accountName: 'TFSA' },
+      // Non-dividend buy should be ignored
+      { id: '10', ticker: 'XEQT.TO', transactionType: 'BUY', totalAmount: -500, currency: 'CAD', transactionDate: '2026-05-01', brokerageName: 'Wealthsimple', accountName: 'TFSA' },
+    ];
+
+    const holdings = [
+      { ticker: 'VDY.TO', quantity: 60, marketValue: 2800, currency: 'CAD' },
+      { ticker: 'XEQT.TO', quantity: 250, marketValue: 8500, currency: 'CAD' },
+      { ticker: 'SCHD', quantity: 30, marketValue: 2500, currency: 'USD' },
+    ];
+
+    const res = buildDividendAnalytics({
+      transactions,
+      holdings,
+      fxRate,
+      displayCurrency: 'CAD',
+      referenceDate: '2026-12-14',
+    });
+
+    // Total earned: 50 (VDY) + 82 (XEQT) + 28 (SCHD in CAD) + 25 (SOLD in 2025) = 185 CAD
+    expect(res.totals.totalEarned).toBe(185);
+    expect(res.totals.totalEarnedYtd).toBe(160);
+    expect(res.totals.totalPayoutCount).toBe(9);
+    expect(res.yearlyBreakdown).toHaveLength(2);
+
+    // Next year projection:
+    // VDY: Monthly 10 * 12 = 120
+    // XEQT: Quarterly ((40+42)/2) * 4 = 164
+    // SCHD: Single quarterly est. 28 * 4 = 112 (yield ~3.2% on 3500 CAD)
+    // SOLD: 0 (no longer held)
+    expect(res.totals.expectedNextYear).toBe(396);
+    expect(res.projectedBySymbol.find((p) => p.symbol === 'SOLD')).toBeUndefined();
+    expect(res.topLifetimeSymbols.find((s) => s.symbol === 'SOLD')?.currentlyHeld).toBe(false);
+  });
+});
