@@ -5,6 +5,7 @@ import { Eye, EyeOff } from 'lucide-react';
 import { Badge } from '@/components/common/Badge';
 import { Card } from '@/components/common/Card';
 import { EmptyState } from '@/components/common/EmptyState';
+import { InstrumentLogo } from '@/components/common/InstrumentLogo';
 import { usePreferences } from '@/components/layout/PreferencesContext';
 import { buildDividendAnalytics } from '@/lib/portfolio/dividends';
 import { formatCurrency, formatPercent, formatShortDate } from '@/utils/format';
@@ -301,7 +302,13 @@ export function DividendsView({
               {analytics.projectedBySymbol.map((item) => (
                 <div key={item.symbol} className={styles.wsRow}>
                   <div className={styles.wsRowLeft}>
-                    <span className={styles.symbolAvatar}>{item.symbol.slice(0, 4)}</span>
+                    <InstrumentLogo
+                      symbol={item.rawTicker || item.symbol}
+                      assetType={item.assetType}
+                      securityName={item.symbol}
+                      size={38}
+                      className={styles.symbolAvatar}
+                    />
                     <div>
                       <div className={styles.symbolLine}>
                         <span className={styles.symbolText}>{item.symbol}</span>
@@ -341,7 +348,13 @@ export function DividendsView({
               {analytics.topLifetimeSymbols.map((item) => (
                 <div key={item.symbol} className={styles.wsRow}>
                   <div className={styles.wsRowLeft}>
-                    <span className={styles.symbolAvatar}>{item.symbol.slice(0, 4)}</span>
+                    <InstrumentLogo
+                      symbol={item.rawTicker || item.symbol}
+                      assetType={item.assetType}
+                      securityName={item.symbol}
+                      size={38}
+                      className={styles.symbolAvatar}
+                    />
                     <div>
                       <div className={styles.symbolLine}>
                         <span className={styles.symbolText}>{item.symbol}</span>
@@ -380,7 +393,13 @@ export function DividendsView({
             {analytics.payouts.slice(0, 20).map((p) => (
               <div key={p.id} className={styles.wsRow}>
                 <div className={styles.wsRowLeft}>
-                  <span className={styles.symbolAvatar}>{p.symbol.slice(0, 4)}</span>
+                  <InstrumentLogo
+                    symbol={p.rawTicker || p.symbol}
+                    assetType={p.assetType}
+                    securityName={p.symbol}
+                    size={38}
+                    className={styles.symbolAvatar}
+                  />
                   <div>
                     <div className={styles.symbolText}>{p.symbol}</div>
                     <div className={styles.subMeta}>

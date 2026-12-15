@@ -1,0 +1,31 @@
+.logo {
+  position: relative;
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  border-radius: 10px;
+  background-color: var(--bg-surface-elevated);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-secondary);
+}
+
+.logoWithImage {
+  background-color: #ffffff;
+  border-color: rgba(255, 255, 255, 0.14);
+}
+
+.image {
+  object-fit: contain;
+  padding: 4px;
+}
+
+.fallback {
+  padding: 0 1px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: -0.04em;
+  line-height: 1;
+  white-space: nowrap;
+}

@@ -120,6 +120,12 @@
   gap: 2px;
 }
 
+.symbolCellWithLogo {
+  flex-direction: row;
+  align-items: center;
+  gap: 9px;
+}
+
 .ticker {
   font-weight: 600;
   color: var(--text-primary);
@@ -169,6 +175,13 @@
   justify-content: space-between;
   align-items: flex-start;
   gap: var(--space-2);
+}
+
+.mobileSymbolWrap {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
 }
 
 .mobileGrid {

@@ -9,6 +9,7 @@ import { Badge } from '@/components/common/Badge';
 import { Button } from '@/components/common/Button';
 import { Card } from '@/components/common/Card';
 import { EmptyState } from '@/components/common/EmptyState';
+import { InstrumentLogo } from '@/components/common/InstrumentLogo';
 import { usePreferences } from '@/components/layout/PreferencesContext';
 import { buildPortfolioSummary, convertCurrency } from '@/lib/portfolio/calculator';
 import {
@@ -525,9 +526,13 @@ export function AccountDetailClient({
               summary.holdings.map((h) => (
                 <div key={h.id} className={styles.holdingItem}>
                   <div className={styles.holdingLeft}>
-                    <span className={styles.symbolAvatar}>
-                      {formatSymbol(h.ticker).slice(0, 4)}
-                    </span>
+                    <InstrumentLogo
+                      symbol={h.ticker}
+                      assetType={h.assetType}
+                      securityName={h.securityName}
+                      size={38}
+                      className={styles.symbolAvatar}
+                    />
                     <div>
                       <div className={styles.holdingSymbol} title={h.securityName || h.ticker}>
                         <span>{formatSymbol(h.ticker)}</span>

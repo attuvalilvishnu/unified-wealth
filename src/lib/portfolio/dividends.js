@@ -184,6 +184,7 @@ export function buildDividendAnalytics({
 
     const prevSym = bySymbolLifetimeMap.get(symbol) || {
       symbol,
+      rawTicker: tx.ticker,
       total: 0,
       count: 0,
       lastDate: dateStr,
@@ -288,6 +289,8 @@ export function buildDividendAnalytics({
     const sym = formatSymbol(h.ticker);
     const prev = activeHoldingsBySymbol.get(sym) || {
       symbol: sym,
+      rawTicker: h.ticker,
+      assetType: h.assetType,
       quantity: 0,
       marketValueDisplay: 0,
     };
@@ -321,6 +324,8 @@ export function buildDividendAnalytics({
     expectedNextYearTotal += boundedAnnual;
     projectedBySymbol.push({
       symbol: sym,
+      rawTicker: pos.rawTicker,
+      assetType: pos.assetType,
       cadence,
       marketValueDisplay: Number(pos.marketValueDisplay.toFixed(2)),
       quantity: pos.quantity,
@@ -336,10 +341,16 @@ export function buildDividendAnalytics({
   const topLifetimeSymbols = Array.from(bySymbolLifetimeMap.values())
     .map((s) => ({
       ...s,
+      assetType: activeHoldingsBySymbol.get(s.symbol)?.assetType || null,
       total: Number(s.total.toFixed(2)),
       currentlyHeld: activeHoldingsBySymbol.has(s.symbol),
     }))
     .sort((a, b) => b.total - a.total);
+
+  const payoutsWithAssetType = payouts.map((p) => ({
+    ...p,
+    assetType: activeHoldingsBySymbol.get(p.symbol)?.assetType || null,
+  }));
 
   const byAccount = Array.from(byAccountMap.values())
     .map((a) => ({ ...a, total: Number(a.total.toFixed(2)) }))
@@ -373,6 +384,6 @@ export function buildDividendAnalytics({
     projectedBySymbol,
     topLifetimeSymbols,
     byAccount,
-    payouts,
+    payouts: payoutsWithAssetType,
   };
 }

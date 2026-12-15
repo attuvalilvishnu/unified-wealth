@@ -89,7 +89,7 @@ describe('Responsive UI & financial component rendering', () => {
     expect(screen.getByText(/Missing historical transactions are never estimated/i)).toBeInTheDocument();
   });
 
-  it('renders PortfolioBreakdownView with brokerage tabs, ring chart, and consolidated holdings', () => {
+  it('renders PortfolioBreakdownView with brokerage tabs, account-type dropdown, Bento KPIs, and holdings table', () => {
     render(
       <PreferencesProvider initialCurrency="CAD" initialTheme="dark">
         <PortfolioBreakdownView
@@ -103,15 +103,37 @@ describe('Responsive UI & financial component rendering', () => {
       </PreferencesProvider>
     );
 
-    expect(screen.getByText('Portfolio Breakdown')).toBeInTheDocument();
+    expect(screen.getByText('Portfolio Value')).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: 'All' })).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: 'Wealthsimple' })).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: 'Questrade' })).toBeInTheDocument();
 
     const periodSelect = screen.getByLabelText('Return timeframe');
-    expect(periodSelect).toHaveValue('ALL');
-    fireEvent.change(periodSelect, { target: { value: 'TODAY' } });
     expect(periodSelect).toHaveValue('TODAY');
+    fireEvent.change(periodSelect, { target: { value: '1M' } });
+    expect(periodSelect).toHaveValue('1M');
+
+    expect(screen.getAllByText('All-Time Return').length).toBeGreaterThanOrEqual(2);
+    expect(screen.getByText('% of portfolio')).toBeInTheDocument();
+    expect(screen.getByText('Position')).toBeInTheDocument();
+    expect(screen.getAllByText("Today's Return").length).toBeGreaterThanOrEqual(1);
+
+    // Open Showing: account type dropdown and select TFSA
+    const filterBtn = screen.getByRole('button', { name: 'Filter by account type' });
+    expect(filterBtn).toHaveTextContent('Showing:All Accounts');
+    fireEvent.click(filterBtn);
+
+    const listbox = screen.getByRole('listbox', { name: 'Account type options' });
+    expect(listbox).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: /RRSP/i })).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: /RESP/i })).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: /FHSA/i })).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: /Others/i })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('option', { name: /TFSA/i }));
+    expect(screen.getByRole('button', { name: 'Filter by account type' })).toHaveTextContent(
+      'Showing:TFSA'
+    );
 
     fireEvent.click(screen.getByRole('tab', { name: 'Wealthsimple' }));
     expect(screen.getByRole('tab', { name: 'Wealthsimple' })).toHaveAttribute('aria-selected', 'true');

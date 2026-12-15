@@ -1,11 +1,19 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
-import { ChevronDown, Eye, EyeOff, ListFilter, Plus } from 'lucide-react';
+import {
+  Check,
+  ChevronDown,
+  Eye,
+  EyeOff,
+  Landmark,
+  Pencil,
+  Wallet,
+} from 'lucide-react';
 import { Badge } from '@/components/common/Badge';
-import { Button } from '@/components/common/Button';
 import { EmptyState } from '@/components/common/EmptyState';
+import { InstrumentLogo } from '@/components/common/InstrumentLogo';
 import { usePreferences } from '@/components/layout/PreferencesContext';
 import {
   buildPortfolioSummary,
@@ -22,57 +30,40 @@ import {
 import styles from './PortfolioBreakdownView.module.css';
 
 const RING_PALETTE = [
-  '#b197fc', // soft lavender (primary slice like Blossom)
+  '#2dd4bf', // vibrant teal (primary Blossom desktop slice)
+  '#b197fc', // soft lavender
   '#96f2d7', // soft mint
-  '#38d9a9', // vibrant teal
+  '#38d9a9', // emerald teal
   '#a5b4fc', // periwinkle
   '#74c0fc', // sky blue
-  '#8ce99a', // pastel green
   '#e2e8f0', // cash / neutral light
+];
+
+const ACCOUNT_TYPE_OPTIONS = [
+  { value: 'ALL', label: 'All Accounts' },
+  { value: 'TFSA', label: 'TFSA' },
+  { value: 'RRSP', label: 'RRSP' },
+  { value: 'FHSA', label: 'FHSA' },
+  { value: 'RESP', label: 'RESP' },
+  { value: 'Others', label: 'Others' },
+];
+
+const PERIOD_OPTIONS = [
+  { value: 'TODAY', label: "Today's Return", shortLabel: 'Today' },
+  { value: '1M', label: '1M Return', shortLabel: 'Past month' },
+  { value: '3M', label: '3M Return', shortLabel: 'Past 3M' },
+  { value: '1Y', label: '1Y Return', shortLabel: 'Past year' },
 ];
 
 function getSymbolAvatarStyle(symbol) {
   const s = String(symbol || '').toUpperCase();
-  if (s.startsWith('XEQT') || s.startsWith('XEI') || s.startsWith('XIC') || s.startsWith('X')) {
-    return { bg: '#0b5cab', fg: '#ffffff' }; // iShares blue
-  }
-  if (s === 'SCHD' || s === 'SCHG') {
-    return { bg: '#009ee2', fg: '#ffffff' }; // Schwab sky blue
-  }
-  if (s === 'VOO' || s === 'VFV' || s === 'VDY' || s === 'VTI' || s === 'VGT') {
-    return { bg: '#991b1b', fg: '#ffffff' }; // Vanguard crimson
-  }
-  if (s === 'QQC' || s === 'QQQM' || s === 'SPMO') {
-    return { bg: '#1e3a8a', fg: '#ffffff' }; // Invesco navy
-  }
-  if (s === 'NVDA' || s === 'YNVD') {
-    return { bg: '#365314', fg: '#bef264' }; // NVIDIA green
-  }
-  if (s === 'BTC') {
-    return { bg: '#ea580c', fg: '#ffffff' };
-  }
-  if (s === 'ETH') {
-    return { bg: '#4338ca', fg: '#ffffff' };
-  }
   if (s === 'OTHER') {
     return { bg: '#0a0a0a', fg: '#ffffff' };
   }
   if (s === 'CASH') {
     return { bg: '#ccfbf1', fg: '#0f766e' };
   }
-  // Deterministic fallback palette
-  const fallbacks = [
-    { bg: '#1d4ed8', fg: '#ffffff' },
-    { bg: '#6d28d9', fg: '#ffffff' },
-    { bg: '#047857', fg: '#ffffff' },
-    { bg: '#b45309', fg: '#ffffff' },
-    { bg: '#be123c', fg: '#ffffff' },
-  ];
-  let hash = 0;
-  for (let i = 0; i < s.length; i += 1) {
-    hash = (hash * 31 + s.charCodeAt(i)) % fallbacks.length;
-  }
-  return fallbacks[hash];
+  return { bg: '#1d4ed8', fg: '#ffffff' };
 }
 
 function getAccountCategory(accountType) {
@@ -83,14 +74,6 @@ function getAccountCategory(accountType) {
   return 'Others';
 }
 
-const PERIOD_OPTIONS = [
-  { value: 'TODAY', label: 'Today' },
-  { value: '1M', label: '1M' },
-  { value: '3M', label: '3M' },
-  { value: '1Y', label: '1Y' },
-  { value: 'ALL', label: 'All time' },
-];
-
 function filterSnapshotsForPeriod(snapshots, period) {
   if (!Array.isArray(snapshots) || snapshots.length < 2) return [];
   const sorted = [...snapshots].sort((a, b) =>
@@ -98,9 +81,6 @@ function filterSnapshotsForPeriod(snapshots, period) {
   );
   if (period === 'TODAY') {
     return sorted.slice(-2);
-  }
-  if (period === 'ALL') {
-    return sorted;
   }
   const latest = new Date(`${sorted[sorted.length - 1].snapshotDate}T00:00:00Z`);
   const cutoff = new Date(latest);
@@ -123,11 +103,35 @@ export function PortfolioBreakdownView({
   const { displayCurrency, setDisplayCurrency } = usePreferences();
   const [selectedBrokerage, setSelectedBrokerage] = useState('ALL');
   const [selectedAccountType, setSelectedAccountType] = useState('ALL');
-  const [showTypeFilter, setShowTypeFilter] = useState(false);
-  const [returnPeriod, setReturnPeriod] = useState('ALL');
+  const [accountMenuOpen, setAccountMenuOpen] = useState(false);
+  const [returnPeriod, setReturnPeriod] = useState('TODAY');
   const [sortBy, setSortBy] = useState('value_desc');
   const [hideBalances, setHideBalances] = useState(false);
   const [hoveredSlice, setHoveredSlice] = useState(null);
+  const accountMenuRef = useRef(null);
+
+  useEffect(() => {
+    if (!accountMenuOpen) return undefined;
+
+    const handleMouseDown = (event) => {
+      if (accountMenuRef.current && !accountMenuRef.current.contains(event.target)) {
+        setAccountMenuOpen(false);
+      }
+    };
+
+    const handleKeyDown = (event) => {
+      if (event.key === 'Escape') {
+        setAccountMenuOpen(false);
+      }
+    };
+
+    document.addEventListener('mousedown', handleMouseDown);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handleMouseDown);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [accountMenuOpen]);
 
   // Discover distinct brokerages from accounts & holdings
   const brokerageTabs = useMemo(() => {
@@ -140,9 +144,8 @@ export function PortfolioBreakdownView({
     for (const h of holdings) {
       if (h.brokerageName) names.add(h.brokerageName);
     }
-    // Keep Wealthsimple & Questrade in consistent order if present
-    const priority = ['Wealthsimple', 'Questrade'];
-    const sorted = Array.from(names).sort((a, b) => {
+    const priority = ['Questrade', 'Wealthsimple'];
+    return Array.from(names).sort((a, b) => {
       const iA = priority.indexOf(a);
       const iB = priority.indexOf(b);
       if (iA !== -1 && iB !== -1) return iA - iB;
@@ -150,10 +153,28 @@ export function PortfolioBreakdownView({
       if (iB !== -1) return 1;
       return a.localeCompare(b);
     });
-    return sorted;
   }, [accounts, holdings]);
 
-  // Filter accounts & holdings by selected brokerage tab + optional account type
+  // Count accounts by category within the selected brokerage for the Showing dropdown
+  const accountCountsByType = useMemo(() => {
+    const counts = {
+      ALL: 0,
+      TFSA: 0,
+      RRSP: 0,
+      FHSA: 0,
+      RESP: 0,
+      Others: 0,
+    };
+    for (const a of accounts) {
+      if (selectedBrokerage !== 'ALL' && a.brokerageName !== selectedBrokerage) continue;
+      counts.ALL += 1;
+      const cat = getAccountCategory(a.accountType);
+      counts[cat] = (counts[cat] || 0) + 1;
+    }
+    return counts;
+  }, [accounts, selectedBrokerage]);
+
+  // Filter accounts & holdings by selected brokerage tab + account type
   const { scopedAccounts, scopedHoldings } = useMemo(() => {
     const acctTypeById = new Map(accounts.map((a) => [a.id, getAccountCategory(a.accountType)]));
 
@@ -170,9 +191,10 @@ export function PortfolioBreakdownView({
     const nextHoldings = holdings.filter((h) => {
       if (selectedBrokerage !== 'ALL' && h.brokerageName !== selectedBrokerage) return false;
       if (selectedAccountType !== 'ALL') {
-        const cat = h.accountId && acctTypeById.has(h.accountId)
-          ? acctTypeById.get(h.accountId)
-          : getAccountCategory(h.accountType);
+        const cat =
+          h.accountId && acctTypeById.has(h.accountId)
+            ? acctTypeById.get(h.accountId)
+            : getAccountCategory(h.accountType);
         if (cat !== selectedAccountType && !allowedAccountIds.has(h.accountId)) {
           return false;
         }
@@ -183,7 +205,7 @@ export function PortfolioBreakdownView({
     return { scopedAccounts: nextAccounts, scopedHoldings: nextHoldings };
   }, [accounts, holdings, selectedBrokerage, selectedAccountType]);
 
-  // Full portfolio summary (used to anchor snapshot-based period return % when filtering tabs)
+  // Full portfolio summary anchors snapshot-derived return % when filtered
   const fullSummary = useMemo(
     () =>
       buildPortfolioSummary({
@@ -208,79 +230,99 @@ export function PortfolioBreakdownView({
     [scopedHoldings, scopedAccounts, snapshots, fxRate, displayCurrency]
   );
 
-  // Snapshot-derived period return (Today, 1M, 3M, 1Y)
-  const snapshotPeriodReturn = useMemo(() => {
-    if (returnPeriod === 'ALL') return null;
-
-    // If holdings carry explicit dayChangePct (e.g. live quote or sample feed) and period is TODAY
-    if (returnPeriod === 'TODAY') {
-      let dayDeltaSum = 0;
-      let baseSum = 0;
-      let hasExplicitDay = false;
-      for (const h of summary.holdings) {
-        if (h.dayChangePct !== null && h.dayChangePct !== undefined && h.marketValueDisplay > 0) {
-          hasExplicitDay = true;
-          const pct = Number(h.dayChangePct);
-          const prevVal = h.marketValueDisplay / (1 + pct / 100);
-          dayDeltaSum += h.marketValueDisplay - prevVal;
-          baseSum += prevVal;
+  // Compute snapshot / quote-derived return for any period (TODAY, 1M, 3M, 1Y)
+  const computeSnapshotWindowReturn = useCallback(
+    (period) => {
+      if (period === 'TODAY') {
+        let dayDeltaSum = 0;
+        let baseSum = 0;
+        let hasExplicitDay = false;
+        for (const h of summary.holdings) {
+          if (h.dayChangePct !== null && h.dayChangePct !== undefined && h.marketValueDisplay > 0) {
+            hasExplicitDay = true;
+            const pct = Number(h.dayChangePct);
+            const prevVal = h.marketValueDisplay / (1 + pct / 100);
+            dayDeltaSum += h.marketValueDisplay - prevVal;
+            baseSum += prevVal;
+          }
+        }
+        if (hasExplicitDay && baseSum > 0) {
+          return {
+            returnValForAll: dayDeltaSum,
+            returnPct: (dayDeltaSum / baseSum) * 100,
+            isScopedDirect: true,
+          };
         }
       }
-      if (hasExplicitDay && baseSum > 0) {
-        return {
-          returnValForAll: dayDeltaSum,
-          returnPct: (dayDeltaSum / baseSum) * 100,
-          isScopedDirect: true,
-        };
-      }
-    }
 
-    const windowSnaps = filterSnapshotsForPeriod(snapshots, returnPeriod);
-    if (windowSnaps.length < 2) {
-      return { returnValForAll: 0, returnPct: 0, isScopedDirect: false };
-    }
-
-    if (returnPeriod === 'TODAY') {
-      const prevSnap = windowSnaps[windowSnaps.length - 2];
-      const prevVal = Number(
-        displayCurrency === 'USD' ? prevSnap.totalValueUsd : prevSnap.totalValueCad
-      );
-      const currVal = Number(fullSummary.totals.totalPortfolioDisplay ?? 0);
-      if (prevVal <= 0 || currVal <= 0) {
+      const windowSnaps = filterSnapshotsForPeriod(snapshots, period);
+      if (windowSnaps.length < 2) {
         return { returnValForAll: 0, returnPct: 0, isScopedDirect: false };
       }
-      const flows = computeNetDepositsInCurrency(
+
+      if (period === 'TODAY') {
+        const prevSnap = windowSnaps[windowSnaps.length - 2];
+        const prevVal = Number(
+          displayCurrency === 'USD' ? prevSnap.totalValueUsd : prevSnap.totalValueCad
+        );
+        const currVal = Number(fullSummary.totals.totalPortfolioDisplay ?? 0);
+        if (prevVal <= 0 || currVal <= 0) {
+          return { returnValForAll: 0, returnPct: 0, isScopedDirect: false };
+        }
+        const flows = computeNetDepositsInCurrency(
+          transactions,
+          displayCurrency,
+          fxRate?.rate || null,
+          { startDate: prevSnap.snapshotDate }
+        );
+        const netFlow = flows.netDeposits ?? 0;
+        const gain = currVal - prevVal - netFlow;
+        const denom = prevVal + Math.max(netFlow, 0);
+        return {
+          returnValForAll: gain,
+          returnPct: denom > 0 ? (gain / denom) * 100 : 0,
+          isScopedDirect: false,
+        };
+      }
+
+      const perf = computePerformanceMetrics({
+        snapshots: windowSnaps,
         transactions,
-        displayCurrency,
-        fxRate?.rate || null,
-        { startDate: prevSnap.snapshotDate }
-      );
-      const netFlow = flows.netDeposits ?? 0;
-      const gain = currVal - prevVal - netFlow;
-      const denom = prevVal + Math.max(netFlow, 0);
+        currency: displayCurrency,
+        usdToCadRate: fxRate?.rate || null,
+      });
+      const val = perf.investmentReturnValue ?? perf.portfolioGrowthValue ?? 0;
+      const pct = perf.investmentReturnPct ?? perf.portfolioGrowthPct ?? 0;
       return {
-        returnValForAll: gain,
-        returnPct: denom > 0 ? (gain / denom) * 100 : 0,
+        returnValForAll: val,
+        returnPct: pct,
         isScopedDirect: false,
       };
-    }
-
-    const perf = computePerformanceMetrics({
-      snapshots: windowSnaps,
+    },
+    [
+      summary.holdings,
+      snapshots,
       transactions,
-      currency: displayCurrency,
-      usdToCadRate: fxRate?.rate || null,
-    });
-    const val = perf.investmentReturnValue ?? perf.portfolioGrowthValue ?? 0;
-    const pct = perf.investmentReturnPct ?? perf.portfolioGrowthPct ?? 0;
-    return {
-      returnValForAll: val,
-      returnPct: pct,
-      isScopedDirect: false,
-    };
-  }, [returnPeriod, summary.holdings, snapshots, transactions, displayCurrency, fxRate, fullSummary.totals.totalPortfolioDisplay]);
+      displayCurrency,
+      fxRate,
+      fullSummary.totals.totalPortfolioDisplay,
+    ]
+  );
 
-  // Consolidate holdings by normalized symbol (e.g. XEQT across TFSA + RRSP + FHSA)
+  const todayReturn = useMemo(
+    () => computeSnapshotWindowReturn('TODAY'),
+    [computeSnapshotWindowReturn]
+  );
+
+  const selectedPeriodReturn = useMemo(
+    () =>
+      returnPeriod === 'TODAY'
+        ? todayReturn
+        : computeSnapshotWindowReturn(returnPeriod),
+    [returnPeriod, todayReturn, computeSnapshotWindowReturn]
+  );
+
+  // Consolidate holdings by normalized symbol with BOTH Today's Return and All-Time Return
   const consolidatedHoldings = useMemo(() => {
     const bySymbol = new Map();
     const totalPortfolioVal = Number(summary.totals.totalPortfolioDisplay || 0);
@@ -291,14 +333,15 @@ export function PortfolioBreakdownView({
 
       const prev = bySymbol.get(symbol) || {
         symbol,
+        rawTicker: h.ticker,
+        securityName: h.securityName,
         quantity: 0,
         marketValueDisplay: 0,
         costDisplay: 0,
-        gainDisplay: 0,
+        allTimeGainAccum: 0,
         dayGainDisplay: 0,
         hasDayChange: false,
         hasReliableCost: false,
-        allCostsReliable: true,
         assetType: h.assetType || 'Other',
         brokerages: new Set(),
       };
@@ -316,63 +359,73 @@ export function PortfolioBreakdownView({
       }
 
       if (h.costBasisReliable && h.unrealizedGainDisplay !== null) {
-        const costDisp = Number(h.marketValueDisplay || 0) - Number(h.unrealizedGainDisplay || 0);
+        const costDisp = mvDisp - Number(h.unrealizedGainDisplay || 0);
         prev.costDisplay += costDisp;
-        prev.gainDisplay += Number(h.unrealizedGainDisplay || 0);
+        prev.allTimeGainAccum += Number(h.unrealizedGainDisplay || 0);
         prev.hasReliableCost = true;
-      } else {
-        prev.allCostsReliable = false;
       }
 
       bySymbol.set(symbol, prev);
     }
 
-    const list = Array.from(bySymbol.values()).map((item) => {
+    return Array.from(bySymbol.values()).map((item) => {
       const weightPct =
         totalPortfolioVal > 0 ? (item.marketValueDisplay / totalPortfolioVal) * 100 : 0;
 
-      let activeGainDisplay = null;
-      let activeGainPct = null;
-
-      if (returnPeriod === 'ALL') {
-        if (item.hasReliableCost) {
-          activeGainDisplay = item.gainDisplay;
-          activeGainPct = item.costDisplay > 0 ? (item.gainDisplay / item.costDisplay) * 100 : null;
-        }
-      } else if (returnPeriod === 'TODAY' && item.hasDayChange) {
-        activeGainDisplay = item.dayGainDisplay;
+      // Today's Return per row
+      let todayGainDisplay = null;
+      let todayGainPct = null;
+      if (item.hasDayChange) {
+        todayGainDisplay = item.dayGainDisplay;
         const base = item.marketValueDisplay - item.dayGainDisplay;
-        activeGainPct = base > 0 ? (item.dayGainDisplay / base) * 100 : 0;
-      } else if (snapshotPeriodReturn) {
-        const pct = snapshotPeriodReturn.returnPct || 0;
-        const prevEst = pct > -99 ? item.marketValueDisplay / (1 + pct / 100) : item.marketValueDisplay;
-        activeGainDisplay = item.marketValueDisplay - prevEst;
-        activeGainPct = pct;
+        todayGainPct = base > 0 ? (item.dayGainDisplay / base) * 100 : 0;
+      } else if (todayReturn && item.marketValueDisplay > 0) {
+        const pct = todayReturn.returnPct || 0;
+        const prevEst =
+          pct > -99 ? item.marketValueDisplay / (1 + pct / 100) : item.marketValueDisplay;
+        todayGainDisplay = item.marketValueDisplay - prevEst;
+        todayGainPct = pct;
+      }
+
+      // All-Time Return (Unrealized P&L) per row
+      let allTimeGainDisplay = null;
+      let allTimeGainPct = null;
+      if (item.hasReliableCost) {
+        allTimeGainDisplay = item.allTimeGainAccum;
+        allTimeGainPct = item.costDisplay > 0 ? (item.allTimeGainAccum / item.costDisplay) * 100 : null;
       }
 
       return {
         ...item,
         brokeragesList: Array.from(item.brokerages),
         weightPct,
-        gainDisplay: activeGainDisplay ?? 0,
-        gainPct: activeGainPct,
-        hasDisplayPnl: activeGainDisplay !== null,
+        todayGainDisplay: todayGainDisplay ?? 0,
+        todayGainPct,
+        hasTodayPnl: todayGainDisplay !== null,
+        allTimeGainDisplay: allTimeGainDisplay ?? 0,
+        allTimeGainPct,
+        hasAllTimePnl: allTimeGainDisplay !== null,
+        // Keep gainDisplay/gainPct mapped to All-Time for ring hover & sorting
+        gainDisplay: allTimeGainDisplay ?? 0,
+        gainPct: allTimeGainPct,
+        hasDisplayPnl: allTimeGainDisplay !== null,
       };
     });
-
-    return list;
-  }, [summary.holdings, summary.totals.totalPortfolioDisplay, returnPeriod, snapshotPeriodReturn]);
+  }, [summary.holdings, summary.totals.totalPortfolioDisplay, todayReturn]);
 
   const sortedHoldings = useMemo(() => {
     const copy = [...consolidatedHoldings];
+    if (sortBy === 'today_desc') {
+      return copy.sort((a, b) => (b.todayGainDisplay ?? -Infinity) - (a.todayGainDisplay ?? -Infinity));
+    }
     if (sortBy === 'gain_desc') {
-      return copy.sort((a, b) => (b.gainDisplay || -Infinity) - (a.gainDisplay || -Infinity));
+      return copy.sort((a, b) => (b.allTimeGainDisplay ?? -Infinity) - (a.allTimeGainDisplay ?? -Infinity));
     }
     if (sortBy === 'gain_asc') {
-      return copy.sort((a, b) => (a.gainDisplay || Infinity) - (b.gainDisplay || Infinity));
+      return copy.sort((a, b) => (a.allTimeGainDisplay ?? Infinity) - (b.allTimeGainDisplay ?? Infinity));
     }
     if (sortBy === 'pct_desc') {
-      return copy.sort((a, b) => (b.gainPct ?? -Infinity) - (a.gainPct ?? -Infinity));
+      return copy.sort((a, b) => (b.allTimeGainPct ?? -Infinity) - (a.allTimeGainPct ?? -Infinity));
     }
     if (sortBy === 'symbol_asc') {
       return copy.sort((a, b) => a.symbol.localeCompare(b.symbol));
@@ -380,7 +433,7 @@ export function PortfolioBreakdownView({
     return copy.sort((a, b) => b.marketValueDisplay - a.marketValueDisplay);
   }, [consolidatedHoldings, sortBy]);
 
-  // Build Donut Ring Slices (Top 4-5 symbols + OTHER + CASH, matching Blossom ring!)
+  // Build Donut Ring Slices (Top 4 symbols + OTHER + CASH)
   const ringGeometry = useMemo(() => {
     const byValue = [...consolidatedHoldings]
       .filter((h) => h.marketValueDisplay > 0)
@@ -398,6 +451,9 @@ export function PortfolioBreakdownView({
     byValue.slice(0, MAX_MAIN_SLICES).forEach((h, idx) => {
       rawSlices.push({
         label: h.symbol,
+        rawTicker: h.rawTicker,
+        assetType: h.assetType,
+        securityName: h.securityName,
         value: h.marketValueDisplay,
         pct: (h.marketValueDisplay / total) * 100,
         color: RING_PALETTE[idx % RING_PALETTE.length],
@@ -414,7 +470,7 @@ export function PortfolioBreakdownView({
           label: 'OTHER',
           value: otherVal,
           pct: (otherVal / total) * 100,
-          color: '#96f2d7',
+          color: '#b197fc',
           gainDisplay: null,
           gainPct: null,
         });
@@ -444,14 +500,12 @@ export function PortfolioBreakdownView({
       const share = s.value / total;
       const rawLen = share * circumference;
       const strokeLength = Math.max(2, rawLen - gapLen);
-      // Start at top (-90 deg) and go clockwise
       const startDeg = -90 + cumulativePct * 360 + gapDeg / 2;
       const midDeg = -90 + (cumulativePct + share / 2) * 360;
       const midRad = (midDeg * Math.PI) / 180;
       const dashOffset = -cumulativePct * circumference - gapLen / 2;
       cumulativePct += share;
 
-      // Floating callout pill position right on the outer edge of the ring
       const pillRadius = r + 24;
       const pillX = cx + Math.cos(midRad) * pillRadius;
       const pillY = cy + Math.sin(midRad) * pillRadius;
@@ -478,6 +532,32 @@ export function PortfolioBreakdownView({
     };
   }, [consolidatedHoldings, summary.totals.totalCashDisplay]);
 
+  // Period KPI totals (Today's Return / 1M / 3M / 1Y)
+  const periodKpi = useMemo(() => {
+    if (!selectedPeriodReturn) {
+      return { gainVal: 0, gainPct: 0 };
+    }
+    if (
+      selectedPeriodReturn.isScopedDirect ||
+      (selectedBrokerage === 'ALL' && selectedAccountType === 'ALL')
+    ) {
+      return {
+        gainVal: selectedPeriodReturn.returnValForAll,
+        gainPct: selectedPeriodReturn.returnPct,
+      };
+    }
+    const scopedInvestedVal = consolidatedHoldings.reduce(
+      (s, h) => s + h.marketValueDisplay,
+      0
+    );
+    const pct = selectedPeriodReturn.returnPct || 0;
+    const prevEst = pct > -99 ? scopedInvestedVal / (1 + pct / 100) : scopedInvestedVal;
+    return {
+      gainVal: scopedInvestedVal - prevEst,
+      gainPct: pct,
+    };
+  }, [selectedPeriodReturn, selectedBrokerage, selectedAccountType, consolidatedHoldings]);
+
   const maskOrFormat = (val, curr = displayCurrency, opts = {}) => {
     if (hideBalances) return '$••••••';
     return formatCurrency(val, curr, opts);
@@ -488,175 +568,148 @@ export function PortfolioBreakdownView({
       ? ringGeometry.slices[hoveredSlice]
       : null;
 
-  const scopedPeriodTotals = useMemo(() => {
-    if (returnPeriod === 'ALL') {
-      return {
-        gainVal: summary.totals.unrealizedGainDisplay,
-        gainPct: summary.totals.unrealizedGainPct,
-      };
-    }
-    if (!snapshotPeriodReturn) {
-      return { gainVal: 0, gainPct: 0 };
-    }
-    if (
-      snapshotPeriodReturn.isScopedDirect ||
-      (selectedBrokerage === 'ALL' && selectedAccountType === 'ALL')
-    ) {
-      return {
-        gainVal: snapshotPeriodReturn.returnValForAll,
-        gainPct: snapshotPeriodReturn.returnPct,
-      };
-    }
-    // Scale period return % to the scoped tab's invested holdings value
-    const scopedInvestedVal = consolidatedHoldings.reduce(
-      (s, h) => s + h.marketValueDisplay,
-      0
-    );
-    const pct = snapshotPeriodReturn.returnPct || 0;
-    const prevEst = pct > -99 ? scopedInvestedVal / (1 + pct / 100) : scopedInvestedVal;
-    return {
-      gainVal: scopedInvestedVal - prevEst,
-      gainPct: pct,
-    };
-  }, [
-    returnPeriod,
-    summary.totals.unrealizedGainDisplay,
-    summary.totals.unrealizedGainPct,
-    snapshotPeriodReturn,
-    selectedBrokerage,
-    selectedAccountType,
-    consolidatedHoldings,
-  ]);
-
   const centerAmount = activeSlice
     ? activeSlice.value
     : summary.totals.totalPortfolioDisplay;
 
-  const centerGainVal = activeSlice
-    ? activeSlice.gainDisplay
-    : scopedPeriodTotals.gainVal;
+  const activeAccountTypeLabel =
+    ACCOUNT_TYPE_OPTIONS.find((opt) => opt.value === selectedAccountType)?.label ||
+    'All Accounts';
 
-  const centerGainPct = activeSlice
-    ? activeSlice.gainPct
-    : scopedPeriodTotals.gainPct;
+  const activePeriodOption =
+    PERIOD_OPTIONS.find((opt) => opt.value === returnPeriod) || PERIOD_OPTIONS[0];
+
+  const allTimeGainVal = summary.totals.unrealizedGainDisplay;
+  const allTimeGainPct = summary.totals.unrealizedGainPct;
 
   return (
     <div className={styles.page}>
-      {/* Top Title & Controls */}
-      <header className={styles.topHeader}>
-        <div className={styles.titleWrap}>
-          <h1 className={styles.pageTitle}>Portfolio</h1>
-          {isSample && <Badge tone="amber">Sample Preview</Badge>}
-        </div>
-
-        <div className={styles.headerActions}>
-          <div className={styles.currencySwitch} role="group" aria-label="Display currency">
-            {['CAD', 'USD'].map((curr) => (
+      {/* Top Blossom Desktop Filter Bar */}
+      <header className={styles.topBar}>
+        <div className={styles.tabsCluster}>
+          <div className={styles.tabsList} role="tablist" aria-label="Portfolio brokerage filter">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={selectedBrokerage === 'ALL'}
+              className={`${styles.tabBtn} ${
+                selectedBrokerage === 'ALL' ? styles.tabBtnActive : ''
+              }`}
+              onClick={() => setSelectedBrokerage('ALL')}
+            >
+              All
+            </button>
+            {brokerageTabs.map((bName) => (
               <button
-                key={curr}
+                key={bName}
                 type="button"
-                className={`${styles.currencyBtn} ${
-                  displayCurrency === curr ? styles.currencyBtnActive : ''
+                role="tab"
+                aria-selected={selectedBrokerage === bName}
+                className={`${styles.tabBtn} ${
+                  selectedBrokerage === bName ? styles.tabBtnActive : ''
                 }`}
-                onClick={() => setDisplayCurrency(curr)}
+                onClick={() => setSelectedBrokerage(bName)}
               >
-                {curr}
+                {bName}
               </button>
             ))}
           </div>
+          {isSample && <Badge tone="amber">Sample Preview</Badge>}
+        </div>
 
-          <Link href="/holdings?action=add">
-            <Button variant="secondary" size="sm">
-              <Plus size={14} />
-              <span>Add</span>
-            </Button>
-          </Link>
+        <div className={styles.topRightControls}>
+          {/* Currency Selector Pill */}
+          <label className={styles.pillSelectWrap}>
+            <span className={styles.currencyFlag} aria-hidden="true">
+              {displayCurrency === 'USD' ? '🇺🇸' : '🇨🇦'}
+            </span>
+            <select
+              aria-label="Display currency"
+              className={styles.pillSelect}
+              value={displayCurrency}
+              onChange={(e) => setDisplayCurrency(e.target.value)}
+            >
+              <option value="CAD">CAD</option>
+              <option value="USD">USD</option>
+            </select>
+            <ChevronDown size={15} className={styles.pillChevron} aria-hidden="true" />
+          </label>
+
+          {/* Showing: Account Type Dropdown */}
+          <div className={styles.accountDropdownWrap} ref={accountMenuRef}>
+            <button
+              type="button"
+              aria-haspopup="listbox"
+              aria-expanded={accountMenuOpen}
+              aria-label="Filter by account type"
+              className={`${styles.accountDropdownBtn} ${
+                selectedAccountType !== 'ALL' ? styles.accountDropdownBtnActive : ''
+              }`}
+              onClick={() => setAccountMenuOpen((v) => !v)}
+            >
+              <span className={styles.dropdownPrefix}>Showing:</span>
+              <span className={styles.dropdownCurrent}>{activeAccountTypeLabel}</span>
+              <ChevronDown
+                size={15}
+                className={`${styles.dropdownChevron} ${
+                  accountMenuOpen ? styles.dropdownChevronOpen : ''
+                }`}
+                aria-hidden="true"
+              />
+            </button>
+
+            {accountMenuOpen && (
+              <div
+                role="listbox"
+                aria-label="Account type options"
+                className={styles.accountDropdownMenu}
+              >
+                {ACCOUNT_TYPE_OPTIONS.map((opt) => {
+                  const isSelected = selectedAccountType === opt.value;
+                  const count = accountCountsByType[opt.value] || 0;
+                  return (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      role="option"
+                      aria-selected={isSelected}
+                      className={`${styles.accountOption} ${
+                        isSelected ? styles.accountOptionActive : ''
+                      }`}
+                      onClick={() => {
+                        setSelectedAccountType(opt.value);
+                        setAccountMenuOpen(false);
+                      }}
+                    >
+                      <span className={styles.accountOptionLeft}>
+                        <span>{opt.label}</span>
+                        <span className={`${styles.accountCountBadge} tabular-nums`}>
+                          {count}
+                        </span>
+                      </span>
+                      {isSelected && (
+                        <Check size={14} className={styles.accountCheckIcon} aria-hidden="true" />
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
         </div>
       </header>
 
-      {/* Blossom-style Brokerage Tabs + Account Type Filter + Privacy Eye */}
-      <div className={styles.tabsRow}>
-        <div className={styles.tabsList} role="tablist" aria-label="Portfolio brokerage filter">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={selectedBrokerage === 'ALL'}
-            className={`${styles.tabBtn} ${selectedBrokerage === 'ALL' ? styles.tabBtnActive : ''}`}
-            onClick={() => setSelectedBrokerage('ALL')}
-          >
-            All
-          </button>
-          {brokerageTabs.map((bName) => (
-            <button
-              key={bName}
-              type="button"
-              role="tab"
-              aria-selected={selectedBrokerage === bName}
-              className={`${styles.tabBtn} ${
-                selectedBrokerage === bName ? styles.tabBtnActive : ''
-              }`}
-              onClick={() => setSelectedBrokerage(bName)}
-            >
-              {bName}
-            </button>
-          ))}
-        </div>
-
-        <div className={styles.tabRightTools}>
-          <button
-            type="button"
-            className={`${styles.circleIconBtn} ${
-              selectedAccountType !== 'ALL' ? styles.circleIconBtnActive : ''
-            }`}
-            onClick={() => setShowTypeFilter((v) => !v)}
-            aria-label="Filter by account type"
-            title="Filter by account type"
-          >
-            <ListFilter size={17} />
-          </button>
-
-          <button
-            type="button"
-            className={styles.circleIconBtn}
-            onClick={() => setHideBalances((v) => !v)}
-            aria-label={hideBalances ? 'Show balances' : 'Hide balances'}
-            title={hideBalances ? 'Show balances' : 'Hide balances'}
-          >
-            {hideBalances ? <Eye size={17} /> : <EyeOff size={17} />}
-          </button>
-        </div>
-      </div>
-
-      {showTypeFilter && (
-        <div className={styles.subTypePills} role="group" aria-label="Account type filter">
-          {['ALL', 'TFSA', 'RRSP', 'FHSA', 'RESP', 'Others'].map((t) => (
-            <button
-              key={t}
-              type="button"
-              className={`${styles.typePill} ${
-                selectedAccountType === t ? styles.typePillActive : ''
-              }`}
-              onClick={() => setSelectedAccountType(t)}
-            >
-              {t === 'ALL' ? 'All Accounts' : t}
-            </button>
-          ))}
-        </div>
-      )}
-
-      {/* Portfolio Breakdown Donut Ring with Floating Badges */}
-      <section className={styles.breakdownSection} aria-label="Portfolio breakdown chart">
-        <h2 className={styles.sectionTitle}>Portfolio Breakdown</h2>
-
-        {!ringGeometry ? (
-          <div className={styles.emptyCard}>
+      {/* Bento Summary Grid: Donut Card Left, Return KPIs + Quick Actions Right */}
+      <section className={styles.bentoGrid} aria-label="Portfolio overview">
+        {/* Left: Interactive Donut Card */}
+        <div className={styles.donutCard}>
+          <span className="sr-only">Portfolio Breakdown</span>
+          {!ringGeometry ? (
             <EmptyState
               title="No holdings in this portfolio filter"
-              description="Switch tabs above, sync your brokerages, or add a manual holding."
+              description="Switch brokerage tabs, pick another account type, or add a holding."
             />
-          </div>
-        ) : (
-          <div className={styles.ringStage}>
+          ) : (
             <div className={styles.ringContainer}>
               <svg
                 viewBox="0 0 400 380"
@@ -704,82 +757,192 @@ export function PortfolioBreakdownView({
                       setHoveredSlice((prev) => (prev === slice.index ? null : slice.index))
                     }
                   >
-                    <span
-                      className={styles.pillAvatar}
-                      style={{ backgroundColor: avatar.bg, color: avatar.fg }}
-                    >
-                      {slice.label === 'CASH' ? '$' : slice.label.slice(0, 5)}
-                    </span>
-                    <span className="tabular-nums">{Math.round(slice.pct)}%</span>
+                    {slice.label !== 'OTHER' && slice.label !== 'CASH' ? (
+                      <InstrumentLogo
+                        symbol={slice.rawTicker || slice.label}
+                        assetType={slice.assetType}
+                        securityName={slice.securityName || slice.label}
+                        size={30}
+                        className={styles.pillAvatar}
+                      />
+                    ) : (
+                      <span
+                        className={styles.pillAvatar}
+                        style={{ backgroundColor: avatar.bg, color: avatar.fg }}
+                      >
+                        {slice.label === 'CASH' ? '$' : slice.label.slice(0, 5)}
+                      </span>
+                    )}
+                    <span className="tabular-nums">{slice.pct.toFixed(1)}%</span>
                   </button>
                 );
               })}
 
-              {/* Center Total & Signed Gain/Loss */}
+              {/* Center Portfolio Value */}
               <div className={styles.ringCenter}>
                 <span className={`${styles.centerTotal} tabular-nums`}>
-                  {maskOrFormat(centerAmount, displayCurrency, { decimals: 0 })}
+                  {maskOrFormat(centerAmount, displayCurrency, { decimals: 2 })}
                 </span>
+                <span className={styles.centerSubLabel}>
+                  {activeSlice
+                    ? `${activeSlice.label} · ${activeSlice.pct.toFixed(1)}%`
+                    : 'Portfolio Value'}
+                </span>
+              </div>
+            </div>
+          )}
+        </div>
 
-                {centerGainVal !== null && !hideBalances ? (
-                  <span
-                    className={`${
-                      centerGainVal >= 0 ? styles.gainGreen : styles.gainRed
-                    } ${styles.centerGain} tabular-nums`}
-                  >
-                    {formatSignedCurrency(centerGainVal, displayCurrency, { decimals: 0 })}
-                    {centerGainPct !== null
-                      ? ` (${formatPercent(centerGainPct, { signed: true, decimals: 2 })})`
-                      : ''}
-                  </span>
-                ) : null}
+        {/* Right: 2 Return KPI Cards + Quick Actions Bar */}
+        <div className={styles.rightColumn}>
+          <div className={styles.kpiRow}>
+            {/* Card 1: Today's Return / Period Switcher */}
+            <div className={styles.kpiCard}>
+              <label className={styles.kpiPeriodLabel}>
+                <span className="sr-only">Return timeframe</span>
+                <select
+                  aria-label="Return timeframe"
+                  className={styles.kpiPeriodSelect}
+                  value={returnPeriod}
+                  onChange={(e) => setReturnPeriod(e.target.value)}
+                >
+                  {PERIOD_OPTIONS.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+                <ChevronDown size={15} className={styles.kpiPeriodChevron} aria-hidden="true" />
+              </label>
 
-                {activeSlice ? (
-                  <span className={styles.centerSubLabel}>
-                    {activeSlice.label} · {activeSlice.pct.toFixed(1)}%
-                  </span>
+              <span
+                className={`${styles.kpiValue} ${
+                  periodKpi.gainVal >= 0 ? styles.gainGreen : styles.gainRed
+                } tabular-nums`}
+              >
+                {hideBalances
+                  ? '$••••••'
+                  : formatSignedCurrency(periodKpi.gainVal, displayCurrency)}
+              </span>
+
+              <div className={`${styles.kpiSubLine} tabular-nums`}>
+                {hideBalances ? (
+                  <span className={styles.kpiSubMuted}>••••</span>
                 ) : (
-                  <label className={styles.periodSelectWrap}>
-                    <span className="sr-only">Return timeframe</span>
-                    <select
-                      aria-label="Return timeframe"
-                      className={styles.periodSelect}
-                      value={returnPeriod}
-                      onChange={(e) => setReturnPeriod(e.target.value)}
-                    >
-                      {PERIOD_OPTIONS.map((opt) => (
-                        <option key={opt.value} value={opt.value}>
-                          {opt.label}
-                        </option>
-                      ))}
-                    </select>
-                    <ChevronDown size={15} className={styles.periodChevron} aria-hidden="true" />
-                  </label>
+                  <>
+                    <span className={periodKpi.gainVal >= 0 ? styles.gainGreen : styles.gainRed}>
+                      {formatPercent(periodKpi.gainPct, { signed: true, decimals: 2 })}
+                    </span>
+                    <span className={styles.kpiSubMuted}>{activePeriodOption.shortLabel}</span>
+                  </>
+                )}
+              </div>
+            </div>
+
+            {/* Card 2: All-Time Return */}
+            <div className={styles.kpiCard}>
+              <span className={styles.kpiTitle}>All-Time Return</span>
+
+              <span
+                className={`${styles.kpiValue} ${
+                  allTimeGainVal !== null
+                    ? allTimeGainVal >= 0
+                      ? styles.gainGreen
+                      : styles.gainRed
+                    : styles.kpiSubMuted
+                } tabular-nums`}
+              >
+                {hideBalances
+                  ? '$••••••'
+                  : allTimeGainVal !== null
+                    ? formatSignedCurrency(allTimeGainVal, displayCurrency)
+                    : '—'}
+              </span>
+
+              <div className={`${styles.kpiSubLine} tabular-nums`}>
+                {hideBalances ? (
+                  <span className={styles.kpiSubMuted}>••••</span>
+                ) : allTimeGainPct !== null ? (
+                  <>
+                    <span className={allTimeGainVal >= 0 ? styles.gainGreen : styles.gainRed}>
+                      {formatPercent(allTimeGainPct, { signed: true, decimals: 2 })}
+                    </span>
+                    <span className={styles.kpiSubMuted}>All time</span>
+                  </>
+                ) : (
+                  <span className={styles.kpiSubMuted}>Cost basis unavailable</span>
                 )}
               </div>
             </div>
           </div>
-        )}
+
+          {/* Quick Actions Bar */}
+          <div className={styles.actionsCard} role="group" aria-label="Portfolio quick actions">
+            <Link href="/holdings?action=add" className={styles.quickAction}>
+              <span className={`${styles.quickActionCircle} ${styles.circleTeal}`}>
+                <Landmark size={20} aria-hidden="true" />
+              </span>
+              <span className={styles.quickActionLabel}>Add Investments</span>
+            </Link>
+
+            <Link href="/accounts" className={styles.quickAction}>
+              <span className={`${styles.quickActionCircle} ${styles.circleAmber}`}>
+                <Wallet size={20} aria-hidden="true" />
+              </span>
+              <span className={styles.quickActionLabel}>Accounts &amp; Cash</span>
+            </Link>
+
+            <button
+              type="button"
+              onClick={() => setHideBalances((v) => !v)}
+              aria-pressed={hideBalances}
+              className={styles.quickAction}
+            >
+              <span
+                className={`${styles.quickActionCircle} ${styles.circleIndigo} ${
+                  hideBalances ? styles.circleIndigoActive : ''
+                }`}
+              >
+                {hideBalances ? (
+                  <Eye size={20} aria-hidden="true" />
+                ) : (
+                  <EyeOff size={20} aria-hidden="true" />
+                )}
+              </span>
+              <span className={styles.quickActionLabel}>Holding visibility</span>
+            </button>
+
+            <Link href="/holdings" className={styles.quickAction}>
+              <span className={`${styles.quickActionCircle} ${styles.circleOrange}`}>
+                <Pencil size={20} aria-hidden="true" />
+              </span>
+              <span className={styles.quickActionLabel}>Edit Portfolio</span>
+            </Link>
+          </div>
+        </div>
       </section>
 
-      {/* Consolidated Holdings List with +Green / -Red P&L */}
+      {/* Holdings Table */}
       <section className={styles.holdingsSection} aria-label="Consolidated holdings">
         <div className={styles.holdingsHeader}>
           <h2 className={styles.sectionTitle}>Holdings</h2>
 
-          <label className={styles.sortPillWrap}>
-            <span className="sr-only">Sort holdings</span>
+          <label className={styles.sortControlWrap}>
+            <span className={styles.sortPrefix}>Sort:</span>
             <select
+              aria-label="Sort holdings"
               className={styles.sortSelect}
               value={sortBy}
               onChange={(e) => setSortBy(e.target.value)}
             >
               <option value="value_desc">Total value</option>
-              <option value="gain_desc">Top gain ($)</option>
-              <option value="gain_asc">Top loss ($)</option>
+              <option value="today_desc">Today&apos;s return</option>
+              <option value="gain_desc">All-time gain ($)</option>
+              <option value="gain_asc">All-time loss ($)</option>
               <option value="pct_desc">Return (%)</option>
               <option value="symbol_asc">Symbol (A–Z)</option>
             </select>
+            <ChevronDown size={15} className={styles.sortChevron} aria-hidden="true" />
           </label>
         </div>
 
@@ -787,62 +950,125 @@ export function PortfolioBreakdownView({
           <div className={styles.emptyCard}>
             <EmptyState
               title="No ETFs or stocks found"
-              description="No positions match the selected portfolio filter."
+              description="No positions match the selected brokerage or account type."
             />
           </div>
         ) : (
-          <div className={styles.holdingsList}>
-            {sortedHoldings.map((item) => {
-              const avatar = getSymbolAvatarStyle(item.symbol);
-              const isGain = (item.gainDisplay ?? 0) >= 0;
+          <div className={styles.tableCard}>
+            <div className={styles.tableHeader} role="row">
+              <span>Holdings</span>
+              <span className={styles.colRight}>% of portfolio</span>
+              <span className={styles.colRight}>Position</span>
+              <span className={styles.colRight}>Today&apos;s Return</span>
+              <span className={styles.colRight}>All-Time Return</span>
+            </div>
 
-              return (
-                <div key={item.symbol} className={styles.holdingRow}>
-                  <div className={styles.holdingLeft}>
-                    <span
-                      className={styles.holdingAvatar}
-                      style={{ backgroundColor: avatar.bg, color: avatar.fg }}
-                    >
-                      {item.symbol.slice(0, 4)}
-                    </span>
-                    <div className={styles.holdingMeta}>
-                      <span className={styles.holdingSymbol}>{item.symbol}</span>
-                      <span className={`${styles.holdingShares} tabular-nums`}>
-                        {formatQuantity(item.quantity)} shares |{' '}
-                        <strong className={styles.weightStrong}>
-                          {item.weightPct.toFixed(1)}%
-                        </strong>
+            <div className={styles.tableBody}>
+              {sortedHoldings.map((item) => {
+                const isTodayGain = (item.todayGainDisplay ?? 0) >= 0;
+                const isAllTimeGain = (item.allTimeGainDisplay ?? 0) >= 0;
+                const showSecurityName =
+                  item.securityName &&
+                  item.securityName.trim().toUpperCase() !== item.symbol.toUpperCase();
+
+                return (
+                  <div key={item.symbol} className={styles.tableRow} role="row">
+                    {/* Col 1: Holdings */}
+                    <div className={styles.cellHolding}>
+                      <InstrumentLogo
+                        symbol={item.rawTicker || item.symbol}
+                        assetType={item.assetType}
+                        securityName={item.securityName || item.symbol}
+                        size={44}
+                        className={styles.holdingAvatar}
+                      />
+                      <div className={styles.holdingMeta}>
+                        <span className={styles.holdingSymbol}>{item.symbol}</span>
+                        {showSecurityName && (
+                          <span className={styles.holdingName}>{item.securityName}</span>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Col 2: % of portfolio */}
+                    <div className={`${styles.cellMetric} ${styles.colRight} tabular-nums`}>
+                      <span className={styles.mobileColLabel}>Portfolio</span>
+                      <span className={styles.weightText}>{item.weightPct.toFixed(2)}%</span>
+                    </div>
+
+                    {/* Col 3: Position */}
+                    <div className={`${styles.cellStack} ${styles.colRight} tabular-nums`}>
+                      <span className={styles.holdingValue}>
+                        {hideBalances
+                          ? '$••••••'
+                          : `${formatCurrency(item.marketValueDisplay, displayCurrency)} ${displayCurrency}`}
+                      </span>
+                      <span className={styles.sharesBadge}>
+                        {formatQuantity(item.quantity)} shares
                       </span>
                     </div>
-                  </div>
 
-                  <div className={styles.holdingRight}>
-                    <span className={`${styles.holdingValue} tabular-nums`}>
-                      {hideBalances
-                        ? '$••••••'
-                        : `${formatCurrency(item.marketValueDisplay, displayCurrency)} ${displayCurrency}`}
-                    </span>
+                    {/* Col 4: Today's Return */}
+                    <div className={`${styles.cellStack} ${styles.colRight} tabular-nums`}>
+                      <span className={styles.mobileColLabel}>Today</span>
+                      {hideBalances ? (
+                        <span className={styles.holdingPnlMuted}>••••</span>
+                      ) : item.hasTodayPnl ? (
+                        <>
+                          <span
+                            className={`${styles.pnlPrimary} ${
+                              isTodayGain ? styles.gainGreen : styles.gainRed
+                            }`}
+                          >
+                            {formatSignedCurrency(item.todayGainDisplay, displayCurrency)}
+                          </span>
+                          {item.todayGainPct !== null && (
+                            <span
+                              className={`${styles.pnlSecondary} ${
+                                isTodayGain ? styles.gainGreen : styles.gainRed
+                              }`}
+                            >
+                              {formatPercent(item.todayGainPct, { signed: true, decimals: 2 })}
+                            </span>
+                          )}
+                        </>
+                      ) : (
+                        <span className={styles.holdingPnlMuted}>—</span>
+                      )}
+                    </div>
 
-                    {item.hasDisplayPnl && !hideBalances ? (
-                      <span
-                        className={`${
-                          isGain ? styles.gainGreen : styles.gainRed
-                        } ${styles.holdingPnl} tabular-nums`}
-                      >
-                        {formatSignedCurrency(item.gainDisplay, displayCurrency)}
-                        {item.gainPct !== null
-                          ? ` (${formatPercent(item.gainPct, { signed: true, decimals: 2 })})`
-                          : ''}
-                      </span>
-                    ) : (
-                      <span className={styles.holdingPnlMuted}>
-                        {hideBalances ? '••••' : item.brokeragesList.join(' · ')}
-                      </span>
-                    )}
+                    {/* Col 5: All-Time Return */}
+                    <div className={`${styles.cellStack} ${styles.colRight} tabular-nums`}>
+                      <span className={styles.mobileColLabel}>All-time</span>
+                      {hideBalances ? (
+                        <span className={styles.holdingPnlMuted}>••••</span>
+                      ) : item.hasAllTimePnl ? (
+                        <>
+                          <span
+                            className={`${styles.pnlPrimary} ${
+                              isAllTimeGain ? styles.gainGreen : styles.gainRed
+                            }`}
+                          >
+                            {formatSignedCurrency(item.allTimeGainDisplay, displayCurrency)}
+                          </span>
+                          {item.allTimeGainPct !== null && (
+                            <span
+                              className={`${styles.pnlSecondary} ${
+                                isAllTimeGain ? styles.gainGreen : styles.gainRed
+                              }`}
+                            >
+                              {formatPercent(item.allTimeGainPct, { signed: true, decimals: 2 })}
+                            </span>
+                          )}
+                        </>
+                      ) : (
+                        <span className={styles.holdingPnlMuted}>—</span>
+                      )}
+                    </div>
                   </div>
-                </div>
-              );
-            })}
+                );
+              })}
+            </div>
           </div>
         )}
       </section>

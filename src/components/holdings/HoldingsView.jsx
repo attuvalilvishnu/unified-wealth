@@ -6,6 +6,7 @@ import { Badge } from '@/components/common/Badge';
 import { Button } from '@/components/common/Button';
 import { Card } from '@/components/common/Card';
 import { EmptyState } from '@/components/common/EmptyState';
+import { InstrumentLogo } from '@/components/common/InstrumentLogo';
 import { Modal } from '@/components/common/Modal';
 import { usePreferences } from '@/components/layout/PreferencesContext';
 import { buildPortfolioSummary } from '@/lib/portfolio/calculator';
@@ -328,7 +329,13 @@ export function HoldingsView({
                   {filtered.map((h) => (
                     <tr key={h.id}>
                       <td>
-                        <div className={styles.symbolCell} title={h.securityName || h.ticker}>
+                        <div className={`${styles.symbolCell} ${styles.symbolCellWithLogo}`} title={h.securityName || h.ticker}>
+                          <InstrumentLogo
+                            symbol={h.ticker}
+                            assetType={h.assetType}
+                            securityName={h.securityName}
+                            size={30}
+                          />
                           <span className={styles.ticker}>
                             {formatSymbol(h.ticker)} <Badge tone="neutral">{h.currency}</Badge>
                           </span>
@@ -404,12 +411,20 @@ export function HoldingsView({
               {filtered.map((h) => (
                 <article key={h.id} className={styles.mobileItem}>
                   <div className={styles.mobileTop}>
-                    <div>
-                      <div className={styles.ticker} title={h.securityName || h.ticker}>
-                        {formatSymbol(h.ticker)} · <Badge tone="neutral">{h.currency}</Badge>
-                      </div>
-                      <div className={styles.secName}>
-                        {h.brokerageName} ({h.accountName})
+                    <div className={styles.mobileSymbolWrap}>
+                      <InstrumentLogo
+                        symbol={h.ticker}
+                        assetType={h.assetType}
+                        securityName={h.securityName}
+                        size={30}
+                      />
+                      <div>
+                        <div className={styles.ticker} title={h.securityName || h.ticker}>
+                          {formatSymbol(h.ticker)} · <Badge tone="neutral">{h.currency}</Badge>
+                        </div>
+                        <div className={styles.secName}>
+                          {h.brokerageName} ({h.accountName})
+                        </div>
                       </div>
                     </div>
                     <Badge tone="blue">{h.assetType || 'Other'}</Badge>
