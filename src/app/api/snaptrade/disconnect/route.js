@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { getAuthenticatedContext } from '@/lib/supabase/server';
 import { createSnapTradeClient, getSnapTradeConfig, isAuthorizedForSnapTrade } from '@/lib/snaptrade/client';
+import { resolveSnapTradeAuthParams } from '@/lib/snaptrade/sync';
 
 export async function DELETE(request) {
   const ctx = await getAuthenticatedContext();
@@ -42,7 +43,9 @@ export async function DELETE(request) {
   ) {
     try {
       const snaptrade = createSnapTradeClient();
+      const authParams = await resolveSnapTradeAuthParams({ userId: ctx.user.id, snaptrade });
       await snaptrade.connections.deleteConnection({
+        ...authParams,
         connectionId: connection.external_connection_id,
       });
     } catch {

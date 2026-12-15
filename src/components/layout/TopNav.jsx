@@ -48,8 +48,7 @@ export function TopNav({ alertCount = 0, onQuickSearch }) {
     try {
       await fetch('/api/auth/logout', { method: 'POST' });
     } finally {
-      router.push('/login');
-      router.refresh();
+      window.location.assign('/login');
     }
   };
 

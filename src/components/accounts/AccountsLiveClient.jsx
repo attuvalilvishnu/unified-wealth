@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { CsvImportModal } from '@/components/brokerage/CsvImportModal';
 import { AccountsView } from './AccountsView';
@@ -13,6 +13,39 @@ export function AccountsLiveClient({
   const router = useRouter();
   const searchParams = useSearchParams();
   const [csvOpen, setCsvOpen] = useState(() => searchParams?.get('action') === 'csv');
+  const [autoSyncError, setAutoSyncError] = useState('');
+  const autoSyncedRef = useRef(false);
+
+  const runSyncRequest = async () => {
+    const res = await fetch('/api/snaptrade/sync', { method: 'POST' });
+    const data = await res.json();
+    if (!res.ok) {
+      throw new Error(data.error || 'Brokerage sync failed.');
+    }
+    router.refresh();
+    if (Array.isArray(data.warnings) && data.warnings.length > 0 && data.accountsSynced === 0) {
+      throw new Error(data.warnings[0]);
+    }
+  };
+
+  const handleSyncAll = async () => {
+    setAutoSyncError('');
+    await runSyncRequest();
+  };
+
+  useEffect(() => {
+    if (isSample || autoSyncedRef.current) return;
+    if (searchParams?.get('connected') !== '1') return;
+    autoSyncedRef.current = true;
+    runSyncRequest()
+      .then(() => {
+        router.replace('/accounts');
+      })
+      .catch((err) => {
+        setAutoSyncError(err.message || 'Brokerage sync failed.');
+      });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isSample, searchParams]);
 
   const handleConnectBrokerage = async (reconnectConnectionId = null) => {
     const res = await fetch('/api/snaptrade/connect', {
@@ -27,15 +60,6 @@ export function AccountsLiveClient({
       throw new Error(data.error || 'Unable to start SnapTrade connection.');
     }
     window.location.assign(data.redirectURI);
-  };
-
-  const handleSyncAll = async () => {
-    const res = await fetch('/api/snaptrade/sync', { method: 'POST' });
-    const data = await res.json();
-    if (!res.ok) {
-      throw new Error(data.error || 'Brokerage sync failed.');
-    }
-    router.refresh();
   };
 
   const handleDisconnect = async (connectionId) => {
@@ -53,6 +77,11 @@ export function AccountsLiveClient({
 
   return (
     <>
+      {autoSyncError && (
+        <div style={{ margin: '0 0 16px', padding: '12px 16px', borderRadius: 10, background: 'rgba(239, 68, 68, 0.12)', color: '#fca5a5', border: '1px solid rgba(239, 68, 68, 0.3)' }}>
+          {autoSyncError}
+        </div>
+      )}
       <AccountsView
         connections={connections}
         accounts={accounts}

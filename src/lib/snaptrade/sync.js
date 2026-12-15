@@ -1,4 +1,7 @@
-import { createSnapTradeClient } from './client';
+import { getLatestUsdToCadRate } from '../currency/fx';
+import { convertCurrency } from '../portfolio/calculator';
+import { createAdminClient } from '../supabase/admin';
+import { createSnapTradeClient, getSnapTradeConfig } from './client';
 import {
   mapAuthorizationToConnection,
   mapSnapTradeAccount,
@@ -6,12 +9,80 @@ import {
   mapSnapTradePosition,
 } from './mapper';
 
+export async function resolveSnapTradeAuthParams({ userId, snaptrade } = {}) {
+  const { mode } = getSnapTradeConfig();
+  if (mode !== 'commercial') {
+    return {};
+  }
+  if (!userId) {
+    throw new Error('User ID is required for SnapTrade commercial mode.');
+  }
+
+  const admin = createAdminClient();
+  if (!admin) {
+    throw new Error('SUPABASE_SERVICE_ROLE_KEY is required for SnapTrade commercial mode.');
+  }
+
+  const { data: existing } = await admin
+    .from('snaptrade_users')
+    .select('snaptrade_user_id, snaptrade_user_secret')
+    .eq('user_id', userId)
+    .maybeSingle();
+
+  if (existing?.snaptrade_user_id && existing?.snaptrade_user_secret) {
+    return {
+      userId: existing.snaptrade_user_id,
+      userSecret: existing.snaptrade_user_secret,
+    };
+  }
+
+  let regRes;
+  try {
+    regRes = await snaptrade.authentication.registerSnapTradeUser({ userId });
+  } catch (err) {
+    const body = err?.responseBody ?? err?.response?.data;
+    const msg =
+      (typeof body === 'string' ? body : body?.detail || body?.message || '') ||
+      err?.message ||
+      '';
+    if (msg.toLowerCase().includes('already exist')) {
+      const fallbackUserId = `${userId}-${Date.now().toString(36)}`;
+      regRes = await snaptrade.authentication.registerSnapTradeUser({ userId: fallbackUserId });
+    } else {
+      throw err;
+    }
+  }
+  const snapUserId = regRes?.data?.userId || userId;
+  const userSecret = regRes?.data?.userSecret;
+  if (!userSecret) {
+    throw new Error('SnapTrade did not return a userSecret during user registration.');
+  }
+
+  const { error: upsertErr } = await admin.from('snaptrade_users').upsert(
+    {
+      user_id: userId,
+      snaptrade_user_id: snapUserId,
+      snaptrade_user_secret: userSecret,
+    },
+    { onConflict: 'user_id' }
+  );
+
+  if (upsertErr) {
+    throw new Error(`Failed saving SnapTrade user credentials: ${upsertErr.message}`);
+  }
+
+  return { userId: snapUserId, userSecret };
+}
+
 export async function createBrokeragePortalUrl({
   snaptrade = createSnapTradeClient(),
+  userId = null,
   reconnectConnectionId = null,
   customRedirect = null,
 } = {}) {
+  const authParams = await resolveSnapTradeAuthParams({ userId, snaptrade });
   const params = {
+    ...authParams,
     connectionType: 'read',
   };
   if (reconnectConnectionId) {
@@ -38,9 +109,12 @@ export async function syncSnapTradePortfolio({
 }) {
   const nowIso = new Date().toISOString();
   const warnings = [];
+  const authParams = await resolveSnapTradeAuthParams({ userId, snaptrade });
 
   // 1. Sync Brokerage Authorizations
-  const authResponse = await snaptrade.connections.listBrokerageAuthorizations();
+  const authResponse = await snaptrade.connections.listBrokerageAuthorizations(
+    Object.keys(authParams).length ? authParams : undefined
+  );
   const authorizations = Array.isArray(authResponse?.data) ? authResponse.data : [];
 
   const connectionIdMap = new Map();
@@ -63,7 +137,9 @@ export async function syncSnapTradePortfolio({
   }
 
   // 2. Fetch all accounts
-  const accountsResponse = await snaptrade.accountInformation.listAllUserAccounts();
+  const accountsResponse = await snaptrade.accountInformation.listAllUserAccounts(
+    Object.keys(authParams).length ? authParams : undefined
+  );
   const rawAccounts = Array.isArray(accountsResponse?.data?.results)
     ? accountsResponse.data.results
     : Array.isArray(accountsResponse?.data)
@@ -73,11 +149,24 @@ export async function syncSnapTradePortfolio({
   let accountsSynced = 0;
   let holdingsSynced = 0;
   let transactionsSynced = 0;
+  const accountHistories = [];
 
   for (const acct of rawAccounts) {
+    const acctStatus = String(acct.status || '').trim().toLowerCase();
+    if (acctStatus === 'closed' || acctStatus === 'archived' || acctStatus === 'inactive') {
+      await supabase
+        .from('investment_accounts')
+        .delete()
+        .eq('user_id', userId)
+        .eq('external_account_id', acct.id)
+        .eq('sync_source', 'snaptrade');
+      continue;
+    }
+
     let balances = null;
     try {
       const balRes = await snaptrade.accountInformation.getAccountBalancesV2({
+        ...authParams,
         accountId: acct.id,
       });
       balances = balRes?.data || null;
@@ -105,7 +194,9 @@ export async function syncSnapTradePortfolio({
       .single();
 
     if (acctErr || !dbAccount) {
-      warnings.push(`Failed saving account ${accountPayload.account_name}.`);
+      warnings.push(
+        `Failed saving account ${accountPayload.account_name}${acctErr?.message ? `: ${acctErr.message}` : '.'}`
+      );
       continue;
     }
 
@@ -115,6 +206,7 @@ export async function syncSnapTradePortfolio({
     if (!acct.kind || acct.kind === 'investment') {
       try {
         const posRes = await snaptrade.accountInformation.getAllAccountPositions({
+          ...authParams,
           accountId: acct.id,
         });
         const posList = Array.isArray(posRes?.data?.results)
@@ -163,6 +255,7 @@ export async function syncSnapTradePortfolio({
       // 4. Sync recent transactions (last 90 days by default)
       try {
         const txRes = await snaptrade.accountInformation.getAccountTransactions({
+          ...authParams,
           accountId: acct.id,
           limit: 100,
         });
@@ -189,6 +282,89 @@ export async function syncSnapTradePortfolio({
       } catch {
         warnings.push(`Transaction history unavailable for ${accountPayload.account_name}.`);
       }
+
+      // 5. Fetch historical account balance series if supported by SnapTrade
+      if (typeof snaptrade.accountInformation?.getAccountBalanceHistory === 'function') {
+        try {
+          const histRes = await snaptrade.accountInformation.getAccountBalanceHistory({
+            ...authParams,
+            accountId: acct.id,
+          });
+          const histList = Array.isArray(histRes?.data?.history) ? histRes.data.history : [];
+          if (histList.length > 0) {
+            const histCurrency = histRes?.data?.currency || accountPayload.currency || 'CAD';
+            const byDate = new Map();
+            for (const pt of histList) {
+              const d = pt?.date ? String(pt.date).slice(0, 10) : null;
+              const v = pt?.total_value !== undefined && pt?.total_value !== null ? Number(pt.total_value) : null;
+              if (d && v !== null && Number.isFinite(v)) {
+                byDate.set(d, v);
+              }
+            }
+            if (byDate.size > 0) {
+              accountHistories.push({ currency: histCurrency, byDate });
+            }
+          }
+        } catch {
+          // Historical balance endpoint is optional; skip silently if unsupported
+        }
+      }
+    }
+  }
+
+  let historySnapshotsSynced = 0;
+  if (accountHistories.length > 0) {
+    const resolvedFx = await getLatestUsdToCadRate({ supabase });
+    const fxRate = resolvedFx?.rate || null;
+    if (fxRate && fxRate > 0) {
+      const todayStr = nowIso.slice(0, 10);
+      const allDatesSet = new Set();
+      for (const h of accountHistories) {
+        for (const d of h.byDate.keys()) {
+          if (d < todayStr) allDatesSet.add(d);
+        }
+      }
+      const sortedDates = Array.from(allDatesSet).sort();
+
+      if (sortedDates.length > 0) {
+        const latestPerAccount = new Array(accountHistories.length).fill(0);
+        const snapshotRows = sortedDates.map((dateStr) => {
+          let totalCad = 0;
+          accountHistories.forEach((h, idx) => {
+            if (h.byDate.has(dateStr)) {
+              latestPerAccount[idx] =
+                convertCurrency(h.byDate.get(dateStr), h.currency, 'CAD', fxRate) || 0;
+            }
+            totalCad += latestPerAccount[idx];
+          });
+          const totalUsd = totalCad / fxRate;
+          return {
+            user_id: userId,
+            total_value_cad: Number(totalCad.toFixed(2)),
+            total_value_usd: Number(totalUsd.toFixed(2)),
+            total_invested_cad: null,
+            total_cash_cad: null,
+            net_deposits_cad: null,
+            fx_rate_used: Number(fxRate.toFixed(6)),
+            snapshot_source: 'snaptrade_history',
+            snapshot_date: dateStr,
+          };
+        });
+
+        await supabase
+          .from('portfolio_snapshots')
+          .delete()
+          .eq('user_id', userId)
+          .eq('snapshot_source', 'tx_backfill');
+
+        const { error: histErr } = await supabase
+          .from('portfolio_snapshots')
+          .upsert(snapshotRows, { onConflict: 'user_id,snapshot_date', ignoreDuplicates: true });
+
+        if (!histErr) {
+          historySnapshotsSynced = snapshotRows.length;
+        }
+      }
     }
   }
 
@@ -197,6 +373,7 @@ export async function syncSnapTradePortfolio({
     accountsSynced,
     holdingsSynced,
     transactionsSynced,
+    historySnapshotsSynced,
     warnings,
     syncedAt: nowIso,
   };

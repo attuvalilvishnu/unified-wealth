@@ -45,10 +45,12 @@ export async function POST() {
     });
     return NextResponse.json({ ...result, snapshot });
   } catch (err) {
-    const status = err?.response?.status === 429 ? 429 : 502;
-    return NextResponse.json(
-      { error: err.message || 'Brokerage synchronization failed.' },
-      { status }
-    );
+    const status = (err?.status ?? err?.response?.status) === 429 ? 429 : 502;
+    const body = err?.responseBody ?? err?.response?.data;
+    const detail =
+      (typeof body === 'string' ? body : body?.detail || body?.message || (body ? JSON.stringify(body) : null)) ||
+      err?.message ||
+      'Brokerage synchronization failed.';
+    return NextResponse.json({ error: detail }, { status });
   }
 }

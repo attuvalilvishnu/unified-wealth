@@ -221,6 +221,7 @@ export function PerformanceAreaChart({
                     y={tick.y + 4}
                     textAnchor="end"
                     className={styles.axisLabel}
+                    suppressHydrationWarning
                   >
                     {formatCurrency(tick.value, currency, { compact: true })}
                   </text>
@@ -242,6 +243,7 @@ export function PerformanceAreaChart({
                           : 'middle'
                     }
                     className={styles.axisLabel}
+                    suppressHydrationWarning
                   >
                     {formatShortDate(pt.date)}
                   </text>

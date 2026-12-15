@@ -45,7 +45,9 @@ export default function PortalLayout({ children }) {
     <Suspense
       fallback={
         <PreferencesProvider initialCurrency="CAD" initialTheme="dark">
-          <AppShell>{children}</AppShell>
+          <AppShell>
+            <div style={{ padding: 24, color: 'var(--text-muted)' }}>Loading…</div>
+          </AppShell>
         </PreferencesProvider>
       }
     >

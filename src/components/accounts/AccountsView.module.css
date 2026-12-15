@@ -31,6 +31,71 @@
   flex-wrap: wrap;
 }
 
+.accountsSection {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.sectionToolbar {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--space-4);
+  flex-wrap: wrap;
+}
+
+.sectionHeading {
+  font-size: 17px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.filtersBar {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+}
+
+.filterGroup {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.categoryList {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.filterPill {
+  appearance: none;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface-elevated);
+  color: var(--text-secondary);
+  border-radius: 999px;
+  padding: 5px 11px;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
+}
+
+.filterPill:hover {
+  color: var(--text-primary);
+  border-color: var(--border-strong, var(--border-subtle));
+}
+
+.filterPillActive {
+  background: var(--accent-primary, #10b981);
+  border-color: var(--accent-primary, #10b981);
+  color: #06130e;
+  font-weight: 600;
+}
+
 .connectionsGrid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));

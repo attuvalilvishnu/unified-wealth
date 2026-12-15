@@ -42,15 +42,18 @@ export async function POST(request) {
   try {
     const appOrigin = process.env.NEXT_PUBLIC_APP_URL || new URL(request.url).origin;
     const redirectURI = await createBrokeragePortalUrl({
+      userId: ctx.user.id,
       reconnectConnectionId:
         typeof body.reconnectConnectionId === 'string' ? body.reconnectConnectionId : null,
       customRedirect: `${appOrigin}/accounts?connected=1`,
     });
     return NextResponse.json({ redirectURI });
   } catch (err) {
-    return NextResponse.json(
-      { error: err.message || 'Failed to generate SnapTrade connection link.' },
-      { status: 502 }
-    );
+    const body = err?.responseBody ?? err?.response?.data;
+    const detail =
+      (typeof body === 'string' ? body : body?.detail || body?.message || (body ? JSON.stringify(body) : null)) ||
+      err?.message ||
+      'Failed to generate SnapTrade connection link.';
+    return NextResponse.json({ error: detail }, { status: 502 });
   }
 }

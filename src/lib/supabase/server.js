@@ -1,5 +1,6 @@
 import { createServerClient } from '@supabase/ssr';
 import { cookies } from 'next/headers';
+import { connection } from 'next/server';
 import { getSupabaseConfig } from './config';
 
 export async function createClient() {
@@ -29,6 +30,7 @@ export async function createClient() {
 }
 
 export async function getAuthenticatedContext() {
+  await connection();
   const supabase = await createClient();
   if (!supabase) {
     return { configured: false, supabase: null, user: null, profile: null };

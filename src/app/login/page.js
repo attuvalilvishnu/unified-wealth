@@ -1,18 +1,28 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useSyncExternalStore } from 'react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
 import { Button } from '@/components/common/Button';
 import { createClient } from '@/lib/supabase/client';
 import styles from '@/components/auth/AuthForm.module.css';
 
+const noopSubscribe = () => () => {};
+const getIdleReasonSnapshot = () =>
+  typeof window !== 'undefined' &&
+  new URLSearchParams(window.location.search).get('reason') === 'idle';
+const getIdleReasonServerSnapshot = () => false;
+
 export default function LoginPage() {
-  const router = useRouter();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const isIdleLogout = useSyncExternalStore(
+    noopSubscribe,
+    getIdleReasonSnapshot,
+    getIdleReasonServerSnapshot
+  );
+  const notice = isIdleLogout ? 'You were signed out due to inactivity.' : '';
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -36,8 +46,7 @@ export default function LoginPage() {
       return;
     }
 
-    router.push('/dashboard');
-    router.refresh();
+    window.location.assign('/dashboard');
   };
 
   return (
@@ -63,13 +72,15 @@ export default function LoginPage() {
           <p className={styles.sub}>Access your unified Questrade & Wealthsimple portfolio.</p>
         </div>
 
-        <form className={styles.form} onSubmit={handleSubmit}>
-          <label className={styles.field}>
+        <form className={styles.form} method="post" onSubmit={handleSubmit}>
+          <label className={styles.field} htmlFor="login-email">
             <span className={styles.label}>Email</span>
             <input
+              id="login-email"
               type="email"
+              name="email"
               required
-              autoComplete="email"
+              autoComplete="username"
               className={styles.input}
               value={email}
               onChange={(e) => setEmail(e.target.value)}
@@ -77,10 +88,12 @@ export default function LoginPage() {
             />
           </label>
 
-          <label className={styles.field}>
+          <label className={styles.field} htmlFor="login-password">
             <span className={styles.label}>Password</span>
             <input
+              id="login-password"
               type="password"
+              name="password"
               required
               autoComplete="current-password"
               className={styles.input}
@@ -90,6 +103,9 @@ export default function LoginPage() {
             />
           </label>
 
+          {notice && !error && (
+            <div style={{ fontSize: 13, color: 'var(--text-secondary)' }}>{notice}</div>
+          )}
           {error && <div className={styles.error}>{error}</div>}
 
           <Button type="submit" variant="solid" disabled={loading}>
