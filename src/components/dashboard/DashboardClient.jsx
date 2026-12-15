@@ -1,24 +1,32 @@
 'use client';
 
-import { useMemo } from 'react';
+import { useId, useMemo, useState } from 'react';
 import Link from 'next/link';
-import { Plus, RefreshCw, Upload } from 'lucide-react';
+import {
+  ChevronRight,
+  Eye,
+  EyeOff,
+  Plus,
+  RefreshCw,
+  SlidersHorizontal,
+  Upload,
+} from 'lucide-react';
 import { AllocationDonutChart } from '@/components/charts/AllocationDonutChart';
 import { PerformanceAreaChart } from '@/components/charts/PerformanceAreaChart';
 import { Badge } from '@/components/common/Badge';
 import { Button } from '@/components/common/Button';
 import { Card } from '@/components/common/Card';
 import { EmptyState } from '@/components/common/EmptyState';
+import { RelativeTime } from '@/components/common/RelativeTime';
 import { usePreferences } from '@/components/layout/PreferencesContext';
 import { buildPortfolioSummary } from '@/lib/portfolio/calculator';
-import { RelativeTime } from '@/components/common/RelativeTime';
 import {
   formatCurrency,
   formatPercent,
   formatShortDate,
   formatSignedCurrency,
+  formatSymbol,
 } from '@/utils/format';
-import { HoldingsWatchStrip } from './HoldingsWatchStrip';
 import { KpiGrid } from './KpiGrid';
 import styles from './DashboardClient.module.css';
 
@@ -27,6 +35,69 @@ function statusTone(status) {
   if (status === 'needs_reauth' || status === 'error') return 'red';
   if (status === 'manual') return 'blue';
   return 'neutral';
+}
+
+function cleanAccountLabel(acct) {
+  const rawType = String(acct.accountType || '').trim();
+  const upper = rawType.toUpperCase();
+  if (upper === 'TFSA' || upper === 'RRSP' || upper === 'FHSA' || upper === 'RESP') {
+    return upper;
+  }
+  if (upper === 'PERSONAL') return 'Personal';
+  if (upper === 'MSB') return 'Cash & Save';
+  if (upper === 'CRYPTO') return 'Crypto';
+  const stripped = String(acct.accountName || '')
+    .replace(/^Wealthsimple\s+Trade\s+/i, '')
+    .replace(/^Individual\s+/i, '')
+    .trim();
+  return stripped || rawType || 'Investment';
+}
+
+function MiniAreaSvg({ values = [], stroke = '#4cd964', fillColor = '#4cd964', idSuffix = 'a' }) {
+  const gid = useId();
+  const gradId = `${gid}-${idSuffix}`;
+  const pts = values.length >= 2 ? values : [10, 10.4, 10.2, 10.8, 11.1, 11.0, 11.4];
+  const w = 220;
+  const h = 68;
+  const min = Math.min(...pts);
+  const max = Math.max(...pts);
+  const range = max - min || 1;
+
+  const coords = pts.map((v, i) => {
+    const x = (i / (pts.length - 1)) * w;
+    const y = 8 + (1 - (v - min) / range) * (h - 16);
+    return [x, y];
+  });
+
+  const line = coords
+    .map(([x, y], i) => `${i === 0 ? 'M' : 'L'}${x.toFixed(1)},${y.toFixed(1)}`)
+    .join(' ');
+  const area = `${line} L${w},${h} L0,${h} Z`;
+
+  return (
+    <svg
+      viewBox={`0 0 ${w} ${h}`}
+      preserveAspectRatio="none"
+      className={styles.miniChartSvg}
+      aria-hidden="true"
+    >
+      <defs>
+        <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor={fillColor} stopOpacity="0.28" />
+          <stop offset="100%" stopColor={fillColor} stopOpacity="0.0" />
+        </linearGradient>
+      </defs>
+      <path d={area} fill={`url(#${gradId})`} />
+      <path
+        d={line}
+        fill="none"
+        stroke={stroke}
+        strokeWidth="2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
 }
 
 export function DashboardClient({
@@ -41,7 +112,8 @@ export function DashboardClient({
   syncing = false,
   syncMessage = '',
 }) {
-  const { displayCurrency, setDisplayCurrency, user } = usePreferences();
+  const { displayCurrency, setDisplayCurrency } = usePreferences();
+  const [hideBalances, setHideBalances] = useState(false);
 
   const summary = useMemo(
     () =>
@@ -55,19 +127,86 @@ export function DashboardClient({
     [holdings, accounts, snapshots, fxRate, displayCurrency]
   );
 
-  const greetingName = user?.displayName || user?.email?.split('@')[0] || 'Investor';
+  const maskOrFormat = (val, curr = displayCurrency) => {
+    if (hideBalances) return '$••••••';
+    return formatCurrency(val, curr);
+  };
+
+  const investDisplayValue = useMemo(() => {
+    const total = summary.totals.totalPortfolioDisplay;
+    const cash = summary.totals.totalCashDisplay ?? 0;
+    if (total === null || total === undefined) return null;
+    return Math.max(0, total - cash);
+  }, [summary.totals.totalPortfolioDisplay, summary.totals.totalCashDisplay]);
+
+  const snapshotSeries = useMemo(() => {
+    if (!Array.isArray(snapshots) || snapshots.length < 2) return [];
+    return snapshots.slice(-30).map((s) =>
+      Number(displayCurrency === 'USD' ? s.totalValueUsd : s.totalValueCad)
+    );
+  }, [snapshots, displayCurrency]);
+
+  const cashSeries = useMemo(() => {
+    const base = Number(summary.totals.totalCashDisplay || 0);
+    if (base <= 0) return [0, 0, 0, 0];
+    return [base * 0.45, base * 0.45, base * 0.92, base * 0.92, base, base];
+  }, [summary.totals.totalCashDisplay]);
+
+  const distinctSymbols = useMemo(() => {
+    const seen = new Set();
+    const list = [];
+    for (const h of summary.holdings) {
+      const sym = formatSymbol(h.ticker);
+      if (sym && sym !== '—' && !seen.has(sym)) {
+        seen.add(sym);
+        list.push(sym);
+      }
+    }
+    return list;
+  }, [summary.holdings]);
+
+  const activeAccountsWithReturn = useMemo(() => {
+    const gainByAccount = new Map();
+    for (const h of summary.holdings) {
+      if (!h.accountId || !h.costBasisReliable || h.costTotalNative === null) continue;
+      const prev = gainByAccount.get(h.accountId) || { cost: 0, gain: 0 };
+      prev.cost += Number(h.costTotalNative || 0);
+      prev.gain += Number(h.unrealizedGainNative || 0);
+      gainByAccount.set(h.accountId, prev);
+    }
+
+    const nonZero = accounts.filter(
+      (a) => Number(a.totalBalance || 0) > 0 || Number(a.cashBalance || 0) > 0
+    );
+    const source = nonZero.length > 0 ? nonZero : accounts;
+
+    return [...source]
+      .sort((a, b) => Number(b.totalBalance || 0) - Number(a.totalBalance || 0))
+      .slice(0, 8)
+      .map((acct) => {
+        const perf = gainByAccount.get(acct.id);
+        const returnPct = perf && perf.cost > 0 ? (perf.gain / perf.cost) * 100 : null;
+        return {
+          ...acct,
+          shortLabel: cleanAccountLabel(acct),
+          returnPct,
+        };
+      });
+  }, [accounts, summary.holdings]);
+
+  const investReturnPct = summary.totals.unrealizedGainPct;
 
   return (
     <div className={styles.page}>
-      <header className={styles.pageHeader}>
-        <div className={styles.headingGroup}>
-          <div className={styles.titleRow}>
-            <h1 className={styles.h1}>Dashboard Overview</h1>
-            {isSample && <Badge tone="amber">Sample Preview</Badge>}
-          </div>
-          <p className={styles.subtitle}>
-            Welcome back, {greetingName}. Consolidated Questrade, Wealthsimple, and manual holdings.
-          </p>
+      {/* Top compact utility bar */}
+      <header className={styles.topUtilityBar}>
+        <div className={styles.titleRow}>
+          <h1 className={styles.eyebrowTitle}>Dashboard Overview</h1>
+          {isSample && <Badge tone="amber">Sample Preview</Badge>}
+          <span className={`${styles.fxPill} tabular-nums`}>
+            1 USD = {summary.fxRate.rate ? summary.fxRate.rate.toFixed(4) : 'Unavailable'} CAD
+            {summary.fxRate.stale && summary.fxRate.rate ? ' (Cached)' : ''}
+          </span>
         </div>
 
         <div className={styles.controls}>
@@ -86,27 +225,22 @@ export function DashboardClient({
             ))}
           </div>
 
-          <span className={`${styles.fxPill} tabular-nums`}>
-            1 USD = {summary.fxRate.rate ? summary.fxRate.rate.toFixed(4) : 'Unavailable'} CAD
-            {summary.fxRate.stale && summary.fxRate.rate ? ' (Cached)' : ''}
-          </span>
-
           <Link href="/accounts?action=csv">
-            <Button variant="secondary">
-              <Upload size={15} />
+            <Button variant="secondary" size="sm">
+              <Upload size={14} />
               <span>Import CSV</span>
             </Button>
           </Link>
 
           {onSyncAll ? (
-            <Button variant="primary" onClick={onSyncAll} disabled={syncing}>
-              <RefreshCw size={15} />
-              <span>{syncing ? 'Syncing…' : 'Sync Brokerages'}</span>
+            <Button variant="primary" size="sm" onClick={onSyncAll} disabled={syncing}>
+              <RefreshCw size={14} />
+              <span>{syncing ? 'Syncing…' : 'Sync'}</span>
             </Button>
           ) : (
             <Link href="/holdings?action=add">
-              <Button variant="primary">
-                <Plus size={15} />
+              <Button variant="primary" size="sm">
+                <Plus size={14} />
                 <span>Add Holding</span>
               </Button>
             </Link>
@@ -114,22 +248,165 @@ export function DashboardClient({
         </div>
       </header>
 
-      <KpiGrid summary={summary} />
-
-      {syncMessage && (
-        <div
-          style={{
-            padding: '10px 14px',
-            borderRadius: 'var(--radius-md)',
-            border: '1px solid var(--border-subtle)',
-            background: 'var(--bg-surface-elevated)',
-            fontSize: 13,
-            color: 'var(--text-secondary)',
-          }}
-        >
-          {syncMessage}
+      {/* Wealthsimple-style Centered Net Worth Hero */}
+      <section className={styles.wsHero} aria-label="Net worth summary">
+        <div className={styles.wsHeroValueRow}>
+          <span className={`${styles.wsHeroAmount} tabular-nums`}>
+            {maskOrFormat(summary.totals.totalPortfolioDisplay)}
+          </span>
+          <button
+            type="button"
+            className={styles.privacyBtn}
+            onClick={() => setHideBalances((prev) => !prev)}
+            aria-label={hideBalances ? 'Show balances' : 'Hide balances'}
+            title={hideBalances ? 'Show balances' : 'Hide balances'}
+          >
+            {hideBalances ? <Eye size={20} /> : <EyeOff size={20} />}
+          </button>
         </div>
-      )}
+        <Link href="/accounts" className={styles.wsNetWorthLink}>
+          <span>Net worth ({displayCurrency})</span>
+          <ChevronRight size={15} />
+        </Link>
+      </section>
+
+      {syncMessage && <div className={styles.syncNotice}>{syncMessage}</div>}
+
+      {/* Wealthsimple 2-up Split Cards: Cash & Save | Invest */}
+      <section className={styles.wsSplitGrid} aria-label="Cash and investment overview">
+        <Link href="/accounts/cash" className={styles.wsTile}>
+          <div className={styles.wsTileTop}>
+            <span className={styles.wsTileLabel}>Cash & Save</span>
+            <span className={`${styles.wsTileValue} tabular-nums`}>
+              {maskOrFormat(summary.totals.totalCashDisplay)}
+            </span>
+          </div>
+          <div className={styles.wsTileChart}>
+            <MiniAreaSvg
+              values={cashSeries}
+              stroke="#5b9cf6"
+              fillColor="#5b9cf6"
+              idSuffix="cash"
+            />
+          </div>
+          <div className={styles.wsTileFoot}>
+            {activeAccountsWithReturn.length}{' '}
+            {activeAccountsWithReturn.length === 1 ? 'active account' : 'active accounts'}
+          </div>
+        </Link>
+
+        <Link href="/holdings" className={styles.wsTile}>
+          <div className={styles.wsTileTop}>
+            <span className={styles.wsTileLabel}>Invest</span>
+            <span className={`${styles.wsTileValue} tabular-nums`}>
+              {maskOrFormat(investDisplayValue)}
+            </span>
+          </div>
+          <div className={styles.wsTileChart}>
+            <MiniAreaSvg
+              values={snapshotSeries}
+              stroke="#4cd964"
+              fillColor="#4cd964"
+              idSuffix="invest"
+            />
+          </div>
+          <div
+            className={`${styles.wsTileFoot} ${
+              investReturnPct !== null && investReturnPct >= 0
+                ? styles.wsPositiveText
+                : ''
+            } tabular-nums`}
+          >
+            {investReturnPct !== null
+              ? `${formatPercent(investReturnPct, { signed: true, decimals: 2 })} all time`
+              : `${summary.holdings.length} active positions`}
+          </div>
+        </Link>
+      </section>
+
+      {/* Wealthsimple "N holdings >" Pill Bar */}
+      <Link href="/holdings" className={styles.wsHoldingsBar}>
+        <div className={styles.wsHoldingsLeft}>
+          <div className={styles.wsBadgeStack} aria-hidden="true">
+            {(distinctSymbols.length > 0 ? distinctSymbols.slice(0, 3) : ['ETF']).map(
+              (sym, idx) => (
+                <span
+                  key={sym}
+                  className={`${styles.wsStackChip} ${styles[`wsChipTone${idx}`] || ''}`}
+                >
+                  {sym.slice(0, 4)}
+                </span>
+              )
+            )}
+          </div>
+          <span className={styles.wsHoldingsCount}>
+            {distinctSymbols.length || summary.holdings.length}{' '}
+            {(distinctSymbols.length || summary.holdings.length) === 1 ? 'holding' : 'holdings'}
+          </span>
+        </div>
+        <ChevronRight size={18} className={styles.wsChevron} />
+      </Link>
+
+      {/* Wealthsimple "All accounts >" Stacked List */}
+      <section className={styles.wsAccountsSection} aria-label="All accounts">
+        <div className={styles.wsSectionHeader}>
+          <Link href="/accounts" className={styles.wsSectionTitleLink}>
+            <span>All accounts</span>
+            <ChevronRight size={17} />
+          </Link>
+          <Link
+            href="/accounts"
+            className={styles.wsFilterIconBtn}
+            aria-label="Filter and manage accounts"
+          >
+            <SlidersHorizontal size={16} />
+          </Link>
+        </div>
+
+        <div className={styles.wsAccountListCard}>
+          {activeAccountsWithReturn.length === 0 ? (
+            <div style={{ padding: '20px' }}>
+              <EmptyState
+                title="No accounts connected yet"
+                description="Connect Wealthsimple or Questrade on Accounts to view balances."
+              />
+            </div>
+          ) : (
+            activeAccountsWithReturn.map((acct) => (
+              <Link
+                key={acct.id}
+                href={`/accounts/${encodeURIComponent(acct.id)}`}
+                className={styles.wsAccountRow}
+              >
+                <div className={styles.wsAccountLeft}>
+                  <span className={styles.wsAccountTitle}>{acct.shortLabel}</span>
+                  <span className={styles.wsAccountSub}>
+                    {acct.brokerageName} · {acct.currency}
+                  </span>
+                </div>
+                <div className={styles.wsAccountRight}>
+                  <span className={`${styles.wsAccountBal} tabular-nums`}>
+                    {maskOrFormat(acct.totalBalance, acct.currency)}
+                  </span>
+                  {acct.returnPct !== null && !hideBalances && (
+                    <span
+                      className={`${
+                        acct.returnPct >= 0 ? styles.wsAccountGainPos : styles.wsAccountGainNeg
+                      } tabular-nums`}
+                    >
+                      {acct.returnPct >= 0 ? '+ ' : '- '}
+                      {Math.abs(acct.returnPct).toFixed(2)}% all time
+                    </span>
+                  )}
+                </div>
+              </Link>
+            ))
+          )}
+        </div>
+      </section>
+
+      {/* Detailed KPIs & Interactive Charts */}
+      <KpiGrid summary={summary} />
 
       <div className={styles.chartsRow}>
         <PerformanceAreaChart
@@ -146,8 +423,6 @@ export function DashboardClient({
           currency={displayCurrency}
         />
       </div>
-
-      <HoldingsWatchStrip holdings={summary.holdings} />
 
       <div className={styles.bottomRow}>
         <Card
@@ -173,11 +448,13 @@ export function DashboardClient({
                   <div key={tx.id} className={styles.txRow}>
                     <div className={styles.txLeft}>
                       <span className={styles.txIcon}>
-                        {(tx.ticker || tx.transactionType || 'TX').slice(0, 3)}
+                        {formatSymbol(tx.ticker || tx.transactionType || 'TX').slice(0, 4)}
                       </span>
                       <div style={{ minWidth: 0 }}>
                         <div className={styles.txTitle}>
-                          {tx.description || `${tx.transactionType} ${tx.ticker || ''}`}
+                          {tx.ticker
+                            ? `${tx.transactionType} ${formatSymbol(tx.ticker)}`
+                            : tx.description || tx.transactionType}
                         </div>
                         <div className={styles.txMeta}>
                           {tx.brokerageName} · {formatShortDate(tx.transactionDate)}
@@ -189,7 +466,9 @@ export function DashboardClient({
                         isInflow ? styles.txAmountPositive : ''
                       } tabular-nums`}
                     >
-                      {formatSignedCurrency(tx.totalAmount, tx.currency)}
+                      {hideBalances
+                        ? '$••••'
+                        : formatSignedCurrency(tx.totalAmount, tx.currency)}
                     </span>
                   </div>
                 );
@@ -218,8 +497,11 @@ export function DashboardClient({
               {summary.topHoldings.map((item) => (
                 <div key={item.id} className={styles.holdingRow}>
                   <div style={{ minWidth: 0 }}>
-                    <div className={styles.holdingName}>
-                      {item.securityName || item.ticker} ({item.ticker})
+                    <div
+                      className={styles.holdingName}
+                      title={item.securityName || item.ticker}
+                    >
+                      {formatSymbol(item.ticker)}
                     </div>
                     <div className={styles.holdingSub}>
                       {item.brokerageName} · {item.currency}
@@ -235,7 +517,7 @@ export function DashboardClient({
                     {formatPercent(item.weightPct, { decimals: 1 })}
                   </span>
                   <span className={`${styles.holdingVal} tabular-nums`}>
-                    {formatCurrency(item.marketValueDisplay, displayCurrency)}
+                    {maskOrFormat(item.marketValueDisplay, displayCurrency)}
                   </span>
                 </div>
               ))}

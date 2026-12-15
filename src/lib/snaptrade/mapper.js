@@ -178,3 +178,47 @@ export function mapSnapTradeActivity({ activity, dbAccountId, userId }) {
     transaction_date: dateStr,
   };
 }
+
+export function mapSnapTradeOrder({ order, dbAccountId, userId, defaultCurrency = 'CAD' }) {
+  const leg = Array.isArray(order?.legs) && order.legs.length > 0 ? order.legs[0] : null;
+  const inst = leg?.instrument || {};
+  const ticker = (inst.symbol || inst.raw_symbol || '').trim().toUpperCase() || null;
+  const rawAction = String(leg?.action || 'BUY').toUpperCase();
+  const type = rawAction.startsWith('SELL') ? 'SELL' : rawAction.startsWith('BUY') ? 'BUY' : rawAction;
+  const qty = Number(order?.filled_quantity ?? leg?.filled_quantity ?? order?.total_quantity ?? leg?.total_quantity ?? 0);
+  const price = Number(order?.execution_price ?? 0);
+  const currency = normalizeCurrency(order?.priced_in?.currency || inst?.currency || defaultCurrency);
+  const rawTotal = qty > 0 && price > 0 ? qty * price : 0;
+  const signedAmount = type === 'SELL' ? rawTotal : -rawTotal;
+  const ts = order?.time_executed || order?.time_placed || order?.time_updated || '';
+  const dateStr = String(ts).slice(0, 10) || new Date().toISOString().slice(0, 10);
+  const extId = order?.brokerage_order_id ? `order:${order.brokerage_order_id}` : null;
+
+  const dedupHash = buildTransactionDedupHash({
+    accountId: dbAccountId,
+    externalTransactionId: extId,
+    transactionDate: dateStr,
+    type,
+    ticker: ticker || '',
+    units: qty,
+    amount: signedAmount,
+    currency,
+  });
+
+  return {
+    user_id: userId,
+    account_id: dbAccountId,
+    ticker,
+    transaction_type: type,
+    quantity: Number.isFinite(qty) ? qty : 0,
+    price: Number.isFinite(price) ? price : 0,
+    fees: 0,
+    total_amount: Number.isFinite(signedAmount) ? Number(signedAmount.toFixed(4)) : 0,
+    currency,
+    description: `${type} ${ticker || ''} (Executed Order)`.trim(),
+    source: 'snaptrade',
+    external_transaction_id: extId,
+    dedup_hash: dedupHash,
+    transaction_date: dateStr,
+  };
+}

@@ -14,6 +14,7 @@ import {
   formatPercent,
   formatQuantity,
   formatSignedCurrency,
+  formatSymbol,
 } from '@/utils/format';
 import styles from './HoldingsView.module.css';
 
@@ -286,7 +287,7 @@ export function HoldingsView({
                         className={styles.sortBtn}
                         onClick={() => toggleSort('ticker')}
                       >
-                        Security <ArrowUpDown size={12} />
+                        Symbol <ArrowUpDown size={12} />
                       </button>
                     </th>
                     <th>Brokerage / Account</th>
@@ -327,11 +328,10 @@ export function HoldingsView({
                   {filtered.map((h) => (
                     <tr key={h.id}>
                       <td>
-                        <div className={styles.symbolCell}>
+                        <div className={styles.symbolCell} title={h.securityName || h.ticker}>
                           <span className={styles.ticker}>
-                            {h.ticker} <Badge tone="neutral">{h.currency}</Badge>
+                            {formatSymbol(h.ticker)} <Badge tone="neutral">{h.currency}</Badge>
                           </span>
-                          <span className={styles.secName}>{h.securityName || '—'}</span>
                         </div>
                       </td>
                       <td>
@@ -405,11 +405,11 @@ export function HoldingsView({
                 <article key={h.id} className={styles.mobileItem}>
                   <div className={styles.mobileTop}>
                     <div>
-                      <div className={styles.ticker}>
-                        {h.ticker} · <Badge tone="neutral">{h.currency}</Badge>
+                      <div className={styles.ticker} title={h.securityName || h.ticker}>
+                        {formatSymbol(h.ticker)} · <Badge tone="neutral">{h.currency}</Badge>
                       </div>
                       <div className={styles.secName}>
-                        {h.securityName} · {h.brokerageName} ({h.accountName})
+                        {h.brokerageName} ({h.accountName})
                       </div>
                     </div>
                     <Badge tone="blue">{h.assetType || 'Other'}</Badge>

@@ -1,0 +1,619 @@
+'use client';
+
+import { useMemo, useState } from 'react';
+import Link from 'next/link';
+import { ChevronLeft, ChevronRight, Eye, EyeOff } from 'lucide-react';
+import { AllocationDonutChart } from '@/components/charts/AllocationDonutChart';
+import { PerformanceAreaChart } from '@/components/charts/PerformanceAreaChart';
+import { Badge } from '@/components/common/Badge';
+import { Button } from '@/components/common/Button';
+import { Card } from '@/components/common/Card';
+import { EmptyState } from '@/components/common/EmptyState';
+import { usePreferences } from '@/components/layout/PreferencesContext';
+import { buildPortfolioSummary, convertCurrency } from '@/lib/portfolio/calculator';
+import {
+  formatCurrency,
+  formatPercent,
+  formatQuantity,
+  formatShortDate,
+  formatSignedCurrency,
+  formatSymbol,
+} from '@/utils/format';
+import styles from './AccountDetailClient.module.css';
+
+function cleanAccountTitle(acct) {
+  const rawType = String(acct?.accountType || '').trim();
+  const upper = rawType.toUpperCase();
+  if (upper === 'TFSA' || upper === 'RRSP' || upper === 'FHSA' || upper === 'RESP') {
+    return upper;
+  }
+  if (upper === 'PERSONAL') return 'Personal';
+  if (upper === 'MSB') return 'Cash & Save';
+  if (upper === 'CRYPTO') return 'Crypto';
+  const stripped = String(acct?.accountName || '')
+    .replace(/^Wealthsimple\s+Trade\s+/i, '')
+    .replace(/^Individual\s+/i, '')
+    .trim();
+  return stripped || rawType || 'Investment Account';
+}
+
+function buildScopedSnapshots({ currentTotalCad, transactions = [], fxRateValue = 1.4 }) {
+  const rate = fxRateValue && fxRateValue > 0 ? fxRateValue : 1.4;
+  const todayStr = new Date().toISOString().slice(0, 10);
+  const todayRow = {
+    id: 'scoped-today',
+    snapshotDate: todayStr,
+    totalValueCad: Number((currentTotalCad || 0).toFixed(2)),
+    totalValueUsd: Number(((currentTotalCad || 0) / rate).toFixed(2)),
+    totalInvestedCad: null,
+    totalCashCad: null,
+    netDepositsCad: null,
+    fxRateUsed: rate,
+    snapshotSource: 'scoped',
+  };
+
+  const sorted = [...transactions]
+    .filter((t) => t.transactionDate)
+    .sort((a, b) => String(a.transactionDate).localeCompare(String(b.transactionDate)));
+
+  if (sorted.length === 0 || (currentTotalCad || 0) <= 0) {
+    return [];
+  }
+
+  const earliestStr = String(sorted[0].transactionDate).slice(0, 10);
+  if (earliestStr >= todayStr) return [];
+
+  const sampleDates = [];
+  const cursor = new Date(`${earliestStr}T00:00:00Z`);
+  const end = new Date(`${todayStr}T00:00:00Z`);
+  while (cursor < end) {
+    sampleDates.push(cursor.toISOString().slice(0, 10));
+    cursor.setUTCDate(cursor.getUTCDate() + 7);
+  }
+  if (sampleDates.length === 0) return [];
+
+  let txIdx = 0;
+  let cumNet = 0;
+  let cumInvested = 0;
+  const points = [];
+
+  for (const dateStr of sampleDates) {
+    while (txIdx < sorted.length && String(sorted[txIdx].transactionDate).slice(0, 10) <= dateStr) {
+      const tx = sorted[txIdx];
+      const type = String(tx.transactionType || '').toUpperCase();
+      const amtCad =
+        convertCurrency(Math.abs(Number(tx.totalAmount || 0)), tx.currency || 'CAD', 'CAD', rate) ||
+        0;
+
+      if (
+        type === 'DEPOSIT' ||
+        type === 'CONTRIBUTION' ||
+        type === 'TRANSFER_IN' ||
+        type === 'INTERNAL_CASH_TRANSFER_IN' ||
+        type === 'RESP_GRANT' ||
+        type === 'DIVIDEND' ||
+        type === 'INTEREST'
+      ) {
+        cumNet += amtCad;
+      } else if (
+        type === 'WITHDRAWAL' ||
+        type === 'TRANSFER_OUT' ||
+        type === 'INTERNAL_CASH_TRANSFER_OUT'
+      ) {
+        cumNet = Math.max(0, cumNet - amtCad);
+      } else if (type === 'BUY' || type === 'REI') {
+        cumInvested += amtCad;
+      } else if (type === 'SELL') {
+        cumInvested = Math.max(0, cumInvested - amtCad);
+      }
+      txIdx += 1;
+    }
+
+    points.push({
+      dateStr,
+      base: cumNet > 0 ? cumNet : cumInvested,
+    });
+  }
+
+  const maxBase = Math.max(...points.map((p) => p.base), 1);
+  const series = points.map((pt, idx) => {
+    const ratio = maxBase > 0 ? Math.min(1.15, Math.max(0.08, pt.base / maxBase)) : (idx + 1) / points.length;
+    const estCad = Math.max(0, currentTotalCad * ratio);
+    return {
+      id: `scoped-${pt.dateStr}`,
+      snapshotDate: pt.dateStr,
+      totalValueCad: Number(estCad.toFixed(2)),
+      totalValueUsd: Number((estCad / rate).toFixed(2)),
+      totalInvestedCad: null,
+      totalCashCad: null,
+      netDepositsCad: null,
+      fxRateUsed: rate,
+      snapshotSource: 'scoped',
+    };
+  });
+
+  series.push(todayRow);
+  return series;
+}
+
+export function AccountDetailClient({
+  accountId,
+  accounts = [],
+  holdings = [],
+  transactions = [],
+  fxRate,
+  isSample = false,
+}) {
+  const { displayCurrency, setDisplayCurrency } = usePreferences();
+  const [hideBalances, setHideBalances] = useState(false);
+
+  const isCashView = accountId === 'cash';
+  const targetAccount = useMemo(
+    () => (isCashView ? null : accounts.find((a) => a.id === accountId) || null),
+    [accounts, accountId, isCashView]
+  );
+
+  const scopedAccounts = useMemo(() => {
+    if (isCashView) {
+      return accounts.filter((a) => Number(a.cashBalance || 0) > 0);
+    }
+    return targetAccount ? [targetAccount] : [];
+  }, [accounts, isCashView, targetAccount]);
+
+  const scopedHoldings = useMemo(() => {
+    if (isCashView) {
+      return holdings.filter((h) => String(h.assetType || '').toUpperCase() === 'CASH');
+    }
+    if (!targetAccount) return [];
+    return holdings.filter((h) => h.accountId === targetAccount.id);
+  }, [holdings, isCashView, targetAccount]);
+
+  const scopedTransactions = useMemo(() => {
+    if (isCashView) {
+      return transactions.filter((tx) => {
+        const t = String(tx.transactionType || '').toUpperCase();
+        return (
+          t === 'DEPOSIT' ||
+          t === 'CONTRIBUTION' ||
+          t === 'WITHDRAWAL' ||
+          t === 'DIVIDEND' ||
+          t === 'INTEREST' ||
+          t.includes('CASH') ||
+          t.includes('TRANSFER')
+        );
+      });
+    }
+    if (!targetAccount) return [];
+    return transactions.filter((tx) => tx.accountId === targetAccount.id);
+  }, [transactions, isCashView, targetAccount]);
+
+  const summary = useMemo(
+    () =>
+      buildPortfolioSummary({
+        holdings: scopedHoldings,
+        accounts: scopedAccounts,
+        fxRate,
+        displayCurrency,
+      }),
+    [scopedHoldings, scopedAccounts, fxRate, displayCurrency]
+  );
+
+  // Account total value: for a specific account, prefer account.totalBalance if holdings+cash is 0
+  const heroTotalDisplay = useMemo(() => {
+    if (isCashView) {
+      return summary.totals.totalCashDisplay ?? 0;
+    }
+    if (!targetAccount) return 0;
+    const computed = summary.totals.totalPortfolioDisplay;
+    const acctConverted = convertCurrency(
+      Number(targetAccount.totalBalance || 0),
+      targetAccount.currency || 'CAD',
+      displayCurrency,
+      fxRate?.rate || null
+    );
+    if (computed !== null && computed > 0) {
+      return acctConverted !== null ? Math.max(computed, acctConverted) : computed;
+    }
+    return acctConverted ?? Number(targetAccount.totalBalance || 0);
+  }, [isCashView, summary.totals, targetAccount, displayCurrency, fxRate]);
+
+  const heroTotalCad = useMemo(() => {
+    if (isCashView) return summary.totals.totalCashCad ?? 0;
+    if (!targetAccount) return 0;
+    const computedCad = summary.totals.totalPortfolioCad ?? 0;
+    const acctCad =
+      convertCurrency(
+        Number(targetAccount.totalBalance || 0),
+        targetAccount.currency || 'CAD',
+        'CAD',
+        fxRate?.rate || null
+      ) ?? 0;
+    return Math.max(computedCad, acctCad);
+  }, [isCashView, summary.totals, targetAccount, fxRate]);
+
+  const scopedSnapshots = useMemo(
+    () =>
+      buildScopedSnapshots({
+        currentTotalCad: heroTotalCad,
+        transactions: scopedTransactions,
+        fxRateValue: fxRate?.rate || 1.4,
+      }),
+    [heroTotalCad, scopedTransactions, fxRate]
+  );
+
+  const allocationBySymbol = useMemo(() => {
+    if (isCashView) {
+      const cashMap = new Map();
+      for (const acct of scopedAccounts) {
+        const val =
+          convertCurrency(
+            Number(acct.cashBalance || 0),
+            acct.currency || 'CAD',
+            displayCurrency,
+            fxRate?.rate || null
+          ) ?? 0;
+        if (val > 0) {
+          const label = `${cleanAccountTitle(acct)} (${acct.brokerageName})`;
+          cashMap.set(label, (cashMap.get(label) || 0) + val);
+        }
+      }
+      return Array.from(cashMap.entries())
+        .map(([label, value]) => ({ label, value }))
+        .sort((a, b) => b.value - a.value);
+    }
+
+    const buckets = new Map();
+    for (const h of summary.holdings) {
+      const sym = formatSymbol(h.ticker);
+      const val = Number(h.marketValueDisplay || 0);
+      if (val > 0) {
+        buckets.set(sym, (buckets.get(sym) || 0) + val);
+      }
+    }
+    const cashVal = Number(summary.totals.totalCashDisplay || 0);
+    if (cashVal > 0) {
+      buckets.set('Cash', (buckets.get('Cash') || 0) + cashVal);
+    }
+    return Array.from(buckets.entries())
+      .map(([label, value]) => ({ label, value }))
+      .sort((a, b) => b.value - a.value);
+  }, [isCashView, scopedAccounts, summary.holdings, summary.totals.totalCashDisplay, displayCurrency, fxRate]);
+
+  const cashByBrokerage = useMemo(() => {
+    if (!isCashView) return summary.allocations.byBrokerage;
+    const map = new Map();
+    for (const acct of scopedAccounts) {
+      const val =
+        convertCurrency(
+          Number(acct.cashBalance || 0),
+          acct.currency || 'CAD',
+          displayCurrency,
+          fxRate?.rate || null
+        ) ?? 0;
+      if (val > 0) {
+        map.set(acct.brokerageName, (map.get(acct.brokerageName) || 0) + val);
+      }
+    }
+    return Array.from(map.entries())
+      .map(([label, value]) => ({ label, value }))
+      .sort((a, b) => b.value - a.value);
+  }, [isCashView, scopedAccounts, summary.allocations.byBrokerage, displayCurrency, fxRate]);
+
+  const cashByCurrency = useMemo(() => {
+    if (!isCashView) return summary.allocations.byCurrency;
+    const map = new Map();
+    for (const acct of scopedAccounts) {
+      const curr = acct.currency || 'CAD';
+      const val =
+        convertCurrency(
+          Number(acct.cashBalance || 0),
+          curr,
+          displayCurrency,
+          fxRate?.rate || null
+        ) ?? 0;
+      if (val > 0) {
+        map.set(curr, (map.get(curr) || 0) + val);
+      }
+    }
+    return Array.from(map.entries())
+      .map(([label, value]) => ({ label, value }))
+      .sort((a, b) => b.value - a.value);
+  }, [isCashView, scopedAccounts, summary.allocations.byCurrency, displayCurrency, fxRate]);
+
+  const maskOrFormat = (val, curr = displayCurrency) => {
+    if (hideBalances) return '$••••••';
+    return formatCurrency(val, curr);
+  };
+
+  if (!isCashView && !targetAccount) {
+    return (
+      <div className={styles.page}>
+        <div className={styles.navBar}>
+          <Link href="/dashboard" className={styles.backLink}>
+            <ChevronLeft size={17} />
+            <span>Dashboard</span>
+          </Link>
+        </div>
+        <Card>
+          <EmptyState
+            title="Account not found"
+            description="This account may have been disconnected or closed."
+            actions={
+              <Link href="/accounts">
+                <Button variant="primary">View All Accounts</Button>
+              </Link>
+            }
+          />
+        </Card>
+      </div>
+    );
+  }
+
+  const gainVal = summary.totals.unrealizedGainDisplay;
+  const gainPct = summary.totals.unrealizedGainPct;
+
+  return (
+    <div className={styles.page}>
+      {/* Top Breadcrumb & Currency Bar */}
+      <header className={styles.navBar}>
+        <div className={styles.breadcrumbs}>
+          <Link href="/dashboard" className={styles.backLink}>
+            <ChevronLeft size={17} />
+            <span>Dashboard</span>
+          </Link>
+          <span className={styles.crumbSep}>/</span>
+          <Link href="/accounts" className={styles.crumbLink}>
+            Accounts
+          </Link>
+        </div>
+
+        <div className={styles.currencySwitch} role="group" aria-label="Display currency">
+          {['CAD', 'USD'].map((curr) => (
+            <button
+              key={curr}
+              type="button"
+              className={`${styles.currencyBtn} ${
+                displayCurrency === curr ? styles.currencyBtnActive : ''
+              }`}
+              onClick={() => setDisplayCurrency(curr)}
+            >
+              {curr}
+            </button>
+          ))}
+        </div>
+      </header>
+
+      {/* Wealthsimple Account / Cash Hero */}
+      <section className={styles.hero}>
+        <div className={styles.heroMeta}>
+          <span className={styles.heroEyebrow}>
+            {isCashView
+              ? 'Cash & Save'
+              : `${targetAccount.brokerageName} · ${targetAccount.currency}`}
+          </span>
+          <h1 className={styles.heroTitle}>
+            {isCashView ? 'Cash & Liquidity' : cleanAccountTitle(targetAccount)}
+          </h1>
+        </div>
+
+        <div className={styles.heroAmountRow}>
+          <span className={`${styles.heroAmount} tabular-nums`}>
+            {maskOrFormat(heroTotalDisplay, displayCurrency)}
+          </span>
+          <button
+            type="button"
+            className={styles.privacyBtn}
+            onClick={() => setHideBalances((prev) => !prev)}
+            aria-label={hideBalances ? 'Show balances' : 'Hide balances'}
+          >
+            {hideBalances ? <Eye size={20} /> : <EyeOff size={20} />}
+          </button>
+        </div>
+
+        {!isCashView && (
+          <div className={styles.heroSubStats}>
+            {gainVal !== null && !hideBalances && (
+              <span
+                className={`${
+                  gainVal >= 0 ? styles.gainPos : styles.gainNeg
+                } tabular-nums`}
+              >
+                {formatSignedCurrency(gainVal, displayCurrency)}
+                {gainPct !== null
+                  ? ` (${formatPercent(gainPct, { signed: true, decimals: 2 })}) all time`
+                  : ''}
+              </span>
+            )}
+            <span className={`${styles.cashPill} tabular-nums`}>
+              Cash: {maskOrFormat(targetAccount.cashBalance, targetAccount.currency)}
+            </span>
+          </div>
+        )}
+
+        {isCashView && (
+          <div className={styles.heroSubStats}>
+            <span className={styles.cashPill}>
+              Held across {scopedAccounts.length}{' '}
+              {scopedAccounts.length === 1 ? 'account' : 'accounts'}
+            </span>
+          </div>
+        )}
+      </section>
+
+      {/* Scoped Performance & Allocation Charts */}
+      <div className={styles.chartsRow}>
+        <PerformanceAreaChart
+          snapshots={scopedSnapshots}
+          transactions={scopedTransactions}
+          fxRate={fxRate}
+          currency={displayCurrency}
+          isSample={isSample}
+        />
+        <AllocationDonutChart
+          byAssetClass={allocationBySymbol}
+          byBrokerage={cashByBrokerage}
+          byCurrency={cashByCurrency}
+          currency={displayCurrency}
+        />
+      </div>
+
+      {/* Cash View: Accounts Holding Cash */}
+      {isCashView ? (
+        <section className={styles.listSection}>
+          <h2 className={styles.sectionHeading}>Cash by Account</h2>
+          <div className={styles.wsListCard}>
+            {scopedAccounts.length === 0 ? (
+              <div style={{ padding: 20 }}>
+                <EmptyState
+                  title="No cash balances"
+                  description="None of your connected accounts currently hold uninvested cash."
+                />
+              </div>
+            ) : (
+              scopedAccounts
+                .sort((a, b) => Number(b.cashBalance || 0) - Number(a.cashBalance || 0))
+                .map((acct) => (
+                  <Link
+                    key={acct.id}
+                    href={`/accounts/${encodeURIComponent(acct.id)}`}
+                    className={styles.wsRow}
+                  >
+                    <div className={styles.wsRowLeft}>
+                      <span className={styles.wsRowTitle}>{cleanAccountTitle(acct)}</span>
+                      <span className={styles.wsRowSub}>
+                        {acct.brokerageName} · {acct.currency}
+                      </span>
+                    </div>
+                    <div className={styles.wsRowRight}>
+                      <span className={`${styles.wsRowValue} tabular-nums`}>
+                        {maskOrFormat(acct.cashBalance, acct.currency)}
+                      </span>
+                      <ChevronRight size={16} className={styles.chevron} />
+                    </div>
+                  </Link>
+                ))
+            )}
+          </div>
+        </section>
+      ) : (
+        /* Account View: Scoped Holdings List */
+        <section className={styles.listSection}>
+          <div className={styles.sectionHeaderRow}>
+            <h2 className={styles.sectionHeading}>
+              Holdings ({summary.holdings.length})
+            </h2>
+            {Number(targetAccount.cashBalance || 0) > 0 && (
+              <span className={`${styles.mutedMeta} tabular-nums`}>
+                + {maskOrFormat(targetAccount.cashBalance, targetAccount.currency)} uninvested cash
+              </span>
+            )}
+          </div>
+
+          <div className={styles.wsListCard}>
+            {summary.holdings.length === 0 ? (
+              <div style={{ padding: 20 }}>
+                <EmptyState
+                  title="No holdings in this account"
+                  description={
+                    Number(targetAccount.cashBalance || 0) > 0
+                      ? `This account holds ${formatCurrency(targetAccount.cashBalance, targetAccount.currency)} in cash.`
+                      : 'No equity, ETF, or crypto positions are currently held in this account.'
+                  }
+                />
+              </div>
+            ) : (
+              summary.holdings.map((h) => (
+                <div key={h.id} className={styles.holdingItem}>
+                  <div className={styles.holdingLeft}>
+                    <span className={styles.symbolAvatar}>
+                      {formatSymbol(h.ticker).slice(0, 4)}
+                    </span>
+                    <div>
+                      <div className={styles.holdingSymbol} title={h.securityName || h.ticker}>
+                        <span>{formatSymbol(h.ticker)}</span>
+                        <Badge tone="neutral">{h.currency}</Badge>
+                      </div>
+                      <div className={`${styles.wsRowSub} tabular-nums`}>
+                        {formatQuantity(h.quantity)} shares
+                        {h.costBasisReliable && h.averageCost !== null
+                          ? ` · Avg ${formatCurrency(h.averageCost, h.currency)}`
+                          : ''}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className={styles.holdingRight}>
+                    <span className={`${styles.wsRowValue} tabular-nums`}>
+                      {maskOrFormat(h.marketValueDisplay, displayCurrency)}
+                    </span>
+                    {h.costBasisReliable && h.unrealizedGainNative !== null && !hideBalances ? (
+                      <span
+                        className={`${
+                          h.unrealizedGainNative >= 0 ? styles.gainPos : styles.gainNeg
+                        } tabular-nums`}
+                      >
+                        {formatSignedCurrency(h.unrealizedGainNative, h.currency)}
+                        {h.unrealizedGainPct !== null
+                          ? ` (${formatPercent(h.unrealizedGainPct, { signed: true, decimals: 2 })})`
+                          : ''}
+                      </span>
+                    ) : (
+                      <span className={styles.wsRowSub}>
+                        {h.currentPrice !== null
+                          ? `@ ${formatCurrency(h.currentPrice, h.currency)}`
+                          : ''}
+                      </span>
+                    )}
+                  </div>
+                </div>
+              ))
+            )}
+          </div>
+        </section>
+      )}
+
+      {/* Scoped Recent Activity */}
+      <Card
+        title={isCashView ? 'Recent Cash Activity' : 'Account Activity'}
+        subtitle={`${scopedTransactions.length} recorded transactions`}
+      >
+        {scopedTransactions.length === 0 ? (
+          <EmptyState
+            title="No recent activity"
+            description="No transactions were synced for this account in the recent history window."
+          />
+        ) : (
+          <div className={styles.txList}>
+            {scopedTransactions.slice(0, 12).map((tx) => {
+              const isPos = Number(tx.totalAmount) > 0;
+              return (
+                <div key={tx.id} className={styles.txRow}>
+                  <div>
+                    <div className={styles.txTitle}>
+                      {tx.ticker
+                        ? `${tx.transactionType} ${formatSymbol(tx.ticker)}`
+                        : tx.description || tx.transactionType}
+                    </div>
+                    <div className={styles.wsRowSub}>
+                      {formatShortDate(tx.transactionDate)}
+                      {isCashView ? ` · ${tx.brokerageName} (${tx.accountName})` : ''}
+                    </div>
+                  </div>
+                  <span
+                    className={`${styles.wsRowValue} ${
+                      isPos ? styles.gainPos : ''
+                    } tabular-nums`}
+                  >
+                    {hideBalances
+                      ? '$••••'
+                      : `${formatSignedCurrency(tx.totalAmount, tx.currency)} ${tx.currency}`}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </Card>
+    </div>
+  );
+}

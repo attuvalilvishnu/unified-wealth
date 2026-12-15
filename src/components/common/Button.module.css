@@ -4,8 +4,8 @@
   justify-content: center;
   gap: var(--space-2);
   min-height: 38px;
-  padding: 0 14px;
-  border-radius: var(--radius-md);
+  padding: 0 16px;
+  border-radius: var(--radius-pill);
   border: 1px solid transparent;
   font-size: 13px;
   font-weight: 500;
@@ -21,9 +21,9 @@
 
 .sm {
   min-height: 32px;
-  padding: 0 11px;
+  padding: 0 13px;
   font-size: 12px;
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-pill);
 }
 
 .pill {
@@ -31,31 +31,32 @@
 }
 
 .primary {
-  background-color: var(--accent-emerald-bg);
-  border-color: var(--accent-emerald-border);
-  color: var(--accent-emerald-bright);
+  background-color: var(--cta-bg);
+  border-color: var(--cta-bg);
+  color: var(--cta-fg);
+  font-weight: 600;
 }
 
 .primary:hover:not(:disabled) {
-  background-color: rgba(16, 185, 129, 0.22);
-  border-color: var(--accent-emerald);
+  background-color: var(--cta-bg-hover);
+  border-color: var(--cta-bg-hover);
 }
 
 .solid {
-  background-color: var(--accent-emerald);
-  border-color: var(--accent-emerald);
-  color: #06140e;
+  background-color: var(--cta-bg);
+  border-color: var(--cta-bg);
+  color: var(--cta-fg);
   font-weight: 600;
 }
 
 .solid:hover:not(:disabled) {
-  background-color: var(--accent-emerald-bright);
-  border-color: var(--accent-emerald-bright);
+  background-color: var(--cta-bg-hover);
+  border-color: var(--cta-bg-hover);
 }
 
 .secondary {
-  background-color: var(--bg-surface-elevated);
-  border-color: var(--border-subtle);
+  background-color: var(--bg-surface);
+  border-color: var(--border-default);
   color: var(--text-primary);
 }
 
@@ -77,8 +78,8 @@
 
 .danger {
   background-color: var(--accent-red-bg);
-  border-color: rgba(239, 68, 68, 0.35);
-  color: var(--accent-red);
+  border-color: rgba(209, 52, 56, 0.28);
+  color: var(--accent-red-text);
 }
 
 .danger:hover:not(:disabled) {

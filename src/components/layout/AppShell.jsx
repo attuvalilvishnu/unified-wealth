@@ -1,5 +1,6 @@
 'use client';
 
+import { Suspense } from 'react';
 import { IdleLogoutGuard } from '@/components/auth/IdleLogoutGuard';
 import { TopNav } from './TopNav';
 import styles from './AppShell.module.css';
@@ -7,7 +8,9 @@ import styles from './AppShell.module.css';
 export function AppShell({ alertCount = 0, children }) {
   return (
     <div className={styles.shell}>
-      <TopNav alertCount={alertCount} />
+      <Suspense fallback={<header style={{ height: 'var(--nav-height)' }} />}>
+        <TopNav alertCount={alertCount} />
+      </Suspense>
       <IdleLogoutGuard />
       <main className={styles.main}>{children}</main>
     </div>

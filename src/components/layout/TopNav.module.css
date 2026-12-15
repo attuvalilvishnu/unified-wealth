@@ -4,13 +4,9 @@
   z-index: 40;
   height: var(--nav-height);
   padding-top: env(safe-area-inset-top);
-  background-color: rgba(11, 13, 14, 0.88);
-  backdrop-filter: blur(12px);
+  background-color: var(--bg-nav);
+  backdrop-filter: blur(14px);
   border-bottom: 1px solid var(--border-subtle);
-}
-
-[data-theme="light"] .header {
-  background-color: rgba(244, 246, 248, 0.9);
 }
 
 .inner {
@@ -45,13 +41,12 @@
 .logoMark {
   width: 30px;
   height: 30px;
-  border-radius: 9px;
-  background: linear-gradient(135deg, #22c55e 0%, #059669 100%);
-  color: #06140e;
+  border-radius: 10px;
+  background: var(--cta-bg);
+  color: var(--cta-fg);
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  box-shadow: 0 2px 10px rgba(16, 185, 129, 0.28);
 }
 
 .navList {
@@ -80,13 +75,13 @@
 }
 
 .navLinkActive {
-  color: var(--accent-emerald-bright);
-  background-color: var(--accent-emerald-bg);
+  color: var(--cta-fg);
+  background-color: var(--cta-bg);
 }
 
 .navLinkActive:hover {
-  color: var(--accent-emerald-bright);
-  background-color: var(--accent-emerald-bg);
+  color: var(--cta-fg);
+  background-color: var(--cta-bg-hover);
 }
 
 .utilities {
@@ -222,7 +217,7 @@
 }
 
 .dropdownDanger {
-  color: #f87171;
+  color: var(--accent-red-text);
 }
 
 .mobileMenuBtn {
@@ -280,8 +275,8 @@
 }
 
 .drawerLinkActive {
-  color: var(--accent-emerald-bright);
-  background-color: var(--accent-emerald-bg);
+  color: var(--cta-fg);
+  background-color: var(--cta-bg);
 }
 
 .drawerFooter {

@@ -34,9 +34,9 @@
 .brandMark {
   width: 32px;
   height: 32px;
-  border-radius: 9px;
-  background: linear-gradient(135deg, #22c55e 0%, #059669 100%);
-  color: #06140e;
+  border-radius: 10px;
+  background: var(--cta-bg);
+  color: var(--cta-fg);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -87,8 +87,8 @@
   padding: 10px 12px;
   border-radius: var(--radius-md);
   background-color: var(--accent-red-bg);
-  border: 1px solid rgba(239, 68, 68, 0.32);
-  color: #fca5a5;
+  border: 1px solid rgba(209, 52, 56, 0.32);
+  color: var(--accent-red-text);
   font-size: 12px;
 }
 

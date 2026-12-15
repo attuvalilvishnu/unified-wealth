@@ -3,7 +3,7 @@
 import { useRef } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { Sparkline } from '@/components/charts/Sparkline';
-import { formatCurrency, formatPercent } from '@/utils/format';
+import { formatCurrency, formatPercent, formatSymbol } from '@/utils/format';
 import styles from './HoldingsWatchStrip.module.css';
 
 export function HoldingsWatchStrip({ holdings = [] }) {
@@ -55,15 +55,15 @@ export function HoldingsWatchStrip({ holdings = [] }) {
               <div className={styles.tileTop}>
                 <div className={styles.symbolWrap}>
                   <span className={styles.tickerBadge}>
-                    {(item.ticker || '?').slice(0, 3).toUpperCase()}
+                    {formatSymbol(item.ticker || '?').slice(0, 4)}
                   </span>
                   <div>
-                    <div className={styles.tickerCode}>
-                      <span>{item.ticker}</span>
+                    <div className={styles.tickerCode} title={item.securityName || item.ticker}>
+                      <span>{formatSymbol(item.ticker)}</span>
                       <span className={styles.currencyTag}>{item.currency}</span>
                     </div>
-                    <div className={styles.company} title={item.securityName || item.ticker}>
-                      {item.securityName || item.brokerageName}
+                    <div className={styles.company}>
+                      {item.brokerageName}
                     </div>
                   </div>
                 </div>

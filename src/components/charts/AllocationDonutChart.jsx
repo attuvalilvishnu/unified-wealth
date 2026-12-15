@@ -85,7 +85,7 @@ export function AllocationDonutChart({
               />
               {segments.map((seg) => (
                 <circle
-                  key={seg.label}
+                  key={`${seg.label}-${seg.index}`}
                   cx="82"
                   cy="82"
                   r={radius}
@@ -120,7 +120,7 @@ export function AllocationDonutChart({
           <div className={styles.rows}>
             {segments.map((seg) => (
               <div
-                key={seg.label}
+                key={`${seg.label}-${seg.index}`}
                 className={`${styles.row} ${activeIndex === seg.index ? styles.rowActive : ''}`}
                 onMouseEnter={() => setActiveIndex(seg.index)}
                 onMouseLeave={() => setActiveIndex(null)}

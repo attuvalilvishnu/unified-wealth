@@ -3,6 +3,14 @@
  * Always keeps CAD and USD visually explicit so values are never conflated.
  */
 
+export function formatSymbol(ticker) {
+  if (!ticker) return '—';
+  return String(ticker)
+    .trim()
+    .toUpperCase()
+    .replace(/\.(TO|NE|V|CN|TSX|TSXV|TRT)$/i, '');
+}
+
 export function formatCurrency(value, currency = 'CAD', options = {}) {
   if (value === null || value === undefined || Number.isNaN(Number(value))) {
     return '—';

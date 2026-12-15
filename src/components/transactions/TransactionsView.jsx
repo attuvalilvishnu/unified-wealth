@@ -12,6 +12,7 @@ import {
   formatQuantity,
   formatShortDate,
   formatSignedCurrency,
+  formatSymbol,
 } from '@/utils/format';
 import styles from './TransactionsView.module.css';
 
@@ -216,7 +217,7 @@ export function TransactionsView({ transactions = [], isSample = false }) {
                           <div className={styles.muted}>{tx.accountName}</div>
                         </td>
                         <td>
-                          <strong>{tx.ticker || '—'}</strong>
+                          <strong>{tx.ticker ? formatSymbol(tx.ticker) : '—'}</strong>
                         </td>
                         <td>
                           <Badge tone={typeTone(tx.transactionType)}>{tx.transactionType}</Badge>
@@ -252,7 +253,9 @@ export function TransactionsView({ transactions = [], isSample = false }) {
                   <article key={tx.id} className={styles.mobileCard}>
                     <div className={styles.mobileTop}>
                       <div>
-                        <strong>{tx.ticker || tx.description || tx.transactionType}</strong>
+                        <strong>
+                          {tx.ticker ? formatSymbol(tx.ticker) : tx.description || tx.transactionType}
+                        </strong>
                         <div className={styles.muted}>
                           {tx.brokerageName} · {tx.accountName}
                         </div>

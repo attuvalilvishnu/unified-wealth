@@ -46,17 +46,17 @@
 
 .blue {
   background-color: var(--accent-blue-bg);
-  color: #60a5fa;
+  color: var(--accent-blue-text);
 }
 
 .purple {
   background-color: var(--accent-purple-bg);
-  color: #a78bfa;
+  color: var(--accent-purple-text);
 }
 
 .amber {
   background-color: var(--accent-amber-bg);
-  color: #fbbf24;
+  color: var(--accent-amber-text);
 }
 
 .primaryValue {

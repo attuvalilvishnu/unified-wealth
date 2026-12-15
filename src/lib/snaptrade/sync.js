@@ -6,6 +6,7 @@ import {
   mapAuthorizationToConnection,
   mapSnapTradeAccount,
   mapSnapTradeActivity,
+  mapSnapTradeOrder,
   mapSnapTradePosition,
 } from './mapper';
 
@@ -252,7 +253,8 @@ export async function syncSnapTradePortfolio({
         );
       }
 
-      // 4. Sync recent transactions (last 90 days by default)
+      // 4. Sync recent transactions (cached daily) + realtime 24h executed orders
+      const settledKeys = new Set();
       try {
         const txRes = await snaptrade.accountInformation.getAccountTransactions({
           ...authParams,
@@ -268,6 +270,9 @@ export async function syncSnapTradePortfolio({
               userId,
             })
           );
+          for (const t of mappedTx) {
+            settledKeys.add(`${t.transaction_date}|${t.ticker || ''}|${t.transaction_type}`);
+          }
 
           const { error: txErr } = await supabase
             .from('transactions')
@@ -281,6 +286,67 @@ export async function syncSnapTradePortfolio({
         }
       } catch {
         warnings.push(`Transaction history unavailable for ${accountPayload.account_name}.`);
+      }
+
+      if (
+        typeof snaptrade.accountInformation?.getAllAccountRecentOrders === 'function' ||
+        typeof snaptrade.accountInformation?.getAllAccountOrders === 'function'
+      ) {
+        try {
+          let rawOrders = [];
+          if (typeof snaptrade.accountInformation?.getAllAccountRecentOrders === 'function') {
+            const ordRes = await snaptrade.accountInformation.getAllAccountRecentOrders({
+              ...authParams,
+              accountId: acct.id,
+            });
+            rawOrders = Array.isArray(ordRes?.data?.results)
+              ? ordRes.data.results
+              : Array.isArray(ordRes?.data)
+                ? ordRes.data
+                : [];
+          }
+          if (
+            rawOrders.length === 0 &&
+            typeof snaptrade.accountInformation?.getAllAccountOrders === 'function'
+          ) {
+            const ordRes = await snaptrade.accountInformation.getAllAccountOrders({
+              ...authParams,
+              accountId: acct.id,
+              state: 'executed',
+              days: 7,
+            });
+            rawOrders = Array.isArray(ordRes?.data?.results)
+              ? ordRes.data.results
+              : Array.isArray(ordRes?.data)
+                ? ordRes.data
+                : [];
+          }
+          const mappedOrders = rawOrders
+            .map((order) =>
+              mapSnapTradeOrder({
+                order,
+                dbAccountId: dbAccount.id,
+                userId,
+                defaultCurrency: accountPayload.currency,
+              })
+            )
+            .filter(
+              (o) =>
+                o.quantity > 0 &&
+                !settledKeys.has(`${o.transaction_date}|${o.ticker || ''}|${o.transaction_type}`)
+            );
+
+          if (mappedOrders.length > 0) {
+            const { error: ordErr } = await supabase
+              .from('transactions')
+              .upsert(mappedOrders, { onConflict: 'user_id,dedup_hash', ignoreDuplicates: true });
+            if (!ordErr) {
+              transactionsSynced += mappedOrders.length;
+            }
+          }
+        } catch {
+          // Realtime recent orders optional per brokerage
+        }
       }
 
       // 5. Fetch historical account balance series if supported by SnapTrade

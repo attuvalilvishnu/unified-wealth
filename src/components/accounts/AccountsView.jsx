@@ -1,6 +1,7 @@
 'use client';
 
 import { useMemo, useState } from 'react';
+import Link from 'next/link';
 import { Link2, RefreshCw, Unlink, Upload } from 'lucide-react';
 import { Badge } from '@/components/common/Badge';
 import { Button } from '@/components/common/Button';
@@ -344,7 +345,11 @@ export function AccountsView({
               >
                 <div className={styles.accountsGrid}>
                   {items.map((acct) => (
-                    <article key={acct.id} className={styles.acctCard}>
+                    <Link
+                      key={acct.id}
+                      href={`/accounts/${encodeURIComponent(acct.id)}`}
+                      className={styles.acctCard}
+                    >
                       <div className={styles.acctTop}>
                         <div>
                           <div className={styles.acctName}>{acct.accountName}</div>
@@ -377,7 +382,7 @@ export function AccountsView({
                           </span>
                         </div>
                       </div>
-                    </article>
+                    </Link>
                   ))}
                 </div>
               </Card>

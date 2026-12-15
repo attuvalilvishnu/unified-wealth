@@ -19,26 +19,26 @@
 
 .blue {
   background-color: var(--accent-blue-bg);
-  color: #60a5fa;
-  border-color: rgba(59, 130, 246, 0.22);
+  color: var(--accent-blue-text);
+  border-color: rgba(37, 99, 235, 0.2);
 }
 
 .purple {
   background-color: var(--accent-purple-bg);
-  color: #a78bfa;
-  border-color: rgba(139, 92, 246, 0.22);
+  color: var(--accent-purple-text);
+  border-color: rgba(124, 58, 237, 0.2);
 }
 
 .amber {
   background-color: var(--accent-amber-bg);
-  color: #fbbf24;
-  border-color: rgba(245, 158, 11, 0.22);
+  color: var(--accent-amber-text);
+  border-color: rgba(217, 119, 6, 0.2);
 }
 
 .red {
   background-color: var(--accent-red-bg);
-  color: #f87171;
-  border-color: rgba(239, 68, 68, 0.22);
+  color: var(--accent-red-text);
+  border-color: rgba(209, 52, 56, 0.2);
 }
 
 .neutral {
