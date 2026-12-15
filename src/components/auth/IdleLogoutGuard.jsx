@@ -1,11 +1,17 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { usePathname } from 'next/navigation';
 import { usePreferences } from '@/components/layout/PreferencesContext';
 import { createClient } from '@/lib/supabase/client';
 
+export const ACTIVITY_STORAGE_KEY = 'uw_last_activity_at';
+
 const DEFAULT_IDLE_MINUTES = 15;
 const WARNING_WINDOW_MS = 60_000;
+const STORAGE_WRITE_THROTTLE_MS = 2_000;
+const SESSION_KEEPALIVE_INTERVAL_MS = 5 * 60_000;
+const SESSION_REFRESH_THRESHOLD_SEC = 15 * 60;
 
 function getIdleTimeoutMs() {
   const configured = Number(process.env.NEXT_PUBLIC_IDLE_TIMEOUT_MINUTES);
@@ -14,16 +20,71 @@ function getIdleTimeoutMs() {
   return minutes * 60_000;
 }
 
-export function IdleLogoutGuard() {
+function readStoredActivity() {
+  if (typeof window === 'undefined') return 0;
+  try {
+    const raw = window.localStorage.getItem(ACTIVITY_STORAGE_KEY);
+    const parsed = Number(raw);
+    return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
+  } catch {
+    return 0;
+  }
+}
+
+function writeStoredActivity(ts) {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(ACTIVITY_STORAGE_KEY, String(ts));
+  } catch {
+    // Ignore storage quota or private-mode errors
+  }
+}
+
+export function clearStoredActivity() {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.removeItem(ACTIVITY_STORAGE_KEY);
+  } catch {
+    // Ignore storage access errors
+  }
+}
+
+export function IdleLogoutGuard({ onRedirect } = {}) {
   const { user } = usePreferences();
+  const userId = user?.id || null;
+  const pathname = usePathname();
   const [secondsLeft, setSecondsLeft] = useState(null);
   const lastActivityRef = useRef(0);
+  const lastStorageWriteRef = useRef(0);
   const signingOutRef = useRef(false);
   const idleTimeoutMs = getIdleTimeoutMs();
 
+  const getLatestActivity = useCallback(
+    () => Math.max(lastActivityRef.current, readStoredActivity()),
+    []
+  );
+
+  const recordActivity = useCallback((forceWrite = false) => {
+    if (signingOutRef.current) return;
+    const now = Date.now();
+    lastActivityRef.current = now;
+    if (forceWrite || now - lastStorageWriteRef.current >= STORAGE_WRITE_THROTTLE_MS) {
+      lastStorageWriteRef.current = now;
+      writeStoredActivity(now);
+    }
+    setSecondsLeft((prev) => (prev !== null ? null : prev));
+  }, []);
+
   const performLogout = useCallback(async () => {
     if (signingOutRef.current) return;
+    // Double-check across tabs before signing out
+    if (Date.now() - getLatestActivity() < idleTimeoutMs) {
+      setSecondsLeft(null);
+      return;
+    }
+
     signingOutRef.current = true;
+    clearStoredActivity();
     try {
       const supabase = createClient();
       if (supabase) {
@@ -31,36 +92,56 @@ export function IdleLogoutGuard() {
       }
       await fetch('/api/auth/logout', { method: 'POST' }).catch(() => {});
     } finally {
-      window.location.assign('/login?reason=idle');
+      if (onRedirect) {
+        onRedirect('/login?reason=idle');
+      } else {
+        window.location.assign('/login?reason=idle');
+      }
     }
-  }, []);
-
-  const resetActivity = useCallback(() => {
-    lastActivityRef.current = Date.now();
-    setSecondsLeft(null);
-  }, []);
+  }, [getLatestActivity, idleTimeoutMs, onRedirect]);
 
   useEffect(() => {
-    if (!user) return undefined;
+    if (!userId) return undefined;
 
-    lastActivityRef.current = Date.now();
-    const events = ['mousemove', 'mousedown', 'keydown', 'scroll', 'touchstart', 'pointerdown'];
+    signingOutRef.current = false;
+    recordActivity(true);
 
-    const onActivity = () => {
-      if (signingOutRef.current) return;
-      lastActivityRef.current = Date.now();
-      setSecondsLeft((prev) => (prev !== null ? null : prev));
-    };
+    const windowEvents = [
+      'mousemove',
+      'pointermove',
+      'mousedown',
+      'pointerdown',
+      'click',
+      'keydown',
+      'wheel',
+      'touchstart',
+      'input',
+      'focus',
+    ];
+
+    const onActivity = () => recordActivity(false);
 
     const checkIdle = () => {
       if (signingOutRef.current) return;
-      const elapsed = Date.now() - lastActivityRef.current;
-      const remaining = idleTimeoutMs - elapsed;
+      const latest = getLatestActivity();
+      lastActivityRef.current = latest;
+      const remaining = idleTimeoutMs - (Date.now() - latest);
       if (remaining <= 0) {
         performLogout();
       } else if (remaining <= WARNING_WINDOW_MS) {
         setSecondsLeft(Math.ceil(remaining / 1000));
       } else {
+        setSecondsLeft((prev) => (prev !== null ? null : prev));
+      }
+    };
+
+    const onStorage = (event) => {
+      if (event.key !== ACTIVITY_STORAGE_KEY || !event.newValue) return;
+      const parsed = Number(event.newValue);
+      if (!Number.isFinite(parsed) || parsed <= lastActivityRef.current) return;
+      lastActivityRef.current = parsed;
+      const remaining = idleTimeoutMs - (Date.now() - parsed);
+      if (remaining > WARNING_WINDOW_MS) {
         setSecondsLeft((prev) => (prev !== null ? null : prev));
       }
     };
@@ -71,18 +152,57 @@ export function IdleLogoutGuard() {
       }
     };
 
-    events.forEach((evt) => window.addEventListener(evt, onActivity, { passive: true }));
+    windowEvents.forEach((evt) => window.addEventListener(evt, onActivity, { passive: true }));
+    document.addEventListener('scroll', onActivity, { capture: true, passive: true });
+    window.addEventListener('storage', onStorage);
     document.addEventListener('visibilitychange', onVisibilityChange);
     const interval = window.setInterval(checkIdle, 1000);
 
     return () => {
-      events.forEach((evt) => window.removeEventListener(evt, onActivity));
+      windowEvents.forEach((evt) => window.removeEventListener(evt, onActivity));
+      document.removeEventListener('scroll', onActivity, { capture: true });
+      window.removeEventListener('storage', onStorage);
       document.removeEventListener('visibilitychange', onVisibilityChange);
       window.clearInterval(interval);
     };
-  }, [user, idleTimeoutMs, performLogout]);
+  }, [userId, idleTimeoutMs, getLatestActivity, performLogout, recordActivity]);
 
-  if (!user || secondsLeft === null) return null;
+  // Navigating to a new page counts as explicit activity
+  useEffect(() => {
+    if (!userId) return;
+    recordActivity(true);
+  }, [pathname, userId, recordActivity]);
+
+  // Keep Supabase browser session refreshed only while actively interacting
+  useEffect(() => {
+    if (!userId) return undefined;
+    const supabase = createClient();
+    if (!supabase) return undefined;
+
+    const keepSessionAlive = async () => {
+      if (signingOutRef.current) return;
+      if (document.visibilityState !== 'visible') return;
+      if (Date.now() - getLatestActivity() >= idleTimeoutMs) return;
+
+      try {
+        const { data } = await supabase.auth.getSession();
+        const expiresAt = data?.session?.expires_at;
+        if (!expiresAt) return;
+        const nowSec = Math.floor(Date.now() / 1000);
+        if (expiresAt - nowSec <= SESSION_REFRESH_THRESHOLD_SEC) {
+          await supabase.auth.refreshSession().catch(() => {});
+        }
+      } catch {
+        // Ignore transient network errors during background keep-alive
+      }
+    };
+
+    keepSessionAlive();
+    const timer = window.setInterval(keepSessionAlive, SESSION_KEEPALIVE_INTERVAL_MS);
+    return () => window.clearInterval(timer);
+  }, [userId, idleTimeoutMs, getLatestActivity]);
+
+  if (!userId || secondsLeft === null) return null;
 
   return (
     <div
@@ -109,7 +229,7 @@ export function IdleLogoutGuard() {
       </span>
       <button
         type="button"
-        onClick={resetActivity}
+        onClick={() => recordActivity(true)}
         style={{
           border: 'none',
           borderRadius: 6,

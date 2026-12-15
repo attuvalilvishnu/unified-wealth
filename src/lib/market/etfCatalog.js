@@ -1262,3 +1262,12 @@ export function getInstrumentCatalogProfile(symbol) {
   }
   return null;
 }
+
+export function getCatalogSummaryList() {
+  return RAW_PROFILES.map((p) => ({
+    symbol: p.symbol,
+    name: p.name,
+    assetType: p.assetType,
+    currency: p.currency,
+  }));
+}

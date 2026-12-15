@@ -1,0 +1,344 @@
+import React from 'react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { PreferencesProvider } from '@/components/layout/PreferencesContext';
+import { StockAnalyseClient } from '@/components/analyse/StockAnalyseClient';
+import {
+  buildAlignedComparisonSeries,
+  buildSectorComparison,
+  computeHoldingsOverlap,
+} from '@/lib/market/analyseMetrics';
+import { getInstrumentCatalogProfile } from '@/lib/market/etfCatalog';
+import {
+  SAMPLE_ACCOUNTS,
+  SAMPLE_FX_RATE,
+  SAMPLE_HOLDINGS,
+} from '@/lib/sample/portfolioSample';
+
+describe('Stock & ETF Analyse', () => {
+  const originalFetch = global.fetch;
+
+  beforeEach(() => {
+    global.fetch = vi.fn(async (url) => {
+      const urlStr = String(url);
+      if (urlStr.includes('XEQT')) {
+        return {
+          ok: true,
+          json: async () => ({
+            symbol: 'XEQT.TO',
+            liveAvailable: true,
+            fundamentalsLive: true,
+            quote: { price: 43.25, previousClose: 43.0, dayChangePct: 0.58, fiftyTwoWeekLow: 38.6, fiftyTwoWeekHigh: 46.5, currency: 'CAD' },
+            history: [
+              { date: '2020-01-02', close: 22.0 },
+              { date: '2024-12-15', close: 34.0 },
+              { date: '2025-12-15', close: 40.0 },
+              { date: '2026-06-15', close: 38.0 },
+              { date: '2026-12-15', close: 43.25 },
+            ],
+            intradayHistory: [
+              { timestamp: '2026-12-15T14:30:00.000Z', close: 43.05 },
+              { timestamp: '2026-12-15T17:30:00.000Z', close: 43.15 },
+              { timestamp: '2026-12-15T20:55:00.000Z', close: 43.25 },
+            ],
+            fundamentals: {
+              merPct: 0.2,
+              dividendYieldPct: 1.92,
+              aumLabel: '$7.2B CAD',
+              trailingPE: 21.4,
+            },
+          }),
+        };
+      }
+      if (urlStr.includes('SCHD')) {
+        return {
+          ok: true,
+          json: async () => ({
+            symbol: 'SCHD',
+            liveAvailable: true,
+            fundamentalsLive: true,
+            quote: { price: 33.8, dayChangePct: -0.25, fiftyTwoWeekLow: 27.3, fiftyTwoWeekHigh: 36.4, currency: 'USD' },
+            history: [
+              { date: '2016-12-16', close: 15.0 },
+              { date: '2020-01-02', close: 20.0 },
+              { date: '2025-12-15', close: 30.0 },
+              { date: '2026-06-15', close: 31.5 },
+              { date: '2026-12-15', close: 33.8 },
+            ],
+            fundamentals: {
+              merPct: 0.06,
+              dividendYieldPct: 3.62,
+              aumLabel: '$66B USD',
+              trailingPE: 16.8,
+            },
+          }),
+        };
+      }
+      return {
+        ok: true,
+        json: async () => ({
+          symbol: 'VOO',
+          liveAvailable: true,
+          fundamentalsLive: true,
+          quote: { price: 633.0, previousClose: 628.0, dayChangePct: 0.8, fiftyTwoWeekLow: 578.5, fiftyTwoWeekHigh: 718.5, currency: 'USD' },
+          history: [
+            { date: '2016-12-16', close: 210.0 },
+            { date: '2020-01-02', close: 300.0 },
+            { date: '2024-12-15', close: 520.0 },
+            { date: '2025-12-15', close: 560.0 },
+            { date: '2026-06-15', close: 590.0 },
+            { date: '2026-12-15', close: 633.0 },
+          ],
+          intradayHistory: [
+            { timestamp: '2026-12-15T14:30:00.000Z', close: 629.0 },
+            { timestamp: '2026-12-15T17:30:00.000Z', close: 631.0 },
+            { timestamp: '2026-12-15T20:55:00.000Z', close: 633.0 },
+          ],
+          fundamentals: {
+            merPct: 0.03,
+            dividendYieldPct: 1.26,
+            aumLabel: '$590B USD',
+            trailingPE: 26.4,
+          },
+        }),
+      };
+    });
+  });
+
+  afterEach(() => {
+    global.fetch = originalFetch;
+    vi.restoreAllMocks();
+  });
+
+  it('aligns overlapping histories, forward-fills holidays, and computes normalized return, $10k growth, CAGR, and max drawdown', () => {
+    const aligned = buildAlignedComparisonSeries(
+      [
+        {
+          symbol: 'XEQT.TO',
+          history: [
+            { date: '2024-01-02', close: 25 },
+            { date: '2025-01-02', close: 35 },
+            { date: '2025-07-01', close: 28 }, // -20% drawdown from 35
+            { date: '2026-01-02', close: 50 }, // +100% over 2y
+          ],
+        },
+        {
+          symbol: 'VOO',
+          history: [
+            { date: '2018-01-02', close: 240 }, // earlier history before XEQT started
+            { date: '2024-01-02', close: 400 },
+            // intentionally missing 2025-01-02 (holiday forward-fill check)
+            { date: '2025-07-01', close: 440 },
+            { date: '2026-01-02', close: 500 }, // +25%
+          ],
+        },
+      ],
+      '5Y'
+    );
+
+    expect(aligned.commonStartDate).toBe('2024-01-02');
+    expect(aligned.commonEndDate).toBe('2026-01-02');
+    expect(aligned.series).toHaveLength(2);
+
+    const xeqt = aligned.series[0];
+    const voo = aligned.series[1];
+    expect(xeqt.returnPct).toBeCloseTo(100, 1);
+    expect(xeqt.endValue10k).toBeCloseTo(20000, 0);
+    expect(xeqt.maxDrawdownPct).toBeCloseTo(-20, 1);
+    expect(xeqt.cagrPct).toBeGreaterThan(40);
+
+    // Holiday forward-filled smoothly on VOO at 2025-01-02
+    expect(voo.points).toHaveLength(aligned.dates.length);
+    expect(voo.points[1].close).toBe(400);
+    expect(voo.returnPct).toBeCloseTo(25, 1);
+    expect(voo.endValue10k).toBeCloseTo(12500, 0);
+  });
+
+  it('detects underlying holdings overlap and side-by-side sector comparison across ETFs', () => {
+    const xeqt = getInstrumentCatalogProfile('XEQT.TO');
+    const voo = getInstrumentCatalogProfile('VOO');
+
+    const { etfCount, overlaps } = computeHoldingsOverlap([xeqt, voo]);
+    expect(etfCount).toBe(2);
+    const sharedSymbols = overlaps.map((o) => o.symbol);
+    expect(sharedSymbols).toEqual(expect.arrayContaining(['NVDA', 'AAPL', 'MSFT', 'AMZN']));
+
+    const sectors = buildSectorComparison([xeqt, voo]);
+    expect(sectors.length).toBeGreaterThan(3);
+    expect(sectors[0].name).toBe('Information Technology');
+    expect(sectors[0].weightsByInstrument['XEQT.TO']).toBe(23.4);
+    expect(sectors[0].weightsByInstrument.VOO).toBe(31.8);
+  });
+
+  it('renders StockAnalyseClient, switches chart modes/ranges, and lets user add/remove tickers', async () => {
+    render(
+      <PreferencesProvider initialCurrency="CAD" initialTheme="dark">
+        <StockAnalyseClient
+          holdings={SAMPLE_HOLDINGS}
+          accounts={SAMPLE_ACCOUNTS}
+          fxRate={SAMPLE_FX_RATE}
+          isSample
+        />
+      </PreferencesProvider>
+    );
+
+    expect(screen.getByRole('heading', { name: /Stock & ETF Analyse/i })).toBeInTheDocument();
+
+    await waitFor(() => {
+      expect(
+        screen.getByRole('img', { name: 'Multi-stock normalized comparison line chart' })
+      ).toBeInTheDocument();
+    });
+
+    // Switch to $10k Growth and 1D / 5Y / 10Y ranges
+    fireEvent.click(screen.getByRole('button', { name: '$10k Growth' }));
+    expect(screen.getByText(/normalized \$10,000 growth/i)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: '1D' }));
+    expect(screen.getByText(/Intraday window:/i)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: '5Y' }));
+    fireEvent.click(screen.getByRole('button', { name: '10Y' }));
+    fireEvent.click(screen.getByRole('button', { name: 'MAX' }));
+
+    // Add 3rd ticker SCHD via input + submit
+    const input = screen.getByLabelText('Add ticker to compare');
+    fireEvent.change(input, { target: { value: 'SCHD' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+
+    await waitFor(() => {
+      expect(screen.getByLabelText('Remove SCHD')).toBeInTheDocument();
+    });
+    expect(screen.getByText('3.62%')).toBeInTheDocument();
+    expect(screen.getByText(/Underlying Holdings Overlap/)).toBeInTheDocument();
+    expect(
+      screen.getByRole('img', { name: 'Underlying holdings overlap bar chart' })
+    ).toBeInTheDocument();
+    expect(screen.getByText('Sector Convergence')).toBeInTheDocument();
+    expect(
+      screen.getByRole('img', { name: 'Sector exposure comparison chart' })
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('img', { name: 'Sector breakdown pie chart for XEQT' })
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('img', { name: 'Sector breakdown pie chart for VOO' })
+    ).toBeInTheDocument();
+
+    // Remove SCHD
+    fireEvent.click(screen.getByLabelText('Remove SCHD'));
+    expect(screen.queryByLabelText('Remove SCHD')).toBeNull();
+  });
+
+  it('aligns 1D intraday 5m timestamps against previousClose', () => {
+    const intraday = buildAlignedComparisonSeries(
+      [
+        {
+          symbol: 'XEQT.TO',
+          previousClose: 40.0,
+          intradayHistory: [
+            { timestamp: '2026-12-15T14:30:00.000Z', close: 41.0 },
+            { timestamp: '2026-12-15T20:55:00.000Z', close: 44.0 }, // +10% vs prevClose 40
+          ],
+        },
+        {
+          symbol: 'VOO',
+          previousClose: 500.0,
+          intradayHistory: [
+            { timestamp: '2026-12-15T14:30:00.000Z', close: 505.0 },
+            { timestamp: '2026-12-15T20:55:00.000Z', close: 510.0 }, // +2% vs prevClose 500
+          ],
+        },
+      ],
+      '1D'
+    );
+
+    const maxAligned = buildAlignedComparisonSeries(
+      [
+        {
+          symbol: 'VOO',
+          history: [
+            { date: '2010-10-01', close: 100 },
+            { date: '2026-12-15', close: 600 },
+          ],
+        },
+        {
+          symbol: 'AAPL',
+          history: [
+            { date: '1990-01-02', close: 1 },
+            { date: '2010-10-01', close: 10 },
+            { date: '2026-12-15', close: 300 },
+          ],
+        },
+      ],
+      'MAX'
+    );
+    expect(maxAligned.commonStartDate).toBe('2010-10-01');
+    expect(maxAligned.series[0].returnPct).toBeCloseTo(500, 1);
+
+    expect(intraday.isIntraday).toBe(true);
+    expect(intraday.series[0].returnPct).toBeCloseTo(10, 1);
+    expect(intraday.series[1].returnPct).toBeCloseTo(2, 1);
+    expect(intraday.series[0].cagrPct).toBeNull();
+  });
+
+  it('retains all in-flight ticker responses under React.StrictMode when adding a 3rd ticker', async () => {
+    const resolvers = {};
+    global.fetch = vi.fn(
+      (url) =>
+        new Promise((resolve) => {
+          const urlStr = String(url);
+          const key = urlStr.includes('XEQT')
+            ? 'XEQT'
+            : urlStr.includes('SCHD')
+              ? 'SCHD'
+              : 'VOO';
+          resolvers[key] = () =>
+            resolve({
+              ok: true,
+              json: async () => ({
+                symbol: key,
+                liveAvailable: true,
+                fundamentalsLive: false,
+                quote: { price: 50, previousClose: 49, dayChangePct: 2.04, currency: 'USD' },
+                history: [
+                  { date: '2025-12-15', close: 40 },
+                  { date: '2026-12-15', close: key === 'XEQT' ? 48 : key === 'SCHD' ? 44 : 50 },
+                ],
+                intradayHistory: [],
+                fundamentals: null,
+              }),
+            });
+        })
+    );
+
+    render(
+      <React.StrictMode>
+        <PreferencesProvider initialCurrency="CAD" initialTheme="dark">
+          <StockAnalyseClient
+            holdings={SAMPLE_HOLDINGS}
+            accounts={SAMPLE_ACCOUNTS}
+            fxRate={SAMPLE_FX_RATE}
+            isSample
+          />
+        </PreferencesProvider>
+      </React.StrictMode>
+    );
+
+    // Add 3rd ticker while initial XEQT & VOO fetches are still in-flight
+    const input = screen.getByLabelText('Add ticker to compare');
+    fireEvent.change(input, { target: { value: 'SCHD' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+
+    // Resolve all deferred requests
+    resolvers.XEQT?.();
+    resolvers.VOO?.();
+    resolvers.SCHD?.();
+
+    await waitFor(() => {
+      expect(screen.getByText(/XEQT:/)).toBeInTheDocument();
+      expect(screen.getByText(/VOO:/)).toBeInTheDocument();
+      expect(screen.getByText(/SCHD:/)).toBeInTheDocument();
+    });
+  });
+});

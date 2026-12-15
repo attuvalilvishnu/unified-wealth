@@ -119,6 +119,9 @@ describe('Holding Detail & ETF Catalog', () => {
     expect(screen.getByText('0.20%')).toBeInTheDocument();
     expect(screen.getByText('1.92%')).toBeInTheDocument();
     expect(screen.getByText('Sector Breakdown')).toBeInTheDocument();
+    expect(
+      screen.getByRole('img', { name: 'Sector breakdown pie chart' })
+    ).toBeInTheDocument();
     expect(screen.getByText('Geographic Exposure')).toBeInTheDocument();
 
     // Underlying stocks shown initially; toggling Underlying ETFs shows ITOT / XEC
@@ -324,6 +327,47 @@ describe('Holding Detail & ETF Catalog', () => {
       }
 
       if (String(url).includes('/v8/finance/chart/')) {
+        if (String(url).includes('range=1d')) {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              chart: {
+                result: [
+                  {
+                    meta: {
+                      symbol: 'XEQT.TO',
+                      currency: 'CAD',
+                      chartPreviousClose: 42.9,
+                      regularMarketPrice: 43.2,
+                    },
+                    timestamp: [1765809000, 1765809300, 1765809600],
+                    indicators: { quote: [{ close: [42.95, 43.1, 43.2] }] },
+                  },
+                ],
+              },
+            }),
+          };
+        }
+
+        if (String(url).includes('range=max')) {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              chart: {
+                result: [
+                  {
+                    meta: { symbol: 'XEQT.TO', currency: 'CAD' },
+                    timestamp: [1565740800, 1765756800], // 2019-08-14, 2025-12-15
+                    indicators: { quote: [{ close: [20.0, 43.0] }] },
+                  },
+                ],
+              },
+            }),
+          };
+        }
+
         return {
           ok: true,
           status: 200,
@@ -379,19 +423,27 @@ describe('Holding Detail & ETF Catalog', () => {
 
     expect(data.liveAvailable).toBe(true);
     expect(data.fundamentalsLive).toBe(true);
-    expect(data.history).toHaveLength(2);
+    expect(data.history).toHaveLength(3);
+    expect(data.history[0].date).toBe('2019-08-14');
+    expect(data.intradayHistory).toHaveLength(3);
+    expect(data.quote?.previousClose).toBe(42.9);
+    expect(data.quote?.dayChange).toBeCloseTo(0.3, 4);
     expect(data.fundamentals?.merPct).toBe(0.2);
 
-    const chartCall = calls.find((c) => c.url.includes('/v8/finance/chart/'));
+    const chartCall = calls.find((c) => c.url.includes('/v8/finance/chart/') && c.url.includes('range=10y'));
+    const maxCall = calls.find((c) => c.url.includes('/v8/finance/chart/') && c.url.includes('range=max'));
+    const intradayCall = calls.find((c) => c.url.includes('/v8/finance/chart/') && c.url.includes('range=1d'));
     const summaryCall = calls.find((c) => c.url.includes('/v10/finance/quoteSummary/'));
     expect(chartCall?.url).toContain('range=10y');
+    expect(maxCall?.url).toContain('interval=1wk');
+    expect(intradayCall?.url).toContain('interval=5m');
     expect(chartCall?.headers['User-Agent']).toBe('Mozilla/5.0');
     expect(chartCall?.headers.Cookie).toContain('A3=testcookie123');
     expect(summaryCall?.headers['User-Agent']).toBe('Mozilla/5.0');
     expect(summaryCall?.headers.Cookie).toContain('A3=testcookie123');
   });
 
-  it('supports 5Y and 10Y chart ranges and shows Since label when ETF history is shorter than 10Y', async () => {
+  it('supports 1D intraday, 5Y, 10Y, and MAX chart ranges and shows Since label', async () => {
     global.fetch = vi.fn().mockResolvedValue({
       ok: true,
       json: async () => ({
@@ -412,6 +464,11 @@ describe('Holding Detail & ETF Catalog', () => {
           { date: '2024-12-15', close: 34.0 },
           { date: '2026-12-15', close: 43.25 },
         ],
+        intradayHistory: [
+          { timestamp: '2026-12-15T14:30:00.000Z', close: 43.05 },
+          { timestamp: '2026-12-15T17:30:00.000Z', close: 43.15 },
+          { timestamp: '2026-12-15T20:55:00.000Z', close: 43.25 },
+        ],
         fundamentals: null,
       }),
     });
@@ -429,13 +486,21 @@ describe('Holding Detail & ETF Catalog', () => {
       </PreferencesProvider>
     );
 
-    const btn5y = await screen.findByRole('button', { name: '5Y' });
+    const btn1d = await screen.findByRole('button', { name: '1D' });
+    const btn5y = screen.getByRole('button', { name: '5Y' });
     const btn10y = screen.getByRole('button', { name: '10Y' });
+    const btnMax = screen.getByRole('button', { name: 'MAX' });
+
+    fireEvent.click(btn1d);
+    expect(screen.getByText('Today')).toBeInTheDocument();
 
     fireEvent.click(btn5y);
     expect(screen.getByText('Past 5Y')).toBeInTheDocument();
 
     fireEvent.click(btn10y);
+    expect(screen.getByText(/Since Aug 14, 2019/)).toBeInTheDocument();
+
+    fireEvent.click(btnMax);
     expect(screen.getByText(/Since Aug 14, 2019/)).toBeInTheDocument();
   });
 });

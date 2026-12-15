@@ -5,6 +5,7 @@ import { getSupabaseConfig } from '@/lib/supabase/config';
 const PROTECTED_PREFIXES = [
   '/dashboard',
   '/portfolio',
+  '/analyse',
   '/holdings',
   '/dividends',
   '/accounts',

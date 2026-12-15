@@ -10,25 +10,32 @@ const PALETTE = [
   '#3b82f6', // Blue
   '#8b5cf6', // Purple
   '#f59e0b', // Amber
-  '#64748b', // Slate
+  '#06b6d4', // Cyan
   '#ec4899', // Rose
+  '#4cd964', // Lime
+  '#f97316', // Orange
+  '#a5b4fc', // Indigo
+  '#64748b', // Slate
 ];
 
 export function AllocationDonutChart({
   byAssetClass = [],
   byBrokerage = [],
   byCurrency = [],
+  bySector = [],
   currency = 'CAD',
 }) {
   const [dimension, setDimension] = useState('asset');
   const [activeIndex, setActiveIndex] = useState(null);
 
   const activeItems =
-    dimension === 'brokerage'
-      ? byBrokerage
-      : dimension === 'currency'
-        ? byCurrency
-        : byAssetClass;
+    dimension === 'sector' && bySector.length > 0
+      ? bySector
+      : dimension === 'brokerage'
+        ? byBrokerage
+        : dimension === 'currency'
+          ? byCurrency
+          : byAssetClass;
 
   const total = activeItems.reduce((sum, item) => sum + Number(item.value || 0), 0);
 
@@ -62,6 +69,7 @@ export function AllocationDonutChart({
       }}
     >
       <option value="asset">By Asset Class</option>
+      {bySector.length > 0 && <option value="sector">By Sector</option>}
       <option value="brokerage">By Brokerage</option>
       <option value="currency">By Currency</option>
     </select>

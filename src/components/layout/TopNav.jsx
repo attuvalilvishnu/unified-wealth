@@ -13,17 +13,20 @@ import {
   LogOut,
   Menu,
   PieChart,
+  Scale,
   Search,
   Settings,
   Wallet,
   X,
 } from 'lucide-react';
+import { clearStoredActivity } from '@/components/auth/IdleLogoutGuard';
 import { usePreferences } from './PreferencesContext';
 import styles from './TopNav.module.css';
 
 const NAV_ITEMS = [
   { href: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
   { href: '/portfolio', label: 'Portfolio', icon: PieChart },
+  { href: '/analyse', label: 'Analyse', icon: Scale },
   { href: '/holdings', label: 'Holdings', icon: Briefcase },
   { href: '/dividends', label: 'Dividends', icon: Coins },
   { href: '/accounts', label: 'Accounts', icon: Wallet },
@@ -49,6 +52,7 @@ export function TopNav({ alertCount = 0, onQuickSearch }) {
   const handleLogout = async () => {
     setProfileMenuOpen(false);
     setDrawerOpen(false);
+    clearStoredActivity();
     try {
       await fetch('/api/auth/logout', { method: 'POST' });
     } finally {

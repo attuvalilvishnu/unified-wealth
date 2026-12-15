@@ -12,6 +12,7 @@ import { EmptyState } from '@/components/common/EmptyState';
 import { InstrumentLogo } from '@/components/common/InstrumentLogo';
 import { usePreferences } from '@/components/layout/PreferencesContext';
 import { buildPortfolioSummary, convertCurrency } from '@/lib/portfolio/calculator';
+import { computePortfolioSectorBreakdown } from '@/lib/portfolio/sectorBreakdown';
 import {
   formatCurrency,
   formatPercent,
@@ -197,6 +198,11 @@ export function AccountDetailClient({
         displayCurrency,
       }),
     [scopedHoldings, scopedAccounts, fxRate, displayCurrency]
+  );
+
+  const sectorAllocation = useMemo(
+    () => (isCashView ? [] : computePortfolioSectorBreakdown(summary.holdings)),
+    [isCashView, summary.holdings]
   );
 
   // Account total value: for a specific account, prefer account.totalBalance if holdings+cash is 0
@@ -454,6 +460,7 @@ export function AccountDetailClient({
           byAssetClass={allocationBySymbol}
           byBrokerage={cashByBrokerage}
           byCurrency={cashByCurrency}
+          bySector={sectorAllocation}
           currency={displayCurrency}
         />
       </div>

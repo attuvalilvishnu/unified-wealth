@@ -5,7 +5,7 @@ const AUTH_TIMEOUT_MS = 4000;
 const SUMMARY_TIMEOUT_MS = 4500;
 const COINGECKO_TIMEOUT_MS = 4500;
 const AUTH_TTL_MS = 20 * 60 * 1000;
-const SYMBOL_CACHE_TTL_MS = 15 * 60 * 1000;
+const SYMBOL_CACHE_TTL_MS = 5 * 60 * 1000;
 const MAX_SYMBOL_CACHE = 100;
 
 const UA = 'Mozilla/5.0';
@@ -481,10 +481,145 @@ async function fetchCoinGeckoHistory(symbol) {
   }
 }
 
+async function fetchYahooIntraday(yahooSymbol, auth = null, retried = false) {
+  const resolvedAuth = auth || (await fetchYahooAuth(retried));
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), CHART_TIMEOUT_MS);
+
+  try {
+    const host = retried ? 'query2.finance.yahoo.com' : 'query1.finance.yahoo.com';
+    const url = `https://${host}/v8/finance/chart/${encodeURIComponent(
+      yahooSymbol
+    )}?range=1d&interval=5m`;
+
+    const headers = {
+      'User-Agent': UA,
+      Accept: 'application/json',
+      ...(resolvedAuth?.cookie ? { Cookie: resolvedAuth.cookie } : {}),
+    };
+
+    const res = await fetch(url, {
+      signal: controller.signal,
+      headers,
+      cache: 'no-store',
+    });
+
+    if ((res.status === 401 || res.status === 403 || res.status === 429) && !retried) {
+      const freshAuth = await fetchYahooAuth(true);
+      return fetchYahooIntraday(yahooSymbol, freshAuth, true);
+    }
+
+    if (!res.ok) return null;
+    const payload = await res.json();
+    const result = payload?.chart?.result?.[0];
+    if (!result || !result.meta) return null;
+
+    const meta = result.meta;
+    const timestamps = Array.isArray(result.timestamp) ? result.timestamp : [];
+    const closes = Array.isArray(result.indicators?.quote?.[0]?.close)
+      ? result.indicators.quote[0].close
+      : [];
+
+    const byIso = new Map();
+    for (let i = 0; i < timestamps.length; i += 1) {
+      const ts = Number(timestamps[i]);
+      const closeVal = Number(closes[i]);
+      if (!Number.isFinite(ts) || !Number.isFinite(closeVal) || closeVal <= 0) continue;
+      const isoStr = new Date(ts * 1000).toISOString();
+      byIso.set(isoStr, Number(closeVal.toFixed(4)));
+    }
+
+    const intradayHistory = Array.from(byIso.entries())
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([timestamp, close]) => ({ timestamp, close }));
+
+    const prevRaw = Number(meta.chartPreviousClose ?? meta.previousClose);
+    const previousClose =
+      Number.isFinite(prevRaw) && prevRaw > 0 ? prevRaw : null;
+
+    return {
+      previousClose,
+      intradayHistory,
+    };
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function fetchYahooMaxHistory(yahooSymbol, auth = null, retried = false) {
+  const resolvedAuth = auth || (await fetchYahooAuth(retried));
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), CHART_TIMEOUT_MS);
+
+  try {
+    const host = retried ? 'query2.finance.yahoo.com' : 'query1.finance.yahoo.com';
+    const url = `https://${host}/v8/finance/chart/${encodeURIComponent(
+      yahooSymbol
+    )}?range=max&interval=1wk`;
+
+    const headers = {
+      'User-Agent': UA,
+      Accept: 'application/json',
+      ...(resolvedAuth?.cookie ? { Cookie: resolvedAuth.cookie } : {}),
+    };
+
+    const res = await fetch(url, {
+      signal: controller.signal,
+      headers,
+      cache: 'no-store',
+    });
+
+    if ((res.status === 401 || res.status === 403 || res.status === 429) && !retried) {
+      const freshAuth = await fetchYahooAuth(true);
+      return fetchYahooMaxHistory(yahooSymbol, freshAuth, true);
+    }
+
+    if (!res.ok) return [];
+    const payload = await res.json();
+    const result = payload?.chart?.result?.[0];
+    if (!result) return [];
+
+    const timestamps = Array.isArray(result.timestamp) ? result.timestamp : [];
+    const closes = Array.isArray(result.indicators?.quote?.[0]?.close)
+      ? result.indicators.quote[0].close
+      : [];
+
+    const byDate = new Map();
+    for (let i = 0; i < timestamps.length; i += 1) {
+      const ts = Number(timestamps[i]);
+      const closeVal = Number(closes[i]);
+      if (!Number.isFinite(ts) || !Number.isFinite(closeVal) || closeVal <= 0) continue;
+      const dateStr = new Date(ts * 1000).toISOString().slice(0, 10);
+      byDate.set(dateStr, Number(closeVal.toFixed(4)));
+    }
+
+    return Array.from(byDate.entries())
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([date, close]) => ({ date, close }));
+  } catch {
+    return [];
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function mergeMaxAndDailyHistory(maxHist = [], dailyHist = []) {
+  if (!Array.isArray(dailyHist) || dailyHist.length === 0) {
+    return Array.isArray(maxHist) ? maxHist : [];
+  }
+  if (!Array.isArray(maxHist) || maxHist.length === 0) {
+    return dailyHist;
+  }
+  const earliestDaily = dailyHist[0].date;
+  const prefix = maxHist.filter((pt) => pt.date < earliestDaily);
+  return [...prefix, ...dailyHist];
+}
+
 /**
- * Fetches live quote metadata, 1Y daily price history, and live Yahoo Finance
- * quoteSummary fundamentals (MER, yield, AUM, P/E, top holdings, sector weights),
- * caching per symbol and never throwing if offline/rate-limited.
+ * Fetches live quote metadata, 10Y daily price history, 1D intraday 5m history,
+ * and live Yahoo Finance quoteSummary fundamentals, caching per symbol.
  */
 export async function fetchInstrumentMarketData(rawSymbol) {
   const symbol = normalizeLookupSymbol(rawSymbol);
@@ -499,6 +634,7 @@ export async function fetchInstrumentMarketData(rawSymbol) {
       fundamentalsLive: false,
       quote: null,
       history: [],
+      intradayHistory: [],
       fundamentals: null,
     };
   }
@@ -513,8 +649,10 @@ export async function fetchInstrumentMarketData(rawSymbol) {
 
   const auth = await fetchYahooAuth();
 
-  let [parsedChart, fundamentals] = await Promise.all([
+  let [parsedChart, maxHist, intraday, fundamentals] = await Promise.all([
     fetchYahooChart(primaryYahooSymbol, auth),
+    fetchYahooMaxHistory(primaryYahooSymbol, auth),
+    fetchYahooIntraday(primaryYahooSymbol, auth),
     fetchYahooQuoteSummary(primaryYahooSymbol, catalogProfile?.currency || null, auth),
   ]);
 
@@ -526,12 +664,16 @@ export async function fetchInstrumentMarketData(rawSymbol) {
     !primaryYahooSymbol.includes('-')
   ) {
     const fallbackSym = `${primaryYahooSymbol}.TO`;
-    const [fbChart, fbFundamentals] = await Promise.all([
+    const [fbChart, fbMaxHist, fbIntraday, fbFundamentals] = await Promise.all([
       fetchYahooChart(fallbackSym, auth),
+      fetchYahooMaxHistory(fallbackSym, auth),
+      fetchYahooIntraday(fallbackSym, auth),
       fetchYahooQuoteSummary(fallbackSym, catalogProfile?.currency || 'CAD', auth),
     ]);
-    if (fbChart || fbFundamentals) {
+    if (fbChart || fbMaxHist.length > 0 || fbIntraday || fbFundamentals) {
       parsedChart = fbChart;
+      maxHist = fbMaxHist.length > 0 ? fbMaxHist : maxHist;
+      intraday = fbIntraday || intraday;
       fundamentals = fbFundamentals || fundamentals;
       resolvedYahooSymbol = fbChart?.yahooSymbol || fallbackSym;
     }
@@ -548,13 +690,26 @@ export async function fetchInstrumentMarketData(rawSymbol) {
     }
   }
 
+  let resolvedQuote = parsedChart?.quote ? { ...parsedChart.quote } : null;
+  if (resolvedQuote && intraday?.previousClose) {
+    resolvedQuote.previousClose = intraday.previousClose;
+    if (resolvedQuote.price !== null && resolvedQuote.price !== undefined) {
+      resolvedQuote.dayChange = resolvedQuote.price - intraday.previousClose;
+      resolvedQuote.dayChangePct =
+        (resolvedQuote.dayChange / intraday.previousClose) * 100;
+    }
+  }
+
+  const mergedHistory = mergeMaxAndDailyHistory(maxHist, parsedChart?.history || []);
+
   const result = {
     symbol,
     yahooSymbol: resolvedYahooSymbol,
-    liveAvailable: Boolean(parsedChart),
+    liveAvailable: Boolean(parsedChart || mergedHistory.length > 0 || (intraday?.intradayHistory?.length > 0)),
     fundamentalsLive: Boolean(fundamentals),
-    quote: parsedChart?.quote || null,
-    history: parsedChart?.history || [],
+    quote: resolvedQuote,
+    history: mergedHistory,
+    intradayHistory: intraday?.intradayHistory || [],
     fundamentals: fundamentals || null,
   };
 

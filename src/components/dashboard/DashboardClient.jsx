@@ -21,6 +21,7 @@ import { RelativeTime } from '@/components/common/RelativeTime';
 import { usePreferences } from '@/components/layout/PreferencesContext';
 import { buildPortfolioSummary } from '@/lib/portfolio/calculator';
 import { buildDividendAnalytics } from '@/lib/portfolio/dividends';
+import { computePortfolioSectorBreakdown } from '@/lib/portfolio/sectorBreakdown';
 import {
   formatCurrency,
   formatPercent,
@@ -205,6 +206,11 @@ export function DashboardClient({
         };
       });
   }, [accounts, summary.holdings]);
+
+  const sectorAllocation = useMemo(
+    () => computePortfolioSectorBreakdown(summary.holdings),
+    [summary.holdings]
+  );
 
   const investReturnPct = summary.totals.unrealizedGainPct;
 
@@ -454,6 +460,7 @@ export function DashboardClient({
           byAssetClass={summary.allocations.byAssetClass}
           byBrokerage={summary.allocations.byBrokerage}
           byCurrency={summary.allocations.byCurrency}
+          bySector={sectorAllocation}
           currency={displayCurrency}
         />
       </div>

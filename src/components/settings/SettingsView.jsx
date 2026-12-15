@@ -8,6 +8,7 @@ import { Badge } from '@/components/common/Badge';
 import { Button } from '@/components/common/Button';
 import { Card } from '@/components/common/Card';
 import { EmptyState } from '@/components/common/EmptyState';
+import { clearStoredActivity } from '@/components/auth/IdleLogoutGuard';
 import { usePreferences } from '@/components/layout/PreferencesContext';
 import { RelativeTime } from '@/components/common/RelativeTime';
 import { formatShortDate } from '@/utils/format';
@@ -52,6 +53,7 @@ export function SettingsView({
   };
 
   const handleLogout = async () => {
+    clearStoredActivity();
     await fetch('/api/auth/logout', { method: 'POST' });
     router.push('/login');
     router.refresh();

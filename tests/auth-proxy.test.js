@@ -13,6 +13,7 @@ describe('Auth proxy & route protection', () => {
   it('identifies protected routes and auth routes accurately', () => {
     expect(isProtectedPath('/dashboard')).toBe(true);
     expect(isProtectedPath('/portfolio')).toBe(true);
+    expect(isProtectedPath('/analyse')).toBe(true);
     expect(isProtectedPath('/holdings')).toBe(true);
     expect(isProtectedPath('/dividends')).toBe(true);
     expect(isProtectedPath('/accounts')).toBe(true);

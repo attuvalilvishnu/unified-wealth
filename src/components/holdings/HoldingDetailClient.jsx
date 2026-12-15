@@ -15,6 +15,7 @@ import {
 import { Badge } from '@/components/common/Badge';
 import { EmptyState } from '@/components/common/EmptyState';
 import { InstrumentLogo } from '@/components/common/InstrumentLogo';
+import { SectorPieChart } from '@/components/charts/SectorPieChart';
 import { usePreferences } from '@/components/layout/PreferencesContext';
 import { getInstrumentCatalogProfile } from '@/lib/market/etfCatalog';
 import { buildPortfolioSummary, convertCurrency } from '@/lib/portfolio/calculator';
@@ -30,13 +31,53 @@ import {
 import styles from './HoldingDetailClient.module.css';
 
 const CHART_RANGES = [
+  { value: '1D', label: '1D', days: 1 },
   { value: '1M', label: '1M', days: 30 },
   { value: '3M', label: '3M', days: 90 },
   { value: '6M', label: '6M', days: 180 },
   { value: '1Y', label: '1Y', days: 365 },
   { value: '5Y', label: '5Y', days: 1825 },
   { value: '10Y', label: '10Y', days: 3650 },
+  { value: 'MAX', label: 'MAX', days: null },
 ];
+
+function formatIntradayTime(isoStr) {
+  if (!isoStr) return '—';
+  const dt = new Date(isoStr);
+  if (Number.isNaN(dt.getTime())) return String(isoStr);
+  return new Intl.DateTimeFormat('en-CA', {
+    month: 'short',
+    day: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+  }).format(dt);
+}
+
+function formatXAxisTick(dateStr, rangeKey, isIntraday) {
+  if (!dateStr) return '';
+  const dt = new Date(
+    String(dateStr).length === 10 ? `${dateStr}T00:00:00Z` : String(dateStr)
+  );
+  if (Number.isNaN(dt.getTime())) return String(dateStr);
+  if (isIntraday) {
+    return new Intl.DateTimeFormat('en-US', {
+      hour: 'numeric',
+      minute: '2-digit',
+    }).format(dt);
+  }
+  if (rangeKey === '5Y' || rangeKey === '10Y' || rangeKey === 'MAX') {
+    return new Intl.DateTimeFormat('en-US', {
+      month: 'short',
+      year: 'numeric',
+      timeZone: 'UTC',
+    }).format(dt);
+  }
+  return new Intl.DateTimeFormat('en-US', {
+    month: 'short',
+    day: 'numeric',
+    timeZone: 'UTC',
+  }).format(dt);
+}
 
 function downsampleHistory(points, maxPoints = 260) {
   if (!Array.isArray(points) || points.length <= maxPoints) return points;
@@ -62,7 +103,10 @@ const BAR_PALETTE = [
 
 function filterPriceHistory(history, rangeKey) {
   if (!Array.isArray(history) || history.length === 0) return [];
-  const cfg = CHART_RANGES.find((r) => r.value === rangeKey) || CHART_RANGES[1];
+  const cfg = CHART_RANGES.find((r) => r.value === rangeKey) || CHART_RANGES[2];
+  if (rangeKey === 'MAX' || !cfg.days) {
+    return history;
+  }
   const latestStr = history[history.length - 1].date;
   const cutoff = new Date(`${latestStr}T00:00:00Z`);
   cutoff.setUTCDate(cutoff.getUTCDate() - cfg.days);
@@ -145,6 +189,10 @@ export function HoldingDetailClient({
   const liveFundamentals = liveData?.fundamentals || null;
   const liveHistory = useMemo(
     () => (Array.isArray(liveData?.history) ? liveData.history : []),
+    [liveData]
+  );
+  const liveIntraday = useMemo(
+    () => (Array.isArray(liveData?.intradayHistory) ? liveData.intradayHistory : []),
     [liveData]
   );
 
@@ -443,23 +491,52 @@ export function HoldingDetailClient({
 
   // Price chart SVG geometry
   const chartData = useMemo(() => {
-    const filtered = filterPriceHistory(liveHistory, chartRange);
+    const isIntradayMode = chartRange === '1D';
+    let filtered = [];
+    if (isIntradayMode) {
+      if (liveIntraday.length >= 2) {
+        filtered = liveIntraday.map((pt) => ({
+          date: pt.timestamp,
+          close: pt.close,
+          isIntraday: true,
+        }));
+      } else if (liveHistory.length >= 2) {
+        filtered = liveHistory.slice(-2).map((pt) => ({
+          ...pt,
+          isIntraday: false,
+        }));
+      }
+    } else {
+      filtered = filterPriceHistory(liveHistory, chartRange);
+    }
+
     if (filtered.length < 2) return null;
 
     const sampled = downsampleHistory(filtered, 260);
     const width = 680;
-    const height = 200;
+    const height = 224;
     const padX = 8;
-    const padY = 16;
+    const padTop = 14;
+    const padBottom = 28;
+    const plotH = height - padTop - padBottom;
+
+    const baseClose = isIntradayMode
+      ? (liveQuote?.previousClose ?? filtered[0].close)
+      : filtered[0].close;
 
     const prices = sampled.map((d) => d.close);
+    if (isIntradayMode && Number.isFinite(baseClose) && baseClose > 0) {
+      prices.push(baseClose);
+    }
     const minPrice = Math.min(...prices);
     const maxPrice = Math.max(...prices);
     const span = maxPrice - minPrice || maxPrice * 0.02 || 1;
 
+    const toY = (val) => padTop + plotH - ((val - minPrice) / span) * plotH;
+
     const points = sampled.map((pt, index) => {
       const x = padX + (index / (sampled.length - 1)) * (width - padX * 2);
-      const y = height - padY - ((pt.close - minPrice) / span) * (height - padY * 2);
+      const y = toY(pt.close);
       return { ...pt, x, y, index };
     });
 
@@ -467,40 +544,68 @@ export function HoldingDetailClient({
       .map((p, idx) => `${idx === 0 ? 'M' : 'L'} ${p.x.toFixed(2)} ${p.y.toFixed(2)}`)
       .join(' ');
     const areaPath = `${linePath} L ${points[points.length - 1].x.toFixed(2)} ${(
-      height - 2
-    ).toFixed(2)} L ${points[0].x.toFixed(2)} ${(height - 2).toFixed(2)} Z`;
+      height - padBottom
+    ).toFixed(2)} L ${points[0].x.toFixed(2)} ${(height - padBottom).toFixed(2)} Z`;
 
-    const firstClose = filtered[0].close;
+    const tickCount = Math.min(5, points.length);
+    const xTicks = [];
+    const seenTickIdx = new Set();
+    for (let i = 0; i < tickCount; i += 1) {
+      const idx =
+        tickCount === 1 ? 0 : Math.round((i / (tickCount - 1)) * (points.length - 1));
+      if (seenTickIdx.has(idx)) continue;
+      seenTickIdx.add(idx);
+      const pt = points[idx];
+      xTicks.push({
+        x: pt.x,
+        label: formatXAxisTick(pt.date, chartRange, Boolean(pt.isIntraday)),
+        anchor: i === 0 ? 'start' : i === tickCount - 1 ? 'end' : 'middle',
+      });
+    }
+
     const lastClose = filtered[filtered.length - 1].close;
-    const periodDelta = lastClose - firstClose;
-    const periodPct = firstClose > 0 ? (periodDelta / firstClose) * 100 : 0;
+    const periodDelta = lastClose - baseClose;
+    const periodPct = baseClose > 0 ? (periodDelta / baseClose) * 100 : 0;
 
-    const cfg = CHART_RANGES.find((r) => r.value === chartRange) || CHART_RANGES[1];
-    const latestDate = new Date(`${filtered[filtered.length - 1].date}T00:00:00Z`);
-    const firstDate = new Date(`${filtered[0].date}T00:00:00Z`);
-    const expectedCutoff = new Date(latestDate);
-    expectedCutoff.setUTCDate(expectedCutoff.getUTCDate() - cfg.days);
-    const shortfallDays =
-      (firstDate.getTime() - expectedCutoff.getTime()) / (1000 * 60 * 60 * 24);
-    const rangeLabel =
-      shortfallDays > 180
-        ? `Since ${formatShortDate(filtered[0].date)}`
-        : `Past ${chartRange}`;
+    let rangeLabel;
+    if (isIntradayMode) {
+      rangeLabel = assetType === 'Crypto' ? 'Past 24h' : 'Today';
+    } else if (chartRange === 'MAX') {
+      rangeLabel = `Since ${formatShortDate(filtered[0].date)}`;
+    } else {
+      const cfg = CHART_RANGES.find((r) => r.value === chartRange) || CHART_RANGES[2];
+      const latestDate = new Date(`${filtered[filtered.length - 1].date}T00:00:00Z`);
+      const firstDate = new Date(`${filtered[0].date}T00:00:00Z`);
+      const expectedCutoff = new Date(latestDate);
+      expectedCutoff.setUTCDate(expectedCutoff.getUTCDate() - cfg.days);
+      const shortfallDays =
+        (firstDate.getTime() - expectedCutoff.getTime()) / (1000 * 60 * 60 * 24);
+      rangeLabel =
+        shortfallDays > 180
+          ? `Since ${formatShortDate(filtered[0].date)}`
+          : `Past ${chartRange}`;
+    }
+
+    const prevCloseY =
+      isIntradayMode && Number.isFinite(baseClose) && baseClose > 0 ? toY(baseClose) : null;
 
     return {
       width,
       height,
+      padBottom,
       points,
       linePath,
       areaPath,
+      xTicks,
       minPrice,
       maxPrice,
       periodDelta,
       periodPct,
       isPositive: periodDelta >= 0,
       rangeLabel,
+      prevCloseY,
     };
-  }, [liveHistory, chartRange]);
+  }, [liveHistory, liveIntraday, chartRange, liveQuote, assetType]);
 
   const activeHoverPoint =
     hoverIdx !== null && chartData?.points[hoverIdx] ? chartData.points[hoverIdx] : null;
@@ -601,7 +706,9 @@ export function HoldingDetailClient({
 
             {activeHoverPoint ? (
               <div className={styles.priceSub}>
-                Close on {formatShortDate(activeHoverPoint.date)}
+                {activeHoverPoint.isIntraday
+                  ? formatIntradayTime(activeHoverPoint.date)
+                  : `Close on ${formatShortDate(activeHoverPoint.date)}`}
               </div>
             ) : dayChangePct !== null && dayChangePct !== undefined ? (
               <div
@@ -695,6 +802,18 @@ export function HoldingDetailClient({
                   </linearGradient>
                 </defs>
 
+                {chartData.prevCloseY !== null && (
+                  <line
+                    x1={8}
+                    y1={chartData.prevCloseY}
+                    x2={chartData.width - 8}
+                    y2={chartData.prevCloseY}
+                    stroke="rgba(255, 255, 255, 0.22)"
+                    strokeDasharray="4 4"
+                    strokeWidth="1"
+                  />
+                )}
+
                 <path d={chartData.areaPath} fill={`url(#${gradientId})`} />
                 <path
                   d={chartData.linePath}
@@ -705,13 +824,27 @@ export function HoldingDetailClient({
                   strokeLinejoin="round"
                 />
 
+                {chartData.xTicks.map((tick, idx) => (
+                  <text
+                    key={`xtick-${idx}`}
+                    x={tick.x}
+                    y={chartData.height - 6}
+                    textAnchor={tick.anchor}
+                    fill="#8e8e93"
+                    fontSize="11"
+                    suppressHydrationWarning
+                  >
+                    {tick.label}
+                  </text>
+                ))}
+
                 {activeHoverPoint && (
                   <>
                     <line
                       x1={activeHoverPoint.x}
                       y1={8}
                       x2={activeHoverPoint.x}
-                      y2={chartData.height - 8}
+                      y2={chartData.height - chartData.padBottom}
                       stroke="rgba(255, 255, 255, 0.25)"
                       strokeDasharray="3 3"
                     />
@@ -1079,27 +1212,10 @@ export function HoldingDetailClient({
                   <h2 className={styles.sectionTitle}>Sector Breakdown</h2>
                 </div>
               </div>
-              <div className={styles.allocList}>
-                {effectiveProfile.sectorAllocation.map((sec, idx) => (
-                  <div key={sec.name} className={styles.allocRow}>
-                    <div className={styles.allocLabelRow}>
-                      <span className={styles.allocName}>{sec.name}</span>
-                      <span className={`${styles.allocPct} tabular-nums`}>
-                        {sec.weightPct.toFixed(1)}%
-                      </span>
-                    </div>
-                    <div className={styles.allocTrack}>
-                      <div
-                        className={styles.allocFill}
-                        style={{
-                          width: `${Math.min(100, sec.weightPct)}%`,
-                          backgroundColor: BAR_PALETTE[idx % BAR_PALETTE.length],
-                        }}
-                      />
-                    </div>
-                  </div>
-                ))}
-              </div>
+              <SectorPieChart
+                sectors={effectiveProfile.sectorAllocation}
+                ariaLabel="Sector breakdown pie chart"
+              />
             </div>
           )}
 

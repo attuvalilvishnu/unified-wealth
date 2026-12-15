@@ -11,7 +11,9 @@ export function AppShell({ alertCount = 0, children }) {
       <Suspense fallback={<header style={{ height: 'var(--nav-height)' }} />}>
         <TopNav alertCount={alertCount} />
       </Suspense>
-      <IdleLogoutGuard />
+      <Suspense fallback={null}>
+        <IdleLogoutGuard />
+      </Suspense>
       <main className={styles.main}>{children}</main>
     </div>
   );
