@@ -50,6 +50,11 @@ describe('Responsive UI & financial component rendering', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'USD' }));
     expect(screen.getByText(/Total \(USD\)/)).toBeInTheDocument();
+
+    const allocSelect = screen.getByLabelText('Allocation breakdown dimension');
+    expect(screen.getByRole('option', { name: 'By Sector' })).toBeInTheDocument();
+    fireEvent.change(allocSelect, { target: { value: 'sector' } });
+    expect(screen.getByText('Information Technology')).toBeInTheDocument();
   });
 
   it('filters HoldingsView by search and currency and toggles mobile drawer in TopNav', () => {
