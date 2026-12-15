@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useMemo, useState, useSyncExternalStore } from 'react';
 import Link from 'next/link';
 import { Link2, RefreshCw, Unlink, Upload } from 'lucide-react';
 import { Badge } from '@/components/common/Badge';
@@ -8,7 +8,15 @@ import { Button } from '@/components/common/Button';
 import { Card } from '@/components/common/Card';
 import { EmptyState } from '@/components/common/EmptyState';
 import { RelativeTime } from '@/components/common/RelativeTime';
-import { formatCurrency } from '@/utils/format';
+import { usePreferences } from '@/components/layout/PreferencesContext';
+import {
+  buildRegisteredContributions,
+  getExcludedTransferIdsServerSnapshot,
+  getExcludedTransferIdsSnapshot,
+  subscribeExcludedTransferIds,
+  toggleExcludedTransferId,
+} from '@/lib/portfolio/contributions';
+import { formatCurrency, formatShortDate } from '@/utils/format';
 import styles from './AccountsView.module.css';
 
 function statusTone(status) {
@@ -31,17 +39,46 @@ function getAccountCategory(accountType) {
 export function AccountsView({
   connections = [],
   accounts = [],
+  transactions = [],
+  fxRate = null,
   isSample = false,
   onConnectBrokerage,
   onSyncAll,
   onDisconnect,
   onOpenCsvModal,
 }) {
+  const { displayCurrency } = usePreferences();
   const [busyAction, setBusyAction] = useState(null);
   const [errorMsg, setErrorMsg] = useState('');
   const [brokerageFilter, setBrokerageFilter] = useState('ALL');
   const [typeFilter, setTypeFilter] = useState('ALL');
   const [hideZeroBalance, setHideZeroBalance] = useState(true);
+  const [reviewOpen, setReviewOpen] = useState(false);
+  const [reviewTypeFilter, setReviewTypeFilter] = useState('ALL');
+
+  const excludedTransferIds = useSyncExternalStore(
+    subscribeExcludedTransferIds,
+    getExcludedTransferIdsSnapshot,
+    getExcludedTransferIdsServerSnapshot
+  );
+
+  const contributions = useMemo(
+    () =>
+      buildRegisteredContributions({
+        accounts,
+        transactions,
+        fxRate,
+        targetCurrency: displayCurrency,
+        excludedTransactionIds: excludedTransferIds,
+      }),
+    [accounts, transactions, fxRate, displayCurrency, excludedTransferIds]
+  );
+
+  const reviewedCashflows = useMemo(() => {
+    const list = contributions.cashflowTransactions || [];
+    if (reviewTypeFilter === 'ALL') return list;
+    return list.filter((item) => item.accountType === reviewTypeFilter);
+  }, [contributions.cashflowTransactions, reviewTypeFilter]);
 
   const zeroBalanceCount = useMemo(
     () =>
@@ -258,6 +295,329 @@ export function AccountsView({
         )}
       </section>
 
+      {contributions.byType.length > 0 && (
+        <section aria-label="Registered account contributions" className={styles.contribSection}>
+          <div className={styles.sectionToolbar}>
+            <div>
+              <h2 className={styles.sectionHeading}>Registered Account Contributions</h2>
+              <p className={styles.subtitle}>
+                Total contributed per year and until now across TFSA, FHSA, RRSP &amp; RESP (
+                {displayCurrency}).
+                {contributions.totals.earliestDate
+                  ? ` Synced history since ${formatShortDate(contributions.totals.earliestDate)}.`
+                  : ''}
+              </p>
+            </div>
+          </div>
+
+          <div className={styles.contribGrid}>
+            {contributions.byType.map((row) => {
+              const maxYrContrib = row.byYear.reduce(
+                (m, y) => (y.contributions > m ? y.contributions : m),
+                0
+              );
+
+              return (
+                <Card key={`contrib-card-${row.accountType}`} className={styles.contribCard}>
+                  <div className={styles.contribCardTop}>
+                    <Badge tone="emerald">{row.accountType}</Badge>
+                    <span className={styles.contribAcctCount}>
+                      {row.accountCount} {row.accountCount === 1 ? 'account' : 'accounts'}
+                      {row.earliestDate ? ` · Since ${formatShortDate(row.earliestDate)}` : ''}
+                    </span>
+                  </div>
+
+                  <div>
+                    <div className={styles.statLabel}>Total Until Now</div>
+                    <div className={`${styles.contribTotal} tabular-nums`}>
+                      {formatCurrency(row.totalContributions, displayCurrency)}
+                    </div>
+                  </div>
+
+                  <div className={styles.contribYears}>
+                    {row.byYear.length === 0 ? (
+                      <div className={styles.contribEmpty}>
+                        {formatCurrency(0, displayCurrency)} recorded
+                      </div>
+                    ) : (
+                      row.byYear.map((yr) => (
+                        <div key={`cy-${row.accountType}-${yr.year}`} className={styles.contribYearRow}>
+                          <span className={`${styles.contribYearLabel} tabular-nums`}>
+                            {yr.year}
+                          </span>
+                          <div className={styles.contribBarTrack}>
+                            <div
+                              className={styles.contribBarFill}
+                              style={{
+                                width: `${
+                                  maxYrContrib > 0
+                                    ? Math.max(4, Math.min(100, (yr.contributions / maxYrContrib) * 100))
+                                    : 0
+                                }%`,
+                              }}
+                            />
+                          </div>
+                          <span className={`${styles.contribYearVal} tabular-nums`}>
+                            {formatCurrency(yr.contributions, displayCurrency)}
+                          </span>
+                        </div>
+                      ))
+                    )}
+                  </div>
+
+                  {(row.totalWithdrawals > 0 || row.totalGrants > 0 || row.totalTransfers > 0) && (
+                    <div className={styles.contribFooter}>
+                      {row.totalWithdrawals > 0 && (
+                        <span className="tabular-nums">
+                          Withdrawals: {formatCurrency(row.totalWithdrawals, displayCurrency)} · Net:{' '}
+                          {formatCurrency(row.netContributions, displayCurrency)}
+                        </span>
+                      )}
+                      {row.totalTransfers > 0 && (
+                        <span className="tabular-nums">
+                          Excl. {formatCurrency(row.totalTransfers, displayCurrency)} transfers
+                        </span>
+                      )}
+                      {row.totalGrants > 0 && (
+                        <span className={`${styles.contribGrantChip} tabular-nums`}>
+                          + {formatCurrency(row.totalGrants, displayCurrency)} RESP Grants
+                        </span>
+                      )}
+                    </div>
+                  )}
+                </Card>
+              );
+            })}
+          </div>
+
+          {contributions.years.length > 0 && (
+            <Card
+              title="Contributions by Year & Account"
+              subtitle={`Gross deposits & contributions (${displayCurrency})`}
+              actions={
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => setReviewOpen((open) => !open)}
+                >
+                  {reviewOpen
+                    ? 'Hide Details'
+                    : `Review Transfers (${contributions.cashflowTransactions.length})`}
+                </Button>
+              }
+            >
+              <div className={styles.contribTableWrap}>
+                <table className={styles.contribTable}>
+                  <thead>
+                    <tr>
+                      <th>Account</th>
+                      {contributions.years.map((yr) => (
+                        <th key={`cth-${yr}`} className={styles.numCol}>
+                          {yr}
+                        </th>
+                      ))}
+                      <th className={styles.numCol}>Total Until Now</th>
+                      <th className={styles.numCol}>Net</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {contributions.byType.flatMap((group) => {
+                      const rows = [
+                        <tr key={`ctr-${group.accountType}`} className={styles.contribGroupRow}>
+                          <td>
+                            <strong>{group.accountType}</strong>
+                            {group.accounts.length === 1 && (
+                              <span className={styles.contribSubBrokerage}>
+                                {' '}
+                                ({group.accounts[0].brokerageName})
+                              </span>
+                            )}
+                          </td>
+                          {contributions.years.map((yr) => {
+                            const amt = group.byYearMap[yr]?.contributions || 0;
+                            return (
+                              <td key={`ctd-${group.accountType}-${yr}`} className={`${styles.numCol} tabular-nums`}>
+                                {amt > 0 ? formatCurrency(amt, displayCurrency) : '—'}
+                              </td>
+                            );
+                          })}
+                          <td className={`${styles.numCol} tabular-nums`}>
+                            <strong>{formatCurrency(group.totalContributions, displayCurrency)}</strong>
+                          </td>
+                          <td className={`${styles.numCol} tabular-nums`}>
+                            {formatCurrency(group.netContributions, displayCurrency)}
+                          </td>
+                        </tr>,
+                      ];
+
+                      if (group.accounts.length >= 2) {
+                        for (const acct of group.accounts) {
+                          rows.push(
+                            <tr key={`ctsa-${acct.accountId}`} className={styles.contribSubRow}>
+                              <td>
+                                <Link
+                                  href={`/accounts/${encodeURIComponent(acct.accountId)}`}
+                                  className={styles.contribAcctLink}
+                                >
+                                  {acct.brokerageName} · {acct.accountName}
+                                </Link>
+                              </td>
+                              {contributions.years.map((yr) => {
+                                const amt = acct.byYearMap[yr]?.contributions || 0;
+                                return (
+                                  <td
+                                    key={`ctsa-${acct.accountId}-${yr}`}
+                                    className={`${styles.numCol} tabular-nums`}
+                                  >
+                                    {amt > 0 ? formatCurrency(amt, displayCurrency) : '—'}
+                                  </td>
+                                );
+                              })}
+                              <td className={`${styles.numCol} tabular-nums`}>
+                                {formatCurrency(acct.totalContributions, displayCurrency)}
+                              </td>
+                              <td className={`${styles.numCol} tabular-nums`}>
+                                {formatCurrency(acct.netContributions, displayCurrency)}
+                              </td>
+                            </tr>
+                          );
+                        }
+                      }
+
+                      return rows;
+                    })}
+                  </tbody>
+                  <tfoot>
+                    <tr className={styles.contribTotalRow}>
+                      <td>Total Registered</td>
+                      {contributions.years.map((yr) => {
+                        const amt = contributions.totals.byYearMap[yr]?.contributions || 0;
+                        return (
+                          <td key={`ctot-${yr}`} className={`${styles.numCol} tabular-nums`}>
+                            {amt > 0 ? formatCurrency(amt, displayCurrency) : '—'}
+                          </td>
+                        );
+                      })}
+                      <td className={`${styles.numCol} tabular-nums`}>
+                        {formatCurrency(contributions.totals.totalContributions, displayCurrency)}
+                      </td>
+                      <td className={`${styles.numCol} tabular-nums`}>
+                        {formatCurrency(contributions.totals.netContributions, displayCurrency)}
+                      </td>
+                    </tr>
+                  </tfoot>
+                </table>
+              </div>
+              <p className={styles.contribNote}>
+                Account-to-account transfers (e.g. RRSP-to-RRSP 146(16) transfers, in-kind stock moves, and matched same-type transfers) are automatically excluded from contributions. Use &ldquo;Review Transfers&rdquo; to exclude any other internal transfer.
+              </p>
+
+              {reviewOpen && (
+                <div className={styles.reviewPanel}>
+                  <div className={styles.reviewHeader}>
+                    <span className={styles.reviewTitle}>
+                      Registered Cashflows &amp; Transfers ({reviewedCashflows.length})
+                    </span>
+                    <div className={styles.filterGroup} role="group" aria-label="Filter transfers by account type">
+                      {['ALL', 'TFSA', 'FHSA', 'RRSP', 'RESP'].map((t) => (
+                        <button
+                          key={`rev-f-${t}`}
+                          type="button"
+                          className={`${styles.filterPill} ${
+                            reviewTypeFilter === t ? styles.filterPillActive : ''
+                          }`}
+                          onClick={() => setReviewTypeFilter(t)}
+                        >
+                          {t === 'ALL' ? 'All' : t}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {reviewedCashflows.length === 0 ? (
+                    <p className={styles.contribEmpty}>No cashflow transactions in this filter.</p>
+                  ) : (
+                    <div className={styles.contribTableWrap}>
+                      <table className={styles.contribTable}>
+                        <thead>
+                          <tr>
+                            <th>Date</th>
+                            <th>Account</th>
+                            <th>Description</th>
+                            <th className={styles.numCol}>Amount</th>
+                            <th>Status</th>
+                            <th className={styles.numCol}>Action</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {reviewedCashflows.map((item) => {
+                            const canToggle =
+                              item.rawId &&
+                              item.kind !== 'grant' &&
+                              (!item.isAutoTransfer || item.isManualTransfer);
+                            const badgeTone =
+                              item.kind === 'contribution'
+                                ? 'emerald'
+                                : item.kind === 'grant'
+                                  ? 'blue'
+                                  : item.kind === 'withdrawal'
+                                    ? 'red'
+                                    : 'neutral';
+                            const statusLabel =
+                              item.kind === 'contribution'
+                                ? 'Contribution'
+                                : item.kind === 'grant'
+                                  ? 'RESP Grant'
+                                  : item.kind === 'withdrawal'
+                                    ? 'Withdrawal'
+                                    : 'Transfer (Excluded)';
+
+                            return (
+                              <tr key={`rev-row-${item.id}`}>
+                                <td className="tabular-nums">
+                                  {formatShortDate(item.transactionDate)}
+                                </td>
+                                <td>
+                                  <strong>{item.accountType}</strong> · {item.brokerageName}
+                                </td>
+                                <td className={styles.reviewDesc} title={item.description}>
+                                  {item.description}
+                                </td>
+                                <td className={`${styles.numCol} tabular-nums`}>
+                                  {formatCurrency(item.amount, displayCurrency)}
+                                </td>
+                                <td>
+                                  <Badge tone={badgeTone}>{statusLabel}</Badge>
+                                </td>
+                                <td className={styles.numCol}>
+                                  {canToggle ? (
+                                    <button
+                                      type="button"
+                                      className={styles.reviewActionBtn}
+                                      onClick={() => toggleExcludedTransferId(item.rawId)}
+                                    >
+                                      {item.isManualTransfer
+                                        ? 'Count as Contribution'
+                                        : 'Mark as Transfer'}
+                                    </button>
+                                  ) : (
+                                    <span className={styles.contribSubBrokerage}>Auto</span>
+                                  )}
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </div>
+              )}
+            </Card>
+          )}
+        </section>
+      )}
+
       <section aria-label="Investment accounts" className={styles.accountsSection}>
         <div className={styles.sectionToolbar}>
           <div>
@@ -362,7 +722,13 @@ export function AccountsView({
                         </Badge>
                       </div>
 
-                      <div className={styles.acctStats}>
+                      <div
+                        className={`${styles.acctStats} ${
+                          contributions.byAccountId[acct.id]?.totalContributions > 0
+                            ? styles.acctStatsFour
+                            : ''
+                        }`}
+                      >
                         <div>
                           <span className={styles.statLabel}>Total Balance</span>
                           <span className={`${styles.statVal} tabular-nums`}>
@@ -375,6 +741,17 @@ export function AccountsView({
                             {formatCurrency(acct.cashBalance, acct.currency)}
                           </span>
                         </div>
+                        {contributions.byAccountId[acct.id]?.totalContributions > 0 && (
+                          <div>
+                            <span className={styles.statLabel}>Contributed</span>
+                            <span className={`${styles.statVal} tabular-nums`}>
+                              {formatCurrency(
+                                contributions.byAccountId[acct.id].totalContributions,
+                                displayCurrency
+                              )}
+                            </span>
+                          </div>
+                        )}
                         <div>
                           <span className={styles.statLabel}>Last Sync</span>
                           <span className={styles.statVal}>

@@ -8,6 +8,8 @@ import { AccountsView } from './AccountsView';
 export function AccountsLiveClient({
   connections,
   accounts,
+  transactions = [],
+  fxRate = null,
   isSample = false,
 }) {
   const router = useRouter();
@@ -85,6 +87,8 @@ export function AccountsLiveClient({
       <AccountsView
         connections={connections}
         accounts={accounts}
+        transactions={transactions}
+        fxRate={fxRate}
         isSample={isSample}
         onConnectBrokerage={isSample ? undefined : handleConnectBrokerage}
         onSyncAll={isSample ? undefined : handleSyncAll}

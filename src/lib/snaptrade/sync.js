@@ -253,53 +253,90 @@ export async function syncSnapTradePortfolio({
         );
       }
 
-      // 4. Sync recent transactions (cached daily) + realtime 24h executed orders
+      // 4. Sync full historical transactions via pagination + realtime 24h executed orders
       const settledKeys = new Set();
       try {
-        const txRes = await snaptrade.accountInformation.getAccountTransactions({
-          ...authParams,
-          accountId: acct.id,
-          limit: 250,
-        });
-        let txList = Array.isArray(txRes?.data?.data) ? [...txRes.data.data] : [];
+        const TX_PAGE_SIZE = 1000;
+        const MAX_TX_PAGES = 10;
+        let txList = [];
+        let offset = 0;
 
-        // Also ensure full dividend history is pulled even if recent BUY/SELL volume exceeds 250 rows
-        if (txList.length >= 250) {
-          try {
-            const divRes = await snaptrade.accountInformation.getAccountTransactions({
-              ...authParams,
-              accountId: acct.id,
-              type: 'DIVIDEND,SUBSTITUTE_DIVIDEND,STOCK_DIVIDEND,CAPITAL_GAINS_LONG,CAPITAL_GAINS_SHORT',
-              limit: 500,
-            });
-            const divList = Array.isArray(divRes?.data?.data) ? divRes.data.data : [];
-            if (divList.length > 0) {
-              txList = [...txList, ...divList];
-            }
-          } catch {
-            // Optional dividend-specific filter
+        for (let pageIdx = 0; pageIdx < MAX_TX_PAGES; pageIdx += 1) {
+          const txRes = await snaptrade.accountInformation.getAccountTransactions({
+            ...authParams,
+            accountId: acct.id,
+            limit: TX_PAGE_SIZE,
+            offset,
+          });
+          const pageRows = Array.isArray(txRes?.data?.data) ? txRes.data.data : [];
+          if (pageRows.length === 0) {
+            break;
+          }
+          txList = txList.concat(pageRows);
+          const totalKnown = Number(txRes?.data?.pagination?.total || 0);
+          offset += pageRows.length;
+          if (totalKnown > 0) {
+            if (offset >= totalKnown) break;
+          } else if (pageRows.length < TX_PAGE_SIZE) {
+            break;
           }
         }
+
+        // Safety fallback: if account exceeds 10,000 rows, explicitly pull full dividend & cashflow history
+        if (txList.length >= TX_PAGE_SIZE * MAX_TX_PAGES) {
+          for (const typeFilter of [
+            'DIVIDEND,SUBSTITUTE_DIVIDEND,STOCK_DIVIDEND,CAPITAL_GAINS_LONG,CAPITAL_GAINS_SHORT',
+            'CONTRIBUTION,WITHDRAWAL,TRANSFER',
+          ]) {
+            try {
+              const filteredRes = await snaptrade.accountInformation.getAccountTransactions({
+                ...authParams,
+                accountId: acct.id,
+                type: typeFilter,
+                limit: 1000,
+              });
+              const filteredRows = Array.isArray(filteredRes?.data?.data)
+                ? filteredRes.data.data
+                : [];
+              if (filteredRows.length > 0) {
+                txList = txList.concat(filteredRows);
+              }
+            } catch {
+              // Optional type-specific safety pull
+            }
+          }
+        }
+
         if (txList.length > 0) {
-          const mappedTx = txList.map((activity) =>
-            mapSnapTradeActivity({
+          const dedupedByHash = new Map();
+          for (const activity of txList) {
+            const mapped = mapSnapTradeActivity({
               activity,
               dbAccountId: dbAccount.id,
               userId,
-            })
-          );
+            });
+            if (!dedupedByHash.has(mapped.dedup_hash)) {
+              dedupedByHash.set(mapped.dedup_hash, mapped);
+            }
+          }
+
+          const mappedTx = Array.from(dedupedByHash.values());
           for (const t of mappedTx) {
             settledKeys.add(`${t.transaction_date}|${t.ticker || ''}|${t.transaction_type}`);
           }
 
-          const { error: txErr } = await supabase
-            .from('transactions')
-            .upsert(mappedTx, { onConflict: 'user_id,dedup_hash', ignoreDuplicates: true });
+          const TX_BATCH_SIZE = 500;
+          for (let i = 0; i < mappedTx.length; i += TX_BATCH_SIZE) {
+            const batch = mappedTx.slice(i, i + TX_BATCH_SIZE);
+            const { error: txErr } = await supabase
+              .from('transactions')
+              .upsert(batch, { onConflict: 'user_id,dedup_hash', ignoreDuplicates: true });
 
-          if (txErr) {
-            warnings.push(`Transactions error for ${accountPayload.account_name}: ${txErr.message}`);
-          } else {
-            transactionsSynced += mappedTx.length;
+            if (txErr) {
+              warnings.push(`Transactions error for ${accountPayload.account_name}: ${txErr.message}`);
+            } else {
+              transactionsSynced += batch.length;
+            }
           }
         }
       } catch {

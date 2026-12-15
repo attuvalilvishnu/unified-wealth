@@ -15,6 +15,8 @@ async function AccountsDataLoader() {
     <AccountsLiveClient
       connections={data.connections}
       accounts={data.accounts}
+      transactions={data.transactions}
+      fxRate={data.fxRate}
       isSample={data.isSample}
     />
   );

@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useMemo, useState, useSyncExternalStore } from 'react';
 import Link from 'next/link';
 import { ChevronLeft, ChevronRight, Eye, EyeOff } from 'lucide-react';
 import { AllocationDonutChart } from '@/components/charts/AllocationDonutChart';
@@ -12,6 +12,13 @@ import { EmptyState } from '@/components/common/EmptyState';
 import { InstrumentLogo } from '@/components/common/InstrumentLogo';
 import { usePreferences } from '@/components/layout/PreferencesContext';
 import { buildPortfolioSummary, convertCurrency } from '@/lib/portfolio/calculator';
+import {
+  buildRegisteredContributions,
+  getExcludedTransferIdsServerSnapshot,
+  getExcludedTransferIdsSnapshot,
+  normalizeRegisteredType,
+  subscribeExcludedTransferIds,
+} from '@/lib/portfolio/contributions';
 import { computePortfolioSectorBreakdown } from '@/lib/portfolio/sectorBreakdown';
 import {
   formatCurrency,
@@ -327,6 +334,27 @@ export function AccountDetailClient({
       .sort((a, b) => b.value - a.value);
   }, [isCashView, scopedAccounts, summary.allocations.byCurrency, displayCurrency, fxRate]);
 
+  const excludedTransferIds = useSyncExternalStore(
+    subscribeExcludedTransferIds,
+    getExcludedTransferIdsSnapshot,
+    getExcludedTransferIdsServerSnapshot
+  );
+
+  const registeredType =
+    !isCashView && targetAccount ? normalizeRegisteredType(targetAccount.accountType) : null;
+
+  const accountContribution = useMemo(() => {
+    if (!registeredType || !targetAccount) return null;
+    const res = buildRegisteredContributions({
+      accounts: [targetAccount],
+      transactions: scopedTransactions,
+      fxRate,
+      targetCurrency: displayCurrency,
+      excludedTransactionIds: excludedTransferIds,
+    });
+    return res.byAccountId[targetAccount.id] || null;
+  }, [registeredType, targetAccount, scopedTransactions, fxRate, displayCurrency, excludedTransferIds]);
+
   const maskOrFormat = (val, curr = displayCurrency) => {
     if (hideBalances) return '$••••••';
     return formatCurrency(val, curr);
@@ -464,6 +492,112 @@ export function AccountDetailClient({
           currency={displayCurrency}
         />
       </div>
+
+      {/* Registered Account Contributions (TFSA, FHSA, RRSP, RESP) */}
+      {registeredType && accountContribution && (
+        <Card
+          title={`${registeredType} Contributions`}
+          subtitle={`Annual and cumulative contributions until now (${displayCurrency})`}
+        >
+          <div className={styles.contribKpiRow}>
+            <div className={styles.contribKpi}>
+              <span className={styles.contribKpiLabel}>Total Until Now</span>
+              <span className={`${styles.contribKpiVal} tabular-nums`}>
+                {maskOrFormat(accountContribution.totalContributions, displayCurrency)}
+              </span>
+            </div>
+
+            {accountContribution.byYear[0] && (
+              <div className={styles.contribKpi}>
+                <span className={styles.contribKpiLabel}>
+                  {accountContribution.byYear[0].year} Contributions
+                </span>
+                <span className={`${styles.contribKpiVal} tabular-nums`}>
+                  {maskOrFormat(accountContribution.byYear[0].contributions, displayCurrency)}
+                </span>
+              </div>
+            )}
+
+            {accountContribution.totalWithdrawals > 0 && (
+              <div className={styles.contribKpi}>
+                <span className={styles.contribKpiLabel}>Net Contributed</span>
+                <span className={`${styles.contribKpiVal} tabular-nums`}>
+                  {maskOrFormat(accountContribution.netContributions, displayCurrency)}
+                </span>
+                <span className={`${styles.wsRowSub} tabular-nums`}>
+                  Withdrawals: {maskOrFormat(accountContribution.totalWithdrawals, displayCurrency)}
+                </span>
+              </div>
+            )}
+
+            {accountContribution.totalTransfers > 0 && (
+              <div className={styles.contribKpi}>
+                <span className={styles.contribKpiLabel}>Excluded Transfers</span>
+                <span className={`${styles.contribKpiVal} tabular-nums`}>
+                  {maskOrFormat(accountContribution.totalTransfers, displayCurrency)}
+                </span>
+                <span className={styles.wsRowSub}>Account-to-account moves</span>
+              </div>
+            )}
+
+            {accountContribution.totalGrants > 0 && (
+              <div className={styles.contribKpi}>
+                <span className={styles.contribKpiLabel}>RESP Grants</span>
+                <span className={`${styles.contribKpiVal} ${styles.gainPos} tabular-nums`}>
+                  +{maskOrFormat(accountContribution.totalGrants, displayCurrency)}
+                </span>
+              </div>
+            )}
+          </div>
+
+          {accountContribution.byYear.length === 0 ? (
+            <p className={styles.wsRowSub}>
+              No deposits or contribution transactions recorded for this {registeredType} account yet.
+            </p>
+          ) : (
+            <div className={styles.contribYearList}>
+              {(() => {
+                const maxYr = accountContribution.byYear.reduce(
+                  (m, r) => (r.contributions > m ? r.contributions : m),
+                  0
+                );
+                return accountContribution.byYear.map((yr) => (
+                  <div key={`acct-cy-${yr.year}`} className={styles.contribYearRow}>
+                    <span className={`${styles.contribYearLabel} tabular-nums`}>{yr.year}</span>
+                    <div className={styles.contribBarTrack}>
+                      <div
+                        className={styles.contribBarFill}
+                        style={{
+                          width: `${
+                            maxYr > 0
+                              ? Math.max(4, Math.min(100, (yr.contributions / maxYr) * 100))
+                              : 0
+                          }%`,
+                        }}
+                      />
+                    </div>
+                    <div className={`${styles.contribYearRight} tabular-nums`}>
+                      <span className={styles.contribYearAmt}>
+                        {maskOrFormat(yr.contributions, displayCurrency)}
+                      </span>
+                      {yr.withdrawals > 0 && (
+                        <span className={styles.wsRowSub}>
+                          · Out {maskOrFormat(yr.withdrawals, displayCurrency)}
+                        </span>
+                      )}
+                      {yr.grants > 0 && (
+                        <span className={styles.gainPos}>
+                          · +{maskOrFormat(yr.grants, displayCurrency)} grant
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                ));
+              })()}
+            </div>
+          )}
+        </Card>
+      )}
 
       {/* Cash View: Accounts Holding Cash */}
       {isCashView ? (

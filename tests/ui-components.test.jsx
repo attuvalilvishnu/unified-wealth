@@ -82,13 +82,20 @@ describe('Responsive UI & financial component rendering', () => {
   it('renders AccountsView, TransactionsView, and SettingsView cleanly', () => {
     render(
       <PreferencesProvider initialCurrency="CAD" initialTheme="dark">
-        <AccountsView connections={SAMPLE_CONNECTIONS} accounts={SAMPLE_ACCOUNTS} />
+        <AccountsView
+          connections={SAMPLE_CONNECTIONS}
+          accounts={SAMPLE_ACCOUNTS}
+          transactions={SAMPLE_TRANSACTIONS}
+          fxRate={SAMPLE_FX_RATE}
+        />
         <TransactionsView transactions={SAMPLE_TRANSACTIONS} />
         <SettingsView connections={SAMPLE_CONNECTIONS} csvHistory={[]} />
       </PreferencesProvider>
     );
 
     expect(screen.getByText('Accounts & Brokerages')).toBeInTheDocument();
+    expect(screen.getByText('Registered Account Contributions')).toBeInTheDocument();
+    expect(screen.getAllByText('Total Until Now').length).toBeGreaterThanOrEqual(1);
     expect(screen.getByText('Transactions')).toBeInTheDocument();
     expect(screen.getByText('Settings')).toBeInTheDocument();
     expect(screen.getByText(/Missing historical transactions are never estimated/i)).toBeInTheDocument();

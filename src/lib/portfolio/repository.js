@@ -42,6 +42,34 @@ export function mapCsvImportRow(row) {
   };
 }
 
+async function fetchAllUserTransactions(
+  supabase,
+  userId,
+  { pageSize = 1000, maxPages = 20 } = {}
+) {
+  const allRows = [];
+  for (let page = 0; page < maxPages; page += 1) {
+    const from = page * pageSize;
+    const to = from + pageSize - 1;
+    const { data, error } = await supabase
+      .from('transactions')
+      .select('*')
+      .eq('user_id', userId)
+      .order('transaction_date', { ascending: false })
+      .order('id', { ascending: true })
+      .range(from, to);
+
+    if (error || !Array.isArray(data) || data.length === 0) {
+      break;
+    }
+    allRows.push(...data);
+    if (data.length < pageSize) {
+      break;
+    }
+  }
+  return allRows;
+}
+
 /**
  * Loads all user portfolio entities from Supabase when configured + authenticated,
  * or returns realistic sample data when running without Supabase env configuration.
@@ -67,7 +95,7 @@ export async function loadPortalPortfolioData(ctx) {
     { data: rawAccounts },
     { data: rawHoldings },
     { data: rawManual },
-    { data: rawTransactions },
+    rawTransactions,
     { data: rawSnapshots },
     { data: rawCsvHistory },
     fxRate,
@@ -92,12 +120,7 @@ export async function loadPortalPortfolioData(ctx) {
       .select('*')
       .eq('user_id', user.id)
       .order('created_at', { ascending: false }),
-    supabase
-      .from('transactions')
-      .select('*')
-      .eq('user_id', user.id)
-      .order('transaction_date', { ascending: false })
-      .limit(5000),
+    fetchAllUserTransactions(supabase, user.id),
     supabase
       .from('portfolio_snapshots')
       .select('*')

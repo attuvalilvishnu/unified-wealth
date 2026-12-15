@@ -199,4 +199,116 @@ describe('SnapTrade client, mapper, and sync service', () => {
     expect(result.holdingsSynced).toBe(1); // filtered out cash_equivalent
     expect(result.warnings[0]).toContain('Rate limit reached');
   });
+
+  it('paginates getAccountTransactions across multiple pages to pull pre-2026 history', async () => {
+    const page1 = Array.from({ length: 1000 }, (_, i) => ({
+      transaction_id: `tx-p1-${i}`,
+      date: '2026-06-01T10:00:00Z',
+      type: 'BUY',
+      units: 1,
+      price: 10,
+      fee: 0,
+      amount: -10,
+      instrument: { symbol: 'XEQT.TO' },
+      priced_in: { currency: 'CAD' },
+    }));
+    const page2 = Array.from({ length: 120 }, (_, i) => ({
+      transaction_id: `tx-p2-${i}`,
+      date: '2024-03-15T10:00:00Z',
+      type: 'CONTRIBUTION',
+      units: 0,
+      price: 0,
+      fee: 0,
+      amount: 100,
+      priced_in: { currency: 'CAD' },
+    }));
+
+    const getAccountTransactions = vi
+      .fn()
+      .mockResolvedValueOnce({ data: { data: page1, pagination: { total: 1120 } } })
+      .mockResolvedValueOnce({ data: { data: page2, pagination: { total: 1120 } } });
+
+    const mockSnaptrade = {
+      connections: {
+        listBrokerageAuthorizations: vi.fn().mockResolvedValue({
+          data: [{ id: 'auth-ws', brokerage: { name: 'Wealthsimple' }, disabled: false }],
+        }),
+      },
+      accountInformation: {
+        listAllUserAccounts: vi.fn().mockResolvedValue({
+          data: {
+            results: [
+              { id: 'acct-1', connection_id: 'auth-ws', display_name: 'WS TFSA', raw_type: 'TFSA' },
+            ],
+          },
+        }),
+        getAccountBalancesV2: vi.fn().mockResolvedValue({
+          data: { net_value: { currency: 'CAD', amount: 15000 }, cash: [] },
+        }),
+        getAllAccountPositions: vi.fn().mockResolvedValue({ data: { results: [] } }),
+        getAccountTransactions,
+      },
+    };
+
+    const upsertedBatches = [];
+    const mockSupabase = {
+      from: vi.fn((table) => {
+        if (table === 'brokerage_connections') {
+          return {
+            upsert: () => ({
+              select: () => ({
+                single: async () => ({
+                  data: { id: 'db-conn-1', external_connection_id: 'auth-ws', brokerage_name: 'Wealthsimple' },
+                  error: null,
+                }),
+              }),
+            }),
+          };
+        }
+        if (table === 'investment_accounts') {
+          return {
+            upsert: () => ({
+              select: () => ({
+                single: async () => ({ data: { id: 'db-acct-1' }, error: null }),
+              }),
+            }),
+          };
+        }
+        if (table === 'holdings') {
+          return {
+            delete: () => ({
+              eq: () => ({ eq: () => ({ eq: async () => ({ error: null }) }) }),
+            }),
+          };
+        }
+        if (table === 'transactions') {
+          return {
+            upsert: async (rows) => {
+              upsertedBatches.push(rows.length);
+              return { error: null };
+            },
+          };
+        }
+        return {};
+      }),
+    };
+
+    const result = await syncSnapTradePortfolio({
+      supabase: mockSupabase,
+      userId: 'user-1',
+      snaptrade: mockSnaptrade,
+    });
+
+    expect(getAccountTransactions).toHaveBeenCalledTimes(2);
+    expect(getAccountTransactions).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({ accountId: 'acct-1', limit: 1000, offset: 0 })
+    );
+    expect(getAccountTransactions).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({ accountId: 'acct-1', limit: 1000, offset: 1000 })
+    );
+    expect(result.transactionsSynced).toBe(1120);
+    expect(upsertedBatches).toEqual([500, 500, 120]);
+  });
 });

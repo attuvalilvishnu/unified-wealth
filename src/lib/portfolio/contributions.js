@@ -1,0 +1,475 @@
+import { convertCurrency } from './calculator';
+
+export const REGISTERED_ACCOUNT_TYPES = ['TFSA', 'FHSA', 'RRSP', 'RESP'];
+export const EXCLUDED_TRANSFER_STORAGE_KEY = 'uw_excluded_transfer_tx_ids';
+
+const EMPTY_EXCLUDED_IDS = [];
+let cachedExcludedRaw = null;
+let cachedExcludedList = EMPTY_EXCLUDED_IDS;
+
+export function getExcludedTransferIdsSnapshot() {
+  if (typeof window === 'undefined') return EMPTY_EXCLUDED_IDS;
+  try {
+    const raw = window.localStorage.getItem(EXCLUDED_TRANSFER_STORAGE_KEY);
+    if (!raw) {
+      cachedExcludedRaw = null;
+      cachedExcludedList = EMPTY_EXCLUDED_IDS;
+      return EMPTY_EXCLUDED_IDS;
+    }
+    if (raw === cachedExcludedRaw) return cachedExcludedList;
+    const parsed = JSON.parse(raw);
+    cachedExcludedRaw = raw;
+    cachedExcludedList = Array.isArray(parsed) ? parsed.map(String) : EMPTY_EXCLUDED_IDS;
+    return cachedExcludedList;
+  } catch {
+    return EMPTY_EXCLUDED_IDS;
+  }
+}
+
+export function getExcludedTransferIdsServerSnapshot() {
+  return EMPTY_EXCLUDED_IDS;
+}
+
+export function subscribeExcludedTransferIds(callback) {
+  if (typeof window === 'undefined') return () => {};
+  const handler = () => callback();
+  window.addEventListener('storage', handler);
+  window.addEventListener('uw-excluded-transfers-changed', handler);
+  return () => {
+    window.removeEventListener('storage', handler);
+    window.removeEventListener('uw-excluded-transfers-changed', handler);
+  };
+}
+
+export function toggleExcludedTransferId(txId) {
+  if (typeof window === 'undefined' || !txId) return;
+  const idStr = String(txId);
+  const current = getExcludedTransferIdsSnapshot();
+  const next = current.includes(idStr)
+    ? current.filter((x) => x !== idStr)
+    : [...current, idStr];
+  try {
+    window.localStorage.setItem(EXCLUDED_TRANSFER_STORAGE_KEY, JSON.stringify(next));
+    window.dispatchEvent(new Event('uw-excluded-transfers-changed'));
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+const INSTITUTIONAL_TRANSFER_RE =
+  /\b(146\.?16|t2033|t2151|rc721|aton|acats|in[- ]kind|account\s+transfer|institution(al)?\s+transfer|brokerage\s+transfer|direct\s+transfer)\b/i;
+
+export function normalizeRegisteredType(accountType) {
+  const upper = String(accountType || '').trim().toUpperCase();
+  return REGISTERED_ACCOUNT_TYPES.includes(upper) ? upper : null;
+}
+
+export function classifyCashflowTransaction(tx) {
+  if (!tx) return null;
+  const type = String(tx.transactionType || '').trim().toUpperCase();
+  const desc = String(tx.description || '').trim();
+  const amount = Number(tx.totalAmount || 0);
+  const hasTicker = Boolean(String(tx.ticker || '').trim());
+  const hasQty = Math.abs(Number(tx.quantity || 0)) > 0;
+
+  if (
+    type === 'RESP_GRANT' ||
+    type === 'GRANT' ||
+    type === 'CESG' ||
+    /\b(cesg|resp\s*grant|clb)\b/i.test(desc)
+  ) {
+    return amount !== 0 ? 'grant' : null;
+  }
+
+  const isCashflowType =
+    type === 'CONTRIBUTION' ||
+    type === 'DEPOSIT' ||
+    type === 'WITHDRAWAL' ||
+    type === 'INTERNAL_CASH_TRANSFER_IN' ||
+    type === 'INTERNAL_CASH_TRANSFER_OUT' ||
+    type === 'TRANSFER_IN' ||
+    type === 'TRANSFER_OUT' ||
+    type === 'TRANSFER';
+
+  if (!isCashflowType) {
+    return null;
+  }
+
+  // In-kind stock/ETF transfers or explicit TRANSFER activities are never cash contributions
+  if (type === 'TRANSFER' || hasTicker || hasQty) {
+    return 'transfer';
+  }
+
+  const isLiteralInternalCashLabel =
+    desc.toUpperCase() === 'INTERNAL_CASH_TRANSFER_IN' ||
+    desc.toUpperCase() === 'INTERNAL_CASH_TRANSFER_OUT';
+
+  if (!isLiteralInternalCashLabel) {
+    if (INSTITUTIONAL_TRANSFER_RE.test(desc)) {
+      return 'transfer';
+    }
+    if (
+      (type === 'CONTRIBUTION' ||
+        type === 'DEPOSIT' ||
+        type === 'TRANSFER_IN' ||
+        type === 'TRANSFER_OUT') &&
+      /\btransfer\b/i.test(desc)
+    ) {
+      return 'transfer';
+    }
+  }
+
+  if (
+    type === 'CONTRIBUTION' ||
+    type === 'DEPOSIT' ||
+    type === 'INTERNAL_CASH_TRANSFER_IN' ||
+    type === 'TRANSFER_IN'
+  ) {
+    if (!Number.isFinite(amount) || amount === 0) return null;
+    return amount > 0 ? 'contribution' : 'withdrawal';
+  }
+
+  if (
+    type === 'WITHDRAWAL' ||
+    type === 'INTERNAL_CASH_TRANSFER_OUT' ||
+    type === 'TRANSFER_OUT'
+  ) {
+    if (!Number.isFinite(amount) || amount === 0) return null;
+    return 'withdrawal';
+  }
+
+  return null;
+}
+
+function makeEmptyYearBucket(year) {
+  return {
+    year,
+    contributions: 0,
+    withdrawals: 0,
+    net: 0,
+    grants: 0,
+    transfers: 0,
+  };
+}
+
+function finalizeYearMap(byYearMap) {
+  const byYear = Object.values(byYearMap)
+    .map((entry) => ({
+      ...entry,
+      net: entry.contributions - entry.withdrawals,
+    }))
+    .sort((a, b) => Number(b.year) - Number(a.year));
+  const finalizedMap = {};
+  for (const row of byYear) {
+    finalizedMap[row.year] = row;
+  }
+  return { byYear, byYearMap: finalizedMap };
+}
+
+function daysBetween(dateA, dateB) {
+  const t1 = Date.parse(`${dateA}T00:00:00Z`);
+  const t2 = Date.parse(`${dateB}T00:00:00Z`);
+  if (!Number.isFinite(t1) || !Number.isFinite(t2)) return Number.POSITIVE_INFINITY;
+  return Math.abs(t1 - t2) / (24 * 60 * 60 * 1000);
+}
+
+/**
+ * Aggregates annual and all-time contributions, withdrawals, net contributions,
+ * excluded account-to-account transfers, and RESP government grants for
+ * Canadian registered accounts (TFSA, FHSA, RRSP, RESP).
+ */
+export function buildRegisteredContributions({
+  accounts = [],
+  transactions = [],
+  fxRate = null,
+  targetCurrency = 'CAD',
+  excludedTransactionIds = [],
+} = {}) {
+  const rate = fxRate?.rate ?? (typeof fxRate === 'number' ? fxRate : null);
+  const currency = targetCurrency === 'USD' ? 'USD' : 'CAD';
+  const excludedSet =
+    excludedTransactionIds instanceof Set
+      ? excludedTransactionIds
+      : new Set(excludedTransactionIds || []);
+
+  const registeredByAccountId = new Map();
+  const typeGroups = new Map();
+
+  for (const acct of accounts || []) {
+    const regType = normalizeRegisteredType(acct?.accountType);
+    if (!regType || !acct?.id) continue;
+
+    if (!typeGroups.has(regType)) {
+      typeGroups.set(regType, {
+        accountType: regType,
+        accountsMap: new Map(),
+        yearMap: {},
+        totalContributions: 0,
+        totalWithdrawals: 0,
+        totalGrants: 0,
+        totalTransfers: 0,
+        earliestDate: null,
+        transactions: [],
+      });
+    }
+
+    const acctEntry = {
+      accountId: acct.id,
+      accountName: acct.accountName || regType,
+      brokerageName: acct.brokerageName || 'Brokerage',
+      accountType: regType,
+      totalContributions: 0,
+      totalWithdrawals: 0,
+      netContributions: 0,
+      totalGrants: 0,
+      totalTransfers: 0,
+      earliestDate: null,
+      yearMap: {},
+    };
+
+    registeredByAccountId.set(acct.id, { account: acctEntry, registeredType: regType });
+    typeGroups.get(regType).accountsMap.set(acct.id, acctEntry);
+  }
+
+  // Pass 1: Collect classified cashflow & transfer entries for registered accounts
+  const entries = [];
+  for (const tx of transactions || []) {
+    const target = registeredByAccountId.get(tx?.accountId);
+    if (!target) continue;
+
+    const { account: acctEntry, registeredType } = target;
+    const typeGroup = typeGroups.get(registeredType);
+    const txDateStr = String(tx?.transactionDate || '').slice(0, 10);
+    if (/^\d{4}-\d{2}-\d{2}$/.test(txDateStr)) {
+      if (!acctEntry.earliestDate || txDateStr < acctEntry.earliestDate) {
+        acctEntry.earliestDate = txDateStr;
+      }
+      if (!typeGroup.earliestDate || txDateStr < typeGroup.earliestDate) {
+        typeGroup.earliestDate = txDateStr;
+      }
+    }
+
+    const baseKind = classifyCashflowTransaction(tx);
+    if (!baseKind) continue;
+
+    const yearMatch = String(tx?.transactionDate || '').match(/^(\d{4})/);
+    const year = yearMatch ? yearMatch[1] : null;
+    if (!year) continue;
+
+    const rawAbs = Math.abs(Number(tx.totalAmount || 0));
+    const converted = convertCurrency(rawAbs, tx.currency || 'CAD', currency, rate);
+    const amount = converted !== null ? converted : rawAbs;
+    if (baseKind !== 'transfer' && (!Number.isFinite(amount) || amount === 0)) {
+      continue;
+    }
+
+    const txId = tx?.id ? String(tx.id) : null;
+    const isManualTransfer =
+      Boolean(txId && excludedSet.has(txId)) &&
+      (baseKind === 'contribution' || baseKind === 'withdrawal');
+
+    const kind = isManualTransfer ? 'transfer' : baseKind;
+    const isAutoTransfer = baseKind === 'transfer';
+
+    entries.push({
+      id: txId || `${acctEntry.accountId}-${txDateStr}-${entries.length}`,
+      tx,
+      accountId: acctEntry.accountId,
+      accountName: acctEntry.accountName,
+      brokerageName: acctEntry.brokerageName,
+      accountType: registeredType,
+      dateStr: txDateStr,
+      year,
+      transactionType: String(tx.transactionType || '').toUpperCase(),
+      description: String(tx.description || tx.transactionType || ''),
+      amount,
+      kind,
+      isManualTransfer,
+      isAutoTransfer,
+      matchedPair: false,
+    });
+  }
+
+  // Pass 2: Automatically match same-type account-to-account cash transfer pairs (e.g. RRSP A -> RRSP B)
+  for (const regType of REGISTERED_ACCOUNT_TYPES) {
+    const typeWithdrawals = entries.filter(
+      (e) => e.accountType === regType && e.kind === 'withdrawal' && e.dateStr
+    );
+    const typeContributions = entries.filter(
+      (e) => e.accountType === regType && e.kind === 'contribution' && e.dateStr
+    );
+    const usedContribs = new Set();
+
+    for (const w of typeWithdrawals) {
+      let bestMatch = null;
+      let bestDays = Number.POSITIVE_INFINITY;
+      for (const c of typeContributions) {
+        if (usedContribs.has(c.id)) continue;
+        if (c.accountId === w.accountId) continue;
+        if (Math.abs(c.amount - w.amount) > 0.05) continue;
+        const diff = daysBetween(w.dateStr, c.dateStr);
+        if (diff <= 5 && diff < bestDays) {
+          bestDays = diff;
+          bestMatch = c;
+        }
+      }
+      if (bestMatch) {
+        usedContribs.add(bestMatch.id);
+        w.kind = 'transfer';
+        w.isAutoTransfer = true;
+        w.matchedPair = true;
+        bestMatch.kind = 'transfer';
+        bestMatch.isAutoTransfer = true;
+        bestMatch.matchedPair = true;
+      }
+    }
+  }
+
+  // Pass 3: Aggregate per account, per registered type, and overall totals
+  const allYearsSet = new Set();
+  const totalsYearMap = {};
+  let grandContributions = 0;
+  let grandWithdrawals = 0;
+  let grandGrants = 0;
+  let grandTransfers = 0;
+  let overallEarliestDate = null;
+
+  for (const group of typeGroups.values()) {
+    if (group.earliestDate && (!overallEarliestDate || group.earliestDate < overallEarliestDate)) {
+      overallEarliestDate = group.earliestDate;
+    }
+  }
+
+  for (const entry of entries) {
+    allYearsSet.add(entry.year);
+
+    const target = registeredByAccountId.get(entry.accountId);
+    const acctEntry = target.account;
+    const typeGroup = typeGroups.get(entry.accountType);
+
+    if (!acctEntry.yearMap[entry.year]) acctEntry.yearMap[entry.year] = makeEmptyYearBucket(entry.year);
+    if (!typeGroup.yearMap[entry.year]) typeGroup.yearMap[entry.year] = makeEmptyYearBucket(entry.year);
+    if (!totalsYearMap[entry.year]) totalsYearMap[entry.year] = makeEmptyYearBucket(entry.year);
+
+    if (entry.kind === 'contribution') {
+      acctEntry.totalContributions += entry.amount;
+      acctEntry.yearMap[entry.year].contributions += entry.amount;
+      typeGroup.totalContributions += entry.amount;
+      typeGroup.yearMap[entry.year].contributions += entry.amount;
+      grandContributions += entry.amount;
+      totalsYearMap[entry.year].contributions += entry.amount;
+    } else if (entry.kind === 'withdrawal') {
+      acctEntry.totalWithdrawals += entry.amount;
+      acctEntry.yearMap[entry.year].withdrawals += entry.amount;
+      typeGroup.totalWithdrawals += entry.amount;
+      typeGroup.yearMap[entry.year].withdrawals += entry.amount;
+      grandWithdrawals += entry.amount;
+      totalsYearMap[entry.year].withdrawals += entry.amount;
+    } else if (entry.kind === 'grant') {
+      acctEntry.totalGrants += entry.amount;
+      acctEntry.yearMap[entry.year].grants += entry.amount;
+      typeGroup.totalGrants += entry.amount;
+      typeGroup.yearMap[entry.year].grants += entry.amount;
+      grandGrants += entry.amount;
+      totalsYearMap[entry.year].grants += entry.amount;
+    } else if (entry.kind === 'transfer') {
+      acctEntry.totalTransfers += entry.amount;
+      acctEntry.yearMap[entry.year].transfers += entry.amount;
+      typeGroup.totalTransfers += entry.amount;
+      typeGroup.yearMap[entry.year].transfers += entry.amount;
+      grandTransfers += entry.amount;
+      totalsYearMap[entry.year].transfers += entry.amount;
+    }
+
+    typeGroup.transactions.push({
+      id: entry.id,
+      rawId: entry.tx?.id ? String(entry.tx.id) : null,
+      accountId: entry.accountId,
+      accountName: entry.accountName,
+      brokerageName: entry.brokerageName,
+      accountType: entry.accountType,
+      transactionDate: entry.dateStr,
+      year: entry.year,
+      transactionType: entry.transactionType,
+      description: entry.description,
+      amount: entry.amount,
+      kind: entry.kind,
+      isManualTransfer: entry.isManualTransfer,
+      isAutoTransfer: entry.isAutoTransfer,
+    });
+  }
+
+  const byAccountId = {};
+  const byType = [];
+
+  for (const regType of REGISTERED_ACCOUNT_TYPES) {
+    const group = typeGroups.get(regType);
+    if (!group) continue;
+
+    const { byYear, byYearMap } = finalizeYearMap(group.yearMap);
+    const accountsList = Array.from(group.accountsMap.values())
+      .map((acctEntry) => {
+        const finalizedAcct = finalizeYearMap(acctEntry.yearMap);
+        const obj = {
+          accountId: acctEntry.accountId,
+          accountName: acctEntry.accountName,
+          brokerageName: acctEntry.brokerageName,
+          accountType: acctEntry.accountType,
+          totalContributions: acctEntry.totalContributions,
+          totalWithdrawals: acctEntry.totalWithdrawals,
+          netContributions: acctEntry.totalContributions - acctEntry.totalWithdrawals,
+          totalGrants: acctEntry.totalGrants,
+          totalTransfers: acctEntry.totalTransfers,
+          earliestDate: acctEntry.earliestDate,
+          byYear: finalizedAcct.byYear,
+          byYearMap: finalizedAcct.byYearMap,
+        };
+        byAccountId[acctEntry.accountId] = obj;
+        return obj;
+      })
+      .sort((a, b) => b.totalContributions - a.totalContributions);
+
+    group.transactions.sort((a, b) =>
+      String(b.transactionDate).localeCompare(String(a.transactionDate))
+    );
+
+    byType.push({
+      accountType: regType,
+      accountCount: accountsList.length,
+      totalContributions: group.totalContributions,
+      totalWithdrawals: group.totalWithdrawals,
+      netContributions: group.totalContributions - group.totalWithdrawals,
+      totalGrants: group.totalGrants,
+      totalTransfers: group.totalTransfers,
+      earliestDate: group.earliestDate,
+      byYear,
+      byYearMap,
+      accounts: accountsList,
+      transactions: group.transactions,
+    });
+  }
+
+  const cashflowTransactions = byType
+    .flatMap((g) => g.transactions)
+    .sort((a, b) => String(b.transactionDate).localeCompare(String(a.transactionDate)));
+
+  const years = Array.from(allYearsSet).sort((a, b) => Number(b) - Number(a));
+  const finalizedTotals = finalizeYearMap(totalsYearMap);
+
+  return {
+    currency,
+    byType,
+    byAccountId,
+    years,
+    cashflowTransactions,
+    totals: {
+      totalContributions: grandContributions,
+      totalWithdrawals: grandWithdrawals,
+      netContributions: grandContributions - grandWithdrawals,
+      totalGrants: grandGrants,
+      totalTransfers: grandTransfers,
+      earliestDate: overallEarliestDate,
+      byYearMap: finalizedTotals.byYearMap,
+    },
+  };
+}

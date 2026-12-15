@@ -183,6 +183,240 @@
   padding-top: var(--space-3);
 }
 
+.acctStatsFour {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+/* Registered Contributions */
+.contribSection {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.contribGrid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--space-4);
+}
+
+.contribCard {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.contribCardTop {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.contribAcctCount {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.contribTotal {
+  margin-top: 2px;
+  font-size: 22px;
+  font-weight: 700;
+  color: var(--text-primary);
+  letter-spacing: -0.02em;
+}
+
+.contribYears {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--border-subtle);
+}
+
+.contribEmpty {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.contribYearRow {
+  display: grid;
+  grid-template-columns: 38px 1fr auto;
+  align-items: center;
+  gap: 8px;
+}
+
+.contribYearLabel {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.contribBarTrack {
+  height: 6px;
+  border-radius: 999px;
+  background-color: var(--bg-surface-elevated);
+  overflow: hidden;
+}
+
+.contribBarFill {
+  height: 100%;
+  border-radius: 999px;
+  background-color: var(--accent-primary, #10b981);
+}
+
+.contribYearVal {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.contribFooter {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--border-subtle);
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+
+.contribGrantChip {
+  color: var(--accent-primary, #10b981);
+  font-weight: 600;
+}
+
+.contribTableWrap {
+  width: 100%;
+  overflow-x: auto;
+}
+
+.contribTable {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.contribTable th,
+.contribTable td {
+  padding: 10px 12px;
+  text-align: left;
+  border-bottom: 1px solid var(--border-subtle);
+  white-space: nowrap;
+}
+
+.contribTable th {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.numCol {
+  text-align: right !important;
+}
+
+.contribGroupRow td {
+  color: var(--text-primary);
+}
+
+.contribSubBrokerage {
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--text-muted);
+}
+
+.contribSubRow td {
+  font-size: 12.5px;
+  color: var(--text-secondary);
+}
+
+.contribSubRow td:first-child {
+  padding-left: 26px;
+}
+
+.contribAcctLink {
+  color: var(--text-secondary);
+  text-decoration: none;
+}
+
+.contribAcctLink:hover {
+  color: var(--text-primary);
+  text-decoration: underline;
+}
+
+.contribTotalRow td {
+  font-weight: 700;
+  color: var(--text-primary);
+  border-bottom: none;
+  border-top: 1px solid var(--border-default, var(--border-subtle));
+}
+
+.contribNote {
+  margin-top: var(--space-3);
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.reviewPanel {
+  margin-top: var(--space-4);
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--border-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.reviewHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+}
+
+.reviewTitle {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.reviewDesc {
+  max-width: 280px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-secondary);
+}
+
+.reviewActionBtn {
+  appearance: none;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface-elevated);
+  color: var(--text-primary);
+  border-radius: 6px;
+  padding: 4px 9px;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.reviewActionBtn:hover {
+  border-color: var(--border-default);
+  background: var(--bg-surface-hover);
+}
+
+@media (max-width: 1024px) {
+  .contribGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 640px) {
+  .contribGrid {
+    grid-template-columns: 1fr;
+  }
+}
+
 .statLabel {
   display: block;
   font-size: 11px;
