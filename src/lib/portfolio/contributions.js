@@ -61,7 +61,13 @@ const INSTITUTIONAL_TRANSFER_RE =
 
 export function normalizeRegisteredType(accountType) {
   const upper = String(accountType || '').trim().toUpperCase();
-  return REGISTERED_ACCOUNT_TYPES.includes(upper) ? upper : null;
+  if (!upper) return null;
+  if (REGISTERED_ACCOUNT_TYPES.includes(upper)) return upper;
+  if (/\b(SPOUSAL\s+RRSP|SRSP|RRSP)\b/.test(upper)) return 'RRSP';
+  if (/\bFHSA\b/.test(upper)) return 'FHSA';
+  if (/\bTFSA\b/.test(upper)) return 'TFSA';
+  if (/\bRESP\b/.test(upper)) return 'RESP';
+  return null;
 }
 
 /**
@@ -186,6 +192,11 @@ function makeEmptyYearBucket(year) {
     net: 0,
     grants: 0,
     transfers: 0,
+    autoContributions: 0,
+    autoWithdrawals: 0,
+    manualContributions: 0,
+    sourceMode: 'auto',
+    manualEntries: [],
   };
 }
 
@@ -218,6 +229,7 @@ function daysBetween(dateA, dateB) {
 export function buildRegisteredContributions({
   accounts = [],
   transactions = [],
+  manualEntries = [],
   fxRate = null,
   targetCurrency = 'CAD',
   excludedTransactionIds = [],
@@ -441,6 +453,173 @@ export function buildRegisteredContributions({
     });
   }
 
+  // Capture pure auto-synced totals per year before applying manual/CRA overrides
+  for (const group of typeGroups.values()) {
+    group.autoContributions = group.totalContributions;
+    group.manualContributions = 0;
+    group.manualEntries = [];
+    for (const yrBucket of Object.values(group.yearMap)) {
+      yrBucket.autoContributions = yrBucket.contributions;
+      yrBucket.autoWithdrawals = yrBucket.withdrawals;
+      yrBucket.sourceMode = 'auto';
+    }
+  }
+
+  // Pass 4: Merge manual / CSV / CRA contribution entries
+  const manualByTypeAndYear = new Map();
+  for (const rawEntry of manualEntries || []) {
+    const regType = normalizeRegisteredType(rawEntry?.accountType);
+    const taxYear = Number(rawEntry?.taxYear);
+    if (!regType || !Number.isFinite(taxYear)) continue;
+
+    const amount = convertCurrency(
+      Math.max(0, Number(rawEntry.amount || 0)),
+      rawEntry.currency || 'CAD',
+      currency,
+      rate
+    );
+    const withdrawals = convertCurrency(
+      Math.max(0, Number(rawEntry.withdrawals || 0)),
+      rawEntry.currency || 'CAD',
+      currency,
+      rate
+    );
+
+    const bucketKey = `${regType}::${taxYear}`;
+    if (!manualByTypeAndYear.has(bucketKey)) {
+      manualByTypeAndYear.set(bucketKey, {
+        regType,
+        taxYear,
+        entries: [],
+      });
+    }
+    manualByTypeAndYear.get(bucketKey).entries.push({
+      id: rawEntry.id ? String(rawEntry.id) : null,
+      accountType: regType,
+      taxYear,
+      amount,
+      withdrawals,
+      currency,
+      rawAmount: Number(rawEntry.amount || 0),
+      rawCurrency: rawEntry.currency || 'CAD',
+      mode: rawEntry.mode === 'override' ? 'override' : 'additive',
+      source: rawEntry.source || 'manual',
+      institution: rawEntry.institution || '',
+      description: rawEntry.description || '',
+    });
+  }
+
+  for (const item of manualByTypeAndYear.values()) {
+    const { regType, taxYear, entries: entriesForBucket } = item;
+    if (!typeGroups.has(regType)) {
+      typeGroups.set(regType, {
+        accountType: regType,
+        accountsMap: new Map(),
+        yearMap: {},
+        totalContributions: 0,
+        totalWithdrawals: 0,
+        totalGrants: 0,
+        totalTransfers: 0,
+        autoContributions: 0,
+        manualContributions: 0,
+        manualEntries: [],
+        earliestDate: null,
+        transactions: [],
+      });
+    }
+
+    const group = typeGroups.get(regType);
+    const yearKey = String(taxYear);
+    allYearsSet.add(yearKey);
+    if (!group.yearMap[yearKey]) {
+      group.yearMap[yearKey] = makeEmptyYearBucket(yearKey);
+    }
+
+    const bucket = group.yearMap[yearKey];
+    const autoContrib = Number(bucket.autoContributions || 0);
+    const autoWd = Number(bucket.autoWithdrawals || 0);
+
+    const overrideEntries = entriesForBucket.filter((e) => e.mode === 'override');
+    const additiveEntries = entriesForBucket.filter((e) => e.mode !== 'override');
+
+    let nextContrib = autoContrib;
+    let nextWd = autoWd;
+    let manualContribSum = 0;
+    let sourceMode = bucket.sourceMode || 'auto';
+
+    if (overrideEntries.length > 0) {
+      const overrideContrib = overrideEntries.reduce((s, e) => s + e.amount, 0);
+      const overrideWd = overrideEntries.reduce((s, e) => s + e.withdrawals, 0);
+      nextContrib = overrideContrib;
+      if (overrideWd > 0) nextWd = overrideWd;
+      manualContribSum = overrideContrib;
+      sourceMode =
+        autoContrib > 0 && Math.abs(overrideContrib - autoContrib) <= 1.0 ? 'verified' : 'override';
+    }
+
+    if (additiveEntries.length > 0) {
+      const addContrib = additiveEntries.reduce((s, e) => s + e.amount, 0);
+      const addWd = additiveEntries.reduce((s, e) => s + e.withdrawals, 0);
+      nextContrib += addContrib;
+      nextWd += addWd;
+      manualContribSum += addContrib;
+      if (overrideEntries.length === 0) {
+        const hasCra = additiveEntries.some(
+          (e) => e.source === 'cra_pdf' || e.source === 'cra_text'
+        );
+        sourceMode = autoContrib > 0 ? 'combined' : hasCra ? 'cra' : 'manual';
+      }
+    }
+
+    bucket.contributions = nextContrib;
+    bucket.withdrawals = nextWd;
+    bucket.manualContributions = manualContribSum;
+    bucket.sourceMode = sourceMode;
+    bucket.manualEntries = entriesForBucket;
+    group.manualEntries.push(...entriesForBucket);
+  }
+
+  // Recompute group totals & grand totals across all year buckets
+  const recomputedTotalsYearMap = {};
+  grandContributions = 0;
+  grandWithdrawals = 0;
+  grandGrants = 0;
+  grandTransfers = 0;
+
+  for (const group of typeGroups.values()) {
+    let gContrib = 0;
+    let gWd = 0;
+    let gGrants = 0;
+    let gTransfers = 0;
+    let gManual = 0;
+
+    for (const yrBucket of Object.values(group.yearMap)) {
+      gContrib += yrBucket.contributions;
+      gWd += yrBucket.withdrawals;
+      gGrants += yrBucket.grants;
+      gTransfers += yrBucket.transfers;
+      gManual += yrBucket.manualContributions || 0;
+
+      if (!recomputedTotalsYearMap[yrBucket.year]) {
+        recomputedTotalsYearMap[yrBucket.year] = makeEmptyYearBucket(yrBucket.year);
+      }
+      recomputedTotalsYearMap[yrBucket.year].contributions += yrBucket.contributions;
+      recomputedTotalsYearMap[yrBucket.year].withdrawals += yrBucket.withdrawals;
+      recomputedTotalsYearMap[yrBucket.year].grants += yrBucket.grants;
+      recomputedTotalsYearMap[yrBucket.year].transfers += yrBucket.transfers;
+    }
+
+    group.totalContributions = gContrib;
+    group.totalWithdrawals = gWd;
+    group.totalGrants = gGrants;
+    group.totalTransfers = gTransfers;
+    group.manualContributions = gManual;
+    grandContributions += gContrib;
+    grandWithdrawals += gWd;
+    grandGrants += gGrants;
+    grandTransfers += gTransfers;
+  }
+
   const byAccountId = {};
   const byType = [];
 
@@ -483,6 +662,9 @@ export function buildRegisteredContributions({
       netContributions: group.totalContributions - group.totalWithdrawals,
       totalGrants: group.totalGrants,
       totalTransfers: group.totalTransfers,
+      autoContributions: group.autoContributions,
+      manualContributions: group.manualContributions,
+      manualEntries: group.manualEntries,
       earliestDate: group.earliestDate,
       byYear,
       byYearMap,
@@ -496,7 +678,7 @@ export function buildRegisteredContributions({
     .sort((a, b) => String(b.transactionDate).localeCompare(String(a.transactionDate)));
 
   const years = Array.from(allYearsSet).sort((a, b) => Number(b) - Number(a));
-  const finalizedTotals = finalizeYearMap(totalsYearMap);
+  const finalizedTotals = finalizeYearMap(recomputedTotalsYearMap);
 
   return {
     currency,

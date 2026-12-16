@@ -42,6 +42,23 @@ export function mapCsvImportRow(row) {
   };
 }
 
+export function mapContributionEntryRow(row) {
+  return {
+    id: row.id,
+    accountType: row.account_type,
+    taxYear: Number(row.tax_year),
+    amount: Number(row.amount || 0),
+    withdrawals: Number(row.withdrawals || 0),
+    currency: row.currency || 'CAD',
+    mode: row.mode || 'additive',
+    source: row.source || 'manual',
+    institution: row.institution || '',
+    description: row.description || '',
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
 async function fetchAllUserTransactions(
   supabase,
   userId,
@@ -84,6 +101,7 @@ export async function loadPortalPortfolioData(ctx) {
       transactions: SAMPLE_TRANSACTIONS,
       snapshots: SAMPLE_SNAPSHOTS,
       csvHistory: [],
+      contributionEntries: [],
       fxRate: SAMPLE_FX_RATE,
     };
   }
@@ -98,6 +116,7 @@ export async function loadPortalPortfolioData(ctx) {
     rawTransactions,
     { data: rawSnapshots },
     { data: rawCsvHistory },
+    { data: rawContributionEntries },
     fxRate,
   ] = await Promise.all([
     supabase
@@ -133,6 +152,12 @@ export async function loadPortalPortfolioData(ctx) {
       .eq('user_id', user.id)
       .order('created_at', { ascending: false })
       .limit(50),
+    supabase
+      .from('contribution_entries')
+      .select('*')
+      .eq('user_id', user.id)
+      .order('tax_year', { ascending: false })
+      .limit(500),
     getLatestUsdToCadRate({ supabase }),
   ]);
 
@@ -188,6 +213,7 @@ export async function loadPortalPortfolioData(ctx) {
   const transactions = (rawTransactions || []).map((t) => mapTransactionRow(t, accountMap));
   const snapshots = (rawSnapshots || []).map(mapSnapshotRow);
   const csvHistory = (rawCsvHistory || []).map(mapCsvImportRow);
+  const contributionEntries = (rawContributionEntries || []).map(mapContributionEntryRow);
 
   return {
     isSample: false,
@@ -197,6 +223,7 @@ export async function loadPortalPortfolioData(ctx) {
     transactions,
     snapshots,
     csvHistory,
+    contributionEntries,
     fxRate,
   };
 }

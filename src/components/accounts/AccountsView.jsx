@@ -17,6 +17,14 @@ import {
   toggleExcludedTransferId,
 } from '@/lib/portfolio/contributions';
 import { formatCurrency, formatShortDate } from '@/utils/format';
+import {
+  buildContributionRoom,
+  getRoomOverridesServerSnapshot,
+  getRoomOverridesSnapshot,
+  setRoomOverride,
+  subscribeRoomOverrides,
+} from '@/lib/portfolio/contributionLimits';
+import { ContributionUploadModal } from './ContributionUploadModal';
 import styles from './AccountsView.module.css';
 
 function statusTone(status) {
@@ -40,6 +48,7 @@ export function AccountsView({
   connections = [],
   accounts = [],
   transactions = [],
+  contributionEntries = [],
   fxRate = null,
   isSample = false,
   onConnectBrokerage,
@@ -60,6 +69,10 @@ export function AccountsView({
   const [editingAccountId, setEditingAccountId] = useState(null);
   const [nicknameDraft, setNicknameDraft] = useState('');
   const [savingNickname, setSavingNickname] = useState(false);
+  const [savedEntries, setSavedEntries] = useState(contributionEntries);
+  const [contribModalOpen, setContribModalOpen] = useState(false);
+  const [roomEdit, setRoomEdit] = useState(null);
+  const [roomDraft, setRoomDraft] = useState('');
 
   const effectiveAccounts = useMemo(
     () =>
@@ -129,11 +142,12 @@ export function AccountsView({
     getExcludedTransferIdsServerSnapshot
   );
 
-  const contributions = useMemo(
+  const autoOnlyContributions = useMemo(
     () =>
       buildRegisteredContributions({
         accounts: effectiveAccounts,
         transactions,
+        manualEntries: [],
         fxRate,
         targetCurrency: displayCurrency,
         excludedTransactionIds: excludedTransferIds,
@@ -141,6 +155,47 @@ export function AccountsView({
       }),
     [effectiveAccounts, transactions, fxRate, displayCurrency, excludedTransferIds, transferOverrides]
   );
+
+  const contributions = useMemo(
+    () =>
+      buildRegisteredContributions({
+        accounts: effectiveAccounts,
+        transactions,
+        manualEntries: savedEntries,
+        fxRate,
+        targetCurrency: displayCurrency,
+        excludedTransactionIds: excludedTransferIds,
+        excludedOverrides: transferOverrides,
+      }),
+    [
+      effectiveAccounts,
+      transactions,
+      savedEntries,
+      fxRate,
+      displayCurrency,
+      excludedTransferIds,
+      transferOverrides,
+    ]
+  );
+
+  const roomOverrides = useSyncExternalStore(
+    subscribeRoomOverrides,
+    getRoomOverridesSnapshot,
+    getRoomOverridesServerSnapshot
+  );
+
+  const contributionRoom = useMemo(
+    () =>
+      buildContributionRoom({
+        contributions,
+        overrides: roomOverrides,
+        fxRate,
+        targetCurrency: displayCurrency,
+      }),
+    [contributions, roomOverrides, fxRate, displayCurrency]
+  );
+  const currentRoomYear =
+    contributionRoom.find((r) => r.accountType === 'TFSA')?.year ?? contributionRoom[0]?.year;
 
   const handleToggleTransferFlag = async (item) => {
     if (!item?.rawId) return;
@@ -273,10 +328,14 @@ export function AccountsView({
         </div>
 
         <div className={styles.actions}>
+          <Button variant="secondary" onClick={() => setContribModalOpen(true)}>
+            <Upload size={15} />
+            <span>Upload CRA Document</span>
+          </Button>
           {onOpenCsvModal && (
             <Button variant="secondary" onClick={onOpenCsvModal}>
               <Upload size={15} />
-              <span>Import CSV</span>
+              <span>Import Brokerage CSV</span>
             </Button>
           )}
           {onSyncAll && (
@@ -394,7 +453,7 @@ export function AccountsView({
         )}
       </section>
 
-      {contributions.byType.length > 0 && (
+      {(contributions.byType.length > 0 || accounts.length > 0) && (
         <section aria-label="Registered account contributions" className={styles.contribSection}>
           <div className={styles.sectionToolbar}>
             <div>
@@ -406,6 +465,134 @@ export function AccountsView({
                   ? ` Synced history since ${formatShortDate(contributions.totals.earliestDate)}.`
                   : ''}
               </p>
+            </div>
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => setContribModalOpen(true)}
+            >
+              <Upload size={13} />
+              <span>Upload CRA / CSV</span>
+            </Button>
+          </div>
+
+          <div className={styles.roomSection}>
+            <div className={styles.roomHeader}>
+              <h3 className={styles.roomHeading}>
+                {currentRoomYear} Contribution Room Available
+              </h3>
+              <span className={styles.contribSubBrokerage}>
+                Defaults use CRA limits. Click &ldquo;Set my CRA room&rdquo; to enter your exact figure from CRA My Account / NOA.
+              </span>
+            </div>
+            <div className={styles.contribGrid}>
+              {contributionRoom.map((room) => {
+                const pct =
+                  room.limit > 0 ? Math.min(100, (room.contributed / room.limit) * 100) : 0;
+                const editing = roomEdit?.type === room.accountType;
+                return (
+                  <Card key={`room-${room.accountType}`} className={styles.contribCard}>
+                    <div className={styles.contribCardTop}>
+                      <Badge tone={room.overContributed > 0 ? 'red' : 'emerald'}>
+                        {room.accountType}
+                      </Badge>
+                      <span className={styles.contribAcctCount}>
+                        {room.accountType === 'RRSP' ? `Tax yr ${room.year}` : room.year}
+                        {room.isPersonal ? ' · Your CRA room' : ' · CRA limit'}
+                      </span>
+                    </div>
+                    <div>
+                      <div className={styles.statLabel}>
+                        {room.accountType === 'RESP' ? 'Left for full grant' : 'Remaining'}
+                      </div>
+                      <div className={`${styles.contribTotal} tabular-nums`}>
+                        {formatCurrency(room.remaining, displayCurrency)}
+                      </div>
+                    </div>
+                    <div className={styles.contribBarTrack}>
+                      <div
+                        className={`${styles.contribBarFill} ${
+                          room.overContributed > 0 ? styles.roomBarOver : ''
+                        }`}
+                        style={{ width: `${pct}%` }}
+                      />
+                    </div>
+                    <div className={`${styles.contribSubBrokerage} tabular-nums`}>
+                      {formatCurrency(room.contributed, displayCurrency)} of{' '}
+                      {formatCurrency(room.limit, displayCurrency)} used
+                      {room.lifetimeRemaining != null &&
+                        ` · ${formatCurrency(room.lifetimeRemaining, displayCurrency)} lifetime left`}
+                    </div>
+                    {room.overContributed > 0 && (
+                      <div className={styles.roomOverWarn}>
+                        Over by {formatCurrency(room.overContributed, displayCurrency)} — verify with CRA
+                      </div>
+                    )}
+                    <p className={styles.roomNote}>{room.note}</p>
+                    {editing ? (
+                      <form
+                        className={styles.renameForm}
+                        onSubmit={(e) => {
+                          e.preventDefault();
+                          const val = Number.parseFloat(roomDraft);
+                          setRoomOverride(
+                            room.year,
+                            room.accountType,
+                            Number.isFinite(val) ? val : null
+                          );
+                          setRoomEdit(null);
+                        }}
+                      >
+                        <input
+                          type="number"
+                          step="0.01"
+                          min="0"
+                          autoFocus
+                          aria-label={`${room.accountType} CRA room for ${room.year}`}
+                          placeholder="CAD amount"
+                          className={styles.renameInput}
+                          value={roomDraft}
+                          onChange={(e) => setRoomDraft(e.target.value)}
+                        />
+                        <button type="submit" className={styles.renameSaveBtn}>
+                          Save
+                        </button>
+                        <button
+                          type="button"
+                          className={styles.renameCancelBtn}
+                          onClick={() => setRoomEdit(null)}
+                        >
+                          Cancel
+                        </button>
+                      </form>
+                    ) : (
+                      <div className={styles.contribActionsRow}>
+                        <button
+                          type="button"
+                          className={styles.reviewActionBtn}
+                          onClick={() => {
+                            setRoomEdit({ type: room.accountType });
+                            setRoomDraft(
+                              room.isPersonal && displayCurrency === 'CAD' ? String(room.limit) : ''
+                            );
+                          }}
+                        >
+                          {room.isPersonal ? 'Edit my CRA room' : 'Set my CRA room'}
+                        </button>
+                        {room.isPersonal && (
+                          <button
+                            type="button"
+                            className={styles.reviewActionBtn}
+                            onClick={() => setRoomOverride(room.year, room.accountType, null)}
+                          >
+                            Use CRA limit
+                          </button>
+                        )}
+                      </div>
+                    )}
+                  </Card>
+                );
+              })}
             </div>
           </div>
 
@@ -494,15 +681,25 @@ export function AccountsView({
               title="Contributions by Year & Account"
               subtitle={`Gross deposits & contributions (${displayCurrency})`}
               actions={
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  onClick={() => setReviewOpen((open) => !open)}
-                >
-                  {reviewOpen
-                    ? 'Hide Details'
-                    : `Review Transfers (${contributions.cashflowTransactions.length})`}
-                </Button>
+                <div className={styles.contribActionsRow}>
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => setContribModalOpen(true)}
+                  >
+                    <Upload size={13} />
+                    <span>Upload CRA / CSV</span>
+                  </Button>
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => setReviewOpen((open) => !open)}
+                  >
+                    {reviewOpen
+                      ? 'Hide Details'
+                      : `Review Transfers (${contributions.cashflowTransactions.length})`}
+                  </Button>
+                </div>
               }
             >
               <div className={styles.contribTableWrap}>
@@ -533,10 +730,30 @@ export function AccountsView({
                             )}
                           </td>
                           {contributions.years.map((yr) => {
-                            const amt = group.byYearMap[yr]?.contributions || 0;
+                            const bucket = group.byYearMap[yr];
+                            const amt = bucket?.contributions || 0;
+                            const tagLabel =
+                              bucket?.sourceMode === 'override'
+                                ? 'Adjusted'
+                                : bucket?.sourceMode === 'verified'
+                                  ? 'Verified'
+                                  : bucket?.sourceMode === 'cra'
+                                    ? 'CRA'
+                                    : bucket?.sourceMode === 'combined' || bucket?.sourceMode === 'manual'
+                                      ? 'Manual'
+                                      : null;
                             return (
                               <td key={`ctd-${group.accountType}-${yr}`} className={`${styles.numCol} tabular-nums`}>
-                                {amt > 0 ? formatCurrency(amt, displayCurrency) : '—'}
+                                {amt > 0 ? (
+                                  <span className={styles.contribCellInner}>
+                                    <span>{formatCurrency(amt, displayCurrency)}</span>
+                                    {tagLabel && (
+                                      <span className={styles.contribSourceTag}>{tagLabel}</span>
+                                    )}
+                                  </span>
+                                ) : (
+                                  '—'
+                                )}
                               </td>
                             );
                           })}
@@ -581,6 +798,35 @@ export function AccountsView({
                             </tr>
                           );
                         }
+                      }
+
+                      if (group.manualEntries?.length > 0 && group.accounts.length >= 1) {
+                        const manualTotal = group.manualEntries.reduce((s, e) => s + e.amount, 0);
+                        rows.push(
+                          <tr key={`ctsm-${group.accountType}`} className={styles.contribSubRow}>
+                            <td>
+                              <span className={styles.contribSubBrokerage}>
+                                CRA / Manual Adjustments ({group.manualEntries.length})
+                              </span>
+                            </td>
+                            {contributions.years.map((yr) => {
+                              const bucket = group.byYearMap[yr];
+                              const amt = bucket?.manualContributions || 0;
+                              return (
+                                <td
+                                  key={`ctsm-${group.accountType}-${yr}`}
+                                  className={`${styles.numCol} tabular-nums`}
+                                >
+                                  {amt > 0 ? formatCurrency(amt, displayCurrency) : '—'}
+                                </td>
+                              );
+                            })}
+                            <td className={`${styles.numCol} tabular-nums`}>
+                              {formatCurrency(manualTotal, displayCurrency)}
+                            </td>
+                            <td className={`${styles.numCol} tabular-nums`}>—</td>
+                          </tr>
+                        );
                       }
 
                       return rows;
@@ -928,6 +1174,17 @@ export function AccountsView({
           </div>
         )}
       </section>
+
+      <ContributionUploadModal
+        open={contribModalOpen}
+        onClose={() => setContribModalOpen(false)}
+        autoContributions={autoOnlyContributions}
+        savedEntries={savedEntries}
+        fxRate={fxRate}
+        displayCurrency={displayCurrency}
+        isSample={isSample}
+        onEntriesChange={setSavedEntries}
+      />
     </div>
   );
 }

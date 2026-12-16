@@ -1,0 +1,733 @@
+import { getContributionYear, normalizeRegisteredType } from './contributions';
+
+export const DOCUMENT_TYPE_LABELS = {
+  CRA_TFSA_SUMMARY: 'CRA TFSA Transaction Summary',
+  CRA_RRSP_RECEIPTS: 'CRA RRSP Contribution Receipts',
+  CRA_NOA: 'CRA Notice of Assessment',
+  CRA_FHSA_SUMMARY: 'CRA FHSA / T4FHSA Statement',
+  BROKERAGE_RECEIPT: 'Brokerage Contribution Receipt',
+  CRA_GENERIC: 'CRA / Tax Document',
+};
+
+const IGNORED_LINE_RE =
+  /\b(contribution\s+room|deduction\s+limit|available\s+room|unused\s+(?:rrsp|prpp|fhsa|tfsa)|excess\s+(?:amount|contribution)|dollar\s+limit|maximum\s+(?:limit|deduction)|carry\s*forward|net\s+income|total\s+income|taxable\s+income|refund|balance\s+owing|assessed\s+tax|federal\s+tax|provincial\s+tax|page\s+\d+\s+of\s+\d+|lifetime\s+(?:fhsa|tfsa)\s+limit|home\s+buyers['’]?\s+plan\s+repayment|lifelong\s+learning\s+plan)\b/i;
+
+const KNOWN_INSTITUTIONS = [
+  'Wealthsimple',
+  'Questrade',
+  'TD Direct',
+  'TD Canada Trust',
+  'RBC Direct',
+  'RBC',
+  'BMO InvestorLine',
+  'BMO',
+  'Scotia iTRADE',
+  'Scotiabank',
+  'CIBC Investor',
+  'CIBC',
+  'National Bank',
+  'Desjardins',
+  'Manulife',
+  'Sun Life',
+  'Canada Life',
+  'Fidelity',
+  'Tangerine',
+  'EQ Bank',
+  'CI Direct',
+];
+
+const MONTH_MAP = {
+  jan: '01',
+  january: '01',
+  feb: '02',
+  february: '02',
+  mar: '03',
+  march: '03',
+  apr: '04',
+  april: '04',
+  may: '05',
+  jun: '06',
+  june: '06',
+  jul: '07',
+  july: '07',
+  aug: '08',
+  august: '08',
+  sep: '09',
+  sept: '09',
+  september: '09',
+  oct: '10',
+  october: '10',
+  nov: '11',
+  november: '11',
+  dec: '12',
+  december: '12',
+};
+
+/**
+ * Redacts Canadian 9-digit SIN patterns (e.g. 123-456-789 or 123 456 789)
+ * before storing or rendering any document text preview.
+ */
+export function redactSensitiveText(text) {
+  return String(text || '').replace(/\b\d{3}[-\s]\d{3}[-\s]\d{3}\b/g, '***-***-***');
+}
+
+export function detectCraDocumentType(text) {
+  const src = String(text || '');
+  if (!src.trim()) return 'CRA_GENERIC';
+
+  if (
+    /\bnotice\s+of\s+(?:re)?assessment\b/i.test(src) ||
+    (/\brrsp(?:\/prpp)?\s+deduction\s+limit\b/i.test(src) &&
+      (/\bdeducted\b/i.test(src) || /\blimit\s+for\s+(?:19|20)\d{2}\b/i.test(src))) ||
+    (/\b20800\b/.test(src) && /\brrsp\b/i.test(src))
+  ) {
+    return 'CRA_NOA';
+  }
+
+  if (
+    /\btfsa\s+(?:transaction\s+)?summary\b/i.test(src) ||
+    (/\btax[-\s]?free\s+savings\s+account\b/i.test(src) && /\bcontribution/i.test(src)) ||
+    /\btfsa\s+annual\s+summary\b/i.test(src)
+  ) {
+    return 'CRA_TFSA_SUMMARY';
+  }
+
+  if (
+    /\bt4fhsa\b/i.test(src) ||
+    /\bfirst\s+home\s+savings\s+account\b/i.test(src) ||
+    /\bfhsa\s+(?:summary|statement|transaction|contribution)/i.test(src)
+  ) {
+    return 'CRA_FHSA_SUMMARY';
+  }
+
+  if (
+    /\brrsp\s+contribution\s+receipt/i.test(src) ||
+    /\bfirst\s+60\s+days\b/i.test(src) ||
+    (/\bregistered\s+retirement\s+savings\s+plan\b/i.test(src) &&
+      /\b(receipt|contribution|schedule\s+7)\b/i.test(src))
+  ) {
+    return 'CRA_RRSP_RECEIPTS';
+  }
+
+  if (
+    /\b(?:contribution\s+receipt|official\s+tax\s+receipt)\b/i.test(src) ||
+    KNOWN_INSTITUTIONS.some((inst) => src.toLowerCase().includes(inst.toLowerCase()))
+  ) {
+    return 'BROKERAGE_RECEIPT';
+  }
+
+  return 'CRA_GENERIC';
+}
+
+function detectInstitution(text) {
+  const src = String(text || '');
+  for (const inst of KNOWN_INSTITUTIONS) {
+    if (src.toLowerCase().includes(inst.toLowerCase())) {
+      return inst;
+    }
+  }
+  return '';
+}
+
+function extractMoneyNumbers(line) {
+  const results = [];
+  const pattern =
+    /(?:CAD|CA\$|C\$|US\$|\$)\s*([\d,]+(?:\.\d{1,2})?)|\b(\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?)\b|\b(\d+\.\d{2})\b/g;
+  let match;
+  while ((match = pattern.exec(line)) !== null) {
+    const raw = (match[1] || match[2] || match[3] || '').replace(/,/g, '');
+    const num = Number.parseFloat(raw);
+    if (Number.isFinite(num)) {
+      results.push(num);
+    }
+  }
+  return results;
+}
+
+function extractTabularAmountsAfterYear(line, yearStr) {
+  const idx = line.indexOf(yearStr);
+  const tail = idx >= 0 ? line.slice(idx + yearStr.length) : line;
+  const strict = extractMoneyNumbers(tail);
+  if (strict.length > 0) return strict;
+
+  // Fallback for whitespace/pipe-separated integers after the leading year (e.g. "2024 | 7000 | 0")
+  const tokens = tail.split(/[\s|]+/).filter(Boolean);
+  const nums = [];
+  for (const tok of tokens) {
+    if (/^\$?[\d,]+(?:\.\d{1,2})?$/.test(tok)) {
+      const n = Number.parseFloat(tok.replace(/[$,]/g, ''));
+      if (Number.isFinite(n)) nums.push(n);
+    }
+  }
+  return nums;
+}
+
+function parseIsoOrMonthDate(line) {
+  const isoMatch = line.match(/\b((?:19|20)\d{2})[-/](\d{1,2})[-/](\d{1,2})\b/);
+  if (isoMatch) {
+    const y = isoMatch[1];
+    const m = String(isoMatch[2]).padStart(2, '0');
+    const d = String(isoMatch[3]).padStart(2, '0');
+    return `${y}-${m}-${d}`;
+  }
+
+  const textDateMatch = line.match(
+    /\b(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\.?\s+(\d{1,2}),?\s+((?:19|20)\d{2})\b/i
+  );
+  if (textDateMatch) {
+    const monthNum = MONTH_MAP[textDateMatch[1].toLowerCase()];
+    const dayNum = String(textDateMatch[2]).padStart(2, '0');
+    if (monthNum) {
+      return `${textDateMatch[3]}-${monthNum}-${dayNum}`;
+    }
+  }
+
+  return null;
+}
+
+function normalizeTextLines(rawText) {
+  return redactSensitiveText(rawText)
+    .replace(/\r\n/g, '\n')
+    .replace(/\r/g, '\n')
+    .split('\n')
+    .map((line) => line.replace(/\s+/g, ' ').trim())
+    .filter(Boolean);
+}
+
+function parseTfsaSummary(lines, defaultInstitution, sourceKind) {
+  const annualSummaryByYear = new Map();
+  const detailByYear = new Map();
+
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    if (IGNORED_LINE_RE.test(line)) continue;
+    if (/^\s*total\b/i.test(line) && !/\b(?:19|20)\d{2}\b/.test(line)) continue;
+
+    // Sentence form: "Total contributions made in 2024: $7,000.00" or "2024 TFSA contributions ... $7,000.00"
+    const sentenceMatch = line.match(
+      /\b(?:total\s+)?contributions?(?:\s+made)?\s+(?:in|for)\s+((?:19|20)\d{2})\b/i
+    );
+    if (sentenceMatch) {
+      const yr = Number(sentenceMatch[1]);
+      let nums = extractMoneyNumbers(line);
+      if (nums.length === 0 && i + 1 < lines.length && !IGNORED_LINE_RE.test(lines[i + 1])) {
+        nums = extractMoneyNumbers(lines[i + 1]);
+      }
+      if (nums.length > 0 && yr >= 2009 && yr <= 2100) {
+        const existing = annualSummaryByYear.get(yr) || { contributions: 0, withdrawals: 0 };
+        existing.contributions = nums[0];
+        annualSummaryByYear.set(yr, existing);
+        continue;
+      }
+    }
+
+    const wdSentenceMatch = line.match(
+      /\b(?:total\s+)?withdrawals?(?:\s+made)?\s+(?:in|for)\s+((?:19|20)\d{2})\b/i
+    );
+    if (wdSentenceMatch) {
+      const yr = Number(wdSentenceMatch[1]);
+      const nums = extractMoneyNumbers(line);
+      if (nums.length > 0 && yr >= 2009 && yr <= 2100) {
+        const existing = annualSummaryByYear.get(yr) || { contributions: 0, withdrawals: 0 };
+        existing.withdrawals = nums[0];
+        annualSummaryByYear.set(yr, existing);
+        continue;
+      }
+    }
+
+    // Dated or year transaction detail row (e.g. "2024 | WEALTHSIMPLE | Contribution | $7,000.00")
+    const dateStr = parseIsoOrMonthDate(line);
+    const txYearMatch = dateStr
+      ? [dateStr.slice(0, 4)]
+      : line.match(/^\s*((?:20\d{2}))\b/);
+
+    if (txYearMatch && /\b(contribution|deposit|withdrawal|redemption)\b/i.test(line)) {
+      const yr = Number(txYearMatch[1]);
+      if (yr < 2009 || yr > 2100) continue;
+      const nums = dateStr
+        ? extractMoneyNumbers(line.replace(dateStr, ''))
+        : extractTabularAmountsAfterYear(line, String(yr));
+      if (nums.length === 0) continue;
+      const amt = nums[0];
+      const bucket = detailByYear.get(yr) || {
+        contributions: 0,
+        withdrawals: 0,
+        institution: detectInstitution(line) || defaultInstitution,
+      };
+      if (/\b(withdrawal|redemption)\b/i.test(line)) {
+        bucket.withdrawals += amt;
+      } else {
+        bucket.contributions += amt;
+      }
+      if (!bucket.institution) {
+        bucket.institution = detectInstitution(line);
+      }
+      detailByYear.set(yr, bucket);
+      continue;
+    }
+
+    // Tabular annual summary line starting with year: "2024   $7,000.00   $0.00"
+    const yearLeadMatch = line.match(/^\s*(20\d{2})\b(.*)$/);
+    if (yearLeadMatch) {
+      const yr = Number(yearLeadMatch[1]);
+      if (yr < 2009 || yr > 2100) continue;
+      const nums = extractTabularAmountsAfterYear(line, yearLeadMatch[1]);
+      if (nums.length >= 1 && (nums.length >= 2 || /\$/i.test(line) || /\d\.\d{2}/.test(line))) {
+        annualSummaryByYear.set(yr, {
+          contributions: nums[0] || 0,
+          withdrawals: nums[1] || 0,
+        });
+      }
+    }
+  }
+
+  const allYears = new Set([...annualSummaryByYear.keys(), ...detailByYear.keys()]);
+  const rows = [];
+  for (const yr of Array.from(allYears).sort((a, b) => b - a)) {
+    const summary = annualSummaryByYear.get(yr);
+    const detail = detailByYear.get(yr);
+    const useSummary = Boolean(summary);
+    const amount = useSummary ? summary.contributions : detail?.contributions || 0;
+    const withdrawals = useSummary ? summary.withdrawals : detail?.withdrawals || 0;
+
+    if (amount <= 0 && withdrawals <= 0) continue;
+    rows.push({
+      accountType: 'TFSA',
+      taxYear: yr,
+      amount: Number(amount.toFixed(2)),
+      withdrawals: Number(withdrawals.toFixed(2)),
+      currency: 'CAD',
+      institution: detail?.institution || defaultInstitution || 'CRA My Account',
+      description: 'CRA TFSA Summary',
+      source: sourceKind,
+      confidence: useSummary ? 'high' : 'medium',
+    });
+  }
+
+  return rows;
+}
+
+function extractNoaAmount(line) {
+  let cleaned = String(line || '')
+    .replace(/\bline\s*\d{4,5}\b/gi, '')
+    .replace(/^\s*(?:20800|20805|15000|23600|26000)\b\s*/i, '')
+    .replace(/\b(?:for|in|of|year)\s+(?:19|20)\d{2}\b/gi, '')
+    .trim();
+
+  const strict = extractMoneyNumbers(cleaned);
+  if (strict.length > 0) return strict;
+
+  const trailingMatch = cleaned.match(
+    /(?:\(\s*|-\s*|\$\s*)?(\d[\d,]*(?:\.\d{1,2})?)\s*\)?$/
+  );
+  if (trailingMatch) {
+    const val = Number.parseFloat(trailingMatch[1].replace(/,/g, ''));
+    if (Number.isFinite(val)) return [val];
+  }
+  return [];
+}
+
+function parseNoaDocument(lines, fullText, defaultInstitution, sourceKind) {
+  const warnings = [];
+  const rows = [];
+
+  let assessedYear = null;
+  const explicitYearMatch =
+    fullText.match(/\btax\s+year[:\s]+((?:19|20)\d{2})\b/i) ||
+    fullText.match(/\b((?:19|20)\d{2})\s+notice\s+of\s+(?:re)?assessment\b/i) ||
+    fullText.match(/\bfor\s+the\s+((?:19|20)\d{2})\s+tax\s+year\b/i) ||
+    fullText.match(/\bassessed\s+your\s+((?:19|20)\d{2})\s+(?:income\s+tax|return|t1)\b/i) ||
+    fullText.match(/\ballowable\s+rrsp(?:\/prpp)?\s+contributions\s+deducted\s+for\s+((?:19|20)\d{2})\b/i) ||
+    fullText.match(/\bfhsa\s+contributions\s+made\s+in\s+((?:19|20)\d{2})\b/i);
+
+  if (explicitYearMatch) {
+    assessedYear = Number(explicitYearMatch[1]);
+  } else {
+    const limitYearMatch =
+      fullText.match(/\b((?:19|20)\d{2})\s+rrsp(?:\/prpp)?\s+deduction\s+limit\b/i) ||
+      fullText.match(/\brrsp(?:\/prpp)?\s+deduction\s+limit\s+(?:statement\s+)?for\s+((?:19|20)\d{2})\b/i);
+    if (limitYearMatch) {
+      assessedYear = Number(limitYearMatch[1]) - 1;
+    }
+  }
+
+  let rrspPriority1 = null;
+  let rrspPriority2 = null;
+  let fhsaDeducted = null;
+  let unusedRrspAmount = null;
+
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+
+    // Check unused RRSP carryforward note before IGNORED_LINE_RE skips unused lines
+    if (
+      unusedRrspAmount === null &&
+      /\bunused\s+rrsp(?:\/prpp)?\s+contributions.*available\s+to\s+deduct\b/i.test(line)
+    ) {
+      let nums = extractNoaAmount(line);
+      if (nums.length === 0 && i + 1 < lines.length) {
+        nums = extractNoaAmount(lines[i + 1]);
+      }
+      if (nums.length > 0 && nums[nums.length - 1] > 0) {
+        unusedRrspAmount = nums[nums.length - 1];
+      }
+    }
+
+    if (IGNORED_LINE_RE.test(line)) continue;
+
+    // Priority 1: "Minus: Allowable RRSP contributions deducted for 2024"
+    if (
+      rrspPriority1 === null &&
+      /\b(?:minus[:\s]*)?allowable\s+rrsp(?:\/prpp)?\s+(?:contributions\s+)?deducted\b/i.test(
+        line
+      )
+    ) {
+      let nums = extractNoaAmount(line);
+      if (nums.length === 0 && i + 1 < lines.length && !IGNORED_LINE_RE.test(lines[i + 1])) {
+        nums = extractNoaAmount(lines[i + 1]);
+      }
+      if (nums.length > 0) {
+        rrspPriority1 = nums[nums.length - 1];
+      }
+    }
+
+    // Priority 2: "20800 RRSP deduction" or "RRSP/PRPP deduction claimed"
+    if (
+      rrspPriority2 === null &&
+      !/\b(?:deduction\s+limit|unused|available|carry)\b/i.test(line) &&
+      (/\b20800\b.*\brrsp\b/i.test(line) ||
+        /\brrsp(?:\/prpp)?\s+(?:contributions\s+deducted|deduction(?:\s+claimed)?)\b/i.test(line))
+    ) {
+      let nums = extractNoaAmount(line);
+      if (nums.length === 0 && i + 1 < lines.length && !IGNORED_LINE_RE.test(lines[i + 1])) {
+        nums = extractNoaAmount(lines[i + 1]);
+      }
+      if (nums.length > 0) {
+        rrspPriority2 = nums[nums.length - 1];
+      }
+    }
+
+    // FHSA contributions / Box 20805 deduction
+    if (
+      fhsaDeducted === null &&
+      !/\b(?:participation\s+room|unused|available|limit|carry)\b/i.test(line) &&
+      (/\b20805\b.*\bfhsa\b/i.test(line) ||
+        /\b(?:minus[:\s]*)?(?:total\s+|allowable\s+)?fhsa\s+(?:contributions(?:\s+made|\s+deducted)?|deduction)\b/i.test(
+          line
+        ))
+    ) {
+      let nums = extractNoaAmount(line);
+      if (nums.length === 0 && i + 1 < lines.length && !IGNORED_LINE_RE.test(lines[i + 1])) {
+        nums = extractNoaAmount(lines[i + 1]);
+      }
+      if (nums.length > 0) {
+        fhsaDeducted = nums[nums.length - 1];
+      }
+    }
+  }
+
+  const rrspDeducted = rrspPriority1 !== null ? rrspPriority1 : rrspPriority2;
+  const targetYear = assessedYear || new Date().getUTCFullYear() - 1;
+
+  if (rrspDeducted !== null && rrspDeducted > 0) {
+    rows.push({
+      accountType: 'RRSP',
+      taxYear: targetYear,
+      amount: Number(rrspDeducted.toFixed(2)),
+      withdrawals: 0,
+      currency: 'CAD',
+      institution: defaultInstitution || 'CRA Notice of Assessment',
+      description: `CRA ${targetYear} NOA RRSP contributions deducted`,
+      source: sourceKind,
+      confidence: assessedYear ? 'high' : 'medium',
+    });
+    warnings.push(
+      `Notice of Assessment shows RRSP contributions deducted for ${targetYear}. If you contributed extra amounts that were carried forward undeducted, adjust the amount in the table below.`
+    );
+  }
+
+  if (unusedRrspAmount !== null && unusedRrspAmount > 0) {
+    const formattedUnused = unusedRrspAmount.toLocaleString('en-CA', {
+      minimumFractionDigits: unusedRrspAmount % 1 === 0 ? 0 : 2,
+      maximumFractionDigits: 2,
+    });
+    warnings.push(
+      `Your NOA also lists $${formattedUnused} in unused RRSP contributions available to deduct. If part of that was contributed in ${targetYear}, add it to the RRSP amount below.`
+    );
+  }
+
+  if (fhsaDeducted !== null && fhsaDeducted > 0 && targetYear >= 2023) {
+    rows.push({
+      accountType: 'FHSA',
+      taxYear: targetYear,
+      amount: Number(fhsaDeducted.toFixed(2)),
+      withdrawals: 0,
+      currency: 'CAD',
+      institution: defaultInstitution || 'CRA Notice of Assessment',
+      description: `CRA ${targetYear} NOA FHSA contributions`,
+      source: sourceKind,
+      confidence: assessedYear ? 'high' : 'medium',
+    });
+  }
+
+  warnings.push(
+    'CRA Notices of Assessment cover RRSP and FHSA figures only. For TFSA contribution history, upload your CRA TFSA Transaction Summary PDF.'
+  );
+
+  return { rows, warnings };
+}
+
+function parseRrspReceipts(lines, defaultInstitution, sourceKind) {
+  const rows = [];
+  let contextYear = null;
+  let contextPeriodLabel = '';
+  let contextSpousal = false;
+  let contextInstitution = defaultInstitution;
+
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    if (IGNORED_LINE_RE.test(line)) continue;
+
+    const lineInst = detectInstitution(line);
+    if (lineInst) contextInstitution = lineInst;
+
+    if (/\bspous(?:al|e\s+or\s+common-law)\b/i.test(line)) {
+      contextSpousal = true;
+    }
+
+    // Check First 60 days of YYYY (maps to taxYear = YYYY - 1)
+    const first60Match =
+      line.match(/\bfirst\s+60\s+days(?:\s+of)?\s+((?:19|20)\d{2})\b/i) ||
+      line.match(
+        /\bjan(?:uary)?\.?\s*1,?\s*((?:19|20)\d{2})\s*(?:to|-|–)\s*mar(?:ch)?\.?\s*[123],?\s*(?:19|20)\d{2}\b/i
+      );
+
+    // Check Remainder / March 2 - Dec 31 YYYY (maps to taxYear = YYYY)
+    const remainderMatch =
+      line.match(
+        /\bmar(?:ch)?\.?\s*[234],?\s*((?:19|20)\d{2})\s*(?:to|-|–)\s*dec(?:ember)?\.?\s*31,?\s*(?:19|20)\d{2}\b/i
+      ) || line.match(/\bremainder\s+of\s+((?:19|20)\d{2})\b/i);
+
+    const taxYearKeywordMatch = line.match(/\b(?:tax|contribution)\s+year[:\s]+((?:19|20)\d{2})\b/i);
+    const dateStr = parseIsoOrMonthDate(line);
+
+    let lineYear = null;
+    let periodDesc = '';
+
+    if (first60Match) {
+      const calYear = Number(first60Match[1]);
+      lineYear = calYear - 1;
+      periodDesc = `First 60 days of ${calYear}`;
+      contextYear = lineYear;
+      contextPeriodLabel = periodDesc;
+    } else if (remainderMatch) {
+      lineYear = Number(remainderMatch[1]);
+      periodDesc = `Mar–Dec ${lineYear}`;
+      contextYear = lineYear;
+      contextPeriodLabel = periodDesc;
+    } else if (taxYearKeywordMatch) {
+      lineYear = Number(taxYearKeywordMatch[1]);
+      contextYear = lineYear;
+    } else if (dateStr) {
+      lineYear = getContributionYear(dateStr, 'RRSP');
+    }
+
+    const hasContributionKeyword =
+      /\b(contribution|receipt|amount\s+contributed|rrsp|spousal)\b/i.test(line) ||
+      Boolean(first60Match || remainderMatch);
+
+    if (!hasContributionKeyword && !contextYear) continue;
+
+    let nums = extractMoneyNumbers(dateStr ? line.replace(dateStr, '') : line);
+    if (
+      nums.length === 0 &&
+      (first60Match || remainderMatch || /\bamount\s+contributed\b/i.test(line)) &&
+      i + 1 < lines.length &&
+      !IGNORED_LINE_RE.test(lines[i + 1])
+    ) {
+      nums = extractMoneyNumbers(lines[i + 1]);
+    }
+
+    if (nums.length > 0 && (lineYear || contextYear) && hasContributionKeyword) {
+      const targetYear = lineYear || contextYear;
+      const amt = nums[nums.length - 1];
+      if (amt <= 0) continue;
+
+      const spousalTag =
+        contextSpousal || /\bspous(?:al|e)\b/i.test(line) ? 'Spousal RRSP' : 'RRSP';
+      const labelParts = [spousalTag];
+      if (periodDesc || contextPeriodLabel) labelParts.push(periodDesc || contextPeriodLabel);
+
+      rows.push({
+        accountType: 'RRSP',
+        taxYear: targetYear,
+        amount: Number(amt.toFixed(2)),
+        withdrawals: 0,
+        currency: 'CAD',
+        institution: lineInst || contextInstitution || 'CRA RRSP Receipt',
+        description: labelParts.join(' · '),
+        source: sourceKind,
+        confidence: lineYear ? 'high' : 'medium',
+      });
+
+      if (first60Match || remainderMatch) {
+        contextPeriodLabel = '';
+      }
+    }
+  }
+
+  return rows;
+}
+
+function parseFhsaDocument(lines, defaultInstitution, sourceKind) {
+  const rows = [];
+  let docYear = null;
+
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    const yrMatch = line.match(/\b(202[3-9]|20[3-9]\d)\b/);
+    if (/\b(?:tax\s+year|statement|t4fhsa)\b/i.test(line) && yrMatch) {
+      docYear = Number(yrMatch[1]);
+    }
+
+    if (IGNORED_LINE_RE.test(line)) continue;
+
+    const isBox18 = /\bbox\s*18\b/i.test(line);
+    const isFhsaContrib = /\bfhsa\s+contributions?\b/i.test(line) || /\bcontributions?\s+to\s+(?:a|an)\s+fhsa\b/i.test(line);
+
+    if (isBox18 || isFhsaContrib) {
+      let nums = extractMoneyNumbers(line);
+      if (nums.length === 0 && i + 1 < lines.length && !IGNORED_LINE_RE.test(lines[i + 1])) {
+        nums = extractMoneyNumbers(lines[i + 1]);
+      }
+      const yr = yrMatch ? Number(yrMatch[1]) : docYear;
+      if (nums.length > 0 && yr && yr >= 2023) {
+        rows.push({
+          accountType: 'FHSA',
+          taxYear: yr,
+          amount: Number(nums[nums.length - 1].toFixed(2)),
+          withdrawals: 0,
+          currency: 'CAD',
+          institution: detectInstitution(line) || defaultInstitution || 'CRA FHSA',
+          description: isBox18 ? 'T4FHSA Box 18 Contributions' : 'CRA FHSA Summary',
+          source: sourceKind,
+          confidence: yrMatch ? 'high' : 'medium',
+        });
+        continue;
+      }
+    }
+
+    // Tabular year row: "2024  $8,000.00  $0.00"
+    const yearLead = line.match(/^\s*(202[3-9]|20[3-9]\d)\b/);
+    if (yearLead) {
+      const yr = Number(yearLead[1]);
+      const nums = extractTabularAmountsAfterYear(line, yearLead[1]);
+      if (nums.length >= 1 && (/\$/i.test(line) || /\d\.\d{2}/.test(line) || nums.length >= 2)) {
+        rows.push({
+          accountType: 'FHSA',
+          taxYear: yr,
+          amount: Number((nums[0] || 0).toFixed(2)),
+          withdrawals: Number((nums[1] || 0).toFixed(2)),
+          currency: 'CAD',
+          institution: detectInstitution(line) || defaultInstitution || 'CRA FHSA',
+          description: 'CRA FHSA Summary',
+          source: sourceKind,
+          confidence: 'medium',
+        });
+      }
+    }
+  }
+
+  return rows;
+}
+
+function parseGenericLines(lines, defaultInstitution, sourceKind) {
+  const rows = [];
+  for (const line of lines) {
+    if (IGNORED_LINE_RE.test(line)) continue;
+    const typeMatch = line.match(/\b(spousal\s+rrsp|tfsa|fhsa|rrsp|resp)\b/i);
+    const yrMatch = line.match(/\b((?:19|20)\d{2})\b/);
+    if (!typeMatch || !yrMatch) continue;
+    const regType = normalizeRegisteredType(typeMatch[1]);
+    if (!regType) continue;
+    if (!/\b(contribution|deposit|receipt|box\s*18|deducted)\b/i.test(line)) continue;
+
+    const nums = extractMoneyNumbers(line);
+    if (nums.length === 0) continue;
+    rows.push({
+      accountType: regType,
+      taxYear: Number(yrMatch[1]),
+      amount: Number(nums[nums.length - 1].toFixed(2)),
+      withdrawals: 0,
+      currency: 'CAD',
+      institution: detectInstitution(line) || defaultInstitution || 'CRA / Tax Document',
+      description: `Extracted ${regType} ${yrMatch[1]}`,
+      source: sourceKind,
+      confidence: 'medium',
+    });
+  }
+  return rows;
+}
+
+/**
+ * Parses extracted text from a CRA PDF or pasted CRA My Account text into normalized
+ * contribution entries ready for reconciliation.
+ */
+export function parseCraDocumentText(rawText, { fileName = '', sourceKind = 'cra_text' } = {}) {
+  const redactedText = redactSensitiveText(rawText);
+  const lines = normalizeTextLines(redactedText);
+  const documentType = detectCraDocumentType(redactedText);
+  const documentLabel = DOCUMENT_TYPE_LABELS[documentType] || DOCUMENT_TYPE_LABELS.CRA_GENERIC;
+  const defaultInstitution = detectInstitution(`${fileName} ${redactedText}`);
+
+  let rows = [];
+  const warnings = [];
+
+  if (documentType === 'CRA_TFSA_SUMMARY') {
+    rows = parseTfsaSummary(lines, defaultInstitution, sourceKind);
+  } else if (documentType === 'CRA_NOA') {
+    const noaResult = parseNoaDocument(lines, redactedText, defaultInstitution, sourceKind);
+    rows = noaResult.rows;
+    warnings.push(...noaResult.warnings);
+  } else if (documentType === 'CRA_FHSA_SUMMARY') {
+    rows = parseFhsaDocument(lines, defaultInstitution, sourceKind);
+  } else if (documentType === 'CRA_RRSP_RECEIPTS' || documentType === 'BROKERAGE_RECEIPT') {
+    rows = parseRrspReceipts(lines, defaultInstitution, sourceKind);
+    if (rows.length === 0 && /\btfsa\b/i.test(redactedText)) {
+      rows = parseTfsaSummary(lines, defaultInstitution, sourceKind);
+    }
+    if (rows.length === 0 && /\bfhsa\b/i.test(redactedText)) {
+      rows = parseFhsaDocument(lines, defaultInstitution, sourceKind);
+    }
+  } else {
+    rows = parseGenericLines(lines, defaultInstitution, sourceKind);
+  }
+
+  // Generic fallback pass if specialized parser found nothing
+  if (rows.length === 0) {
+    rows = parseGenericLines(lines, defaultInstitution, sourceKind);
+  }
+
+  if (rows.length === 0) {
+    warnings.push(
+      'No contribution amounts could be automatically extracted from this document. You can inspect the extracted text preview below or add the year/amount manually.'
+    );
+  }
+
+  const previewLines = lines
+    .filter(
+      (line) =>
+        /\b((?:19|20)\d{2})\b/.test(line) ||
+        /\$/.test(line) ||
+        /\b(tfsa|rrsp|fhsa|resp|contribution|withdrawal|deducted|receipt)\b/i.test(line)
+    )
+    .slice(0, 40);
+
+  return {
+    documentType,
+    documentLabel,
+    rows,
+    warnings,
+    previewLines,
+  };
+}

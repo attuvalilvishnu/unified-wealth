@@ -9,6 +9,7 @@ export function AccountsLiveClient({
   connections,
   accounts,
   transactions = [],
+  contributionEntries = [],
   fxRate = null,
   isSample = false,
 }) {
@@ -88,6 +89,7 @@ export function AccountsLiveClient({
         connections={connections}
         accounts={accounts}
         transactions={transactions}
+        contributionEntries={contributionEntries}
         fxRate={fxRate}
         isSample={isSample}
         onConnectBrokerage={isSample ? undefined : handleConnectBrokerage}

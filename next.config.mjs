@@ -2,6 +2,7 @@
 const nextConfig = {
   cacheComponents: true,
   partialPrefetching: true,
+  serverExternalPackages: ['unpdf'],
   async headers() {
     return [
       {

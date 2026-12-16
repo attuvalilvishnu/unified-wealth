@@ -1,0 +1,154 @@
+import { describe, expect, it } from 'vitest';
+import {
+  detectCraDocumentType,
+  parseCraDocumentText,
+  redactSensitiveText,
+} from '@/lib/portfolio/craParser';
+
+describe('CRA document parser', () => {
+  it('redacts 9-digit SIN patterns in extracted text', () => {
+    const clean = redactSensitiveText('Social Insurance Number: 123-456-789 and 987 654 321');
+    expect(clean).not.toContain('123-456-789');
+    expect(clean).not.toContain('987 654 321');
+    expect(clean).toContain('***-***-***');
+  });
+
+  it('parses CRA TFSA Transaction Summary and ignores room/limit lines', () => {
+    const sample = `
+      Canada Revenue Agency - TFSA Transaction Summary
+      SIN: 123-456-789
+      Available TFSA contribution room for 2025: $14,500.00
+      Year   Contributions   Withdrawals
+      2024   $7,000.00       $0.00
+      2023   $6,500.00       $1,000.00
+      Total unused TFSA contribution room: $7,500.00
+    `;
+
+    expect(detectCraDocumentType(sample)).toBe('CRA_TFSA_SUMMARY');
+    const parsed = parseCraDocumentText(sample, { sourceKind: 'cra_pdf' });
+
+    expect(parsed.rows).toHaveLength(2);
+    expect(parsed.rows[0]).toMatchObject({
+      accountType: 'TFSA',
+      taxYear: 2024,
+      amount: 7000,
+      withdrawals: 0,
+      source: 'cra_pdf',
+    });
+    expect(parsed.rows[1]).toMatchObject({
+      accountType: 'TFSA',
+      taxYear: 2023,
+      amount: 6500,
+      withdrawals: 1000,
+    });
+    expect(parsed.previewLines.join(' ')).not.toContain('123-456-789');
+  });
+
+  it('parses CRA Notice of Assessment using limit-year - 1 when Tax Year is implicit', () => {
+    const noaText = `
+      Canada Revenue Agency
+      Notice of assessment
+      2025 RRSP deduction limit statement
+      Allowable RRSP contributions deducted on your return: $11,500.00
+      Your 2025 RRSP deduction limit: $32,490.00
+      Unused RRSP contributions available to deduct in 2025: $2,000.00
+      Total FHSA contributions deducted: $8,000.00
+      Net income: $125,000.00
+      Refund: $1,840.00
+    `;
+
+    expect(detectCraDocumentType(noaText)).toBe('CRA_NOA');
+    const parsed = parseCraDocumentText(noaText, { sourceKind: 'cra_pdf' });
+
+    const rrspRow = parsed.rows.find((r) => r.accountType === 'RRSP');
+    const fhsaRow = parsed.rows.find((r) => r.accountType === 'FHSA');
+    expect(rrspRow).toMatchObject({
+      accountType: 'RRSP',
+      taxYear: 2024,
+      amount: 11500,
+    });
+    expect(fhsaRow).toMatchObject({
+      accountType: 'FHSA',
+      taxYear: 2024,
+      amount: 8000,
+    });
+    expect(parsed.warnings.length).toBeGreaterThan(0);
+  });
+
+  it('parses RRSP contribution receipts including CRA first-60-days rule and Spousal RRSP', () => {
+    const rrspText = `
+      Wealthsimple Investments Inc.
+      RRSP Contribution Receipt - Spousal RRSP
+      Period: March 2, 2024 to December 31, 2024   Amount contributed: $4,500.00
+      Period: First 60 days of 2025              Amount contributed: $3,500.00
+    `;
+
+    const parsed = parseCraDocumentText(rrspText, { sourceKind: 'cra_pdf' });
+    expect(parsed.rows).toHaveLength(2);
+    expect(parsed.rows[0]).toMatchObject({
+      accountType: 'RRSP',
+      taxYear: 2024,
+      amount: 4500,
+      institution: 'Wealthsimple',
+    });
+    expect(parsed.rows[0].description).toContain('Spousal RRSP');
+    expect(parsed.rows[1]).toMatchObject({
+      accountType: 'RRSP',
+      taxYear: 2024,
+      amount: 3500,
+    });
+  });
+
+  it('parses CRA T4FHSA / FHSA contribution statements', () => {
+    const fhsaText = `
+      T4FHSA Statement of First Home Savings Account
+      Tax year 2024 - Wealthsimple
+      Box 18 Contributions to a FHSA: $8,000.00
+      Lifetime FHSA limit: $40,000.00
+    `;
+
+    expect(detectCraDocumentType(fhsaText)).toBe('CRA_FHSA_SUMMARY');
+    const parsed = parseCraDocumentText(fhsaText, { sourceKind: 'cra_text' });
+
+    expect(parsed.rows).toHaveLength(1);
+    expect(parsed.rows[0]).toMatchObject({
+      accountType: 'FHSA',
+      taxYear: 2024,
+      amount: 8000,
+      institution: 'Wealthsimple',
+    });
+  });
+
+  it('parses verbatim CRA Notice of Assessment lines with 20800/20805 codes and parenthesized amounts', () => {
+    const verbatimNoa = `
+      Canada Revenue Agency
+      We assessed your 2024 income tax and benefit return
+      20800   RRSP deduction   9,250
+      20805   FHSA deduction   8,000
+      RRSP/PRPP deduction limit statement
+      RRSP deduction limit for 2024   28,000
+      Minus: Allowable RRSP contributions deducted for 2024   (9,250)
+      RRSP deduction limit for 2025   34,500
+      Unused RRSP contributions previously reported and available to deduct for 2025   1,500
+    `;
+
+    expect(detectCraDocumentType(verbatimNoa)).toBe('CRA_NOA');
+    const parsed = parseCraDocumentText(verbatimNoa, { sourceKind: 'cra_pdf' });
+
+    const rrspRow = parsed.rows.find((r) => r.accountType === 'RRSP');
+    const fhsaRow = parsed.rows.find((r) => r.accountType === 'FHSA');
+
+    expect(rrspRow).toMatchObject({
+      accountType: 'RRSP',
+      taxYear: 2024,
+      amount: 9250,
+    });
+    expect(fhsaRow).toMatchObject({
+      accountType: 'FHSA',
+      taxYear: 2024,
+      amount: 8000,
+    });
+    expect(parsed.warnings.some((w) => w.includes('$1,500'))).toBe(true);
+    expect(parsed.warnings.some((w) => w.includes('TFSA Transaction Summary'))).toBe(true);
+  });
+});

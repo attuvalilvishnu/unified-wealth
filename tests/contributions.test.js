@@ -367,4 +367,60 @@ describe('Registered account contributions', () => {
     expect(reIncluded.byAccountId['ws-rrsp'].totalContributions).toBeCloseTo(4.77, 2);
     expect(reIncluded.byAccountId['ws-rrsp'].totalTransfers).toBeCloseTo(0.04, 2);
   });
+
+  it('normalizes Spousal RRSP / SRSP / Family RESP variants and merges manualEntries with override and additive modes', () => {
+    expect(normalizeRegisteredType('Spousal RRSP')).toBe('RRSP');
+    expect(normalizeRegisteredType('SRSP')).toBe('RRSP');
+    expect(normalizeRegisteredType('Family RESP')).toBe('RESP');
+
+    const accounts = [
+      { id: 'ws-rrsp', brokerageName: 'Wealthsimple', accountName: 'Spousal RRSP', accountType: 'Spousal RRSP' },
+    ];
+    const transactions = [
+      {
+        id: 'tx-2025',
+        accountId: 'ws-rrsp',
+        transactionType: 'CONTRIBUTION',
+        totalAmount: 5000,
+        currency: 'CAD',
+        transactionDate: '2025-09-01',
+      },
+    ];
+
+    const manualEntries = [
+      {
+        id: 'm1',
+        accountType: 'RRSP',
+        taxYear: 2024,
+        amount: 10000,
+        withdrawals: 0,
+        currency: 'CAD',
+        mode: 'additive',
+        source: 'cra_pdf',
+      },
+      {
+        id: 'm2',
+        accountType: 'RRSP',
+        taxYear: 2025,
+        amount: 8000,
+        withdrawals: 0,
+        currency: 'CAD',
+        mode: 'override',
+        source: 'cra_pdf',
+      },
+    ];
+
+    const summary = buildRegisteredContributions({ accounts, transactions, manualEntries });
+    const rrsp = summary.byType.find((g) => g.accountType === 'RRSP');
+
+    expect(rrsp.byYearMap['2024'].contributions).toBe(10000);
+    expect(rrsp.byYearMap['2024'].sourceMode).toBe('cra');
+    expect(rrsp.byYearMap['2025'].autoContributions).toBe(5000);
+    expect(rrsp.byYearMap['2025'].contributions).toBe(8000);
+    expect(rrsp.byYearMap['2025'].sourceMode).toBe('override');
+    expect(rrsp.totalContributions).toBe(18000);
+    expect(summary.totals.totalContributions).toBe(18000);
+    expect(new Set(summary.years).size).toBe(summary.years.length);
+    expect(summary.years).toEqual(['2025', '2024']);
+  });
 });

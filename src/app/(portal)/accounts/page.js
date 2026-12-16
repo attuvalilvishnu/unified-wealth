@@ -16,6 +16,7 @@ async function AccountsDataLoader() {
       connections={data.connections}
       accounts={data.accounts}
       transactions={data.transactions}
+      contributionEntries={data.contributionEntries}
       fxRate={data.fxRate}
       isSample={data.isSample}
     />
