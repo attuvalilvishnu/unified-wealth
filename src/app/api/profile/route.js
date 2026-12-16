@@ -39,6 +39,24 @@ export async function PATCH(request) {
   if (body.themePreference === 'dark' || body.themePreference === 'light') {
     updates.theme_preference = body.themePreference;
   }
+  if (body.craRoomOverrides && typeof body.craRoomOverrides === 'object' && !Array.isArray(body.craRoomOverrides)) {
+    const cleaned = {};
+    for (const [yr, map] of Object.entries(body.craRoomOverrides)) {
+      if (!/^\d{4}$/.test(yr) || !map || typeof map !== 'object' || Array.isArray(map)) continue;
+      const yearBucket = {};
+      for (const [acctType, amt] of Object.entries(map)) {
+        if (!['TFSA', 'FHSA', 'RRSP', 'RESP'].includes(acctType)) continue;
+        const num = Number(amt);
+        if (Number.isFinite(num) && num >= 0) {
+          yearBucket[acctType] = num;
+        }
+      }
+      if (Object.keys(yearBucket).length > 0) {
+        cleaned[yr] = yearBucket;
+      }
+    }
+    updates.cra_room_overrides = cleaned;
+  }
 
   if (Object.keys(updates).length === 0) {
     return NextResponse.json({ error: 'No valid fields provided' }, { status: 400 });
@@ -48,7 +66,7 @@ export async function PATCH(request) {
     .from('profiles')
     .update(updates)
     .eq('id', ctx.user.id)
-    .select('id, email, display_name, preferred_currency, theme_preference')
+    .select('id, email, display_name, preferred_currency, theme_preference, cra_room_overrides')
     .single();
 
   if (error) {

@@ -100,6 +100,37 @@ export function subscribeRoomOverrides(callback) {
   };
 }
 
+function hasAnyOverrides(obj) {
+  if (!obj || typeof obj !== 'object') return false;
+  return Object.values(obj).some(
+    (yearMap) => yearMap && typeof yearMap === 'object' && Object.keys(yearMap).length > 0
+  );
+}
+
+export function hydrateRoomOverridesFromServer(serverOverrides) {
+  if (typeof window === 'undefined') return { needsUpload: null };
+  const local = getRoomOverridesSnapshot();
+  if (hasAnyOverrides(serverOverrides)) {
+    try {
+      const serialized = JSON.stringify(serverOverrides);
+      if (serialized !== cachedOverridesRaw) {
+        window.localStorage.setItem(ROOM_OVERRIDES_STORAGE_KEY, serialized);
+        cachedOverridesRaw = serialized;
+        cachedOverrides = serverOverrides;
+        window.dispatchEvent(new Event('uw-room-overrides-changed'));
+      }
+    } catch {
+      // ignore storage errors
+    }
+    return { needsUpload: null };
+  }
+
+  if (hasAnyOverrides(local)) {
+    return { needsUpload: local };
+  }
+  return { needsUpload: null };
+}
+
 export function setRoomOverride(year, accountType, amount) {
   if (typeof window === 'undefined') return;
   const current = getRoomOverridesSnapshot();
@@ -110,12 +141,29 @@ export function setRoomOverride(year, accountType, amount) {
   } else {
     nextYear[accountType] = Math.max(0, Number(amount));
   }
-  const next = { ...current, [yrKey]: nextYear };
+  const next = { ...current };
+  if (Object.keys(nextYear).length === 0) {
+    delete next[yrKey];
+  } else {
+    next[yrKey] = nextYear;
+  }
   try {
-    window.localStorage.setItem(ROOM_OVERRIDES_STORAGE_KEY, JSON.stringify(next));
+    const serialized = JSON.stringify(next);
+    window.localStorage.setItem(ROOM_OVERRIDES_STORAGE_KEY, serialized);
+    cachedOverridesRaw = serialized;
+    cachedOverrides = next;
     window.dispatchEvent(new Event('uw-room-overrides-changed'));
   } catch {
     // ignore storage errors
+  }
+
+  // Persist to Supabase profile so overrides sync across localhost, Vercel, and devices
+  if (typeof fetch === 'function') {
+    fetch('/api/profile', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ craRoomOverrides: next }),
+    }).catch(() => {});
   }
 }
 

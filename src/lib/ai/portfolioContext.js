@@ -22,7 +22,7 @@ function formatMoney(amount, currency = 'CAD') {
  * Builds a compact, accurate snapshot of the authenticated user's live portfolio
  * so both LLM providers and the built-in query fallback answer with real numbers.
  */
-export function buildAiPortfolioContext(data, { displayCurrency = 'CAD' } = {}) {
+export function buildAiPortfolioContext(data, { displayCurrency = 'CAD', craRoomOverrides = {} } = {}) {
   const currency = displayCurrency === 'USD' ? 'USD' : 'CAD';
   const fxRate = data?.fxRate || null;
   const accounts = data?.accounts || [];
@@ -49,6 +49,7 @@ export function buildAiPortfolioContext(data, { displayCurrency = 'CAD' } = {}) 
 
   const contributionRoom = buildContributionRoom({
     contributions,
+    overrides: craRoomOverrides,
     fxRate,
     targetCurrency: currency,
   });

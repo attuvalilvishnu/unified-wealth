@@ -1,6 +1,7 @@
 'use client';
 
 import { createContext, useContext, useEffect, useState } from 'react';
+import { hydrateRoomOverridesFromServer } from '@/lib/portfolio/contributionLimits';
 
 const PreferencesContext = createContext({
   displayCurrency: 'CAD',
@@ -24,6 +25,18 @@ export function PreferencesProvider({
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);
   }, [theme]);
+
+  useEffect(() => {
+    if (!initialUser?.id) return;
+    const { needsUpload } = hydrateRoomOverridesFromServer(initialUser.craRoomOverrides);
+    if (needsUpload && typeof fetch === 'function') {
+      fetch('/api/profile', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ craRoomOverrides: needsUpload }),
+      }).catch(() => {});
+    }
+  }, [initialUser?.id, initialUser?.craRoomOverrides]);
 
   const setDisplayCurrency = (nextCurrency) => {
     const normalized = nextCurrency === 'USD' ? 'USD' : 'CAD';

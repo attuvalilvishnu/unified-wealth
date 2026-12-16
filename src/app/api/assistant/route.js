@@ -62,7 +62,10 @@ export async function POST(request) {
 
   try {
     const data = await loadPortalPortfolioData(ctx);
-    const context = buildAiPortfolioContext(data, { displayCurrency });
+    const context = buildAiPortfolioContext(data, {
+      displayCurrency,
+      craRoomOverrides: ctx.profile?.cra_room_overrides || {},
+    });
     const result = await runPortfolioAssistant({
       messages: sanitizedMessages,
       context,

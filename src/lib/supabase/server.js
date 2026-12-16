@@ -47,7 +47,7 @@ export async function getAuthenticatedContext() {
 
   const { data: profile } = await supabase
     .from('profiles')
-    .select('id, email, display_name, preferred_currency, theme_preference')
+    .select('id, email, display_name, preferred_currency, theme_preference, cra_room_overrides')
     .eq('id', user.id)
     .maybeSingle();
 
@@ -61,6 +61,7 @@ export async function getAuthenticatedContext() {
       display_name: user.email?.split('@')[0] || 'Investor',
       preferred_currency: 'CAD',
       theme_preference: 'dark',
+      cra_room_overrides: {},
     },
   };
 }
