@@ -9,6 +9,7 @@ import { Badge } from '@/components/common/Badge';
 import { Button } from '@/components/common/Button';
 import { Card } from '@/components/common/Card';
 import { EmptyState } from '@/components/common/EmptyState';
+import { FilterPillDropdown } from '@/components/common/FilterPillDropdown';
 import { InstrumentLogo } from '@/components/common/InstrumentLogo';
 import { usePreferences } from '@/components/layout/PreferencesContext';
 import { buildPortfolioSummary, convertCurrency } from '@/lib/portfolio/calculator';
@@ -766,42 +767,39 @@ export function AccountDetailClient({
           </Link>
         </div>
 
-        <div className={styles.currencySwitch} role="group" aria-label="Display currency">
-          {['CAD', 'USD'].map((curr) => (
-            <button
-              key={curr}
-              type="button"
-              className={`${styles.currencyBtn} ${
-                displayCurrency === curr ? styles.currencyBtnActive : ''
-              }`}
-              onClick={() => setDisplayCurrency(curr)}
-            >
-              {curr}
-            </button>
-          ))}
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+          {(isTypeView || isCashView) && brokerOptions.length > 1 && (
+            <FilterPillDropdown
+              prefix="Showing:"
+              ariaLabel={`Filter ${isCashView ? 'cash' : typeViewMatch} by brokerage`}
+              value={brokerFilter}
+              options={[
+                { value: 'ALL', label: 'All Brokerages', count: aggregateAccounts.length },
+                ...brokerOptions.map((b) => ({
+                  value: b,
+                  label: b,
+                  count: aggregateAccounts.filter((a) => a.brokerageName === b).length,
+                })),
+              ]}
+              onChange={setBrokerFilter}
+            />
+          )}
+          <div className={styles.currencySwitch} role="group" aria-label="Display currency">
+            {['CAD', 'USD'].map((curr) => (
+              <button
+                key={curr}
+                type="button"
+                className={`${styles.currencyBtn} ${
+                  displayCurrency === curr ? styles.currencyBtnActive : ''
+                }`}
+                onClick={() => setDisplayCurrency(curr)}
+              >
+                {curr}
+              </button>
+            ))}
+          </div>
         </div>
       </header>
-
-      {(isTypeView || isCashView) && brokerOptions.length > 1 && (
-        <div
-          className={styles.activityFilterBar}
-          role="group"
-          aria-label={`Filter ${isCashView ? 'cash' : typeViewMatch} by brokerage`}
-        >
-          {['ALL', ...brokerOptions].map((b) => (
-            <button
-              key={`bf-${b}`}
-              type="button"
-              className={`${styles.activityPill} ${
-                brokerFilter === b ? styles.activityPillActive : ''
-              }`}
-              onClick={() => setBrokerFilter(b)}
-            >
-              {b === 'ALL' ? `All Brokerages (${aggregateAccounts.length})` : b}
-            </button>
-          ))}
-        </div>
-      )}
 
       {/* Wealthsimple Account / Cash Hero */}
       <section className={styles.hero}>

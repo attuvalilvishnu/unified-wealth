@@ -7,6 +7,7 @@ import { Badge } from '@/components/common/Badge';
 import { Button } from '@/components/common/Button';
 import { Card } from '@/components/common/Card';
 import { EmptyState } from '@/components/common/EmptyState';
+import { FilterPillDropdown } from '@/components/common/FilterPillDropdown';
 import { InstrumentLogo } from '@/components/common/InstrumentLogo';
 import { Modal } from '@/components/common/Modal';
 import { usePreferences } from '@/components/layout/PreferencesContext';
@@ -202,58 +203,54 @@ export function HoldingsView({
             />
           </div>
 
-          <select
-            aria-label="Filter by brokerage"
-            className={styles.select}
+          <FilterPillDropdown
+            prefix="Brokerage:"
+            ariaLabel="Filter by brokerage"
+            align="left"
             value={brokerageFilter}
-            onChange={(e) => setBrokerageFilter(e.target.value)}
-          >
-            <option value="ALL">All Brokerages</option>
-            {brokerages.map((b) => (
-              <option key={b} value={b}>
-                {b}
-              </option>
-            ))}
-          </select>
+            options={[
+              { value: 'ALL', label: 'All Brokerages' },
+              ...brokerages.map((b) => ({ value: b, label: b })),
+            ]}
+            onChange={setBrokerageFilter}
+          />
 
-          <select
-            aria-label="Filter by account"
-            className={styles.select}
+          <FilterPillDropdown
+            prefix="Account:"
+            ariaLabel="Filter by account"
+            align="left"
             value={accountFilter}
-            onChange={(e) => setAccountFilter(e.target.value)}
-          >
-            <option value="ALL">All Accounts</option>
-            {accountNames.map((a) => (
-              <option key={a} value={a}>
-                {a}
-              </option>
-            ))}
-          </select>
+            options={[
+              { value: 'ALL', label: 'All Accounts' },
+              ...accountNames.map((a) => ({ value: a, label: a })),
+            ]}
+            onChange={setAccountFilter}
+          />
 
-          <select
-            aria-label="Filter by currency"
-            className={styles.select}
+          <FilterPillDropdown
+            prefix="Currency:"
+            ariaLabel="Filter by currency"
+            align="left"
             value={currencyFilter}
-            onChange={(e) => setCurrencyFilter(e.target.value)}
-          >
-            <option value="ALL">CAD & USD</option>
-            <option value="CAD">CAD Only</option>
-            <option value="USD">USD Only</option>
-          </select>
+            options={[
+              { value: 'ALL', label: 'CAD & USD' },
+              { value: 'CAD', label: 'CAD Only' },
+              { value: 'USD', label: 'USD Only' },
+            ]}
+            onChange={setCurrencyFilter}
+          />
 
-          <select
-            aria-label="Filter by asset type"
-            className={styles.select}
+          <FilterPillDropdown
+            prefix="Asset:"
+            ariaLabel="Filter by asset type"
+            align="left"
             value={assetFilter}
-            onChange={(e) => setAssetFilter(e.target.value)}
-          >
-            <option value="ALL">All Asset Types</option>
-            {ASSET_TYPES.map((t) => (
-              <option key={t} value={t}>
-                {t}
-              </option>
-            ))}
-          </select>
+            options={[
+              { value: 'ALL', label: 'All Asset Types' },
+              ...ASSET_TYPES.map((t) => ({ value: t, label: t })),
+            ]}
+            onChange={setAssetFilter}
+          />
 
           <Button
             variant="ghost"

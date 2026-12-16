@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { Card } from '@/components/common/Card';
+import { FilterPillDropdown } from '@/components/common/FilterPillDropdown';
 import { formatCurrency, formatPercent } from '@/utils/format';
 import styles from './AllocationDonutChart.module.css';
 
@@ -59,20 +60,21 @@ export function AllocationDonutChart({
   }, []);
 
   const selector = (
-    <select
-      aria-label="Allocation breakdown dimension"
-      className={styles.select}
+    <FilterPillDropdown
+      ariaLabel="Allocation breakdown dimension"
+      isActive={dimension !== 'asset'}
       value={dimension}
-      onChange={(e) => {
-        setDimension(e.target.value);
+      options={[
+        { value: 'asset', label: 'By Asset Class' },
+        ...(bySector.length > 0 ? [{ value: 'sector', label: 'By Sector' }] : []),
+        { value: 'brokerage', label: 'By Brokerage' },
+        { value: 'currency', label: 'By Currency' },
+      ]}
+      onChange={(val) => {
+        setDimension(val);
         setActiveIndex(null);
       }}
-    >
-      <option value="asset">By Asset Class</option>
-      {bySector.length > 0 && <option value="sector">By Sector</option>}
-      <option value="brokerage">By Brokerage</option>
-      <option value="currency">By Currency</option>
-    </select>
+    />
   );
 
   return (

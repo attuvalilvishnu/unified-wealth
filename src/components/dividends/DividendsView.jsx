@@ -5,6 +5,7 @@ import { ChevronDown, ChevronUp, Eye, EyeOff } from 'lucide-react';
 import { Badge } from '@/components/common/Badge';
 import { Card } from '@/components/common/Card';
 import { EmptyState } from '@/components/common/EmptyState';
+import { FilterPillDropdown } from '@/components/common/FilterPillDropdown';
 import { InstrumentLogo } from '@/components/common/InstrumentLogo';
 import { usePreferences } from '@/components/layout/PreferencesContext';
 import { buildDividendAnalytics } from '@/lib/portfolio/dividends';
@@ -122,39 +123,38 @@ export function DividendsView({
           {isSample && <Badge tone="amber">Sample Preview</Badge>}
         </div>
 
-        <div className={styles.currencySwitch} role="group" aria-label="Display currency">
-          {['CAD', 'USD'].map((curr) => (
-            <button
-              key={curr}
-              type="button"
-              className={`${styles.currencyBtn} ${
-                displayCurrency === curr ? styles.currencyBtnActive : ''
-              }`}
-              onClick={() => setDisplayCurrency(curr)}
-            >
-              {curr}
-            </button>
-          ))}
-        </div>
-      </header>
-
-      {brokerOptions.length > 1 && (
-        <div className={styles.periodPills} role="group" aria-label="Filter dividends by brokerage">
-          {['ALL', ...brokerOptions].map((b) => (
-            <button
-              key={`db-${b}`}
-              type="button"
-              className={`${styles.pill} ${brokerFilter === b ? styles.pillActive : ''}`}
-              onClick={() => {
-                setBrokerFilter(b);
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+          {brokerOptions.length > 1 && (
+            <FilterPillDropdown
+              prefix="Showing:"
+              ariaLabel="Filter dividends by brokerage"
+              value={brokerFilter}
+              options={[
+                { value: 'ALL', label: 'All Brokerages' },
+                ...brokerOptions.map((b) => ({ value: b, label: b })),
+              ]}
+              onChange={(val) => {
+                setBrokerFilter(val);
                 setHoverIdx(null);
               }}
-            >
-              {b === 'ALL' ? 'All Brokerages' : b}
-            </button>
-          ))}
+            />
+          )}
+          <div className={styles.currencySwitch} role="group" aria-label="Display currency">
+            {['CAD', 'USD'].map((curr) => (
+              <button
+                key={curr}
+                type="button"
+                className={`${styles.currencyBtn} ${
+                  displayCurrency === curr ? styles.currencyBtnActive : ''
+                }`}
+                onClick={() => setDisplayCurrency(curr)}
+              >
+                {curr}
+              </button>
+            ))}
+          </div>
         </div>
-      )}
+      </header>
 
       {/* Wealthsimple Centered Total Dividend Hero */}
       <section className={styles.hero} aria-label="Total dividends earned">

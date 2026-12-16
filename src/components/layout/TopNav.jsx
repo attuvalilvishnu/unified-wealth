@@ -7,6 +7,7 @@ import {
   ArrowLeftRight,
   Bell,
   Briefcase,
+  Calculator,
   ChevronDown,
   Coins,
   LayoutDashboard,
@@ -31,6 +32,7 @@ const NAV_ITEMS = [
   { href: '/dividends', label: 'Dividends', icon: Coins },
   { href: '/accounts', label: 'Accounts', icon: Wallet },
   { href: '/transactions', label: 'Transactions', icon: ArrowLeftRight },
+  { href: '/calculator', label: 'Calculator', icon: Calculator },
   { href: '/settings', label: 'Settings', icon: Settings },
 ];
 

@@ -536,9 +536,18 @@ async function fetchYahooIntraday(yahooSymbol, auth = null, retried = false) {
     const prevRaw = Number(meta.chartPreviousClose ?? meta.previousClose);
     const previousClose =
       Number.isFinite(prevRaw) && prevRaw > 0 ? prevRaw : null;
+    const marketRaw = Number(meta.regularMarketPrice);
+    const regularMarketPrice =
+      Number.isFinite(marketRaw) && marketRaw > 0
+        ? marketRaw
+        : intradayHistory.length > 0
+          ? intradayHistory[intradayHistory.length - 1].close
+          : null;
 
     return {
       previousClose,
+      regularMarketPrice,
+      currency: meta.currency || null,
       intradayHistory,
     };
   } catch {
@@ -725,4 +734,76 @@ export async function fetchInstrumentMarketData(rawSymbol) {
   }
 
   return result;
+}
+
+const batchQuoteCache = new Map();
+const BATCH_QUOTE_TTL_MS = 2 * 60 * 1000;
+
+/**
+ * Fetches lightweight regular-market-hours (9:30 AM – 4:00 PM) day change quotes
+ * for a list of ticker symbols in parallel.
+ */
+export async function fetchLiveQuotesBatch(symbols = []) {
+  const unique = Array.from(
+    new Set(
+      (symbols || [])
+        .map((s) => String(s || '').trim().toUpperCase())
+        .filter((s) => s && s !== 'CASH' && !s.endsWith('-CASH'))
+    )
+  ).slice(0, 30);
+
+  if (unique.length === 0) return {};
+
+  const now = Date.now();
+  const quotes = {};
+  const toFetch = [];
+
+  for (const sym of unique) {
+    const cached = batchQuoteCache.get(sym);
+    if (cached && cached.expiresAt > now) {
+      quotes[sym] = cached.value;
+    } else {
+      toFetch.push(sym);
+    }
+  }
+
+  if (toFetch.length === 0) return quotes;
+
+  const auth = await fetchYahooAuth().catch(() => null);
+
+  await Promise.all(
+    toFetch.map(async (sym) => {
+      const primary = resolveYahooSymbol(sym);
+      let intraday = await fetchYahooIntraday(primary, auth);
+      if (
+        (!intraday || !intraday.previousClose || !intraday.regularMarketPrice) &&
+        !primary.includes('.') &&
+        !primary.includes('-')
+      ) {
+        const fb = await fetchYahooIntraday(`${primary}.TO`, auth);
+        if (fb && fb.previousClose && fb.regularMarketPrice) {
+          intraday = fb;
+        }
+      }
+
+      if (intraday?.previousClose && intraday?.regularMarketPrice) {
+        const dayChange = intraday.regularMarketPrice - intraday.previousClose;
+        const dayChangePct = (dayChange / intraday.previousClose) * 100;
+        const quoteObj = {
+          price: intraday.regularMarketPrice,
+          previousClose: intraday.previousClose,
+          dayChange: Number(dayChange.toFixed(4)),
+          dayChangePct: Number(dayChangePct.toFixed(4)),
+          currency: intraday.currency || null,
+        };
+        quotes[sym] = quoteObj;
+        batchQuoteCache.set(sym, {
+          expiresAt: Date.now() + BATCH_QUOTE_TTL_MS,
+          value: quoteObj,
+        });
+      }
+    })
+  );
+
+  return quotes;
 }

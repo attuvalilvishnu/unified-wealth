@@ -7,6 +7,7 @@ import { Badge } from '@/components/common/Badge';
 import { Button } from '@/components/common/Button';
 import { Card } from '@/components/common/Card';
 import { EmptyState } from '@/components/common/EmptyState';
+import { FilterPillDropdown } from '@/components/common/FilterPillDropdown';
 import { InstrumentLogo } from '@/components/common/InstrumentLogo';
 import { detectRecurringPurchases } from '@/lib/portfolio/recurringPurchases';
 import {
@@ -133,20 +134,21 @@ export function TransactionsView({ transactions = [], isSample = false }) {
       {activeTab === 'recurring' ? (
         <div className={styles.recurringSection}>
           <div className={styles.recurringToolbar}>
-            <div className={styles.pillGroup} role="group" aria-label="Filter recurring purchases by brokerage">
-              {['ALL', ...recurring.byBrokerage.map((b) => b.brokerageName)].map((b) => (
-                <button
-                  key={`rb-${b}`}
-                  type="button"
-                  className={`${styles.filterPill} ${
-                    brokerageFilter === b ? styles.filterPillActive : ''
-                  }`}
-                  onClick={() => setBrokerageFilter(b)}
-                >
-                  {b === 'ALL' ? 'All Brokerages' : b}
-                </button>
-              ))}
-            </div>
+            <FilterPillDropdown
+              prefix="Showing:"
+              ariaLabel="Filter recurring purchases by brokerage"
+              align="left"
+              value={brokerageFilter}
+              options={[
+                { value: 'ALL', label: 'All Brokerages', count: recurring.activeCount },
+                ...recurring.byBrokerage.map((b) => ({
+                  value: b.brokerageName,
+                  label: b.brokerageName,
+                  count: b.activeCount,
+                })),
+              ]}
+              onChange={setBrokerageFilter}
+            />
             <button
               type="button"
               className={styles.filterPill}
@@ -264,44 +266,42 @@ export function TransactionsView({ transactions = [], isSample = false }) {
             />
           </div>
 
-          <select
-            aria-label="Filter by brokerage"
-            className={styles.select}
+          <FilterPillDropdown
+            prefix="Brokerage:"
+            ariaLabel="Filter by brokerage"
+            align="left"
             value={brokerageFilter}
-            onChange={(e) => setBrokerageFilter(e.target.value)}
-          >
-            <option value="ALL">All Brokerages</option>
-            {brokerages.map((b) => (
-              <option key={b} value={b}>
-                {b}
-              </option>
-            ))}
-          </select>
+            options={[
+              { value: 'ALL', label: 'All Brokerages' },
+              ...brokerages.map((b) => ({ value: b, label: b })),
+            ]}
+            onChange={setBrokerageFilter}
+          />
 
-          <select
-            aria-label="Filter by transaction type"
-            className={styles.select}
+          <FilterPillDropdown
+            prefix="Type:"
+            ariaLabel="Filter by transaction type"
+            align="left"
             value={typeFilter}
-            onChange={(e) => setTypeFilter(e.target.value)}
-          >
-            <option value="ALL">All Types</option>
-            {types.map((t) => (
-              <option key={t} value={t}>
-                {t}
-              </option>
-            ))}
-          </select>
+            options={[
+              { value: 'ALL', label: 'All Types' },
+              ...types.map((t) => ({ value: t, label: t })),
+            ]}
+            onChange={setTypeFilter}
+          />
 
-          <select
-            aria-label="Filter by currency"
-            className={styles.select}
+          <FilterPillDropdown
+            prefix="Currency:"
+            ariaLabel="Filter by currency"
+            align="left"
             value={currencyFilter}
-            onChange={(e) => setCurrencyFilter(e.target.value)}
-          >
-            <option value="ALL">CAD & USD</option>
-            <option value="CAD">CAD</option>
-            <option value="USD">USD</option>
-          </select>
+            options={[
+              { value: 'ALL', label: 'CAD & USD' },
+              { value: 'CAD', label: 'CAD' },
+              { value: 'USD', label: 'USD' },
+            ]}
+            onChange={setCurrencyFilter}
+          />
 
           <Button
             variant="ghost"

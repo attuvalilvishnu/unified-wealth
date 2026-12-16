@@ -51,9 +51,11 @@ describe('Responsive UI & financial component rendering', () => {
     fireEvent.click(screen.getByRole('button', { name: 'USD' }));
     expect(screen.getByText(/Total \(USD\)/)).toBeInTheDocument();
 
-    const allocSelect = screen.getByLabelText('Allocation breakdown dimension');
-    expect(screen.getByRole('option', { name: 'By Sector' })).toBeInTheDocument();
-    fireEvent.change(allocSelect, { target: { value: 'sector' } });
+    const allocBtn = screen.getByRole('button', { name: 'Allocation breakdown dimension' });
+    fireEvent.click(allocBtn);
+    const sectorOpt = screen.getByRole('option', { name: 'By Sector' });
+    expect(sectorOpt).toBeInTheDocument();
+    fireEvent.click(sectorOpt);
     expect(screen.getByText('Information Technology')).toBeInTheDocument();
   });
 
@@ -130,10 +132,11 @@ describe('Responsive UI & financial component rendering', () => {
     expect(screen.getByRole('tab', { name: 'Wealthsimple' })).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: 'Questrade' })).toBeInTheDocument();
 
-    const periodSelect = screen.getByLabelText('Return timeframe');
-    expect(periodSelect).toHaveValue('TODAY');
-    fireEvent.change(periodSelect, { target: { value: '1M' } });
-    expect(periodSelect).toHaveValue('1M');
+    const periodBtn = screen.getByRole('button', { name: 'Return timeframe' });
+    expect(periodBtn).toHaveTextContent("Today's Return");
+    fireEvent.click(periodBtn);
+    fireEvent.click(screen.getByRole('option', { name: '1M Return' }));
+    expect(periodBtn).toHaveTextContent('1M Return');
 
     expect(screen.getAllByText('All-Time Return').length).toBeGreaterThanOrEqual(2);
     expect(screen.getByText('% of portfolio')).toBeInTheDocument();

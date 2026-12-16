@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { Badge } from '@/components/common/Badge';
 import { EmptyState } from '@/components/common/EmptyState';
+import { FilterPillDropdown } from '@/components/common/FilterPillDropdown';
 import { InstrumentLogo } from '@/components/common/InstrumentLogo';
 import { usePreferences } from '@/components/layout/PreferencesContext';
 import {
@@ -107,12 +108,14 @@ export function PortfolioBreakdownView({
   transactions = [],
   fxRate = null,
   isSample = false,
+  initialLiveQuotes = {},
 }) {
   const router = useRouter();
   const { displayCurrency, setDisplayCurrency } = usePreferences();
   const [selectedBrokerage, setSelectedBrokerage] = useState('ALL');
   const [selectedAccountType, setSelectedAccountType] = useState('ALL');
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
+  const [liveQuotes, setLiveQuotes] = useState(initialLiveQuotes);
   const [returnPeriod, setReturnPeriod] = useState('TODAY');
   const [sortBy, setSortBy] = useState('value_desc');
   const [hideBalances, setHideBalances] = useState(false);
@@ -183,6 +186,48 @@ export function PortfolioBreakdownView({
     return counts;
   }, [accounts, selectedBrokerage]);
 
+  useEffect(() => {
+    if (isSample || !holdings || holdings.length === 0) return undefined;
+    const tickers = Array.from(
+      new Set(
+        holdings
+          .filter((h) => String(h.assetType || '').toUpperCase() !== 'CASH')
+          .map((h) => String(h.ticker || '').trim().toUpperCase())
+          .filter(Boolean)
+      )
+    );
+    if (tickers.length === 0) return undefined;
+
+    let cancelled = false;
+    fetch(`/api/instruments/quotes?symbols=${encodeURIComponent(tickers.join(','))}`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((json) => {
+        if (!cancelled && json?.quotes) {
+          setLiveQuotes(json.quotes);
+        }
+      })
+      .catch(() => {});
+
+    return () => {
+      cancelled = true;
+    };
+  }, [holdings, isSample]);
+
+  const enrichedHoldings = useMemo(
+    () =>
+      holdings.map((h) => {
+        if (h.dayChangePct !== null && h.dayChangePct !== undefined) return h;
+        const sym = String(h.ticker || '').trim().toUpperCase();
+        const q = liveQuotes[sym];
+        if (!q || q.dayChangePct === null || q.dayChangePct === undefined) return h;
+        return {
+          ...h,
+          dayChangePct: q.dayChangePct,
+        };
+      }),
+    [holdings, liveQuotes]
+  );
+
   // Filter accounts & holdings by selected brokerage tab + account type
   const { scopedAccounts, scopedHoldings } = useMemo(() => {
     const acctTypeById = new Map(accounts.map((a) => [a.id, getAccountCategory(a.accountType)]));
@@ -197,7 +242,7 @@ export function PortfolioBreakdownView({
 
     const allowedAccountIds = new Set(nextAccounts.map((a) => a.id));
 
-    const nextHoldings = holdings.filter((h) => {
+    const nextHoldings = enrichedHoldings.filter((h) => {
       if (selectedBrokerage !== 'ALL' && h.brokerageName !== selectedBrokerage) return false;
       if (selectedAccountType !== 'ALL') {
         const cat =
@@ -212,19 +257,19 @@ export function PortfolioBreakdownView({
     });
 
     return { scopedAccounts: nextAccounts, scopedHoldings: nextHoldings };
-  }, [accounts, holdings, selectedBrokerage, selectedAccountType]);
+  }, [accounts, enrichedHoldings, selectedBrokerage, selectedAccountType]);
 
   // Full portfolio summary anchors snapshot-derived return % when filtered
   const fullSummary = useMemo(
     () =>
       buildPortfolioSummary({
-        holdings,
+        holdings: enrichedHoldings,
         accounts,
         snapshots,
         fxRate,
         displayCurrency,
       }),
-    [holdings, accounts, snapshots, fxRate, displayCurrency]
+    [enrichedHoldings, accounts, snapshots, fxRate, displayCurrency]
   );
 
   const summary = useMemo(
@@ -627,22 +672,16 @@ export function PortfolioBreakdownView({
         </div>
 
         <div className={styles.topRightControls}>
-          {/* Currency Selector Pill */}
-          <label className={styles.pillSelectWrap}>
-            <span className={styles.currencyFlag} aria-hidden="true">
-              {displayCurrency === 'USD' ? '🇺🇸' : '🇨🇦'}
-            </span>
-            <select
-              aria-label="Display currency"
-              className={styles.pillSelect}
-              value={displayCurrency}
-              onChange={(e) => setDisplayCurrency(e.target.value)}
-            >
-              <option value="CAD">CAD</option>
-              <option value="USD">USD</option>
-            </select>
-            <ChevronDown size={15} className={styles.pillChevron} aria-hidden="true" />
-          </label>
+          <FilterPillDropdown
+            ariaLabel="Display currency"
+            value={displayCurrency}
+            isActive={false}
+            options={[
+              { value: 'CAD', label: '🇨🇦 CAD' },
+              { value: 'USD', label: '🇺🇸 USD' },
+            ]}
+            onChange={setDisplayCurrency}
+          />
 
           {/* Showing: Account Type Dropdown */}
           <div className={styles.accountDropdownWrap} ref={accountMenuRef}>
@@ -843,22 +882,17 @@ export function PortfolioBreakdownView({
           <div className={styles.kpiRow}>
             {/* Card 1: Today's Return / Period Switcher */}
             <div className={styles.kpiCard}>
-              <label className={styles.kpiPeriodLabel}>
-                <span className="sr-only">Return timeframe</span>
-                <select
-                  aria-label="Return timeframe"
-                  className={styles.kpiPeriodSelect}
-                  value={returnPeriod}
-                  onChange={(e) => setReturnPeriod(e.target.value)}
-                >
-                  {PERIOD_OPTIONS.map((opt) => (
-                    <option key={opt.value} value={opt.value}>
-                      {opt.label}
-                    </option>
-                  ))}
-                </select>
-                <ChevronDown size={15} className={styles.kpiPeriodChevron} aria-hidden="true" />
-              </label>
+              <FilterPillDropdown
+                ariaLabel="Return timeframe"
+                align="left"
+                isActive={returnPeriod !== 'TODAY'}
+                value={returnPeriod}
+                options={PERIOD_OPTIONS.map((opt) => ({
+                  value: opt.value,
+                  label: opt.label,
+                }))}
+                onChange={setReturnPeriod}
+              />
 
               <span
                 className={`${styles.kpiValue} ${
@@ -972,23 +1006,21 @@ export function PortfolioBreakdownView({
         <div className={styles.holdingsHeader}>
           <h2 className={styles.sectionTitle}>Holdings</h2>
 
-          <label className={styles.sortControlWrap}>
-            <span className={styles.sortPrefix}>Sort:</span>
-            <select
-              aria-label="Sort holdings"
-              className={styles.sortSelect}
-              value={sortBy}
-              onChange={(e) => setSortBy(e.target.value)}
-            >
-              <option value="value_desc">Total value</option>
-              <option value="today_desc">Today&apos;s return</option>
-              <option value="gain_desc">All-time gain ($)</option>
-              <option value="gain_asc">All-time loss ($)</option>
-              <option value="pct_desc">Return (%)</option>
-              <option value="symbol_asc">Symbol (A–Z)</option>
-            </select>
-            <ChevronDown size={15} className={styles.sortChevron} aria-hidden="true" />
-          </label>
+          <FilterPillDropdown
+            prefix="Sort:"
+            ariaLabel="Sort holdings"
+            isActive={sortBy !== 'value_desc'}
+            value={sortBy}
+            options={[
+              { value: 'value_desc', label: 'Total value' },
+              { value: 'today_desc', label: "Today's return" },
+              { value: 'gain_desc', label: 'All-time gain ($)' },
+              { value: 'gain_asc', label: 'All-time loss ($)' },
+              { value: 'pct_desc', label: 'Return (%)' },
+              { value: 'symbol_asc', label: 'Symbol (A–Z)' },
+            ]}
+            onChange={setSortBy}
+          />
         </div>
 
         {sortedHoldings.length === 0 ? (
