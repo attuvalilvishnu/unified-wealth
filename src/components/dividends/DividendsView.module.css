@@ -165,6 +165,26 @@
   font-weight: 600;
 }
 
+.collapseIconBtn {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
+  border: 1px solid var(--border-subtle);
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.collapseIconBtn:hover {
+  color: var(--text-primary);
+  border-color: var(--border-default, var(--border-subtle));
+  background-color: var(--bg-surface-elevated);
+}
+
 .barChartWrap {
   padding-top: 8px;
   overflow-x: auto;
@@ -291,7 +311,15 @@
 .twoColGrid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
   gap: var(--space-4);
+}
+
+.rightColStack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-width: 0;
 }
 
 .wsList {

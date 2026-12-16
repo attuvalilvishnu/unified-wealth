@@ -95,7 +95,7 @@ describe('Responsive UI & financial component rendering', () => {
     );
 
     expect(screen.getByText('Accounts & Brokerages')).toBeInTheDocument();
-    expect(screen.getByText('Registered Account Contributions')).toBeInTheDocument();
+    expect(screen.getByText(/Registered Contributions & \d{4} Room/i)).toBeInTheDocument();
     expect(screen.getAllByText('Total Until Now').length).toBeGreaterThanOrEqual(1);
 
     // Inline account nickname editing works without leaving the page

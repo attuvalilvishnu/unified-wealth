@@ -355,9 +355,43 @@ function parseNoaDocument(lines, fullText, defaultInstitution, sourceKind) {
   let rrspPriority2 = null;
   let fhsaDeducted = null;
   let unusedRrspAmount = null;
+  const rrspAvailableByYear = new Map();
+  const rrspRoomByYear = new Map();
+
+  const isPureAmountLine = (s) => /^[\s$CADcad\-(),\d.]+$/.test(String(s || '').trim());
 
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
+
+    // Priority 1: "Your available RRSP contribution room for 2026   34,792"
+    const availMatch = line.match(
+      /\bavailable\s+(?:rrsp(?:\/prpp)?\s+)?contribution\s+room\s+(?:for\s+)?((?:19|20)\d{2})\b/i
+    );
+    if (availMatch) {
+      const limitYr = Number(availMatch[1]);
+      let nums = extractNoaAmount(line);
+      if (nums.length === 0 && i + 1 < lines.length && isPureAmountLine(lines[i + 1])) {
+        nums = extractNoaAmount(lines[i + 1]);
+      }
+      if (nums.length > 0 && nums[nums.length - 1] >= 0) {
+        rrspAvailableByYear.set(limitYr, Number(nums[nums.length - 1].toFixed(2)));
+      }
+    }
+
+    // Priority 2: "Equals: RRSP deduction limit for 2026   34,792"
+    const limitLineMatch =
+      line.match(/\b((?:19|20)\d{2})\s+rrsp(?:\/prpp)?\s+deduction\s+limit\b/i) ||
+      line.match(/\brrsp(?:\/prpp)?\s+deduction\s+limit\s+(?:for\s+)?((?:19|20)\d{2})\b/i);
+    if (limitLineMatch && !/\bstatement\b/i.test(line)) {
+      const limitYr = Number(limitLineMatch[1]);
+      let nums = extractNoaAmount(line);
+      if (nums.length === 0 && i + 1 < lines.length && isPureAmountLine(lines[i + 1])) {
+        nums = extractNoaAmount(lines[i + 1]);
+      }
+      if (nums.length > 0 && nums[nums.length - 1] >= 0) {
+        rrspRoomByYear.set(limitYr, Number(nums[nums.length - 1].toFixed(2)));
+      }
+    }
 
     // Check unused RRSP carryforward note before IGNORED_LINE_RE skips unused lines
     if (
@@ -474,7 +508,20 @@ function parseNoaDocument(lines, fullText, defaultInstitution, sourceKind) {
     'CRA Notices of Assessment cover RRSP and FHSA figures only. For TFSA contribution history, upload your CRA TFSA Transaction Summary PDF.'
   );
 
-  return { rows, warnings };
+  const mergedRoomByYear = new Map(rrspRoomByYear);
+  for (const [yr, amt] of rrspAvailableByYear.entries()) {
+    mergedRoomByYear.set(yr, amt);
+  }
+
+  const roomLimits = Array.from(mergedRoomByYear.entries())
+    .sort((a, b) => b[0] - a[0])
+    .map(([year, amount]) => ({
+      accountType: 'RRSP',
+      year,
+      amount,
+    }));
+
+  return { rows, warnings, roomLimits };
 }
 
 function parseRrspReceipts(lines, defaultInstitution, sourceKind) {
@@ -681,6 +728,7 @@ export function parseCraDocumentText(rawText, { fileName = '', sourceKind = 'cra
   const defaultInstitution = detectInstitution(`${fileName} ${redactedText}`);
 
   let rows = [];
+  let roomLimits = [];
   const warnings = [];
 
   if (documentType === 'CRA_TFSA_SUMMARY') {
@@ -688,6 +736,7 @@ export function parseCraDocumentText(rawText, { fileName = '', sourceKind = 'cra
   } else if (documentType === 'CRA_NOA') {
     const noaResult = parseNoaDocument(lines, redactedText, defaultInstitution, sourceKind);
     rows = noaResult.rows;
+    roomLimits = noaResult.roomLimits || [];
     warnings.push(...noaResult.warnings);
   } else if (documentType === 'CRA_FHSA_SUMMARY') {
     rows = parseFhsaDocument(lines, defaultInstitution, sourceKind);
@@ -719,7 +768,7 @@ export function parseCraDocumentText(rawText, { fileName = '', sourceKind = 'cra
       (line) =>
         /\b((?:19|20)\d{2})\b/.test(line) ||
         /\$/.test(line) ||
-        /\b(tfsa|rrsp|fhsa|resp|contribution|withdrawal|deducted|receipt)\b/i.test(line)
+        /\b(tfsa|rrsp|fhsa|resp|contribution|withdrawal|deducted|receipt|deduction\s+limit|available\s+.*room)\b/i.test(line)
     )
     .slice(0, 40);
 
@@ -727,6 +776,7 @@ export function parseCraDocumentText(rawText, { fileName = '', sourceKind = 'cra
     documentType,
     documentLabel,
     rows,
+    roomLimits,
     warnings,
     previewLines,
   };

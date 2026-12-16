@@ -101,24 +101,47 @@ export async function POST(request) {
       });
     }
 
-    // Remove existing override rows for the same (user_id, account_type, tax_year) so re-uploads cleanly replace prior overrides
-    const seenOverrideKeys = new Set();
+    // Deduplicate:
+    // 1. Override rows replace any existing override for the same (user_id, account_type, tax_year).
+    // 2. CRA/CSV document uploads replace any existing CRA/CSV rows for the same (user_id, account_type, tax_year)
+    //    so re-uploading the same NOA/TFSA/CSV never creates duplicate additive rows.
+    // 3. Exact manual duplicates (same account_type, tax_year, mode, amount) replace the identical prior row.
+    const seenKeys = new Set();
     for (const row of validated) {
-      if (row.mode !== 'override') continue;
-      const key = `${row.account_type}::${row.tax_year}`;
-      if (seenOverrideKeys.has(key)) continue;
-      seenOverrideKeys.add(key);
+      const key = `${row.account_type}::${row.tax_year}::${row.mode}::${row.source}`;
+      if (seenKeys.has(key)) continue;
+      seenKeys.add(key);
 
-      const { error: delError } = await supabase
-        .from('contribution_entries')
-        .delete()
-        .eq('user_id', user.id)
-        .eq('account_type', row.account_type)
-        .eq('tax_year', row.tax_year)
-        .eq('mode', 'override');
+      if (row.mode === 'override') {
+        const { error: delError } = await supabase
+          .from('contribution_entries')
+          .delete()
+          .eq('user_id', user.id)
+          .eq('account_type', row.account_type)
+          .eq('tax_year', row.tax_year)
+          .eq('mode', 'override');
+        if (delError) throw delError;
+      }
 
-      if (delError) {
-        throw delError;
+      if (row.source === 'cra_pdf' || row.source === 'cra_text' || row.source === 'csv') {
+        const { error: delDocError } = await supabase
+          .from('contribution_entries')
+          .delete()
+          .eq('user_id', user.id)
+          .eq('account_type', row.account_type)
+          .eq('tax_year', row.tax_year)
+          .in('source', ['cra_pdf', 'cra_text', 'csv']);
+        if (delDocError) throw delDocError;
+      } else {
+        const { error: delDupError } = await supabase
+          .from('contribution_entries')
+          .delete()
+          .eq('user_id', user.id)
+          .eq('account_type', row.account_type)
+          .eq('tax_year', row.tax_year)
+          .eq('mode', row.mode)
+          .eq('amount', row.amount);
+        if (delDupError) throw delDupError;
       }
     }
 

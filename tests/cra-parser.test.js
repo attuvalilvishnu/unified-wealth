@@ -150,5 +150,30 @@ describe('CRA document parser', () => {
     });
     expect(parsed.warnings.some((w) => w.includes('$1,500'))).toBe(true);
     expect(parsed.warnings.some((w) => w.includes('TFSA Transaction Summary'))).toBe(true);
+    expect(parsed.roomLimits).toContainEqual({
+      accountType: 'RRSP',
+      year: 2025,
+      amount: 34500,
+    });
+
+    const multiLineNoa = `
+      Notice of assessment
+      Tax year: 2025
+      Your 2026 RRSP deduction limit
+      Description $ Amount
+      Unused RRSP deduction room at the end of 2025 12,953
+      Plus: Additional RRSP deduction limit earned in 2025 21,839
+      Minus: 2026 net past service pension adjustment (PSPA) 0
+      Plus: 2026 pension adjustment reversal (PAR) 0
+      Equals: RRSP deduction limit for 2026 34,792
+      Minus: Unused RRSP contributions previously reported and available to deduct for 2026 0
+      Your available RRSP contribution room for 2026 34,792
+    `;
+    const parsedMulti = parseCraDocumentText(multiLineNoa, { sourceKind: 'cra_pdf' });
+    expect(parsedMulti.roomLimits).toContainEqual({
+      accountType: 'RRSP',
+      year: 2026,
+      amount: 34792,
+    });
   });
 });

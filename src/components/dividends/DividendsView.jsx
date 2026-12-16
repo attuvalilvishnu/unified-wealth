@@ -1,7 +1,7 @@
 'use client';
 
 import { useMemo, useState } from 'react';
-import { Eye, EyeOff } from 'lucide-react';
+import { ChevronDown, ChevronUp, Eye, EyeOff } from 'lucide-react';
 import { Badge } from '@/components/common/Badge';
 import { Card } from '@/components/common/Card';
 import { EmptyState } from '@/components/common/EmptyState';
@@ -19,18 +19,52 @@ export function DividendsView({
 }) {
   const { displayCurrency, setDisplayCurrency } = usePreferences();
   const [hideBalances, setHideBalances] = useState(false);
+  const [brokerFilter, setBrokerFilter] = useState('ALL');
   const [chartPeriod, setChartPeriod] = useState('12M');
   const [hoverIdx, setHoverIdx] = useState(null);
+  const [collapsed, setCollapsed] = useState({});
+
+  const toggleCard = (key) =>
+    setCollapsed((prev) => ({ ...prev, [key]: !prev[key] }));
+
+  const brokerOptions = useMemo(
+    () =>
+      Array.from(
+        new Set(
+          [
+            ...holdings.map((h) => h.brokerageName),
+            ...transactions.map((t) => t.brokerageName),
+          ].filter(Boolean)
+        )
+      ).sort(),
+    [holdings, transactions]
+  );
+
+  const scopedTransactions = useMemo(
+    () =>
+      brokerFilter === 'ALL'
+        ? transactions
+        : transactions.filter((t) => t.brokerageName === brokerFilter),
+    [transactions, brokerFilter]
+  );
+
+  const scopedHoldings = useMemo(
+    () =>
+      brokerFilter === 'ALL'
+        ? holdings
+        : holdings.filter((h) => h.brokerageName === brokerFilter),
+    [holdings, brokerFilter]
+  );
 
   const analytics = useMemo(
     () =>
       buildDividendAnalytics({
-        transactions,
-        holdings,
+        transactions: scopedTransactions,
+        holdings: scopedHoldings,
         fxRate,
         displayCurrency,
       }),
-    [transactions, holdings, fxRate, displayCurrency]
+    [scopedTransactions, scopedHoldings, fxRate, displayCurrency]
   );
 
   const maskOrFormat = (val, curr = displayCurrency) => {
@@ -103,6 +137,24 @@ export function DividendsView({
           ))}
         </div>
       </header>
+
+      {brokerOptions.length > 1 && (
+        <div className={styles.periodPills} role="group" aria-label="Filter dividends by brokerage">
+          {['ALL', ...brokerOptions].map((b) => (
+            <button
+              key={`db-${b}`}
+              type="button"
+              className={`${styles.pill} ${brokerFilter === b ? styles.pillActive : ''}`}
+              onClick={() => {
+                setBrokerFilter(b);
+                setHoverIdx(null);
+              }}
+            >
+              {b === 'ALL' ? 'All Brokerages' : b}
+            </button>
+          ))}
+        </div>
+      )}
 
       {/* Wealthsimple Centered Total Dividend Hero */}
       <section className={styles.hero} aria-label="Total dividends earned">
@@ -214,10 +266,21 @@ export function DividendsView({
             >
               By Year
             </button>
+            <button
+              type="button"
+              className={styles.collapseIconBtn}
+              aria-expanded={!collapsed.chart}
+              aria-label={`${collapsed.chart ? 'Expand' : 'Collapse'} dividend chart`}
+              title={collapsed.chart ? 'Expand' : 'Collapse'}
+              onClick={() => toggleCard('chart')}
+            >
+              {collapsed.chart ? <ChevronDown size={14} /> : <ChevronUp size={14} />}
+            </button>
           </div>
         }
       >
-        {analytics.totals.totalPayoutCount === 0 ? (
+        {!collapsed.chart && (
+        analytics.totals.totalPayoutCount === 0 ? (
           <EmptyState
             title="No dividend payouts recorded yet"
             description="Sync Wealthsimple or Questrade, or import an activity CSV containing dividend transactions."
@@ -259,6 +322,7 @@ export function DividendsView({
               })}
             </div>
           </div>
+        )
         )}
       </Card>
 
@@ -286,13 +350,26 @@ export function DividendsView({
         </section>
       )}
 
-      {/* Split Grid: Expected Next Year by Holding | Earned So Far by Symbol */}
+      {/* Split Grid: Expected Next Year by Holding | Earned So Far + Recent Payouts */}
       <div className={styles.twoColGrid}>
         <Card
           title={`Expected ${analytics.nextYear} Dividends by Holding`}
           subtitle="Projected from your currently held shares and observed payout cadence"
+          actions={
+            <button
+              type="button"
+              className={styles.collapseIconBtn}
+              aria-expanded={!collapsed.projected}
+              aria-label={`${collapsed.projected ? 'Expand' : 'Collapse'} expected dividends`}
+              title={collapsed.projected ? 'Expand' : 'Collapse'}
+              onClick={() => toggleCard('projected')}
+            >
+              {collapsed.projected ? <ChevronDown size={14} /> : <ChevronUp size={14} />}
+            </button>
+          }
         >
-          {analytics.projectedBySymbol.length === 0 ? (
+          {!collapsed.projected && (
+          analytics.projectedBySymbol.length === 0 ? (
             <EmptyState
               title="No forward dividend projections yet"
               description="Projections appear automatically for active holdings that have paid at least one dividend in the past 12 months."
@@ -331,14 +408,29 @@ export function DividendsView({
                 </div>
               ))}
             </div>
+          )
           )}
         </Card>
 
+        <div className={styles.rightColStack}>
         <Card
           title="Total Earned by Symbol"
           subtitle="Cumulative dividends received across all accounts"
+          actions={
+            <button
+              type="button"
+              className={styles.collapseIconBtn}
+              aria-expanded={!collapsed.lifetime}
+              aria-label={`${collapsed.lifetime ? 'Expand' : 'Collapse'} earned by symbol`}
+              title={collapsed.lifetime ? 'Expand' : 'Collapse'}
+              onClick={() => toggleCard('lifetime')}
+            >
+              {collapsed.lifetime ? <ChevronDown size={14} /> : <ChevronUp size={14} />}
+            </button>
+          }
         >
-          {analytics.topLifetimeSymbols.length === 0 ? (
+          {!collapsed.lifetime && (
+          analytics.topLifetimeSymbols.length === 0 ? (
             <EmptyState
               title="No dividend history"
               description="Dividend history by symbol will appear once payouts are synced."
@@ -374,16 +466,29 @@ export function DividendsView({
                 </div>
               ))}
             </div>
+          )
           )}
         </Card>
-      </div>
 
-      {/* Recent Dividend Payouts Log */}
-      <Card
+        {/* Recent Dividend Payouts Log */}
+        <Card
         title="Recent Dividend Payouts"
         subtitle={`Latest ${Math.min(analytics.payouts.length, 20)} of ${analytics.payouts.length} dividend transactions`}
+        actions={
+          <button
+            type="button"
+            className={styles.collapseIconBtn}
+            aria-expanded={!collapsed.payouts}
+            aria-label={`${collapsed.payouts ? 'Expand' : 'Collapse'} recent payouts`}
+            title={collapsed.payouts ? 'Expand' : 'Collapse'}
+            onClick={() => toggleCard('payouts')}
+          >
+            {collapsed.payouts ? <ChevronDown size={14} /> : <ChevronUp size={14} />}
+          </button>
+        }
       >
-        {analytics.payouts.length === 0 ? (
+        {!collapsed.payouts && (
+        analytics.payouts.length === 0 ? (
           <EmptyState
             title="No payouts yet"
             description="Recorded dividend payouts will appear here chronologically."
@@ -420,8 +525,11 @@ export function DividendsView({
               </div>
             ))}
           </div>
+        )
         )}
       </Card>
+        </div>
+      </div>
     </div>
   );
 }

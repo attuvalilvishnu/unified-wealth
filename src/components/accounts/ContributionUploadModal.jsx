@@ -14,6 +14,7 @@ import { Badge } from '@/components/common/Badge';
 import { Button } from '@/components/common/Button';
 import { Modal } from '@/components/common/Modal';
 import { parseCraDocumentText } from '@/lib/portfolio/craParser';
+import { setRoomOverride } from '@/lib/portfolio/contributionLimits';
 import {
   CONTRIBUTION_CSV_TEMPLATE,
   parseContributionCsv,
@@ -60,6 +61,7 @@ export function ContributionUploadModal({
   const [rowActions, setRowActions] = useState({});
   const [craTextDraft, setCraTextDraft] = useState('');
   const [docMeta, setDocMeta] = useState(null);
+  const [roomLimits, setRoomLimits] = useState([]);
   const [warnings, setWarnings] = useState([]);
   const [previewLines, setPreviewLines] = useState([]);
   const [errorMsg, setErrorMsg] = useState('');
@@ -94,7 +96,13 @@ export function ContributionUploadModal({
     };
   }, [candidateRows, autoContributions, savedEntries, fxRate, displayCurrency, rowActions]);
 
-  const applyParsedCandidates = (newRows, meta = null, nextWarnings = [], nextPreview = []) => {
+  const applyParsedCandidates = (
+    newRows,
+    meta = null,
+    nextWarnings = [],
+    nextPreview = [],
+    nextRoomLimits = []
+  ) => {
     setCandidateRows(
       (newRows || []).map((r, i) => ({
         ...r,
@@ -103,6 +111,11 @@ export function ContributionUploadModal({
     );
     setRowActions({});
     setDocMeta(meta);
+    const limits = nextRoomLimits || [];
+    setRoomLimits(limits);
+    for (const lim of limits) {
+      setRoomOverride(lim.year, lim.accountType, lim.amount);
+    }
     setWarnings(nextWarnings || []);
     setPreviewLines(nextPreview || []);
     setErrorMsg('');
@@ -127,7 +140,8 @@ export function ContributionUploadModal({
           parsed.rows,
           { label: parsed.documentLabel, fileName: file.name },
           parsed.warnings,
-          parsed.previewLines
+          parsed.previewLines,
+          parsed.roomLimits
         );
         return;
       }
@@ -147,7 +161,8 @@ export function ContributionUploadModal({
         json.rows || [],
         { label: json.documentLabel, fileName: file.name, pageCount: json.pageCount },
         json.warnings || [],
-        json.previewLines || []
+        json.previewLines || [],
+        json.roomLimits || []
       );
     } catch (err) {
       setErrorMsg(err?.message || 'Could not process CRA file.');
@@ -166,7 +181,8 @@ export function ContributionUploadModal({
       parsed.rows,
       { label: parsed.documentLabel, fileName: 'Pasted CRA Text' },
       parsed.warnings,
-      parsed.previewLines
+      parsed.previewLines,
+      parsed.roomLimits
     );
   };
 
@@ -337,9 +353,14 @@ export function ContributionUploadModal({
         throw new Error(json?.error || 'Could not save contribution entries.');
       }
 
+      for (const lim of roomLimits) {
+        setRoomOverride(lim.year, lim.accountType, lim.amount);
+      }
+
       onEntriesChange?.(json.entries || []);
       setCandidateRows([]);
       setDocMeta(null);
+      setRoomLimits([]);
       setWarnings([]);
       setPreviewLines([]);
       setSuccessMsg(
@@ -665,6 +686,31 @@ export function ContributionUploadModal({
             {docMeta.pageCount > 1 && <Badge tone="neutral">{docMeta.pageCount} pages</Badge>}
           </div>
         )}
+
+        {roomLimits.map((lim) => (
+          <div key={`lim-${lim.accountType}-${lim.year}`} className={styles.successBanner}>
+            <div className={styles.rowBetween}>
+              <span>
+                Applied {lim.year} {lim.accountType} Room from CRA document:{' '}
+                <strong>{formatCurrency(lim.amount, 'CAD')}</strong>
+              </span>
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => {
+                  setRoomOverride(lim.year, lim.accountType, null);
+                  setRoomLimits((prev) =>
+                    prev.filter(
+                      (item) => !(item.accountType === lim.accountType && item.year === lim.year)
+                    )
+                  );
+                }}
+              >
+                Undo
+              </Button>
+            </div>
+          </div>
+        ))}
 
         {warnings.map((w, idx) => (
           <div key={`warn-${idx}`} className={styles.warningBanner}>

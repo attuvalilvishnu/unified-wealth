@@ -20,6 +20,7 @@ async function AccountDetailLoader({ paramsPromise }) {
       accounts={data.accounts}
       holdings={data.holdings}
       transactions={data.transactions}
+      contributionEntries={data.contributionEntries}
       fxRate={data.fxRate}
       isSample={data.isSample}
     />

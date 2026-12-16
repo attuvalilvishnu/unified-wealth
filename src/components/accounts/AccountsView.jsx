@@ -2,7 +2,7 @@
 
 import { useMemo, useState, useSyncExternalStore } from 'react';
 import Link from 'next/link';
-import { Link2, Pencil, RefreshCw, Unlink, Upload } from 'lucide-react';
+import { ChevronDown, ChevronUp, Link2, Pencil, RefreshCw, Unlink, Upload } from 'lucide-react';
 import { Badge } from '@/components/common/Badge';
 import { Button } from '@/components/common/Button';
 import { Card } from '@/components/common/Card';
@@ -73,6 +73,9 @@ export function AccountsView({
   const [contribModalOpen, setContribModalOpen] = useState(false);
   const [roomEdit, setRoomEdit] = useState(null);
   const [roomDraft, setRoomDraft] = useState('');
+  const [collapsedContribCards, setCollapsedContribCards] = useState({});
+  const [contribTableCollapsed, setContribTableCollapsed] = useState(false);
+  const [collapsedCategories, setCollapsedCategories] = useState({});
 
   const effectiveAccounts = useMemo(
     () =>
@@ -318,53 +321,116 @@ export function AccountsView({
 
   return (
     <div className={styles.page}>
-      <header className={styles.header}>
-        <div>
-          <h1 className={styles.h1}>Accounts & Brokerages</h1>
-          <p className={styles.subtitle}>
-            Read-only SnapTrade connections for Questrade & Wealthsimple, plus CSV/manual accounts
-            {isSample ? ' (Sample Data)' : ''}.
-          </p>
-        </div>
+      <div className={styles.topRow}>
+        <header className={styles.header}>
+          <div>
+            <h1 className={styles.h1}>Accounts & Brokerages</h1>
+            <p className={styles.subtitle}>
+              Read-only SnapTrade connections for Questrade & Wealthsimple, plus CSV/manual accounts
+              {isSample ? ' (Sample Data)' : ''}.
+            </p>
+          </div>
 
-        <div className={styles.actions}>
-          <Button variant="secondary" onClick={() => setContribModalOpen(true)}>
-            <Upload size={15} />
-            <span>Upload CRA Document</span>
-          </Button>
-          {onOpenCsvModal && (
-            <Button variant="secondary" onClick={onOpenCsvModal}>
-              <Upload size={15} />
-              <span>Import Brokerage CSV</span>
-            </Button>
-          )}
-          {onSyncAll && (
-            <Button
-              variant="secondary"
-              disabled={busyAction !== null}
-              onClick={() => handleAction('sync', onSyncAll)}
-            >
-              <RefreshCw size={15} />
-              <span>{busyAction === 'sync' ? 'Syncing…' : 'Sync All'}</span>
-            </Button>
-          )}
-          {onConnectBrokerage && (
-            <Button
-              variant="primary"
-              disabled={busyAction !== null}
-              onClick={() => handleAction('connect', () => onConnectBrokerage())}
-            >
-              <Link2 size={15} />
-              <span>{busyAction === 'connect' ? 'Opening Portal…' : 'Connect Brokerage'}</span>
-            </Button>
-          )}
-        </div>
-      </header>
+          <div className={styles.actions}>
+            {onOpenCsvModal && (
+              <Button variant="secondary" size="sm" onClick={onOpenCsvModal}>
+                <Upload size={14} />
+                <span>Import Brokerage CSV</span>
+              </Button>
+            )}
+            {onSyncAll && (
+              <Button
+                variant="secondary"
+                size="sm"
+                disabled={busyAction !== null}
+                onClick={() => handleAction('sync', onSyncAll)}
+              >
+                <RefreshCw size={14} />
+                <span>{busyAction === 'sync' ? 'Syncing…' : 'Sync All'}</span>
+              </Button>
+            )}
+            {onConnectBrokerage && (
+              <Button
+                variant="primary"
+                size="sm"
+                disabled={busyAction !== null}
+                onClick={() => handleAction('connect', () => onConnectBrokerage())}
+              >
+                <Link2 size={14} />
+                <span>{busyAction === 'connect' ? 'Opening Portal…' : 'Connect Brokerage'}</span>
+              </Button>
+            )}
+          </div>
+        </header>
+
+        {connections.length > 0 && (
+          <section aria-label="Brokerage connections" className={styles.connectionsSide}>
+            {connections.map((conn) => (
+              <Card key={conn.id} className={styles.connCardCompact} interactive>
+                <div className={styles.connTop}>
+                  <div className={styles.connTitleWrap}>
+                    <h2 className={styles.connNameCompact}>{conn.brokerageName}</h2>
+                    <p className={styles.connMetaCompact}>
+                      <RelativeTime date={conn.lastSyncedAt} />
+                    </p>
+                  </div>
+                  <Badge tone={statusTone(conn.connectionStatus)} dot>
+                    {conn.connectionStatus === 'needs_reauth'
+                      ? 'Re-auth'
+                      : conn.connectionStatus}
+                  </Badge>
+                </div>
+
+                {conn.lastErrorMessage && (
+                  <p className={styles.connMetaCompact} style={{ color: '#f87171' }}>
+                    {conn.lastErrorMessage}
+                  </p>
+                )}
+
+                <div className={styles.connActionsCompact}>
+                  {conn.provider === 'snaptrade' && onConnectBrokerage && (
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      disabled={busyAction !== null}
+                      onClick={() =>
+                        handleAction(`reconnect-${conn.id}`, () =>
+                          onConnectBrokerage(conn.externalConnectionId)
+                        )
+                      }
+                    >
+                      <RefreshCw size={12} />
+                      <span>
+                        {conn.connectionStatus === 'needs_reauth' ? 'Reconnect' : 'Manage'}
+                      </span>
+                    </Button>
+                  )}
+                  {conn.provider === 'snaptrade' &&
+                    conn.connectionStatus !== 'disconnected' &&
+                    onDisconnect && (
+                    <Button
+                      variant="danger"
+                      size="sm"
+                      disabled={busyAction !== null}
+                      onClick={() =>
+                        handleAction(`disconnect-${conn.id}`, () => onDisconnect(conn.id))
+                      }
+                    >
+                      <Unlink size={12} />
+                      <span>Disconnect</span>
+                    </Button>
+                  )}
+                </div>
+              </Card>
+            ))}
+          </section>
+        )}
+      </div>
 
       {errorMsg && <div className={styles.errorBanner}>{errorMsg}</div>}
 
-      <section aria-label="Brokerage connections">
-        {connections.length === 0 ? (
+      {connections.length === 0 && (
+        <section aria-label="Brokerage connections">
           <Card>
             <EmptyState
               icon={<Link2 size={20} />}
@@ -389,269 +455,270 @@ export function AccountsView({
               }
             />
           </Card>
-        ) : (
-          <div className={styles.connectionsGrid}>
-            {connections.map((conn) => (
-              <Card key={conn.id} className={styles.connCard} interactive>
-                <div className={styles.connTop}>
-                  <div>
-                    <h2 className={styles.connName}>{conn.brokerageName}</h2>
-                    <p className={styles.connMeta}>
-                      Provider: {conn.provider} · Synced <RelativeTime date={conn.lastSyncedAt} />
-                    </p>
-                  </div>
-                  <Badge tone={statusTone(conn.connectionStatus)} dot>
-                    {conn.connectionStatus === 'needs_reauth'
-                      ? 'Re-auth Required'
-                      : conn.connectionStatus}
-                  </Badge>
-                </div>
-
-                {conn.lastErrorMessage && (
-                  <p className={styles.connMeta} style={{ color: '#f87171' }}>
-                    {conn.lastErrorMessage}
-                  </p>
-                )}
-
-                <div className={styles.connActions}>
-                  {conn.provider === 'snaptrade' && onConnectBrokerage && (
-                    <Button
-                      variant="secondary"
-                      size="sm"
-                      disabled={busyAction !== null}
-                      onClick={() =>
-                        handleAction(`reconnect-${conn.id}`, () =>
-                          onConnectBrokerage(conn.externalConnectionId)
-                        )
-                      }
-                    >
-                      <RefreshCw size={13} />
-                      <span>
-                        {conn.connectionStatus === 'needs_reauth' ? 'Reconnect' : 'Manage'}
-                      </span>
-                    </Button>
-                  )}
-                  {conn.provider === 'snaptrade' &&
-                    conn.connectionStatus !== 'disconnected' &&
-                    onDisconnect && (
-                    <Button
-                      variant="danger"
-                      size="sm"
-                      disabled={busyAction !== null}
-                      onClick={() =>
-                        handleAction(`disconnect-${conn.id}`, () => onDisconnect(conn.id))
-                      }
-                    >
-                      <Unlink size={13} />
-                      <span>Disconnect</span>
-                    </Button>
-                  )}
-                </div>
-              </Card>
-            ))}
-          </div>
-        )}
-      </section>
+        </section>
+      )}
 
       {(contributions.byType.length > 0 || accounts.length > 0) && (
         <section aria-label="Registered account contributions" className={styles.contribSection}>
           <div className={styles.sectionToolbar}>
             <div>
-              <h2 className={styles.sectionHeading}>Registered Account Contributions</h2>
+              <h2 className={styles.sectionHeading}>
+                Registered Contributions &amp; {currentRoomYear} Room
+              </h2>
               <p className={styles.subtitle}>
-                Total contributed per year and until now across TFSA, FHSA, RRSP &amp; RESP (
-                {displayCurrency}).
+                Annual &amp; cumulative contributions plus remaining CRA room across TFSA, FHSA, RRSP &amp; RESP ({displayCurrency}).
                 {contributions.totals.earliestDate
                   ? ` Synced history since ${formatShortDate(contributions.totals.earliestDate)}.`
                   : ''}
               </p>
             </div>
-            <Button
-              variant="secondary"
-              size="sm"
-              onClick={() => setContribModalOpen(true)}
-            >
-              <Upload size={13} />
-              <span>Upload CRA / CSV</span>
-            </Button>
-          </div>
-
-          <div className={styles.roomSection}>
-            <div className={styles.roomHeader}>
-              <h3 className={styles.roomHeading}>
-                {currentRoomYear} Contribution Room Available
-              </h3>
-              <span className={styles.contribSubBrokerage}>
-                Defaults use CRA limits. Click &ldquo;Set my CRA room&rdquo; to enter your exact figure from CRA My Account / NOA.
-              </span>
-            </div>
-            <div className={styles.contribGrid}>
-              {contributionRoom.map((room) => {
-                const pct =
-                  room.limit > 0 ? Math.min(100, (room.contributed / room.limit) * 100) : 0;
-                const editing = roomEdit?.type === room.accountType;
-                return (
-                  <Card key={`room-${room.accountType}`} className={styles.contribCard}>
-                    <div className={styles.contribCardTop}>
-                      <Badge tone={room.overContributed > 0 ? 'red' : 'emerald'}>
-                        {room.accountType}
-                      </Badge>
-                      <span className={styles.contribAcctCount}>
-                        {room.accountType === 'RRSP' ? `Tax yr ${room.year}` : room.year}
-                        {room.isPersonal ? ' · Your CRA room' : ' · CRA limit'}
-                      </span>
-                    </div>
-                    <div>
-                      <div className={styles.statLabel}>
-                        {room.accountType === 'RESP' ? 'Left for full grant' : 'Remaining'}
-                      </div>
-                      <div className={`${styles.contribTotal} tabular-nums`}>
-                        {formatCurrency(room.remaining, displayCurrency)}
-                      </div>
-                    </div>
-                    <div className={styles.contribBarTrack}>
-                      <div
-                        className={`${styles.contribBarFill} ${
-                          room.overContributed > 0 ? styles.roomBarOver : ''
-                        }`}
-                        style={{ width: `${pct}%` }}
-                      />
-                    </div>
-                    <div className={`${styles.contribSubBrokerage} tabular-nums`}>
-                      {formatCurrency(room.contributed, displayCurrency)} of{' '}
-                      {formatCurrency(room.limit, displayCurrency)} used
-                      {room.lifetimeRemaining != null &&
-                        ` · ${formatCurrency(room.lifetimeRemaining, displayCurrency)} lifetime left`}
-                    </div>
-                    {room.overContributed > 0 && (
-                      <div className={styles.roomOverWarn}>
-                        Over by {formatCurrency(room.overContributed, displayCurrency)} — verify with CRA
-                      </div>
-                    )}
-                    <p className={styles.roomNote}>{room.note}</p>
-                    {editing ? (
-                      <form
-                        className={styles.renameForm}
-                        onSubmit={(e) => {
-                          e.preventDefault();
-                          const val = Number.parseFloat(roomDraft);
-                          setRoomOverride(
-                            room.year,
-                            room.accountType,
-                            Number.isFinite(val) ? val : null
-                          );
-                          setRoomEdit(null);
-                        }}
-                      >
-                        <input
-                          type="number"
-                          step="0.01"
-                          min="0"
-                          autoFocus
-                          aria-label={`${room.accountType} CRA room for ${room.year}`}
-                          placeholder="CAD amount"
-                          className={styles.renameInput}
-                          value={roomDraft}
-                          onChange={(e) => setRoomDraft(e.target.value)}
-                        />
-                        <button type="submit" className={styles.renameSaveBtn}>
-                          Save
-                        </button>
-                        <button
-                          type="button"
-                          className={styles.renameCancelBtn}
-                          onClick={() => setRoomEdit(null)}
-                        >
-                          Cancel
-                        </button>
-                      </form>
-                    ) : (
-                      <div className={styles.contribActionsRow}>
-                        <button
-                          type="button"
-                          className={styles.reviewActionBtn}
-                          onClick={() => {
-                            setRoomEdit({ type: room.accountType });
-                            setRoomDraft(
-                              room.isPersonal && displayCurrency === 'CAD' ? String(room.limit) : ''
-                            );
-                          }}
-                        >
-                          {room.isPersonal ? 'Edit my CRA room' : 'Set my CRA room'}
-                        </button>
-                        {room.isPersonal && (
-                          <button
-                            type="button"
-                            className={styles.reviewActionBtn}
-                            onClick={() => setRoomOverride(room.year, room.accountType, null)}
-                          >
-                            Use CRA limit
-                          </button>
-                        )}
-                      </div>
-                    )}
-                  </Card>
-                );
-              })}
+            <div className={styles.contribActionsRow}>
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => {
+                  const types = ['TFSA', 'FHSA', 'RRSP', 'RESP'];
+                  const allCollapsed = types.every((t) => collapsedContribCards[t]);
+                  const next = {};
+                  for (const t of types) next[t] = !allCollapsed;
+                  setCollapsedContribCards(next);
+                }}
+              >
+                {['TFSA', 'FHSA', 'RRSP', 'RESP'].every((t) => collapsedContribCards[t]) ? (
+                  <>
+                    <ChevronDown size={13} />
+                    <span>Expand All</span>
+                  </>
+                ) : (
+                  <>
+                    <ChevronUp size={13} />
+                    <span>Collapse All</span>
+                  </>
+                )}
+              </Button>
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => setContribModalOpen(true)}
+              >
+                <Upload size={13} />
+                <span>Upload CRA / CSV</span>
+              </Button>
             </div>
           </div>
 
           <div className={styles.contribGrid}>
-            {contributions.byType.map((row) => {
-              const maxYrContrib = row.byYear.reduce(
+            {['TFSA', 'FHSA', 'RRSP', 'RESP'].map((regType) => {
+              const room = contributionRoom.find((r) => r.accountType === regType);
+              const row = contributions.byType.find((c) => c.accountType === regType);
+              if (!room && !row) return null;
+
+              const pct =
+                room && room.limit > 0 ? Math.min(100, (room.contributed / room.limit) * 100) : 0;
+              const editing = roomEdit?.type === regType;
+              const maxYrContrib = (row?.byYear || []).reduce(
                 (m, y) => (y.contributions > m ? y.contributions : m),
                 0
               );
+              const isCardCollapsed = Boolean(collapsedContribCards[regType]);
 
               return (
-                <Card key={`contrib-card-${row.accountType}`} className={styles.contribCard}>
+                <Card
+                  key={`contrib-card-${regType}`}
+                  className={`${styles.contribCard} ${
+                    isCardCollapsed ? styles.contribCardCollapsed : ''
+                  }`}
+                >
                   <div className={styles.contribCardTop}>
-                    <Badge tone="emerald">{row.accountType}</Badge>
-                    <span className={styles.contribAcctCount}>
-                      {row.accountCount} {row.accountCount === 1 ? 'account' : 'accounts'}
-                      {row.earliestDate ? ` · Since ${formatShortDate(row.earliestDate)}` : ''}
-                    </span>
+                    <Link
+                      href={`/accounts/${encodeURIComponent(regType)}`}
+                      className={styles.contribTypeLink}
+                      title={`View all ${regType} holdings, contributions & activity`}
+                    >
+                      <Badge tone={room?.overContributed > 0 ? 'red' : 'emerald'}>
+                        {regType}
+                      </Badge>
+                    </Link>
+                    <div className={styles.contribCardTopRight}>
+                      <span className={styles.contribAcctCount}>
+                        {row ? `${row.accountCount} ${row.accountCount === 1 ? 'acct' : 'accts'}` : '0 accts'}
+                        {row?.earliestDate ? ` · Since ${formatShortDate(row.earliestDate)}` : ''}
+                      </span>
+                      <button
+                        type="button"
+                        className={styles.collapseIconBtn}
+                        aria-expanded={!isCardCollapsed}
+                        aria-label={`${isCardCollapsed ? 'Expand' : 'Collapse'} ${regType} details`}
+                        onClick={() =>
+                          setCollapsedContribCards((prev) => ({
+                            ...prev,
+                            [regType]: !prev[regType],
+                          }))
+                        }
+                      >
+                        {isCardCollapsed ? <ChevronDown size={14} /> : <ChevronUp size={14} />}
+                      </button>
+                    </div>
                   </div>
 
                   <div>
                     <div className={styles.statLabel}>Total Until Now</div>
                     <div className={`${styles.contribTotal} tabular-nums`}>
-                      {formatCurrency(row.totalContributions, displayCurrency)}
+                      {formatCurrency(row?.totalContributions || 0, displayCurrency)}
                     </div>
                   </div>
 
-                  <div className={styles.contribYears}>
-                    {row.byYear.length === 0 ? (
-                      <div className={styles.contribEmpty}>
-                        {formatCurrency(0, displayCurrency)} recorded
-                      </div>
-                    ) : (
-                      row.byYear.map((yr) => (
-                        <div key={`cy-${row.accountType}-${yr.year}`} className={styles.contribYearRow}>
-                          <span className={`${styles.contribYearLabel} tabular-nums`}>
-                            {yr.year}
-                          </span>
-                          <div className={styles.contribBarTrack}>
-                            <div
-                              className={styles.contribBarFill}
-                              style={{
-                                width: `${
-                                  maxYrContrib > 0
-                                    ? Math.max(4, Math.min(100, (yr.contributions / maxYrContrib) * 100))
-                                    : 0
-                                }%`,
-                              }}
-                            />
-                          </div>
-                          <span className={`${styles.contribYearVal} tabular-nums`}>
-                            {formatCurrency(yr.contributions, displayCurrency)}
-                          </span>
+                  {room && (
+                    <div className={styles.contribRoomPair}>
+                      <div>
+                        <div className={styles.statLabel}>
+                          {regType === 'RESP' ? 'Grant Target' : `${room.year} Room`}
                         </div>
-                      ))
-                    )}
-                  </div>
+                        <div className={`${styles.contribRoomTotal} tabular-nums`}>
+                          {formatCurrency(room.limit, displayCurrency)}
+                        </div>
+                      </div>
+                      <div className={styles.contribMetricRight}>
+                        <div className={styles.statLabel}>
+                          {regType === 'RESP' ? 'Grant Left' : `${room.year} Available`}
+                        </div>
+                        <div className={`${styles.contribAvail} tabular-nums`}>
+                          {formatCurrency(room.remaining, displayCurrency)}
+                        </div>
+                      </div>
+                    </div>
+                  )}
 
-                  {(row.totalWithdrawals > 0 || row.totalGrants > 0 || row.totalTransfers > 0) && (
+                  {!isCardCollapsed && room && (
+                    <div className={styles.roomBlock}>
+                      <div className={styles.contribBarTrack}>
+                        <div
+                          className={`${styles.contribBarFill} ${
+                            room.overContributed > 0 ? styles.roomBarOver : ''
+                          }`}
+                          style={{ width: `${pct}%` }}
+                        />
+                      </div>
+                      <div className={styles.roomUsageRow}>
+                        <span className={`${styles.contribSubBrokerage} tabular-nums`}>
+                          {formatCurrency(room.contributed, displayCurrency)} /{' '}
+                          {formatCurrency(room.limit, displayCurrency)}{' '}
+                          {room.isPersonal ? '(Yours)' : '(CRA)'}
+                        </span>
+                        {!editing && (
+                          <span className={styles.roomInlineActions}>
+                            <button
+                              type="button"
+                              className={styles.roomInlineBtn}
+                              onClick={() => {
+                                setRoomEdit({ type: room.accountType });
+                                setRoomDraft(
+                                  room.isPersonal && displayCurrency === 'CAD'
+                                    ? String(room.limit)
+                                    : ''
+                                );
+                              }}
+                            >
+                              {room.isPersonal ? 'Edit room' : 'Set CRA room'}
+                            </button>
+                            {room.isPersonal && (
+                              <button
+                                type="button"
+                                className={styles.roomInlineBtn}
+                                onClick={() => setRoomOverride(room.year, room.accountType, null)}
+                              >
+                                Reset
+                              </button>
+                            )}
+                          </span>
+                        )}
+                      </div>
+                      {room.lifetimeRemaining != null && (
+                        <div className={`${styles.contribSubBrokerage} tabular-nums`}>
+                          Lifetime left: {formatCurrency(room.lifetimeRemaining, displayCurrency)}
+                        </div>
+                      )}
+                      {room.overContributed > 0 && (
+                        <div className={styles.roomOverWarn}>
+                          Over by {formatCurrency(room.overContributed, displayCurrency)} — verify with CRA
+                        </div>
+                      )}
+                      {editing && (
+                        <form
+                          className={styles.renameForm}
+                          onSubmit={(e) => {
+                            e.preventDefault();
+                            const val = Number.parseFloat(roomDraft);
+                            setRoomOverride(
+                              room.year,
+                              room.accountType,
+                              Number.isFinite(val) ? val : null
+                            );
+                            setRoomEdit(null);
+                          }}
+                        >
+                          <input
+                            type="number"
+                            step="0.01"
+                            min="0"
+                            autoFocus
+                            aria-label={`${room.accountType} CRA room for ${room.year}`}
+                            placeholder="CAD amount"
+                            className={styles.renameInput}
+                            value={roomDraft}
+                            onChange={(e) => setRoomDraft(e.target.value)}
+                          />
+                          <button type="submit" className={styles.renameSaveBtn}>
+                            Save
+                          </button>
+                          <button
+                            type="button"
+                            className={styles.renameCancelBtn}
+                            onClick={() => setRoomEdit(null)}
+                          >
+                            Cancel
+                          </button>
+                        </form>
+                      )}
+                    </div>
+                  )}
+
+                  {!isCardCollapsed && (
+                    <div className={styles.contribYears}>
+                      {!row || row.byYear.length === 0 ? (
+                        <div className={styles.contribEmpty}>
+                          {formatCurrency(0, displayCurrency)} recorded
+                        </div>
+                      ) : (
+                        row.byYear.map((yr) => (
+                          <div key={`cy-${regType}-${yr.year}`} className={styles.contribYearRow}>
+                            <span className={`${styles.contribYearLabel} tabular-nums`}>
+                              {yr.year}
+                            </span>
+                            <div className={styles.contribBarTrack}>
+                              <div
+                                className={styles.contribBarFill}
+                                style={{
+                                  width: `${
+                                    maxYrContrib > 0
+                                      ? Math.max(4, Math.min(100, (yr.contributions / maxYrContrib) * 100))
+                                      : 0
+                                  }%`,
+                                }}
+                              />
+                            </div>
+                            <span className={`${styles.contribYearVal} tabular-nums`}>
+                              {formatCurrency(yr.contributions, displayCurrency)}
+                            </span>
+                          </div>
+                        ))
+                      )}
+                    </div>
+                  )}
+
+                  {!isCardCollapsed &&
+                    row &&
+                    (row.totalWithdrawals > 0 || row.totalGrants > 0 || row.totalTransfers > 0) && (
                     <div className={styles.contribFooter}>
                       {row.totalWithdrawals > 0 && (
                         <span className="tabular-nums">
@@ -682,26 +749,32 @@ export function AccountsView({
               subtitle={`Gross deposits & contributions (${displayCurrency})`}
               actions={
                 <div className={styles.contribActionsRow}>
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    onClick={() => setContribModalOpen(true)}
+                  {!contribTableCollapsed && (
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      onClick={() => setReviewOpen((open) => !open)}
+                    >
+                      {reviewOpen
+                        ? 'Hide Details'
+                        : `Review Transfers (${contributions.cashflowTransactions.length})`}
+                    </Button>
+                  )}
+                  <button
+                    type="button"
+                    className={styles.collapseIconBtn}
+                    aria-expanded={!contribTableCollapsed}
+                    aria-label={`${contribTableCollapsed ? 'Expand' : 'Collapse'} contributions table`}
+                    title={contribTableCollapsed ? 'Expand' : 'Collapse'}
+                    onClick={() => setContribTableCollapsed((c) => !c)}
                   >
-                    <Upload size={13} />
-                    <span>Upload CRA / CSV</span>
-                  </Button>
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    onClick={() => setReviewOpen((open) => !open)}
-                  >
-                    {reviewOpen
-                      ? 'Hide Details'
-                      : `Review Transfers (${contributions.cashflowTransactions.length})`}
-                  </Button>
+                    {contribTableCollapsed ? <ChevronDown size={14} /> : <ChevronUp size={14} />}
+                  </button>
                 </div>
               }
             >
+              {!contribTableCollapsed && (
+              <>
               <div className={styles.contribTableWrap}>
                 <table className={styles.contribTable}>
                   <thead>
@@ -965,6 +1038,8 @@ export function AccountsView({
                   )}
                 </div>
               )}
+              </>
+              )}
             </Card>
           )}
         </section>
@@ -1049,12 +1124,32 @@ export function AccountsView({
           </Card>
         ) : (
           <div className={styles.categoryList}>
-            {groupedAccounts.map(({ category, items }) => (
+            {groupedAccounts.map(({ category, items }) => {
+              const isCatCollapsed = Boolean(collapsedCategories[category]);
+              return (
               <Card
                 key={category}
                 title={category}
                 subtitle={`${items.length} ${items.length === 1 ? 'account' : 'accounts'}`}
+                actions={
+                  <button
+                    type="button"
+                    className={styles.collapseIconBtn}
+                    aria-expanded={!isCatCollapsed}
+                    aria-label={`${isCatCollapsed ? 'Expand' : 'Collapse'} ${category} accounts`}
+                    title={isCatCollapsed ? 'Expand' : 'Collapse'}
+                    onClick={() =>
+                      setCollapsedCategories((prev) => ({
+                        ...prev,
+                        [category]: !prev[category],
+                      }))
+                    }
+                  >
+                    {isCatCollapsed ? <ChevronDown size={14} /> : <ChevronUp size={14} />}
+                  </button>
+                }
               >
+                {!isCatCollapsed && (
                 <div className={styles.accountsGrid}>
                   {items.map((acct) => {
                     const isEditing = editingAccountId === acct.id;
@@ -1169,8 +1264,10 @@ export function AccountsView({
                     );
                   })}
                 </div>
+                )}
               </Card>
-            ))}
+              );
+            })}
           </div>
         )}
       </section>
