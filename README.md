@@ -1,141 +1,123 @@
 # UnifiedWealth
 
-UnifiedWealth is a responsive personal investment portfolio management web application built with **Next.js (App Router)**, **JavaScript**, **CSS Modules**, **Supabase (PostgreSQL + Auth + RLS)**, **SnapTrade**, and **PapaParse**.
-
-It consolidates accounts, holdings, cash balances, and activity across **Questrade**, **Wealthsimple**, **CSV statement imports**, and **manually entered investments** with strict **CAD/USD** currency separation and conversion.
+**UnifiedWealth** is a Canadian personal wealth, portfolio tracking, contribution room, tax estimation, and investor community web application (PWA) built with **Next.js 16 (App Router)**, **React 19**, **Supabase**, and **SnapTrade**.
 
 ---
 
-## Key Features
+## 1. Tech Stack
 
-- **Unified Portfolio Dashboard (`/dashboard`)**:
-  - Total portfolio value in **CAD** and **USD**, invested capital, cash balance, and unrealized gains/losses (only computed for positions with reliable cost basis).
-  - Interactive portfolio performance chart (`1M`, `3M`, `6M`, `1Y`, `ALL`) over stored daily snapshots (`portfolio_snapshots`), distinguishing total portfolio growth from net deposits/withdrawals.
-  - Allocation donut chart by **Asset Class**, **Brokerage**, and **Currency**, plus top holdings and sync status.
-- **Holdings Management (`/holdings`)**:
-  - Search, sort, and filter by brokerage, account, currency (`CAD`/`USD`), and asset type.
-  - Add and delete manual holdings (`/api/holdings/manual`) with mobile card and desktop table layouts.
-- **Accounts & Brokerage Connections (`/accounts`)**:
-  - Read-only **SnapTrade** brokerage integration (`SNAPTRADE_MODE=personal` default, or `commercial`), supporting connection portal redirects, syncing accounts/balances/positions/transactions, re-authentication handling, and disconnection.
-- **CSV Import Pipeline (`/api/csv/preview`, `/api/csv/import`, `/api/csv/history`)**:
-  - Client file checks + server-side **PapaParse** parsing and validation (2 MB / 5,000-row limits).
-  - Auto-detects Questrade and Wealthsimple holdings/transactions CSV formats, previews valid/duplicate/invalid rows before import, prevents double-counting SnapTrade-synced accounts (`409` guard), and records audit logs in `csv_imports`.
-- **CAD / USD FX Management (`src/lib/currency/fx.js`)**:
-  - Fetches live `USD -> CAD` rates from **Bank of Canada Valet API** with **Frankfurter** fallback and caches daily rates in `fx_rates`. Never silently merges CAD and USD when conversion rates are unavailable.
-- **Authentication & Security**:
-  - Supabase Auth (`/login`, `/register`, `/forgot-password`, `/reset-password`, `/auth/callback`) with route protection in `src/proxy.js`.
-  - PostgreSQL **Row Level Security (RLS)** on every user-owned table in `supabase/migrations/0001_initial_schema.sql`.
-  - Server-only secrets, sliding-window API rate limiting (`src/lib/validation/rateLimit.js`), and HTTP security headers in `next.config.mjs`.
+| Layer | Technology | Purpose |
+| --- | --- | --- |
+| **Framework** | Next.js `^16.5.1` (Turbopack, Cache Components / PPR) | App Router, Server Components, API Route Handlers |
+| **UI & Styling** | React `^19.3.1`, CSS Modules, `lucide-react` | Responsive mobile-first UI, dark/light themes, custom SVG charts |
+| **Database & Auth** | Supabase (`@supabase/supabase-js`, `@supabase/ssr`) | Postgres with Row-Level Security (RLS), Auth, password reset, user metadata |
+| **Brokerage Sync** | `snaptrade-typescript-sdk` (`^13.4.24`) | Syncs Wealthsimple, Questrade, and retail brokerage accounts, holdings, orders & balances |
+| **Document & CSV Parsing** | `unpdf` (`^3.1.0`), `papaparse` (`^5.7.1`) | Extracts text from CRA / T4 / T2200 / T2202 / RRSP / FHSA PDFs and CSV statements |
+| **Push Notifications** | `web-push` (`^4.0.0`) + Service Worker | VAPID Web Push alerts for new messages and newly synced deposits |
+| **Background Scheduling** | GitHub Actions (`.github/workflows/auto-sync.yml`) | Triggers `/api/cron/sync` every 30 minutes even when the app is closed |
+| **AI Assistant (Optional)** | Gemini / OpenAI / Anthropic / Ollama + built-in fallback | Answers portfolio questions using sanitized account/holding summaries |
+| **Testing & Linting** | Vitest `^5.1.2`, Testing Library, ESLint `^10.17.0` | Unit/component tests (`npm test`) and static checks (`npm run lint`) |
 
 ---
 
-## Project Structure
+## 2. High-Level Architecture
+
+```mermaid
+flowchart LR
+  User["Browser / Mobile PWA"] -->|"HTTPS / Cookies"| NextApp["Next.js 16 App Router & API"]
+  NextApp -->|"SSR & Auth / RLS"| Supabase["Supabase Auth & Postgres"]
+  NextApp -->|"Live Sync"| SnapTrade["SnapTrade API (Wealthsimple, Questrade)"]
+  NextApp -->|"Quotes & FX"| MarketData["Market Quotes & Bank of Canada / Frankfurter FX"]
+  NextApp -->|"VAPID Web Push"| Push["Push Subscriptions (Mobile / Desktop)"]
+  GHA["GitHub Actions Cron (every 30m)"] -->|"POST /api/cron/sync (CRON_SECRET)"| NextApp
+```
+
+### Data & Rendering Flow
+1. **Portal Layout (`src/app/(portal)/layout.js`)**:
+   - Authenticates the user via `getAuthenticatedContext()` (`src/lib/supabase/server.js`).
+   - Loads user preferences (`preferred_currency`, `theme_preference`, `cra_room_overrides`, `share_portfolio_pct`), unread message counts, and SnapTrade sync status.
+   - Wraps pages in `PreferencesProvider` and `AppShell` (navigation, page transitions, `AutoSyncGuard`, `BiometricLockGuard`, `IdleLogoutGuard`, `PushPromptBanner`, and `AssistantDrawer`).
+2. **Server Data Loading (`src/lib/portfolio/repository.js`)**:
+   - `loadPortalPortfolioData(ctx)` fetches `brokerage_connections`, `investment_accounts`, `holdings`, `manual_holdings`, `transactions`, `portfolio_snapshots`, `contribution_entries`, `csv_imports`, and the latest USD/CAD FX rate.
+   - When Supabase is not configured, falls back cleanly to `src/lib/sample/portfolioSample.js`.
+
+---
+
+## 3. Core Mechanisms Under the Hood
+
+### A. Brokerage Sync & Deduplication (`src/lib/snaptrade/`)
+- **Live Sync (`syncSnapTradePortfolio` in `src/lib/snaptrade/sync.js`)**:
+  - Fetches authorizations, accounts, positions, recent executed orders, transaction history, and balance history from SnapTrade.
+  - Maps rows via `src/lib/snaptrade/mapper.js` and assigns a deterministic `dedup_hash` to every transaction so repeated syncs use `upsert(..., { onConflict: 'user_id,dedup_hash', ignoreDuplicates: true })` without creating duplicates.
+- **Two-Layer Auto-Sync**:
+  - **Background Cron**: `.github/workflows/auto-sync.yml` runs every **30 minutes** (`*/30 * * * *`) and calls `POST /api/cron/sync` (protected by `CRON_SECRET` and a 25-minute per-user cooldown `MIN_INTERVAL_MS`), syncing all connected users and recording daily `portfolio_snapshots`.
+  - **In-App Sync**: `AutoSyncGuard` (`src/components/auth/AutoSyncGuard.jsx`) checks every 5 minutes while the tab is visible and triggers `POST /api/snaptrade/sync` whenever 15+ minutes have passed since the last sync.
+
+### B. Portfolio Analytics, FX & Registered Room (`src/lib/portfolio/`)
+- **Portfolio Summary (`calculator.js`)**: Consolidates holdings across brokerages/accounts, converts USD/CAD using `src/lib/currency/fx.js` (Bank of Canada Valet / Frankfurter with DB caching in `fx_rates`), and computes total value, cost basis, unrealized P&L, and asset/currency/sector allocations.
+- **Registered Contributions & CRA Room (`contributions.js`, `contributionLimits.js`, `craParser.js`)**:
+  - Classifies contributions/withdrawals across **TFSA**, **RRSP** (including CRA's first-60-days rule), **FHSA**, and **RESP**.
+  - Supports uploading CRA My Account PDFs (`unpdf` via `/api/contributions/parse-document`), CSVs, or manual overrides (`Add to Auto` / `Replace Auto`) reconciled against synced brokerage cashflows.
+- **Automatic FX Conversion Cost Tracker (`fxConversions.js`)**:
+  - Pairs automatic `FXT` (`CONVERSION - CAD/USD`) legs on the same account and date (e.g., Questrade converting CAD to USD for US ETF buys) and estimates FX spread/fees lost across **All-Time**, **This Year**, and **This Month** against the market mid-rate.
+- **Dividends & Recurring Buys (`dividends.js`, `recurringPurchases.js`)**: Tracks dividend history/yield/monthly calendar and detects repeated automated `BUY` orders with funding balance checks.
+
+### C. Canadian Tax & Refund Calculator (`src/lib/tax/`, `/tax`)
+- **Multi-Slip / Receipt Parser (`t4Parser.js` + `/api/tax/parse-t4`)**: Uses `unpdf` to extract text from uploaded PDFs/TXTs and auto-detects **T4** boxes (`14, 16, 16A, 18, 20, 22, 44, 52`), **T2202** (Spouse Tuition, capped at \$5,000 federal transfer), **T2200/T777** (WFH expenses), **RRSP/T4FHSA** receipts, **Child Care** receipts, and **Charitable Donation** receipts.
+- **Tax Engine (`canadianTax.js`)**: Computes 2025/2026 Federal + Provincial/Territorial tax across all 13 provinces/territories, marginal/effective rates, RRSP/FHSA tax savings, and estimated refund or balance owing.
+- **Over-Contribution Alerts & Persistence**: Warns if entered or "What-If" RRSP/FHSA amounts exceed your `buildContributionRoom` limits, auto-saves drafts to `localStorage`, and syncs drafts to Supabase (`user_metadata.uwTaxDrafts`) via **Save** / **Reset**.
+
+### D. Community & Privacy-First Allocation Sharing (`src/lib/community/`, `/messages`)
+- **Direct Messaging (`/api/messages`)**: Enables 1-on-1 messaging between users with unread badge counts in `TopNav`.
+- **`% Only` Portfolio Sharing (`publicPortfolio.js`, `/api/community/portfolio`)**: Computes `PortfolioRingChart` weights (`holdings`, `bySector`, `byAssetClass`), `allTimeReturnPct`, and `dividendYieldPct` while stripping all dollar balances, share quantities, prices, and account IDs.
+
+### E. Security, Notifications & Web Push
+- **Auth & Device Guards**:
+  - `IdleLogoutGuard`: Tracks cross-tab activity via `localStorage` and logs out after true inactivity.
+  - `BiometricLockGuard`: Optional WebAuthn (Touch ID / Face ID) lock screen.
+  - `hideBalances`: Global privacy toggle masking dollar amounts across charts, tables, and activity rows.
+- **Notification Bell & Web Push (`src/lib/push/sendPush.js`, `/api/notifications`)**:
+  - Bell feed combines incoming messages, brokerage syncs (stamped with `last_synced_at`), CSV imports, and transactions (keyed by `created_at` so same-day activities stay unread).
+  - VAPID Web Push sends background phone/desktop alerts when a new direct message arrives or when `syncSnapTradePortfolio` inserts a new recent `DEPOSIT` / `CONTRIBUTION`.
+
+---
+
+## 4. Project Structure
 
 ```text
 src/
-  app/
-    (portal)/          # Protected pages: dashboard, holdings, accounts, transactions, settings
-    api/               # Route handlers: health, portfolio, profile, auth, snaptrade, csv, holdings/manual
-    auth/callback/     # Supabase OAuth/recovery code exchange
-    login/, register/, forgot-password/, reset-password/
-  components/          # CSS-Module UI components & live client wrappers
-  lib/
-    currency/          # Live & cached USD/CAD FX service
-    csv/               # PapaParse preset detection, validation & deduplication
-    portfolio/         # Calculation engine, snapshots, and Supabase data repository
-    sample/            # Realistic sample portfolio for unconfigured local preview
-    snaptrade/         # SnapTrade SDK client, mappers, and sync orchestration
-    supabase/          # Browser, SSR server, and server-only admin clients
-    validation/        # Sliding-window rate limiter
-  styles/              # CSS custom properties (dark default + light theme tokens)
-  utils/               # Currency, quantity, percentage, and date formatters
-supabase/
-  migrations/          # SQL schema & RLS policies
-tests/                 # Vitest + React Testing Library unit and integration tests
+├── app/
+│   ├── (portal)/           # Authenticated portal pages
+│   │   ├── dashboard/      # Net worth, KPIs, top +/- movers, performance & allocation charts
+│   │   ├── portfolio/      # Donut ring breakdown & period returns
+│   │   ├── holdings/       # All holdings & /holdings/[symbol] live chart (1D/1W/1M..MAX) + ETF look-through
+│   │   ├── accounts/       # Accounts, CRA/CSV contribution room, /accounts/[accountId] cash activity
+│   │   ├── transactions/   # All activity (with detail modal), Recurring Purchases, FX Conversions
+│   │   ├── dividends/      # Dividend income, monthly calendar & trailing yield
+│   │   ├── analyse/        # Stock & ETF comparison tool
+│   │   ├── calculator/     # Compound return & dividend projection calculator
+│   │   ├── tax/            # Canadian Tax & Refund Calculator (T4/receipt upload + RRSP/FHSA prefill)
+│   │   ├── messages/       # Community messaging & % Only allocation comparison
+│   │   └── settings/       # Theme, currency, password, biometrics, push notifications, sharing toggle
+│   ├── api/                # Next.js Route Handlers (snaptrade, cron/sync, tax/parse-t4, push, messages, etc.)
+│   ├── login/ register/ forgot-password/ reset-password/
+├── components/             # Feature UI modules & shared common components (Modal, ActivityFeed, Charts)
+└── lib/                    # Pure domain engines (portfolio, tax, snaptrade, market, push, supabase)
+tests/                      # Vitest + Testing Library test suites (24 files, 97 tests)
 ```
 
 ---
 
-## Local Development Setup
+## 5. Local Development & Verification
 
-### 1. Install dependencies
+### 1. Environment Setup
+Copy `.env.example` to `.env.local` and configure Supabase (`NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`), SnapTrade (`SNAPTRADE_CLIENT_ID`, `SNAPTRADE_CONSUMER_KEY`), `CRON_SECRET`, and optional VAPID / AI provider keys.
 
+### 2. Commands
 ```bash
-npm install
+npm install        # Install dependencies
+npm run dev        # Start local dev server (http://localhost:3000)
+npm test           # Run Vitest suite
+npm run lint       # Run ESLint
+npm run build      # Build production Next.js bundle
 ```
-
-### 2. Configure environment variables
-
-Copy `.env.example` to `.env.local`:
-
-```bash
-cp .env.example .env.local
-```
-
-Populate `.env.local`:
-
-```env
-NEXT_PUBLIC_SUPABASE_URL=https://your-project.supabase.co
-NEXT_PUBLIC_SUPABASE_ANON_KEY=your-anon-key
-SUPABASE_SERVICE_ROLE_KEY=your-service-role-key
-
-SNAPTRADE_MODE=personal
-SNAPTRADE_CLIENT_ID=your-snaptrade-client-id
-SNAPTRADE_CONSUMER_KEY=your-snaptrade-consumer-key
-SNAPTRADE_OWNER_EMAIL=you@example.com
-
-FX_API_KEY=
-NEXT_PUBLIC_APP_URL=http://localhost:3000
-```
-
-> **Local Sample Mode:** If `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY` are left blank, the portal renders in read-only sample preview mode using `src/lib/sample/portfolioSample.js`.
-
-### 3. Apply the Supabase database migration
-
-In your Supabase project **SQL Editor** (or via Supabase CLI), run:
-
-```text
-supabase/migrations/0001_initial_schema.sql
-```
-
-This creates all 9 tables (`profiles`, `brokerage_connections`, `investment_accounts`, `holdings`, `transactions`, `manual_holdings`, `portfolio_snapshots`, `fx_rates`, `csv_imports`), triggers, indexes, and RLS policies.
-
-In **Supabase Auth -> URL Configuration**, add:
-- Site URL: `http://localhost:3000` (and your production Vercel URL)
-- Redirect URLs: `http://localhost:3000/auth/callback` (and `https://your-domain.vercel.app/auth/callback`)
-
-### 4. Run the application
-
-```bash
-npm run dev
-```
-
-Open `http://localhost:3000`.
-
----
-
-## Testing & Verification
-
-```bash
-npm test      # Run Vitest unit, integration, RLS, and UI component tests
-npm run lint  # Run ESLint
-npm run build # Validate production Next.js build
-```
-
-All tests use mocked SDKs/providers and never require live brokerage credentials.
-
----
-
-## Production Deployment (GitHub + Vercel + Supabase)
-
-1. **GitHub**: Push this repository to a **private GitHub repository** (`.env.local` is excluded by `.gitignore`).
-2. **Supabase (Hosted PostgreSQL)**:
-   - Run `supabase/migrations/0001_initial_schema.sql` on your production Supabase project.
-   - Configure production Auth Redirect URLs (`https://<your-vercel-domain>/auth/callback`).
-3. **Vercel**:
-   - Import the private GitHub repository into Vercel (Framework Preset: **Next.js**).
-   - Add all environment variables from `.env.example` in **Vercel Project Settings -> Environment Variables** (`SUPABASE_SERVICE_ROLE_KEY`, `SNAPTRADE_CLIENT_ID`, and `SNAPTRADE_CONSUMER_KEY` must never use `NEXT_PUBLIC_`).
-   - Set `NEXT_PUBLIC_APP_URL` to your production `https://...` URL.
-   - Deploy and verify `GET /api/health` returns `{ "ok": true, "service": "unified-wealth" }`.
-4. **Monitoring**:
-   - Monitor Vercel Function logs and `/api/health` uptime checks; SnapTrade/Supabase errors return structured status codes (`401`, `403`, `409`, `429`, `502`, `503`) without leaking server secrets.
