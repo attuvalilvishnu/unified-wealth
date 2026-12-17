@@ -39,7 +39,7 @@ export function InstrumentLogo({
   securityName,
   size = 40,
   className = '',
-  useExternalLogo = false,
+  useExternalLogo = true,
 }) {
   const candidates = useExternalLogo ? getCandidateLogoUrls(symbol, assetType) : [];
   const candidateKey = candidates.join('|');

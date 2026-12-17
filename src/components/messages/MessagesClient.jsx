@@ -557,6 +557,7 @@ export function MessagesClient() {
                             : 'Symbols'
                       }
                       showInstrumentLogos={pieView === 'holdings'}
+                      showFloatingPills={false}
                       ariaLabel={`${activePeer.displayName} ${pieView} allocation ring chart`}
                     />
                   </div>

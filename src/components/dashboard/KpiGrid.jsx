@@ -1,11 +1,14 @@
 'use client';
 
 import { DollarSign, Layers, TrendingDown, TrendingUp, Wallet } from 'lucide-react';
-import { formatCurrency, formatPercent, formatSignedCurrency } from '@/utils/format';
+import { formatCurrency, formatPercent, formatSignedCurrency, formatSymbol } from '@/utils/format';
 import styles from './KpiGrid.module.css';
 
 export function KpiGrid({ summary }) {
-  const { totals, displayCurrency } = summary;
+  const { totals, displayCurrency, holdings = [] } = summary;
+  const uniqueHoldingsCount = new Set(
+    holdings.map((h) => formatSymbol(h.ticker)).filter((s) => s && s !== '—')
+  ).size;
   const secondaryCurrency = displayCurrency === 'CAD' ? 'USD' : 'CAD';
   const secondaryTotal =
     secondaryCurrency === 'USD' ? totals.totalPortfolioUsd : totals.totalPortfolioCad;
@@ -70,7 +73,9 @@ export function KpiGrid({ summary }) {
       meta:
         totals.totalHoldingsCount === 0
           ? 'No holdings imported yet'
-          : `${totals.totalHoldingsCount} active positions`,
+          : uniqueHoldingsCount > 0 && uniqueHoldingsCount !== totals.totalHoldingsCount
+            ? `${uniqueHoldingsCount} unique · ${totals.totalHoldingsCount} active positions`
+            : `${totals.totalHoldingsCount} active positions`,
     },
     {
       id: 'cash-balance',

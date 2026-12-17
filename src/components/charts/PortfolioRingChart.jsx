@@ -21,6 +21,7 @@ export function PortfolioRingChart({
   centerTitle = '100%',
   centerSubtitle = 'Allocation',
   showInstrumentLogos = false,
+  showFloatingPills = true,
   ariaLabel = 'Portfolio allocation ring chart',
 }) {
   const [hoveredSlice, setHoveredSlice] = useState(null);
@@ -163,7 +164,8 @@ export function PortfolioRingChart({
         </g>
       </svg>
 
-      {ringGeometry.slices.map((slice) => (
+      {showFloatingPills &&
+        ringGeometry.slices.map((slice) => (
         <button
           key={`pill-${slice.label}-${slice.index}`}
           type="button"
@@ -211,6 +213,75 @@ export function PortfolioRingChart({
           {activeSlice ? activeSlice.label : centerSubtitle}
         </span>
       </div>
+
+      {!showFloatingPills && (
+        <div
+          style={{
+            display: 'grid',
+            gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
+            gap: '6px 10px',
+            marginTop: 10,
+            width: '100%',
+          }}
+        >
+          {ringGeometry.slices.map((slice) => (
+            <button
+              key={`leg-${slice.label}-${slice.index}`}
+              type="button"
+              onMouseEnter={() => setHoveredSlice(slice.index)}
+              onMouseLeave={() => setHoveredSlice(null)}
+              onClick={() =>
+                setHoveredSlice((prev) => (prev === slice.index ? null : slice.index))
+              }
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 6,
+                padding: '5px 8px',
+                borderRadius: 8,
+                border:
+                  hoveredSlice === slice.index
+                    ? `1px solid ${slice.color}`
+                    : '1px solid var(--border-subtle)',
+                background: 'var(--bg-surface-elevated)',
+                color: 'var(--text-primary)',
+                fontSize: 12,
+                cursor: 'pointer',
+                minWidth: 0,
+              }}
+            >
+              <span
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 6,
+                  minWidth: 0,
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                  whiteSpace: 'nowrap',
+                }}
+              >
+                <span
+                  style={{
+                    width: 8,
+                    height: 8,
+                    borderRadius: 999,
+                    backgroundColor: slice.color,
+                    flexShrink: 0,
+                  }}
+                />
+                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                  {slice.label}
+                </span>
+              </span>
+              <span className="tabular-nums" style={{ fontWeight: 600, flexShrink: 0 }}>
+                {slice.pct.toFixed(1)}%
+              </span>
+            </button>
+          ))}
+        </div>
+      )}
     </div>
   );
 }
