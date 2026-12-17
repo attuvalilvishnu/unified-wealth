@@ -29,20 +29,27 @@ export function PreferencesProvider({
   const [hideBalances, setHideBalancesState] = useState(false);
 
   useEffect(() => {
-    try {
-      if (window.localStorage.getItem(HIDE_BALANCES_KEY) === 'true') {
-        setHideBalancesState(true);
+    let active = true;
+    Promise.resolve().then(() => {
+      if (!active) return;
+      try {
+        if (window.localStorage.getItem(HIDE_BALANCES_KEY) === 'true') {
+          setHideBalancesState(true);
+        }
+      } catch {
+        // Ignore storage access errors
       }
-    } catch {
-      // Ignore storage access errors
-    }
+    });
     const onStorage = (e) => {
       if (e.key === HIDE_BALANCES_KEY) {
         setHideBalancesState(e.newValue === 'true');
       }
     };
     window.addEventListener('storage', onStorage);
-    return () => window.removeEventListener('storage', onStorage);
+    return () => {
+      active = false;
+      window.removeEventListener('storage', onStorage);
+    };
   }, []);
 
   useEffect(() => {
