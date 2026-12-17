@@ -1,7 +1,7 @@
 'use client';
 
 import { useMemo, useState } from 'react';
-import { ChevronDown, ChevronUp, Eye, EyeOff } from 'lucide-react';
+import { ChevronDown, ChevronUp, Download, Eye, EyeOff } from 'lucide-react';
 import { Badge } from '@/components/common/Badge';
 import { Card } from '@/components/common/Card';
 import { EmptyState } from '@/components/common/EmptyState';
@@ -37,6 +37,7 @@ export function DividendsView({
   const [upcomingScope, setUpcomingScope] = useState('BOTH');
   const [upcomingStatusFilter, setUpcomingStatusFilter] = useState('ALL');
   const [showAllPayouts, setShowAllPayouts] = useState(false);
+  const [payoutSearch, setPayoutSearch] = useState('');
 
   const toggleCard = (key) =>
     setCollapsed((prev) => ({ ...prev, [key]: !prev[key] }));
@@ -342,7 +343,9 @@ export function DividendsView({
       {/* Monthly Dividend Goal Progress */}
       <section className={styles.goalCard} aria-label="Monthly dividend goal">
         <div className={styles.goalHeader}>
-          <span className={styles.goalTitle}>Monthly Dividend Goal</span>
+          <span className={styles.goalTitle}>
+            Monthly Dividend Goal (Projected)
+          </span>
           <div className={styles.goalMeta}>
             <span className="tabular-nums">
               {maskOrFormat(analytics.totals.expectedNextYearMonthly)} /{' '}
@@ -809,28 +812,95 @@ export function DividendsView({
       )}
 
       {/* TAB 4: PAYOUT HISTORY */}
-      {activeTab === 'history' && (
+      {activeTab === 'history' && (() => {
+        const q = payoutSearch.trim().toLowerCase();
+        const filteredPayouts = q
+          ? analytics.payouts.filter(
+              (p) =>
+                String(p.symbol || '').toLowerCase().includes(q) ||
+                String(p.brokerageName || '').toLowerCase().includes(q) ||
+                String(p.accountName || '').toLowerCase().includes(q) ||
+                String(p.date || '').toLowerCase().includes(q)
+            )
+          : analytics.payouts;
+        const visiblePayouts = showAllPayouts ? filteredPayouts : filteredPayouts.slice(0, 25);
+
+        const exportPayoutsCsv = () => {
+          const header = ['Date', 'Symbol', 'Brokerage', 'Account', `Amount (${displayCurrency})`, 'Native Amount', 'Native Currency'];
+          const rows = filteredPayouts.map((p) => [
+            p.date || '',
+            p.symbol || '',
+            p.brokerageName || '',
+            p.accountName || '',
+            Number(p.displayAmount || 0).toFixed(2),
+            Number(p.nativeAmount || 0).toFixed(2),
+            p.nativeCurrency || '',
+          ]);
+          const csv = [header, ...rows]
+            .map((r) => r.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(','))
+            .join('\n');
+          const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = `dividend-payouts-${new Date().toISOString().slice(0, 10)}.csv`;
+          a.click();
+          URL.revokeObjectURL(url);
+        };
+
+        return (
         <Card
           title="Recent Dividend Payouts"
-          subtitle={`Showing ${
-            showAllPayouts ? analytics.payouts.length : Math.min(analytics.payouts.length, 25)
-          } of ${analytics.payouts.length} dividend transactions`}
+          subtitle={`Showing ${visiblePayouts.length} of ${filteredPayouts.length} dividend transactions`}
           actions={
-            analytics.payouts.length > 25 && (
-              <button
-                type="button"
-                className={styles.viewAllBtn}
-                onClick={() => setShowAllPayouts((p) => !p)}
-              >
-                {showAllPayouts ? 'Show Latest 25' : `Show All (${analytics.payouts.length})`}
-              </button>
-            )
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+              <input
+                type="search"
+                value={payoutSearch}
+                onChange={(e) => setPayoutSearch(e.target.value)}
+                placeholder="Search symbol or account..."
+                aria-label="Search dividend payouts"
+                style={{
+                  minHeight: 34,
+                  padding: '0 10px',
+                  borderRadius: 999,
+                  border: '1px solid var(--border-subtle)',
+                  background: 'var(--bg-surface-elevated)',
+                  color: 'var(--text-primary)',
+                  fontSize: 12,
+                }}
+              />
+              {filteredPayouts.length > 0 && (
+                <button
+                  type="button"
+                  className={styles.viewAllBtn}
+                  onClick={exportPayoutsCsv}
+                  style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}
+                >
+                  <Download size={13} />
+                  <span>Export CSV</span>
+                </button>
+              )}
+              {filteredPayouts.length > 25 && (
+                <button
+                  type="button"
+                  className={styles.viewAllBtn}
+                  onClick={() => setShowAllPayouts((p) => !p)}
+                >
+                  {showAllPayouts ? 'Show Latest 25' : `Show All (${filteredPayouts.length})`}
+                </button>
+              )}
+            </div>
           }
         >
-          {analytics.payouts.length === 0 ? (
+          {filteredPayouts.length === 0 ? (
             <EmptyState
-              title="No payouts yet"
-              description="Recorded dividend payouts will appear here chronologically."
+              title="No payouts found"
+              description={
+                q
+                  ? 'No dividend payouts match your search.'
+                  : 'Recorded dividend payouts will appear here chronologically.'
+              }
             />
           ) : (
             <div className={styles.tableWrap}>
@@ -845,7 +915,7 @@ export function DividendsView({
                   </tr>
                 </thead>
                 <tbody>
-                  {(showAllPayouts ? analytics.payouts : analytics.payouts.slice(0, 25)).map(
+                  {visiblePayouts.map(
                     (p) => (
                       <tr key={p.id}>
                         <td className="tabular-nums">{formatShortDate(p.date)}</td>
@@ -879,7 +949,8 @@ export function DividendsView({
             </div>
           )}
         </Card>
-      )}
+        );
+      })()}
     </div>
   );
 }

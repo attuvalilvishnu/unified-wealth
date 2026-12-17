@@ -179,7 +179,7 @@
 
 /* Chat Thread */
 .chatMessages {
-  height: 430px;
+  height: clamp(340px, 56dvh, 540px);
   overflow-y: auto;
   padding: 14px;
   display: flex;
@@ -213,7 +213,7 @@
 }
 
 .msgBubbleMine {
-  background-color: var(--accent-emerald);
+  background-color: #0f766e;
   color: #ffffff;
   border-bottom-right-radius: 4px;
 }

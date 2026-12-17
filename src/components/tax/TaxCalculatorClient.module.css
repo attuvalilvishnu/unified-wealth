@@ -375,4 +375,15 @@
     grid-template-columns: 1fr;
     gap: 10px;
   }
+
+  .input,
+  .select {
+    min-height: 44px;
+  }
+}
+
+@media (max-width: 480px) {
+  .kpiGrid {
+    grid-template-columns: 1fr;
+  }
 }

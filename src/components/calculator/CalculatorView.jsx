@@ -324,6 +324,7 @@ export function CalculatorView({
             <div className={styles.inputWrap}>
               <input
                 type="number"
+                inputMode="decimal"
                 min="1"
                 max="50"
                 step="1"
@@ -381,6 +382,7 @@ export function CalculatorView({
               <span className={styles.inputPrefix}>$</span>
               <input
                 type="number"
+                inputMode="decimal"
                 min="0"
                 step="500"
                 aria-label="Starting Portfolio Balance"
@@ -403,6 +405,7 @@ export function CalculatorView({
               <span className={styles.inputPrefix}>$</span>
               <input
                 type="number"
+                inputMode="decimal"
                 min="0"
                 step="500"
                 aria-label="Expected Yearly Contribution"
@@ -434,6 +437,7 @@ export function CalculatorView({
             <div className={styles.inputWrap}>
               <input
                 type="number"
+                inputMode="decimal"
                 min="-20"
                 max="40"
                 step="0.5"
@@ -480,6 +484,7 @@ export function CalculatorView({
             <div className={styles.inputWrap}>
               <input
                 type="number"
+                inputMode="decimal"
                 min="0"
                 max="15"
                 step="0.1"

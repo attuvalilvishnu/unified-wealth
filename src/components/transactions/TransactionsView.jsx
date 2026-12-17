@@ -138,7 +138,7 @@ export function TransactionsView({
         <div>
           <h1 className={styles.h1}>Transactions</h1>
           <p className={styles.subtitle}>
-            {filtered.length} recorded activities{isSample ? ' (Sample Data)' : ''}
+            {filtered.length.toLocaleString()} recorded activities{isSample ? ' (Sample Data)' : ''}
           </p>
         </div>
 
@@ -650,18 +650,23 @@ export function TransactionsView({
             onChange={setCurrencyFilter}
           />
 
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={() => {
-              setSearch('');
-              setBrokerageFilter('ALL');
-              setTypeFilter('ALL');
-              setCurrencyFilter('ALL');
-            }}
-          >
-            Reset
-          </Button>
+          {(search ||
+            brokerageFilter !== 'ALL' ||
+            typeFilter !== 'ALL' ||
+            currencyFilter !== 'ALL') && (
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => {
+                setSearch('');
+                setBrokerageFilter('ALL');
+                setTypeFilter('ALL');
+                setCurrencyFilter('ALL');
+              }}
+            >
+              Reset
+            </Button>
+          )}
         </div>
       </Card>
 

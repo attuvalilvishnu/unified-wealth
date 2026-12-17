@@ -532,6 +532,21 @@ export function TaxCalculatorClient({
               <h2 className={styles.cardTitle}>
                 <FileText size={16} />
                 <span>T4 Slip &amp; Income</span>
+                {employmentIncome === '95000' && taxDeducted === '21500' && (
+                  <span
+                    style={{
+                      fontSize: 11,
+                      fontWeight: 600,
+                      padding: '2px 8px',
+                      borderRadius: 999,
+                      background: 'var(--bg-surface-elevated)',
+                      border: '1px solid var(--border-subtle)',
+                      color: 'var(--text-secondary)',
+                    }}
+                  >
+                    Sample Defaults
+                  </span>
+                )}
               </h2>
               <Button
                 type="button"
@@ -609,6 +624,7 @@ export function TaxCalculatorClient({
                   <span className={styles.prefix}>$</span>
                   <input
                     type="number"
+                    inputMode="decimal"
                     min="0"
                     step="0.01"
                     className={`${styles.numberInput} tabular-nums`}
@@ -627,6 +643,7 @@ export function TaxCalculatorClient({
                   <span className={styles.prefix}>$</span>
                   <input
                     type="number"
+                    inputMode="decimal"
                     min="0"
                     step="0.01"
                     className={`${styles.numberInput} tabular-nums`}
@@ -645,6 +662,7 @@ export function TaxCalculatorClient({
                   <span className={styles.prefix}>$</span>
                   <input
                     type="number"
+                    inputMode="decimal"
                     min="0"
                     step="0.01"
                     className={`${styles.numberInput} tabular-nums`}
@@ -663,6 +681,7 @@ export function TaxCalculatorClient({
                   <span className={styles.prefix}>$</span>
                   <input
                     type="number"
+                    inputMode="decimal"
                     min="0"
                     step="0.01"
                     className={`${styles.numberInput} tabular-nums`}
@@ -681,6 +700,7 @@ export function TaxCalculatorClient({
                   <span className={styles.prefix}>$</span>
                   <input
                     type="number"
+                    inputMode="decimal"
                     min="0"
                     step="0.01"
                     className={`${styles.numberInput} tabular-nums`}
@@ -699,6 +719,7 @@ export function TaxCalculatorClient({
                   <span className={styles.prefix}>$</span>
                   <input
                     type="number"
+                    inputMode="decimal"
                     min="0"
                     step="0.01"
                     className={`${styles.numberInput} tabular-nums`}
@@ -716,7 +737,13 @@ export function TaxCalculatorClient({
                 <ShieldCheck size={16} />
                 <span>RRSP, FHSA &amp; Other Deductions</span>
               </h2>
-              <Button type="button" variant="secondary" size="sm" onClick={handleResetSynced}>
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                onClick={handleResetSynced}
+                title="Restore RRSP and FHSA contributions from your synced accounts"
+              >
                 <RotateCcw size={13} />
                 <span>Reset to Synced</span>
               </Button>
@@ -783,6 +810,7 @@ export function TaxCalculatorClient({
                   <span className={styles.prefix}>$</span>
                   <input
                     type="number"
+                    inputMode="decimal"
                     min="0"
                     step="0.01"
                     className={`${styles.numberInput} tabular-nums`}
@@ -809,6 +837,7 @@ export function TaxCalculatorClient({
                   <span className={styles.prefix}>$</span>
                   <input
                     type="number"
+                    inputMode="decimal"
                     min="0"
                     step="0.01"
                     className={`${styles.numberInput} tabular-nums`}
@@ -827,6 +856,7 @@ export function TaxCalculatorClient({
                   <span className={styles.prefix}>$</span>
                   <input
                     type="number"
+                    inputMode="decimal"
                     min="0"
                     step="0.01"
                     className={`${styles.numberInput} tabular-nums`}
@@ -845,6 +875,7 @@ export function TaxCalculatorClient({
                   <span className={styles.prefix}>$</span>
                   <input
                     type="number"
+                    inputMode="decimal"
                     min="0"
                     step="0.01"
                     className={`${styles.numberInput} tabular-nums`}
@@ -863,6 +894,7 @@ export function TaxCalculatorClient({
                   <span className={styles.prefix}>$</span>
                   <input
                     type="number"
+                    inputMode="decimal"
                     min="0"
                     max="5000"
                     step="0.01"
@@ -881,6 +913,7 @@ export function TaxCalculatorClient({
                   <span className={styles.prefix}>$</span>
                   <input
                     type="number"
+                    inputMode="decimal"
                     min="0"
                     step="0.01"
                     className={`${styles.numberInput} tabular-nums`}
@@ -898,6 +931,7 @@ export function TaxCalculatorClient({
                   <span className={styles.prefix}>$</span>
                   <input
                     type="number"
+                    inputMode="decimal"
                     min="0"
                     step="0.01"
                     className={`${styles.numberInput} tabular-nums`}
@@ -916,6 +950,7 @@ export function TaxCalculatorClient({
                   <span className={styles.prefix}>$</span>
                   <input
                     type="number"
+                    inputMode="decimal"
                     min="0"
                     step="0.01"
                     className={`${styles.numberInput} tabular-nums`}

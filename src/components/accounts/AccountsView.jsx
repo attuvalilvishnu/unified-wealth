@@ -2,7 +2,7 @@
 
 import { useMemo, useState, useSyncExternalStore } from 'react';
 import Link from 'next/link';
-import { ChevronDown, ChevronUp, Link2, Pencil, RefreshCw, Unlink, Upload } from 'lucide-react';
+import { ChevronDown, ChevronUp, Link2, Pencil, RefreshCw, Settings2, Unlink, Upload } from 'lucide-react';
 import { Badge } from '@/components/common/Badge';
 import { Button } from '@/components/common/Button';
 import { Card } from '@/components/common/Card';
@@ -405,7 +405,11 @@ export function AccountsView({
                           )
                         }
                       >
-                        <RefreshCw size={12} />
+                        {conn.connectionStatus === 'needs_reauth' ? (
+                          <RefreshCw size={12} />
+                        ) : (
+                          <Settings2 size={12} />
+                        )}
                         <span>
                           {conn.connectionStatus === 'needs_reauth' ? 'Reconnect' : 'Manage'}
                         </span>
@@ -604,7 +608,7 @@ export function AccountsView({
                   </div>
 
                   <div>
-                    <div className={styles.statLabel}>Total Until Now</div>
+                    <div className={styles.statLabel}>Total Contributed</div>
                     <div className={`${styles.contribTotal} tabular-nums`}>
                       {formatCurrency(row?.totalContributions || 0, displayCurrency)}
                     </div>
@@ -829,7 +833,7 @@ export function AccountsView({
                           {yr}
                         </th>
                       ))}
-                      <th className={styles.numCol}>Total Until Now</th>
+                      <th className={styles.numCol}>Total Contributed</th>
                       <th className={styles.numCol}>Net</th>
                     </tr>
                   </thead>

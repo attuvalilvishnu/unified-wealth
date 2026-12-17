@@ -182,7 +182,7 @@ describe('Stock & ETF Analyse', () => {
       </PreferencesProvider>
     );
 
-    expect(screen.getByRole('heading', { name: /Stock & ETF Analyse/i })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /Stock & ETF Analysis/i })).toBeInTheDocument();
 
     await waitFor(() => {
       expect(

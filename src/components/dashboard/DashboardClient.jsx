@@ -364,8 +364,8 @@ export function DashboardClient({
           <div className={styles.wsTileChart}>
             <MiniAreaSvg
               values={snapshotSeries}
-              stroke="#4cd964"
-              fillColor="#4cd964"
+              stroke={investReturnPct !== null && investReturnPct < 0 ? '#f87171' : '#4cd964'}
+              fillColor={investReturnPct !== null && investReturnPct < 0 ? '#f87171' : '#4cd964'}
               idSuffix="invest"
             />
           </div>
@@ -373,7 +373,9 @@ export function DashboardClient({
             className={`${styles.wsTileFoot} ${
               investReturnPct !== null && investReturnPct >= 0
                 ? styles.wsPositiveText
-                : ''
+                : investReturnPct !== null && investReturnPct < 0
+                  ? styles.wsAccountGainNeg
+                  : ''
             } tabular-nums`}
           >
             {investReturnPct !== null

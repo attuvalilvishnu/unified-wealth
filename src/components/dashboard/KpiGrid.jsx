@@ -1,6 +1,6 @@
 'use client';
 
-import { DollarSign, Layers, TrendingUp, Wallet } from 'lucide-react';
+import { DollarSign, Layers, TrendingDown, TrendingUp, Wallet } from 'lucide-react';
 import { formatCurrency, formatPercent, formatSignedCurrency } from '@/utils/format';
 import styles from './KpiGrid.module.css';
 
@@ -43,8 +43,8 @@ export function KpiGrid({ summary }) {
         totals.unrealizedGainDisplay !== null
           ? formatSignedCurrency(totals.unrealizedGainDisplay, displayCurrency)
           : 'Unavailable',
-      tone: 'blue',
-      icon: TrendingUp,
+      tone: (totals.unrealizedGainDisplay ?? 0) < 0 ? 'amber' : 'blue',
+      icon: (totals.unrealizedGainDisplay ?? 0) < 0 ? TrendingDown : TrendingUp,
       delta:
         totals.unrealizedGainPct !== null
           ? `${totals.unrealizedGainPct >= 0 ? '↑' : '↓'} ${formatPercent(

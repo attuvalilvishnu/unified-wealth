@@ -630,12 +630,18 @@
 
 @media (max-width: 420px) {
   .wsSplitGrid {
+    grid-template-columns: 1fr;
     gap: 10px;
   }
 
   .wsTile {
     padding: 12px;
-    min-height: 144px;
+    min-height: 132px;
+  }
+
+  .wsAccountFilterPill {
+    min-height: 38px;
+    padding: 6px 12px;
   }
 }
 

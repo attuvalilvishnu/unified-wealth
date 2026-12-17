@@ -1114,7 +1114,7 @@ export function AccountDetailClient({
               >
                 <div className={styles.contribKpiRow}>
                   <div className={styles.contribKpi}>
-                    <span className={styles.contribKpiLabel}>Total Until Now</span>
+                    <span className={styles.contribKpiLabel}>Total Contributed</span>
                     <span className={`${styles.contribKpiVal} tabular-nums`}>
                       {maskOrFormat(accountContribution.totalContributions, displayCurrency)}
                     </span>

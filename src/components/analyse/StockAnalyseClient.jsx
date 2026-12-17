@@ -745,7 +745,7 @@ export function StockAnalyseClient({
         <div className={styles.titleBlock}>
           <div className={styles.titleRow}>
             <Scale size={22} className={styles.titleIcon} aria-hidden="true" />
-            <h1 className={styles.pageTitle}>Stock &amp; ETF Analyse</h1>
+            <h1 className={styles.pageTitle}>Stock &amp; ETF Analysis</h1>
             {isSample && <Badge tone="amber">Sample Preview</Badge>}
           </div>
           <p className={styles.pageSubtitle}>

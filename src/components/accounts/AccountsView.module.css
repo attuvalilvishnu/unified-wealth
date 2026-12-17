@@ -835,3 +835,23 @@
   color: var(--cta-fg);
   font-weight: 600;
 }
+
+@media (max-width: 640px) {
+  .viewTabs {
+    flex-wrap: nowrap;
+    max-width: 100%;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .viewTabs::-webkit-scrollbar {
+    display: none;
+  }
+
+  .viewTab {
+    white-space: nowrap;
+    flex: 0 0 auto;
+    min-height: 40px;
+    padding: 8px 14px;
+  }
+}
