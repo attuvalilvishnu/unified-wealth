@@ -1,6 +1,8 @@
 import { getLatestUsdToCadRate } from '../currency/fx';
 import { convertCurrency } from '../portfolio/calculator';
+import { sendPushToUser } from '../push/sendPush';
 import { createAdminClient } from '../supabase/admin';
+import { formatCurrency } from '@/utils/format';
 import { createSnapTradeClient, getSnapTradeConfig } from './client';
 import {
   mapAuthorizationToConnection,
@@ -150,6 +152,7 @@ export async function syncSnapTradePortfolio({
   let accountsSynced = 0;
   let holdingsSynced = 0;
   let transactionsSynced = 0;
+  const newDeposits = [];
   const accountHistories = [];
 
   for (const acct of rawAccounts) {
@@ -375,6 +378,42 @@ export async function syncSnapTradePortfolio({
             settledKeys.add(`${t.transaction_date}|${t.ticker || ''}|${t.transaction_type}`);
           }
 
+          // Detect genuinely new recent deposits/contributions (within 7 days) for push alerts
+          const sevenDaysAgoStr = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000)
+            .toISOString()
+            .slice(0, 10);
+          const candidateDeposits = mappedTx.filter(
+            (t) =>
+              (t.transaction_type === 'DEPOSIT' || t.transaction_type === 'CONTRIBUTION') &&
+              Number(t.total_amount || 0) > 0 &&
+              String(t.transaction_date || '') >= sevenDaysAgoStr
+          );
+          let newDepositHashes = new Set();
+          if (candidateDeposits.length > 0) {
+            try {
+              const txTable = supabase.from('transactions');
+              if (typeof txTable?.select === 'function') {
+                const { data: existingRows, error: lookupErr } = await txTable
+                  .select('dedup_hash')
+                  .eq('user_id', userId)
+                  .in(
+                    'dedup_hash',
+                    candidateDeposits.map((d) => d.dedup_hash)
+                  );
+                if (!lookupErr && Array.isArray(existingRows)) {
+                  const existingSet = new Set(existingRows.map((r) => r.dedup_hash));
+                  newDepositHashes = new Set(
+                    candidateDeposits
+                      .map((d) => d.dedup_hash)
+                      .filter((h) => !existingSet.has(h))
+                  );
+                }
+              }
+            } catch {
+              // Ignore deposit lookup errors so sync never fails
+            }
+          }
+
           const TX_BATCH_SIZE = 500;
           for (let i = 0; i < mappedTx.length; i += TX_BATCH_SIZE) {
             const batch = mappedTx.slice(i, i + TX_BATCH_SIZE);
@@ -386,6 +425,17 @@ export async function syncSnapTradePortfolio({
               warnings.push(`Transactions error for ${accountPayload.account_name}: ${txErr.message}`);
             } else {
               transactionsSynced += batch.length;
+              if (newDepositHashes.size > 0) {
+                for (const row of batch) {
+                  if (newDepositHashes.has(row.dedup_hash)) {
+                    newDeposits.push({
+                      amount: Number(row.total_amount || 0),
+                      currency: (row.currency || accountPayload.currency || 'CAD').toUpperCase(),
+                      accountName: accountPayload.account_name || 'Investment Account',
+                    });
+                  }
+                }
+              }
             }
           }
         }
@@ -536,6 +586,32 @@ export async function syncSnapTradePortfolio({
           historySnapshotsSynced = snapshotRows.length;
         }
       }
+    }
+  }
+
+  if (newDeposits.length > 0) {
+    try {
+      const first = newDeposits[0];
+      const title =
+        newDeposits.length === 1
+          ? 'Deposit Received'
+          : `${newDeposits.length} Deposits Received`;
+      const body =
+        newDeposits.length === 1
+          ? `+${formatCurrency(first.amount, first.currency)} deposited into ${first.accountName}`
+          : `+${formatCurrency(
+              newDeposits.reduce((sum, d) => sum + d.amount, 0),
+              first.currency
+            )} deposited across your accounts`;
+      await sendPushToUser({
+        userId,
+        title,
+        body,
+        url: '/transactions',
+        tag: `deposit-${Date.now()}`,
+      });
+    } catch {
+      // Never fail sync if push notification fails
     }
   }
 

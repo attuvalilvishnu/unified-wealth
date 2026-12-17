@@ -3,7 +3,7 @@
 import { useMemo, useState } from 'react';
 import Link from 'next/link';
 import { ArrowUpDown, Download, Repeat, Search, Upload } from 'lucide-react';
-import { ActivityFeed } from '@/components/common/ActivityFeed';
+import { ActivityFeed, TransactionDetailModal } from '@/components/common/ActivityFeed';
 import { Badge } from '@/components/common/Badge';
 import { Button } from '@/components/common/Button';
 import { Card } from '@/components/common/Card';
@@ -42,6 +42,7 @@ export function TransactionsView({
   const { hideBalances } = usePreferences();
   const [activeTab, setActiveTab] = useState('all');
   const [showPausedRecurring, setShowPausedRecurring] = useState(false);
+  const [selectedTx, setSelectedTx] = useState(null);
   const [search, setSearch] = useState('');
   const [brokerageFilter, setBrokerageFilter] = useState('ALL');
   const [typeFilter, setTypeFilter] = useState('ALL');
@@ -541,7 +542,11 @@ export function TransactionsView({
                   {filtered.map((tx) => {
                     const isPositive = Number(tx.totalAmount) > 0;
                     return (
-                      <tr key={tx.id}>
+                      <tr
+                        key={tx.id}
+                        style={{ cursor: 'pointer' }}
+                        onClick={() => setSelectedTx(tx)}
+                      >
                         <td className="tabular-nums">{formatShortDate(tx.transactionDate)}</td>
                         <td>
                           <div>{tx.brokerageName}</div>
@@ -605,6 +610,11 @@ export function TransactionsView({
       </Card>
         </>
       )}
+      <TransactionDetailModal
+        tx={selectedTx}
+        onClose={() => setSelectedTx(null)}
+        hideBalances={hideBalances}
+      />
     </div>
   );
 }

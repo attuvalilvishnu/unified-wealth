@@ -12,7 +12,7 @@ function buildTransactionNotification(tx) {
   const formattedAmt = Number.isFinite(amount) && amount !== 0
     ? formatCurrency(Math.abs(amount), currency)
     : null;
-  const date = tx.transaction_date || tx.transactionDate || tx.created_at || null;
+  const date = tx.created_at || tx.transaction_date || tx.transactionDate || null;
 
   if (type === 'DIVIDEND') {
     return {
@@ -147,8 +147,9 @@ export async function GET() {
 
     for (const c of connections || []) {
       const isAlert = c.connection_status === 'needs_reauth' || c.connection_status === 'error';
+      const syncStamp = c.last_synced_at ? `-${c.last_synced_at}` : '';
       items.push({
-        id: `conn-${c.id}`,
+        id: `conn-${c.id}${syncStamp}`,
         category: isAlert ? 'alert' : 'sync',
         title: isAlert
           ? `${c.brokerage_name || 'Brokerage'} requires attention`

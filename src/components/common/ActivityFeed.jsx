@@ -1,6 +1,7 @@
 'use client';
 
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
+import Link from 'next/link';
 import {
   ArrowDownLeft,
   ArrowLeftRight,
@@ -9,7 +10,9 @@ import {
   Minus,
   Plus,
 } from 'lucide-react';
-import { formatCurrency, formatQuantity, formatSignedCurrency, formatSymbol } from '@/utils/format';
+import { Badge } from '@/components/common/Badge';
+import { Modal } from '@/components/common/Modal';
+import { formatCurrency, formatQuantity, formatShortDate, formatSignedCurrency, formatSymbol } from '@/utils/format';
 import styles from './ActivityFeed.module.css';
 
 function formatDateGroupLabel(dateValue) {
@@ -118,6 +121,103 @@ function getActivityMeta(tx) {
   };
 }
 
+export function TransactionDetailModal({ tx, onClose, hideBalances = false }) {
+  if (!tx) return null;
+  const meta = getActivityMeta(tx);
+  const isPos = Number(tx.totalAmount) > 0;
+
+  return (
+    <Modal open={Boolean(tx)} onClose={onClose} title={meta.title}>
+      <div className={styles.detailBody}>
+        <div className={styles.detailHero}>
+          <div>
+            <div style={{ fontSize: 11.5, color: 'var(--text-muted)', marginBottom: 4 }}>
+              Total Amount
+            </div>
+            <div
+              className={`${styles.detailAmount} ${isPos ? styles.amountPos : ''} tabular-nums`}
+            >
+              {hideBalances
+                ? '$••••'
+                : `${formatSignedCurrency(tx.totalAmount, tx.currency)} ${tx.currency || ''}`}
+            </div>
+          </div>
+          <Badge tone={isPos ? 'emerald' : 'neutral'}>
+            {String(tx.transactionType || 'ACTIVITY').toUpperCase()}
+          </Badge>
+        </div>
+
+        <div className={styles.detailList}>
+          <div className={styles.detailRow}>
+            <span className={styles.detailKey}>Date</span>
+            <span className={`${styles.detailVal} tabular-nums`}>
+              {tx.transactionDate ? formatShortDate(tx.transactionDate) : '—'}
+            </span>
+          </div>
+          <div className={styles.detailRow}>
+            <span className={styles.detailKey}>Account</span>
+            <span className={styles.detailVal}>
+              {[tx.brokerageName, tx.accountName].filter(Boolean).join(' · ') || '—'}
+            </span>
+          </div>
+          {tx.ticker && (
+            <div className={styles.detailRow}>
+              <span className={styles.detailKey}>Symbol</span>
+              <Link
+                href={`/holdings/${encodeURIComponent(tx.ticker)}`}
+                className={styles.detailVal}
+                style={{ color: 'var(--accent-emerald-bright)', textDecoration: 'underline' }}
+                onClick={onClose}
+              >
+                {formatSymbol(tx.ticker)}
+              </Link>
+            </div>
+          )}
+          {Number(tx.quantity || 0) !== 0 && (
+            <div className={styles.detailRow}>
+              <span className={styles.detailKey}>Quantity</span>
+              <span className={`${styles.detailVal} tabular-nums`}>
+                {formatQuantity(tx.quantity)}
+              </span>
+            </div>
+          )}
+          {Number(tx.price || 0) !== 0 && (
+            <div className={styles.detailRow}>
+              <span className={styles.detailKey}>Price</span>
+              <span className={`${styles.detailVal} tabular-nums`}>
+                {formatCurrency(tx.price, tx.currency)} {tx.currency}
+              </span>
+            </div>
+          )}
+          {Number(tx.fees || 0) !== 0 && (
+            <div className={styles.detailRow}>
+              <span className={styles.detailKey}>Fees</span>
+              <span className={`${styles.detailVal} tabular-nums`}>
+                {formatCurrency(tx.fees, tx.currency)} {tx.currency}
+              </span>
+            </div>
+          )}
+          {tx.source && (
+            <div className={styles.detailRow}>
+              <span className={styles.detailKey}>Source</span>
+              <span className={styles.detailVal}>{String(tx.source).toUpperCase()}</span>
+            </div>
+          )}
+        </div>
+
+        {tx.description && (
+          <div>
+            <div style={{ fontSize: 11.5, color: 'var(--text-muted)', marginBottom: 6 }}>
+              Brokerage Description / Memo
+            </div>
+            <div className={styles.detailDescBox}>{tx.description}</div>
+          </div>
+        )}
+      </div>
+    </Modal>
+  );
+}
+
 /**
  * Date-grouped activity list (Wealthsimple-style) with uppercase date headers,
  * left type icon tiles, and right-aligned amounts + unit metadata.
@@ -127,6 +227,7 @@ export function ActivityFeed({
   hideBalances = false,
   showAccount = true,
 }) {
+  const [selectedTx, setSelectedTx] = useState(null);
   const groups = useMemo(() => {
     const map = new Map();
     for (const tx of transactions) {
@@ -166,7 +267,12 @@ export function ActivityFeed({
                   : tx.currency || '';
 
               return (
-                <div key={tx.id} className={styles.row}>
+                <button
+                  key={tx.id}
+                  type="button"
+                  className={styles.row}
+                  onClick={() => setSelectedTx(tx)}
+                >
                   <div className={styles.left}>
                     <span className={`${styles.iconBox} ${meta.toneClass}`} aria-hidden="true">
                       {meta.icon}
@@ -190,12 +296,17 @@ export function ActivityFeed({
                       <span className={`${styles.subAmount} tabular-nums`}>{rightSub}</span>
                     )}
                   </div>
-                </div>
+                </button>
               );
             })}
           </div>
         </section>
       ))}
+      <TransactionDetailModal
+        tx={selectedTx}
+        onClose={() => setSelectedTx(null)}
+        hideBalances={hideBalances}
+      />
     </div>
   );
 }

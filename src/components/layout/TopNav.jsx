@@ -136,6 +136,22 @@ export function TopNav({ alertCount = 0, unreadMessageCount = 0, onQuickSearch }
     return () => document.removeEventListener('mousedown', onDocClick);
   }, [notifOpen]);
 
+  useEffect(() => {
+    let cancelled = false;
+    fetch('/api/notifications')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!cancelled && data) {
+          setNotifItems(Array.isArray(data.items) ? data.items : []);
+          setNotifLoaded(true);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   const loadNotifications = async () => {
     setNotifLoading(true);
     try {
@@ -156,7 +172,7 @@ export function TopNav({ alertCount = 0, unreadMessageCount = 0, onQuickSearch }
     const next = !notifOpen;
     setNotifOpen(next);
     setProfileMenuOpen(false);
-    if (next && !notifLoaded) {
+    if (next) {
       loadNotifications();
     }
   };
