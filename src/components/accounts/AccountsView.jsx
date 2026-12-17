@@ -57,7 +57,9 @@ export function AccountsView({
   onDisconnect,
   onOpenCsvModal,
 }) {
-  const { displayCurrency } = usePreferences();
+  const { displayCurrency, hideBalances } = usePreferences();
+  const maskCurrency = (amount, currency = displayCurrency) =>
+    hideBalances ? '$••••••' : formatCurrency(amount, currency);
   const [busyAction, setBusyAction] = useState(null);
   const [errorMsg, setErrorMsg] = useState('');
   const [brokerageFilter, setBrokerageFilter] = useState('ALL');
@@ -610,7 +612,7 @@ export function AccountsView({
                   <div>
                     <div className={styles.statLabel}>Total Contributed</div>
                     <div className={`${styles.contribTotal} tabular-nums`}>
-                      {formatCurrency(row?.totalContributions || 0, displayCurrency)}
+                      {maskCurrency(row?.totalContributions || 0, displayCurrency)}
                     </div>
                   </div>
 
@@ -629,7 +631,7 @@ export function AccountsView({
                           {regType === 'RESP' ? 'Grant Left' : `${room.year} Available`}
                         </div>
                         <div className={`${styles.contribAvail} tabular-nums`}>
-                          {formatCurrency(room.remaining, displayCurrency)}
+                          {maskCurrency(room.remaining, displayCurrency)}
                         </div>
                       </div>
                     </div>
@@ -647,8 +649,8 @@ export function AccountsView({
                       </div>
                       <div className={styles.roomUsageRow}>
                         <span className={`${styles.contribSubBrokerage} tabular-nums`}>
-                          {formatCurrency(room.contributed, displayCurrency)} /{' '}
-                          {formatCurrency(room.limit, displayCurrency)}{' '}
+                          {maskCurrency(room.contributed, displayCurrency)} /{' '}
+                          {maskCurrency(room.limit, displayCurrency)}{' '}
                           {room.isPersonal ? '(Yours)' : '(CRA)'}
                         </span>
                         {!editing && (
@@ -681,12 +683,12 @@ export function AccountsView({
                       </div>
                       {room.lifetimeRemaining != null && (
                         <div className={`${styles.contribSubBrokerage} tabular-nums`}>
-                          Lifetime left: {formatCurrency(room.lifetimeRemaining, displayCurrency)}
+                          Lifetime left: {maskCurrency(room.lifetimeRemaining, displayCurrency)}
                         </div>
                       )}
                       {room.overContributed > 0 && (
                         <div className={styles.roomOverWarn}>
-                          Over by {formatCurrency(room.overContributed, displayCurrency)} — verify with CRA
+                          Over by {maskCurrency(room.overContributed, displayCurrency)} — verify with CRA
                         </div>
                       )}
                       {editing && (
@@ -733,7 +735,7 @@ export function AccountsView({
                     <div className={styles.contribYears}>
                       {!row || row.byYear.length === 0 ? (
                         <div className={styles.contribEmpty}>
-                          {formatCurrency(0, displayCurrency)} recorded
+                          {maskCurrency(0, displayCurrency)} recorded
                         </div>
                       ) : (
                         row.byYear.map((yr) => (
@@ -754,7 +756,7 @@ export function AccountsView({
                               />
                             </div>
                             <span className={`${styles.contribYearVal} tabular-nums`}>
-                              {formatCurrency(yr.contributions, displayCurrency)}
+                              {maskCurrency(yr.contributions, displayCurrency)}
                             </span>
                           </div>
                         ))
@@ -768,13 +770,13 @@ export function AccountsView({
                     <div className={styles.contribFooter}>
                       {row.totalWithdrawals > 0 && (
                         <span className="tabular-nums">
-                          Withdrawals: {formatCurrency(row.totalWithdrawals, displayCurrency)} · Net:{' '}
-                          {formatCurrency(row.netContributions, displayCurrency)}
+                          Withdrawals: {maskCurrency(row.totalWithdrawals, displayCurrency)} · Net:{' '}
+                          {maskCurrency(row.netContributions, displayCurrency)}
                         </span>
                       )}
                       {row.totalTransfers > 0 && (
                         <span className="tabular-nums">
-                          Excl. {formatCurrency(row.totalTransfers, displayCurrency)} transfers
+                          Excl. {maskCurrency(row.totalTransfers, displayCurrency)} transfers
                         </span>
                       )}
                       {row.totalGrants > 0 && (

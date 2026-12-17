@@ -1,30 +1,9 @@
 'use client';
 
-import { createContext, useContext, useEffect, useState, useSyncExternalStore } from 'react';
+import { createContext, useContext, useEffect, useState } from 'react';
 import { hydrateRoomOverridesFromServer } from '@/lib/portfolio/contributionLimits';
 
 const HIDE_BALANCES_KEY = 'uw_hide_balances';
-const HIDE_BALANCES_EVENT = 'uw:hide-balances-change';
-
-function subscribeHideBalances(callback) {
-  if (typeof window === 'undefined') return () => {};
-  const handler = () => callback();
-  window.addEventListener('storage', handler);
-  window.addEventListener(HIDE_BALANCES_EVENT, handler);
-  return () => {
-    window.removeEventListener('storage', handler);
-    window.removeEventListener(HIDE_BALANCES_EVENT, handler);
-  };
-}
-
-function getHideBalancesSnapshot() {
-  if (typeof window === 'undefined') return false;
-  return window.localStorage.getItem(HIDE_BALANCES_KEY) === 'true';
-}
-
-function getHideBalancesServerSnapshot() {
-  return false;
-}
 
 const PreferencesContext = createContext({
   displayCurrency: 'CAD',
@@ -47,11 +26,24 @@ export function PreferencesProvider({
     initialCurrency === 'USD' ? 'USD' : 'CAD'
   );
   const [theme, setThemeState] = useState(initialTheme === 'light' ? 'light' : 'dark');
-  const hideBalances = useSyncExternalStore(
-    subscribeHideBalances,
-    getHideBalancesSnapshot,
-    getHideBalancesServerSnapshot
-  );
+  const [hideBalances, setHideBalancesState] = useState(false);
+
+  useEffect(() => {
+    try {
+      if (window.localStorage.getItem(HIDE_BALANCES_KEY) === 'true') {
+        setHideBalancesState(true);
+      }
+    } catch {
+      // Ignore storage access errors
+    }
+    const onStorage = (e) => {
+      if (e.key === HIDE_BALANCES_KEY) {
+        setHideBalancesState(e.newValue === 'true');
+      }
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, []);
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);
@@ -88,13 +80,29 @@ export function PreferencesProvider({
 
   const setHideBalances = (next) => {
     const bool = Boolean(next);
-    if (typeof window !== 'undefined') {
-      window.localStorage.setItem(HIDE_BALANCES_KEY, bool ? 'true' : 'false');
-      window.dispatchEvent(new CustomEvent(HIDE_BALANCES_EVENT));
+    setHideBalancesState(bool);
+    try {
+      if (typeof window !== 'undefined') {
+        window.localStorage.setItem(HIDE_BALANCES_KEY, bool ? 'true' : 'false');
+      }
+    } catch {
+      // Ignore storage access errors
     }
   };
 
-  const toggleHideBalances = () => setHideBalances(!hideBalances);
+  const toggleHideBalances = () => {
+    setHideBalancesState((prev) => {
+      const next = !prev;
+      try {
+        if (typeof window !== 'undefined') {
+          window.localStorage.setItem(HIDE_BALANCES_KEY, next ? 'true' : 'false');
+        }
+      } catch {
+        // Ignore storage access errors
+      }
+      return next;
+    });
+  };
 
   return (
     <PreferencesContext.Provider
