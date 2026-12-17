@@ -49,7 +49,7 @@ export default function LoginPage() {
     if (typeof window !== 'undefined') {
       window.sessionStorage.setItem('uw_prompt_biometric', '1');
     }
-    window.location.assign('/dashboard');
+    window.location.href = '/dashboard';
   };
 
   return (

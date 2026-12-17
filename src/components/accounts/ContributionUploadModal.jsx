@@ -745,7 +745,7 @@ export function ContributionUploadModal({
               )}
             </div>
 
-            <div className={styles.tableWrap}>
+            <div className={`${styles.tableWrap} ${styles.historyDesktopTable}`}>
               <table className={styles.table}>
                 <thead>
                   <tr>
@@ -849,6 +849,101 @@ export function ContributionUploadModal({
                   })}
                 </tbody>
               </table>
+            </div>
+
+            <div className={styles.historyMobileList}>
+              {reconciliation.rows.map((row) => {
+                const badge = statusBadge(row.status);
+                return (
+                  <div key={`m-staged-${row.key}`} className={styles.historyCard}>
+                    <div className={styles.historyCardTop}>
+                      <Badge tone={badge.tone}>{badge.label}</Badge>
+                      <span className="tabular-nums" style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+                        Auto: {formatCurrency(row.autoAmount, displayCurrency)}
+                        {row.diff !== 0
+                          ? ` (${row.diff > 0 ? '+' : ''}${formatCurrency(row.diff, displayCurrency)})`
+                          : ''}
+                      </span>
+                    </div>
+                    <div className={styles.stagedGrid}>
+                      <label className={styles.stagedField}>
+                        <span className={styles.stagedFieldLabel}>Account</span>
+                        <select
+                          aria-label={`Mobile account type for ${row.taxYear}`}
+                          className={styles.select}
+                          value={row.accountType}
+                          onChange={(e) =>
+                            updateRowField(row.key, 'accountType', e.target.value)
+                          }
+                        >
+                          <option value="TFSA">TFSA</option>
+                          <option value="FHSA">FHSA</option>
+                          <option value="RRSP">RRSP</option>
+                          <option value="RESP">RESP</option>
+                        </select>
+                      </label>
+                      <label className={styles.stagedField}>
+                        <span className={styles.stagedFieldLabel}>Tax Year</span>
+                        <input
+                          aria-label={`Mobile tax year for ${row.accountType}`}
+                          type="number"
+                          min={1990}
+                          max={2100}
+                          className={`${styles.input} tabular-nums`}
+                          value={row.taxYear}
+                          onChange={(e) =>
+                            updateRowField(row.key, 'taxYear', e.target.value)
+                          }
+                        />
+                      </label>
+                      <label className={styles.stagedField}>
+                        <span className={styles.stagedFieldLabel}>Amount</span>
+                        <input
+                          aria-label={`Mobile amount for ${row.accountType} ${row.taxYear}`}
+                          type="number"
+                          step="0.01"
+                          min="0"
+                          className={`${styles.input} tabular-nums`}
+                          value={row.amount}
+                          onChange={(e) =>
+                            updateRowField(row.key, 'amount', e.target.value)
+                          }
+                        />
+                      </label>
+                      <label className={styles.stagedField}>
+                        <span className={styles.stagedFieldLabel}>Action</span>
+                        <select
+                          aria-label={`Mobile action for ${row.accountType} ${row.taxYear}`}
+                          className={styles.select}
+                          value={row.action}
+                          onChange={(e) =>
+                            setRowActions((prev) => ({
+                              ...prev,
+                              [row.key]: e.target.value,
+                            }))
+                          }
+                        >
+                          <option value="override">Replace Auto</option>
+                          <option value="additive">Add to Auto</option>
+                          <option value="skip">Skip</option>
+                        </select>
+                      </label>
+                    </div>
+                    <div className={styles.historyCardBottom}>
+                      <span />
+                      <button
+                        type="button"
+                        className={styles.iconBtn}
+                        title="Remove row"
+                        aria-label={`Mobile remove ${row.accountType} ${row.taxYear}`}
+                        onClick={() => removeCandidateGroup(row.key)}
+                      >
+                        <Trash2 size={15} />
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
             </div>
 
             <div className={styles.footer}>

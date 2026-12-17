@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { ArrowRight, Search } from 'lucide-react';
+import { ArrowRight, Loader2, Search } from 'lucide-react';
 import { Badge } from '@/components/common/Badge';
 import { InstrumentLogo } from '@/components/common/InstrumentLogo';
 import { formatCurrency, formatSymbol } from '@/utils/format';
@@ -147,7 +147,10 @@ export function SymbolSearchModal({ open, onClose }) {
 
         <div className={styles.results}>
           {loading && uniqueHoldings.length === 0 ? (
-            <div className={styles.empty}>Loading your holdings…</div>
+            <div className={styles.empty} role="status" aria-label="Loading holdings">
+              <Loader2 size={18} className={styles.spinIcon} />
+              <span>Loading your holdings…</span>
+            </div>
           ) : (
             <>
               {filtered.length > 0 && (

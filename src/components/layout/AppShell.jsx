@@ -21,6 +21,7 @@ function PageTransition({ children }) {
 
 export function AppShell({
   alertCount = 0,
+  unreadMessageCount = 0,
   hasConnectedSnaptrade = false,
   lastSyncedAt = null,
   children,
@@ -28,7 +29,7 @@ export function AppShell({
   return (
     <div className={styles.shell}>
       <Suspense fallback={<header style={{ height: 'var(--nav-height)' }} />}>
-        <TopNav alertCount={alertCount} />
+        <TopNav alertCount={alertCount} unreadMessageCount={unreadMessageCount} />
       </Suspense>
       <Suspense fallback={null}>
         <BiometricLockGuard />

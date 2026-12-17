@@ -23,6 +23,7 @@ async function PortalSessionShell({ children }) {
     : null;
 
   let alertCount = 0;
+  let unreadMessageCount = 0;
   let hasConnectedSnaptrade = false;
   let lastSyncedAt = null;
   if (ctx.user && ctx.supabase) {
@@ -38,7 +39,8 @@ async function PortalSessionShell({ children }) {
         .is('read_at', null),
     ]);
 
-    alertCount += unreadMsgCount || 0;
+    unreadMessageCount = unreadMsgCount || 0;
+    alertCount += unreadMessageCount;
 
     for (const row of connRows || []) {
       if (row.connection_status === 'needs_reauth' || row.connection_status === 'error') {
@@ -63,6 +65,7 @@ async function PortalSessionShell({ children }) {
     >
       <AppShell
         alertCount={alertCount}
+        unreadMessageCount={unreadMessageCount}
         hasConnectedSnaptrade={hasConnectedSnaptrade}
         lastSyncedAt={lastSyncedAt}
       >

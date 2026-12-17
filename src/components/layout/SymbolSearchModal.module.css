@@ -145,3 +145,16 @@
   font-size: 13px;
   color: #9ca3af;
 }
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.spinIcon {
+  color: var(--accent-emerald);
+  animation: spin 0.9s linear infinite;
+  margin: 0 auto 6px;
+  display: block;
+}

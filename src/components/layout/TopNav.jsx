@@ -14,6 +14,7 @@ import {
   Eye,
   EyeOff,
   LayoutDashboard,
+  Loader2,
   LogOut,
   Menu,
   MessageSquare,
@@ -79,7 +80,7 @@ function triggerNavTap() {
   }
 }
 
-export function TopNav({ alertCount = 0, onQuickSearch }) {
+export function TopNav({ alertCount = 0, unreadMessageCount = 0, onQuickSearch }) {
   const pathname = usePathname();
   const router = useRouter();
   const { displayCurrency, setDisplayCurrency, hideBalances, toggleHideBalances, user } =
@@ -217,7 +218,7 @@ export function TopNav({ alertCount = 0, onQuickSearch }) {
     try {
       await fetch('/api/auth/logout', { method: 'POST' });
     } finally {
-      window.location.assign('/login');
+      window.location.href = '/login';
     }
   };
 
@@ -269,7 +270,12 @@ export function TopNav({ alertCount = 0, onQuickSearch }) {
                         className={`${styles.navLink} ${active ? styles.navLinkActive : ''}`}
                         onClick={triggerNavTap}
                       >
-                        {item.label}
+                        <span>{item.label}</span>
+                        {item.href === '/messages' && unreadMessageCount > 0 && (
+                          <span className={`${styles.navUnreadBadge} tabular-nums`}>
+                            {unreadMessageCount > 9 ? '9+' : unreadMessageCount}
+                          </span>
+                        )}
                       </Link>
                     </li>
                   );
@@ -354,7 +360,10 @@ export function TopNav({ alertCount = 0, onQuickSearch }) {
 
                   <div className={styles.notifList}>
                     {notifLoading && !notifLoaded ? (
-                      <div className={styles.notifEmpty}>Loading updates…</div>
+                      <div className={styles.notifLoading} role="status" aria-label="Loading updates">
+                        <Loader2 size={18} className={styles.spinIcon} />
+                        <span>Loading updates…</span>
+                      </div>
                     ) : visibleNotifItems.length === 0 ? (
                       <div className={styles.notifEmpty}>
                         {notifItems.length === 0
@@ -515,6 +524,14 @@ export function TopNav({ alertCount = 0, onQuickSearch }) {
                       >
                         <Icon size={18} />
                         <span>{item.label}</span>
+                        {item.href === '/messages' && unreadMessageCount > 0 && (
+                          <span
+                            className={`${styles.navUnreadBadge} tabular-nums`}
+                            style={{ marginLeft: 'auto' }}
+                          >
+                            {unreadMessageCount > 9 ? '9+' : unreadMessageCount}
+                          </span>
+                        )}
                       </Link>
                     </li>
                   );

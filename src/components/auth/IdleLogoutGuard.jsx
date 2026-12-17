@@ -95,7 +95,7 @@ export function IdleLogoutGuard({ onRedirect } = {}) {
       if (onRedirect) {
         onRedirect('/login?reason=idle');
       } else {
-        window.location.assign('/login?reason=idle');
+        window.location.href = '/login?reason=idle';
       }
     }
   }, [getLatestActivity, idleTimeoutMs, onRedirect]);
