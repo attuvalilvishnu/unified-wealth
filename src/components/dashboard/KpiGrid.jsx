@@ -2,6 +2,7 @@
 
 import { DollarSign, Layers, TrendingDown, TrendingUp, Wallet } from 'lucide-react';
 import { formatCurrency, formatPercent, formatSignedCurrency, formatSymbol } from '@/utils/format';
+import { CurrencyValue } from '@/components/common/CurrencyValue';
 import styles from './KpiGrid.module.css';
 
 export function KpiGrid({ summary }) {
@@ -19,8 +20,9 @@ export function KpiGrid({ summary }) {
       label: 'Total Portfolio Value',
       value:
         totals.totalPortfolioDisplay !== null
-          ? formatCurrency(totals.totalPortfolioDisplay, displayCurrency)
-          : 'FX Unavailable',
+          ? totals.totalPortfolioDisplay
+          : null,
+      valueCurrency: displayCurrency,
       tone: 'emerald',
       icon: Wallet,
       delta:
@@ -32,20 +34,21 @@ export function KpiGrid({ summary }) {
       deltaPositive: totals.snapshotChangePct !== null ? totals.snapshotChangePct >= 0 : true,
       meta:
         secondaryTotal !== null
-          ? `${formatCurrency(secondaryTotal, secondaryCurrency, { showCode: true })}`
-          : `${formatCurrency(totals.holdingsCadNative ?? 0, 'CAD', { showCode: true })} · ${formatCurrency(
-              totals.holdingsUsdNative ?? 0,
-              'USD',
-              { showCode: true }
-            )}`,
+          ? secondaryTotal
+          : null,
+      metaCurrency: secondaryTotal !== null ? secondaryCurrency : 'CAD',
+      metaCurrency2: secondaryTotal === null ? 'USD' : null,
+      holdingsCadNative: totals.holdingsCadNative ?? 0,
+      holdingsUsdNative: totals.holdingsUsdNative ?? 0,
     },
     {
       id: 'unrealized-gains',
       label: 'Unrealized Gains',
       value:
         totals.unrealizedGainDisplay !== null
-          ? formatSignedCurrency(totals.unrealizedGainDisplay, displayCurrency)
-          : 'Unavailable',
+          ? totals.unrealizedGainDisplay
+          : null,
+      valueCurrency: displayCurrency,
       tone: (totals.unrealizedGainDisplay ?? 0) < 0 ? 'amber' : 'blue',
       icon: (totals.unrealizedGainDisplay ?? 0) < 0 ? TrendingDown : TrendingUp,
       delta:
@@ -64,8 +67,9 @@ export function KpiGrid({ summary }) {
       label: 'Invested Capital',
       value:
         totals.investedDisplay !== null
-          ? formatCurrency(totals.investedDisplay, displayCurrency)
-          : 'Unavailable',
+          ? totals.investedDisplay
+          : null,
+      valueCurrency: displayCurrency,
       tone: 'purple',
       icon: Layers,
       delta: null,
@@ -82,17 +86,16 @@ export function KpiGrid({ summary }) {
       label: 'Cash Balance',
       value:
         totals.totalCashDisplay !== null
-          ? formatCurrency(totals.totalCashDisplay, displayCurrency)
-          : 'FX Unavailable',
+          ? totals.totalCashDisplay
+          : null,
+      valueCurrency: displayCurrency,
       tone: 'amber',
       icon: DollarSign,
       delta: null,
       deltaPositive: true,
-      meta: `${formatCurrency(totals.cashCadNative, 'CAD', { showCode: true })} · ${formatCurrency(
-        totals.cashUsdNative,
-        'USD',
-        { showCode: true }
-      )}`,
+      meta: null,
+      cashCadNative: totals.cashCadNative,
+      cashUsdNative: totals.cashUsdNative,
     },
   ];
 
@@ -108,14 +111,56 @@ export function KpiGrid({ summary }) {
                 <Icon size={17} />
               </span>
             </div>
-            <div className={`${styles.primaryValue} tabular-nums`}>{card.value}</div>
+            <div className={`${styles.primaryValue} tabular-nums`}>
+              {card.value !== null && card.value !== undefined ? (
+                <CurrencyValue value={card.value} currency={card.valueCurrency} animate />
+              ) : (
+                card.value === null ? 'Unavailable' : 'FX Unavailable'
+              )}
+            </div>
             <div className={styles.metaRow}>
               {card.delta && (
                 <span className={`${card.deltaPositive ? styles.pos : styles.neg} tabular-nums`}>
                   {card.delta}
                 </span>
               )}
-              <span className="tabular-nums">{card.meta}</span>
+              <span className="tabular-nums">
+                {card.meta ? (
+                  card.meta
+                ) : card.cashCadNative !== undefined && card.cashUsdNative !== undefined ? (
+                  <>
+                    <CurrencyValue
+                      value={card.cashCadNative}
+                      currency="CAD"
+                      options={{ showCode: true }}
+                      className="mr-1"
+                    />
+                    <CurrencyValue
+                      value={card.cashUsdNative}
+                      currency="USD"
+                      options={{ showCode: true }}
+                    />
+                  </>
+                ) : card.metaCurrency ? (
+                  <>
+                    <CurrencyValue
+                      value={card.metaCurrency === 'CAD' ? card.holdingsCadNative : card.holdingsUsdNative}
+                      currency={card.metaCurrency}
+                      options={{ showCode: true }}
+                      className="mr-1"
+                    />
+                    {card.metaCurrency2 && (
+                      <CurrencyValue
+                        value={card.metaCurrency2 === 'CAD' ? card.holdingsCadNative : card.holdingsUsdNative}
+                        currency={card.metaCurrency2}
+                        options={{ showCode: true }}
+                      />
+                    )}
+                  </>
+                ) : (
+                  ''
+                )}
+              </span>
             </div>
           </article>
         );

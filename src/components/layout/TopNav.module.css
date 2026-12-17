@@ -5,7 +5,8 @@
   height: calc(var(--nav-height) + env(safe-area-inset-top));
   padding-top: env(safe-area-inset-top);
   background-color: var(--bg-nav);
-  backdrop-filter: blur(14px);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
   border-bottom: 1px solid var(--border-subtle);
 }
 
@@ -135,8 +136,10 @@
   min-width: 185px;
   padding: 6px;
   border-radius: var(--radius-lg);
-  background-color: var(--bg-surface);
-  border: 1px solid var(--border-default);
+  background-color: var(--bg-nav);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border: 1px solid var(--border-subtle);
   box-shadow: var(--shadow-popover);
   display: flex;
   flex-direction: column;
@@ -272,8 +275,10 @@
   top: calc(100% + 8px);
   right: 0;
   width: 220px;
-  background-color: var(--bg-surface);
-  border: 1px solid var(--border-default);
+  background-color: var(--bg-nav);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border: 1px solid var(--border-subtle);
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-popover);
   padding: 6px;
@@ -309,8 +314,10 @@
   top: calc(100% + 8px);
   right: 0;
   width: min(360px, calc(100vw - 24px));
-  background-color: var(--bg-surface);
-  border: 1px solid var(--border-default);
+  background-color: var(--bg-nav);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border: 1px solid var(--border-subtle);
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-popover);
   z-index: 55;
@@ -499,7 +506,8 @@
   inset: 0;
   z-index: 70;
   background-color: var(--bg-overlay);
-  backdrop-filter: blur(4px);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
 }
 
 .drawer {
@@ -509,7 +517,9 @@
   bottom: 0;
   width: min(300px, 84vw);
   z-index: 75;
-  background-color: var(--bg-surface);
+  background-color: var(--bg-nav);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
   border-right: 1px solid var(--border-subtle);
   padding: calc(var(--space-4) + env(safe-area-inset-top)) var(--space-4)
     calc(var(--space-5) + env(safe-area-inset-bottom));
@@ -650,7 +660,8 @@
     bottom: 0;
     z-index: 45;
     background-color: var(--bg-nav);
-    backdrop-filter: blur(14px);
+    backdrop-filter: blur(16px);
+    -webkit-backdrop-filter: blur(16px);
     border-top: 1px solid var(--border-subtle);
     padding: 6px 4px calc(6px + env(safe-area-inset-bottom));
   }

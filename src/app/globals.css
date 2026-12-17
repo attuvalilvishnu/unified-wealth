@@ -129,3 +129,43 @@ a[href]:active {
   white-space: nowrap;
   border: 0;
 }
+
+/* Currency transition micro-feedback */
+.currency-value {
+  display: inline-block;
+  transition: opacity 0.18s ease, transform 0.18s ease;
+}
+.currency-value.is-updating {
+  opacity: 0.45;
+  transform: scale(0.98);
+}
+.currency-value.is-positive {
+  color: var(--accent-emerald);
+}
+.currency-value.is-negative {
+  color: var(--accent-red);
+}
+
+/* Glassmorphism utility */
+.glass {
+  background-color: var(--bg-nav);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+}
+
+/* Focus ring for accessibility */
+:focus-visible {
+  outline: 2px solid var(--accent-emerald);
+  outline-offset: 2px;
+}
+
+/* Reduced motion support for currency transitions */
+@media (prefers-reduced-motion: reduce) {
+  .currency-value {
+    transition: none;
+  }
+  .currency-value.is-updating {
+    opacity: 1;
+    transform: none;
+  }
+}

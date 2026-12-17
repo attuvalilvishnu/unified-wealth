@@ -32,6 +32,13 @@
   }
 }
 
+@media (prefers-reduced-motion: reduce) {
+  .shimmer {
+    animation: none;
+    background: var(--bg-surface-elevated);
+  }
+}
+
 .titleBar {
   width: 180px;
   height: 26px;

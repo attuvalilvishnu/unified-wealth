@@ -42,3 +42,18 @@
   justify-content: center;
   margin-top: var(--space-1);
 }
+
+/* Enhanced illustration support for onboarding */
+.illustration {
+  width: 120px;
+  height: 120px;
+  opacity: 0.6;
+  margin-bottom: var(--space-2);
+}
+
+@media (max-width: 480px) {
+  .illustration {
+    width: 90px;
+    height: 90px;
+  }
+}
