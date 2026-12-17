@@ -185,7 +185,8 @@
   color: var(--text-primary);
 }
 
-.viewTabActive {
+.viewTabActive,
+.viewTabActive:hover {
   background: var(--cta-bg);
   border-color: var(--cta-bg);
   color: var(--cta-fg);
@@ -225,7 +226,8 @@
   cursor: pointer;
 }
 
-.filterPillActive {
+.filterPillActive,
+.filterPillActive:hover {
   background: var(--cta-bg);
   border-color: var(--cta-bg);
   color: var(--cta-fg);
@@ -302,6 +304,23 @@
 @media (max-width: 720px) {
   .fxKpiGrid {
     grid-template-columns: 1fr;
+  }
+
+  .viewTabs {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .viewTabs::-webkit-scrollbar {
+    display: none;
+  }
+
+  .viewTabBtn {
+    flex-shrink: 0;
+    white-space: nowrap;
+    min-height: 36px;
   }
 }
 
