@@ -1,0 +1,97 @@
+import { NextResponse } from 'next/server';
+import { getLatestUsdToCadRate } from '@/lib/currency/fx';
+import { buildPercentageOnlyPortfolio } from '@/lib/community/publicPortfolio';
+import { mapAccountRow, mapHoldingRow, mapManualHoldingRow } from '@/lib/portfolio/snapshots';
+import { SAMPLE_ACCOUNTS, SAMPLE_FX_RATE, SAMPLE_HOLDINGS } from '@/lib/sample/portfolioSample';
+import { createAdminClient } from '@/lib/supabase/admin';
+import { getAuthenticatedContext } from '@/lib/supabase/server';
+
+export async function GET(request) {
+  const ctx = await getAuthenticatedContext();
+  const url = new URL(request.url);
+  const targetUserId = url.searchParams.get('userId')?.trim() || '';
+
+  if (!targetUserId) {
+    return NextResponse.json({ error: 'userId is required.' }, { status: 400 });
+  }
+
+  if (!ctx.configured) {
+    const pctPortfolio = buildPercentageOnlyPortfolio({
+      holdings: SAMPLE_HOLDINGS,
+      accounts: SAMPLE_ACCOUNTS,
+      fxRate: SAMPLE_FX_RATE,
+    });
+    return NextResponse.json({
+      userId: targetUserId,
+      displayName: 'Alex M.',
+      shareEnabled: true,
+      portfolio: pctPortfolio,
+    });
+  }
+
+  if (!ctx.user) {
+    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  }
+
+  const admin = createAdminClient();
+  if (!admin) {
+    return NextResponse.json({ error: 'Admin client unavailable.' }, { status: 503 });
+  }
+
+  const { data: targetProfile } = await admin
+    .from('profiles')
+    .select('id, display_name, email, share_portfolio_pct')
+    .eq('id', targetUserId)
+    .maybeSingle();
+
+  if (!targetProfile) {
+    return NextResponse.json({ error: 'User not found.' }, { status: 404 });
+  }
+
+  if (targetProfile.share_portfolio_pct === false) {
+    return NextResponse.json({
+      userId: targetProfile.id,
+      displayName:
+        targetProfile.display_name || targetProfile.email?.split('@')[0] || 'Investor',
+      shareEnabled: false,
+      portfolio: null,
+    });
+  }
+
+  const [{ data: rawAccounts }, { data: rawHoldings }, { data: rawManual }, fxRate] =
+    await Promise.all([
+      admin
+        .from('investment_accounts')
+        .select('*')
+        .eq('user_id', targetUserId),
+      admin
+        .from('holdings')
+        .select('*')
+        .eq('user_id', targetUserId),
+      admin
+        .from('manual_holdings')
+        .select('*')
+        .eq('user_id', targetUserId),
+      getLatestUsdToCadRate({ supabase: admin }),
+    ]);
+
+  const accounts = (rawAccounts || []).map(mapAccountRow);
+  const holdings = [
+    ...(rawHoldings || []).map(mapHoldingRow),
+    ...(rawManual || []).map(mapManualHoldingRow),
+  ];
+
+  const portfolio = buildPercentageOnlyPortfolio({
+    holdings,
+    accounts,
+    fxRate,
+  });
+
+  return NextResponse.json({
+    userId: targetProfile.id,
+    displayName:
+      targetProfile.display_name || targetProfile.email?.split('@')[0] || 'Investor',
+    shareEnabled: true,
+    portfolio,
+  });
+}

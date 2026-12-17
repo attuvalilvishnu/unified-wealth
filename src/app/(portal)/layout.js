@@ -17,6 +17,7 @@ async function PortalSessionShell({ children }) {
         email: ctx.user.email,
         displayName: ctx.profile?.display_name || ctx.user.email?.split('@')[0],
         craRoomOverrides: ctx.profile?.cra_room_overrides || {},
+        sharePortfolioPct: ctx.profile?.share_portfolio_pct !== false,
       }
     : null;
 

@@ -39,6 +39,9 @@ export async function PATCH(request) {
   if (body.themePreference === 'dark' || body.themePreference === 'light') {
     updates.theme_preference = body.themePreference;
   }
+  if (typeof body.sharePortfolioPct === 'boolean') {
+    updates.share_portfolio_pct = body.sharePortfolioPct;
+  }
   if (body.craRoomOverrides && typeof body.craRoomOverrides === 'object' && !Array.isArray(body.craRoomOverrides)) {
     const cleaned = {};
     for (const [yr, map] of Object.entries(body.craRoomOverrides)) {

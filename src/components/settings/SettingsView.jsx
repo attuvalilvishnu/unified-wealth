@@ -29,6 +29,7 @@ export function SettingsView({
   const { displayCurrency, setDisplayCurrency, theme, setTheme, user } = usePreferences();
 
   const [displayName, setDisplayName] = useState(user?.displayName || '');
+  const [sharePortfolioPct, setSharePortfolioPct] = useState(user?.sharePortfolioPct !== false);
   const [saving, setSaving] = useState(false);
   const [savedMsg, setSavedMsg] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
@@ -78,6 +79,7 @@ export function SettingsView({
         displayName: displayName.trim(),
         preferredCurrency: displayCurrency,
         themePreference: theme,
+        sharePortfolioPct,
       });
       setSavedMsg('Settings saved to your profile.');
     } catch (err) {
@@ -164,6 +166,26 @@ export function SettingsView({
                 >
                   <Sun size={14} style={{ marginRight: 6, verticalAlign: 'middle' }} />
                   Light
+                </button>
+              </div>
+            </div>
+
+            <div className={styles.field}>
+              <span className={styles.label}>Community Allocation Sharing (% Only)</span>
+              <div className={styles.segmented}>
+                <button
+                  type="button"
+                  className={`${styles.segBtn} ${sharePortfolioPct ? styles.segBtnActive : ''}`}
+                  onClick={() => setSharePortfolioPct(true)}
+                >
+                  Share % Only
+                </button>
+                <button
+                  type="button"
+                  className={`${styles.segBtn} ${!sharePortfolioPct ? styles.segBtnActive : ''}`}
+                  onClick={() => setSharePortfolioPct(false)}
+                >
+                  Private
                 </button>
               </div>
             </div>

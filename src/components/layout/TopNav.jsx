@@ -16,6 +16,7 @@ import {
   LayoutDashboard,
   LogOut,
   Menu,
+  MessageSquare,
   PieChart,
   RefreshCw,
   Scale,
@@ -39,6 +40,7 @@ const NAV_ITEMS = [
   { href: '/accounts', label: 'Accounts', icon: Wallet },
   { href: '/transactions', label: 'Transactions', icon: ArrowLeftRight },
   { href: '/calculator', label: 'Calculator', icon: Calculator },
+  { href: '/messages', label: 'Messages', icon: MessageSquare },
   { href: '/settings', label: 'Settings', icon: Settings },
 ];
 

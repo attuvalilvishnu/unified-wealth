@@ -23,7 +23,8 @@
 .brandGroup {
   display: flex;
   align-items: center;
-  gap: var(--space-6);
+  gap: var(--space-4);
+  flex: 1;
   min-width: 0;
 }
 
@@ -52,21 +53,29 @@
 .navList {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 2px;
   list-style: none;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.navList::-webkit-scrollbar {
+  display: none;
 }
 
 .navLink {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
-  padding: 7px 14px;
+  gap: 6px;
+  padding: 6px 10px;
   border-radius: var(--radius-pill);
   font-size: 13px;
   font-weight: 500;
   color: var(--text-secondary);
   transition: color 0.16s ease, background-color 0.16s ease;
   white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .navLink:hover {
@@ -451,7 +460,7 @@
   padding-top: var(--space-4);
 }
 
-@media (max-width: 960px) {
+@media (max-width: 1120px) {
   .navList {
     display: none;
   }

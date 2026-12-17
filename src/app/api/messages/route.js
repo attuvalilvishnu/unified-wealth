@@ -1,0 +1,204 @@
+import { NextResponse } from 'next/server';
+import { getAuthenticatedContext } from '@/lib/supabase/server';
+import { createAdminClient } from '@/lib/supabase/admin';
+
+function maskEmail(email) {
+  if (!email || !email.includes('@')) return '';
+  const [local, domain] = email.split('@');
+  if (local.length <= 2) return `${local[0] || '*'}*@${domain}`;
+  return `${local.slice(0, 2)}***@${domain}`;
+}
+
+export async function GET(request) {
+  const ctx = await getAuthenticatedContext();
+  if (!ctx.configured) {
+    return NextResponse.json({
+      isSample: true,
+      currentUserId: 'sample-user',
+      users: [
+        {
+          id: 'sample-peer-1',
+          displayName: 'Alex M.',
+          maskedEmail: 'al***@example.com',
+          sharePortfolioPct: true,
+          unreadCount: 1,
+          lastMessage: 'How is your XEQT vs VOO split looking for 2027?',
+          lastMessageAt: new Date(Date.now() - 3600 * 1000).toISOString(),
+        },
+        {
+          id: 'sample-peer-2',
+          displayName: 'Priya S.',
+          maskedEmail: 'pr***@example.com',
+          sharePortfolioPct: true,
+          unreadCount: 0,
+          lastMessage: null,
+          lastMessageAt: null,
+        },
+      ],
+      messages: [
+        {
+          id: 'm1',
+          senderId: 'sample-peer-1',
+          recipientId: 'sample-user',
+          body: 'Hey! Just checked out UnifiedWealth. How is your XEQT vs VOO split looking for 2027?',
+          createdAt: new Date(Date.now() - 3600 * 1000).toISOString(),
+        },
+      ],
+    });
+  }
+
+  if (!ctx.user) {
+    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  }
+
+  const admin = createAdminClient();
+  if (!admin) {
+    return NextResponse.json(
+      { error: 'Server admin client is not configured.' },
+      { status: 503 }
+    );
+  }
+
+  const url = new URL(request.url);
+  const peerId = url.searchParams.get('peerId')?.trim() || '';
+
+  const [{ data: profiles }, { data: rawMessages }] = await Promise.all([
+    admin
+      .from('profiles')
+      .select('id, display_name, email, share_portfolio_pct')
+      .neq('id', ctx.user.id)
+      .order('display_name', { ascending: true }),
+    ctx.supabase
+      .from('direct_messages')
+      .select('id, sender_id, recipient_id, body, read_at, created_at')
+      .or(`sender_id.eq.${ctx.user.id},recipient_id.eq.${ctx.user.id}`)
+      .order('created_at', { ascending: true })
+      .limit(500),
+  ]);
+
+  const allMsgs = rawMessages || [];
+
+  // Mark unread messages from active peer as read
+  if (peerId) {
+    const unreadIds = allMsgs
+      .filter((m) => m.sender_id === peerId && m.recipient_id === ctx.user.id && !m.read_at)
+      .map((m) => m.id);
+    if (unreadIds.length > 0) {
+      await ctx.supabase
+        .from('direct_messages')
+        .update({ read_at: new Date().toISOString() })
+        .in('id', unreadIds);
+    }
+  }
+
+  // Build peer summaries
+  const users = (profiles || []).map((p) => {
+    const peerMsgs = allMsgs.filter(
+      (m) =>
+        (m.sender_id === p.id && m.recipient_id === ctx.user.id) ||
+        (m.sender_id === ctx.user.id && m.recipient_id === p.id)
+    );
+    const unreadCount =
+      p.id === peerId
+        ? 0
+        : peerMsgs.filter((m) => m.sender_id === p.id && !m.read_at).length;
+    const latest = peerMsgs.length > 0 ? peerMsgs[peerMsgs.length - 1] : null;
+    return {
+      id: p.id,
+      displayName: p.display_name || p.email?.split('@')[0] || 'Investor',
+      maskedEmail: maskEmail(p.email),
+      sharePortfolioPct: p.share_portfolio_pct !== false,
+      unreadCount,
+      lastMessage: latest?.body || null,
+      lastMessageAt: latest?.created_at || null,
+    };
+  });
+
+  users.sort((a, b) => {
+    const ta = a.lastMessageAt ? new Date(a.lastMessageAt).getTime() : 0;
+    const tb = b.lastMessageAt ? new Date(b.lastMessageAt).getTime() : 0;
+    if (tb !== ta) return tb - ta;
+    return a.displayName.localeCompare(b.displayName);
+  });
+
+  const activePeerId = peerId || users[0]?.id || '';
+  const thread = activePeerId
+    ? allMsgs
+        .filter(
+          (m) =>
+            (m.sender_id === activePeerId && m.recipient_id === ctx.user.id) ||
+            (m.sender_id === ctx.user.id && m.recipient_id === activePeerId)
+        )
+        .map((m) => ({
+          id: m.id,
+          senderId: m.sender_id,
+          recipientId: m.recipient_id,
+          body: m.body,
+          readAt: m.read_at,
+          createdAt: m.created_at,
+        }))
+    : [];
+
+  return NextResponse.json({
+    isSample: false,
+    currentUserId: ctx.user.id,
+    activePeerId,
+    users,
+    messages: thread,
+  });
+}
+
+export async function POST(request) {
+  const ctx = await getAuthenticatedContext();
+  if (!ctx.configured) {
+    return NextResponse.json({ error: 'Database not configured.' }, { status: 503 });
+  }
+  if (!ctx.user) {
+    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  }
+
+  let payload;
+  try {
+    payload = await request.json();
+  } catch {
+    return NextResponse.json({ error: 'Invalid JSON' }, { status: 400 });
+  }
+
+  const recipientId = String(payload?.recipientId || '').trim();
+  const body = String(payload?.body || '').trim();
+
+  if (!recipientId || recipientId === ctx.user.id) {
+    return NextResponse.json({ error: 'Valid recipient is required.' }, { status: 400 });
+  }
+  if (!body || body.length > 2000) {
+    return NextResponse.json(
+      { error: 'Message must be between 1 and 2000 characters.' },
+      { status: 400 }
+    );
+  }
+
+  const { data, error } = await ctx.supabase
+    .from('direct_messages')
+    .insert({
+      sender_id: ctx.user.id,
+      recipient_id: recipientId,
+      body,
+    })
+    .select('id, sender_id, recipient_id, body, read_at, created_at')
+    .single();
+
+  if (error) {
+    return NextResponse.json({ error: error.message }, { status: 400 });
+  }
+
+  return NextResponse.json({
+    message: {
+      id: data.id,
+      senderId: data.sender_id,
+      recipientId: data.recipient_id,
+      body: data.body,
+      readAt: data.read_at,
+      createdAt: data.created_at,
+    },
+  });
+}
