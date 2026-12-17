@@ -382,15 +382,27 @@ export async function syncSnapTradePortfolio({
           const sevenDaysAgoStr = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000)
             .toISOString()
             .slice(0, 10);
-          const candidateDeposits = mappedTx.filter(
-            (t) =>
-              (t.transaction_type === 'DEPOSIT' ||
-                t.transaction_type === 'CONTRIBUTION' ||
-                t.transaction_type === 'INTERNAL_CASH_TRANSFER_IN' ||
-                t.transaction_type === 'TRANSFER') &&
+          const DEPOSIT_TYPES = new Set([
+            'DEPOSIT',
+            'CONTRIBUTION',
+            'INTERNAL_CASH_TRANSFER_IN',
+            'INTERNAL_TRANSFER',
+            'TRANSFER_IN',
+            'CASH_TRANSFER_IN',
+            'TRANSFER',
+          ]);
+          const candidateDeposits = mappedTx.filter((t) => {
+            const type = String(t.transaction_type || '').toUpperCase();
+            const desc = String(t.description || '').toUpperCase();
+            const isTransferType =
+              DEPOSIT_TYPES.has(type) ||
+              (desc.includes('INTERNAL') && desc.includes('TRANSFER'));
+            return (
+              isTransferType &&
               Number(t.total_amount || 0) > 0 &&
               String(t.transaction_date || '') >= sevenDaysAgoStr
-          );
+            );
+          });
           let newDepositHashes = new Set();
           if (candidateDeposits.length > 0) {
             try {

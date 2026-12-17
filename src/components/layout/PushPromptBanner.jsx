@@ -39,6 +39,20 @@ export function PushPromptBanner() {
         if (Notification.permission !== 'default') return;
         if (localStorage.getItem(DISMISS_KEY) === '1') return;
 
+        // If the user already enabled push notifications on another device, don't prompt again.
+        try {
+          const res = await fetch('/api/push/subscribe', { cache: 'no-store' });
+          if (res.ok) {
+            const data = await res.json();
+            if (data?.hasSubscription) {
+              localStorage.setItem(DISMISS_KEY, '1');
+              return;
+            }
+          }
+        } catch {
+          // Non-fatal; fall back to showing prompt
+        }
+
         if (active) setVisible(true);
       } catch {
         // Ignore browser capability errors on unsupported environments

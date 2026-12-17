@@ -1,6 +1,27 @@
 import { NextResponse } from 'next/server';
 import { getAuthenticatedContext } from '@/lib/supabase/server';
 
+export async function GET() {
+  const ctx = await getAuthenticatedContext();
+  if (!ctx.configured) {
+    return NextResponse.json({ hasSubscription: false });
+  }
+  if (!ctx.user) {
+    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  }
+
+  const { count, error } = await ctx.supabase
+    .from('push_subscriptions')
+    .select('id', { count: 'exact', head: true })
+    .eq('user_id', ctx.user.id);
+
+  if (error) {
+    return NextResponse.json({ hasSubscription: false });
+  }
+
+  return NextResponse.json({ hasSubscription: Boolean(count && count > 0) });
+}
+
 export async function POST(request) {
   const ctx = await getAuthenticatedContext();
   if (!ctx.configured) {
