@@ -899,57 +899,102 @@ export function ContributionUploadModal({
                 No CRA documents, CSVs, or manual contribution entries saved yet.
               </div>
             ) : (
-              <div className={styles.tableWrap}>
-                <table className={styles.table}>
-                  <thead>
-                    <tr>
-                      <th>Uploaded</th>
-                      <th>Account</th>
-                      <th>Year</th>
-                      <th className={styles.numCol}>Amount</th>
-                      <th>Mode</th>
-                      <th>Source</th>
-                      <th>Notes</th>
-                      <th />
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {savedEntries.map((entry) => (
-                      <tr key={entry.id}>
-                        <td className="tabular-nums">
-                          {entry.createdAt ? formatShortDate(entry.createdAt) : '—'}
-                        </td>
-                        <td>
-                          <strong>{entry.accountType}</strong>
-                        </td>
-                        <td className="tabular-nums">{entry.taxYear}</td>
-                        <td className={`${styles.numCol} tabular-nums`}>
+              <>
+                <div className={`${styles.tableWrap} ${styles.historyDesktopTable}`}>
+                  <table className={styles.table}>
+                    <thead>
+                      <tr>
+                        <th>Uploaded</th>
+                        <th>Account</th>
+                        <th>Year</th>
+                        <th className={styles.numCol}>Amount</th>
+                        <th>Mode</th>
+                        <th>Source</th>
+                        <th>Notes</th>
+                        <th />
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {savedEntries.map((entry) => (
+                        <tr key={entry.id}>
+                          <td className="tabular-nums">
+                            {entry.createdAt ? formatShortDate(entry.createdAt) : '—'}
+                          </td>
+                          <td>
+                            <strong>{entry.accountType}</strong>
+                          </td>
+                          <td className="tabular-nums">{entry.taxYear}</td>
+                          <td className={`${styles.numCol} tabular-nums`}>
+                            {formatCurrency(entry.amount, entry.currency || displayCurrency)}
+                          </td>
+                          <td>
+                            <Badge tone={entry.mode === 'override' ? 'amber' : 'blue'}>
+                              {entry.mode === 'override' ? 'Replace Auto' : 'Add to Auto'}
+                            </Badge>
+                          </td>
+                          <td>{SOURCE_LABELS[entry.source] || entry.source}</td>
+                          <td>{entry.description || entry.institution || '—'}</td>
+                          <td>
+                            <button
+                              type="button"
+                              className={styles.iconBtn}
+                              title="Delete saved entry"
+                              aria-label={`Delete saved ${entry.accountType} ${entry.taxYear}`}
+                              disabled={busy}
+                              onClick={() => handleDeleteSaved(entry.id)}
+                            >
+                              <Trash2 size={14} />
+                            </button>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+
+                <div className={styles.historyMobileList}>
+                  {savedEntries.map((entry) => (
+                    <div key={`m-${entry.id}`} className={styles.historyCard}>
+                      <div className={styles.historyCardTop}>
+                        <span>
+                          <strong>{entry.accountType}</strong> ·{' '}
+                          <span className="tabular-nums">{entry.taxYear}</span>
+                        </span>
+                        <strong className="tabular-nums">
                           {formatCurrency(entry.amount, entry.currency || displayCurrency)}
-                        </td>
-                        <td>
+                        </strong>
+                      </div>
+                      {(entry.description || entry.institution) && (
+                        <div className={styles.historyCardNotes}>
+                          {entry.description || entry.institution}
+                        </div>
+                      )}
+                      <div className={styles.historyCardBottom}>
+                        <div className={styles.historyCardMeta}>
+                          <span>{SOURCE_LABELS[entry.source] || entry.source}</span>
+                          <span>·</span>
+                          <span className="tabular-nums">
+                            {entry.createdAt ? formatShortDate(entry.createdAt) : '—'}
+                          </span>
                           <Badge tone={entry.mode === 'override' ? 'amber' : 'blue'}>
                             {entry.mode === 'override' ? 'Replace Auto' : 'Add to Auto'}
                           </Badge>
-                        </td>
-                        <td>{SOURCE_LABELS[entry.source] || entry.source}</td>
-                        <td>{entry.description || entry.institution || '—'}</td>
-                        <td>
-                          <button
-                            type="button"
-                            className={styles.iconBtn}
-                            title="Delete saved entry"
-                            aria-label={`Delete saved ${entry.accountType} ${entry.taxYear}`}
-                            disabled={busy}
-                            onClick={() => handleDeleteSaved(entry.id)}
-                          >
-                            <Trash2 size={14} />
-                          </button>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+                        </div>
+                        <button
+                          type="button"
+                          className={styles.iconBtn}
+                          title="Delete saved entry"
+                          aria-label={`Delete saved ${entry.accountType} ${entry.taxYear}`}
+                          disabled={busy}
+                          onClick={() => handleDeleteSaved(entry.id)}
+                        >
+                          <Trash2 size={15} />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </>
             )}
           </div>
         )}

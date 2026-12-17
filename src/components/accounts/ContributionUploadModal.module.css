@@ -293,6 +293,50 @@
   flex-wrap: wrap;
 }
 
+.historyMobileList {
+  display: none;
+}
+
+.historyCard {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-subtle);
+  background-color: var(--bg-surface-elevated);
+}
+
+.historyCardTop {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 13px;
+}
+
+.historyCardBottom {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+
+.historyCardMeta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.historyCardNotes {
+  font-size: 11.5px;
+  color: var(--text-secondary);
+  line-height: 1.35;
+}
+
 @media (max-width: 720px) {
   .manualGrid {
     grid-template-columns: 1fr 1fr;
@@ -300,5 +344,53 @@
 
   .manualGridWide {
     grid-column: span 2;
+  }
+}
+
+@media (max-width: 640px) {
+  .tabs {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .tabs::-webkit-scrollbar {
+    display: none;
+  }
+
+  .tabBtn {
+    flex-shrink: 0;
+    white-space: nowrap;
+    min-height: 36px;
+  }
+
+  .dropzone {
+    padding: var(--space-4);
+  }
+
+  .iconBtn {
+    min-width: 36px;
+    min-height: 36px;
+  }
+
+  .footer {
+    flex-direction: column-reverse;
+    align-items: stretch;
+  }
+
+  .footer button {
+    width: 100%;
+    justify-content: center;
+  }
+
+  .historyDesktopTable {
+    display: none;
+  }
+
+  .historyMobileList {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
   }
 }
