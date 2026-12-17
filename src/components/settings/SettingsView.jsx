@@ -16,6 +16,12 @@ import {
   registerBiometricLock,
 } from '@/lib/auth/biometric';
 import { usePreferences } from '@/components/layout/PreferencesContext';
+import {
+  getExistingPushSubscription,
+  isPushSupported,
+  subscribeToPush,
+  unsubscribeFromPush,
+} from '@/lib/push/client';
 import { RelativeTime } from '@/components/common/RelativeTime';
 import { formatShortDate } from '@/utils/format';
 import styles from './SettingsView.module.css';
@@ -37,13 +43,7 @@ export function SettingsView({
   const [biometricEnabled, setBiometricEnabled] = useState(() => isBiometricEnabled());
   const [biometricBusy, setBiometricBusy] = useState(false);
   const [biometricMsg, setBiometricMsg] = useState('');
-  const [pushSupported] = useState(
-    () =>
-      typeof window !== 'undefined' &&
-      'serviceWorker' in navigator &&
-      'PushManager' in window &&
-      Boolean(process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY)
-  );
+  const [pushSupported] = useState(() => isPushSupported());
   const [pushEnabled, setPushEnabled] = useState(false);
   const [pushBusy, setPushBusy] = useState(false);
   const [pushMsg, setPushMsg] = useState('');
@@ -51,9 +51,7 @@ export function SettingsView({
   useEffect(() => {
     isBiometricSupported().then(setBiometricSupported);
     if (pushSupported) {
-      navigator.serviceWorker
-        .getRegistration('/sw.js')
-        .then((reg) => reg?.pushManager?.getSubscription())
+      getExistingPushSubscription()
         .then((sub) => {
           if (sub) setPushEnabled(true);
         })
@@ -65,45 +63,19 @@ export function SettingsView({
     setPushMsg('');
     setPushBusy(true);
     try {
-      await navigator.serviceWorker.register('/sw.js');
-      const reg = await navigator.serviceWorker.ready;
-      const existing = await reg.pushManager.getSubscription();
-      if (pushEnabled && existing) {
-        await fetch('/api/push/subscribe', {
-          method: 'DELETE',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ endpoint: existing.endpoint }),
-        });
-        await existing.unsubscribe();
+      if (pushEnabled) {
+        await unsubscribeFromPush();
         setPushEnabled(false);
         setPushMsg('Push notifications disabled on this device.');
         return;
       }
 
-      const perm = await Notification.requestPermission();
-      if (perm !== 'granted') {
-        setPushMsg('Notification permission was denied in browser settings.');
+      const result = await subscribeToPush();
+      if (!result.ok) {
+        setPushMsg(result.reason || 'Notification permission was denied in browser settings.');
         return;
       }
 
-      const vapidPublicKey = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY;
-      const pad = '='.repeat((4 - (vapidPublicKey.length % 4)) % 4);
-      const base64 = (vapidPublicKey + pad).replace(/-/g, '+').replace(/_/g, '/');
-      const raw = atob(base64);
-      const appServerKey = new Uint8Array(raw.length);
-      for (let i = 0; i < raw.length; i += 1) appServerKey[i] = raw.charCodeAt(i);
-
-      const sub = await reg.pushManager.subscribe({
-        userVisibleOnly: true,
-        applicationServerKey: appServerKey,
-      });
-
-      const res = await fetch('/api/push/subscribe', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(sub.toJSON()),
-      });
-      if (!res.ok) throw new Error('Failed to save push subscription.');
       setPushEnabled(true);
       setPushMsg('Push notifications enabled! Tap "Send Test" to verify.');
     } catch (err) {

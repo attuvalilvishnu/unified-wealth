@@ -6,6 +6,7 @@ import { BiometricLockGuard } from '@/components/auth/BiometricLockGuard';
 import { IdleLogoutGuard } from '@/components/auth/IdleLogoutGuard';
 import { AssistantDrawer } from '@/components/assistant/AssistantDrawer';
 import { TopNav } from './TopNav';
+import { PushPromptBanner } from './PushPromptBanner';
 import styles from './AppShell.module.css';
 
 export function AppShell({
@@ -24,7 +25,10 @@ export function AppShell({
         <IdleLogoutGuard />
         <AutoSyncGuard enabled={hasConnectedSnaptrade} lastSyncedAt={lastSyncedAt} />
       </Suspense>
-      <main className={styles.main}>{children}</main>
+      <main className={styles.main}>
+        <PushPromptBanner />
+        {children}
+      </main>
       <Suspense fallback={null}>
         <AssistantDrawer />
       </Suspense>
