@@ -8,6 +8,7 @@ import { EmptyState } from '@/components/common/EmptyState';
 import { InstrumentLogo } from '@/components/common/InstrumentLogo';
 import { SectorPieChart } from '@/components/charts/SectorPieChart';
 import { usePreferences } from '@/components/layout/PreferencesContext';
+import { useCompactViewport } from '@/lib/hooks/useCompactViewport';
 import {
   ANALYSE_RANGES,
   SERIES_COLORS,
@@ -164,6 +165,7 @@ export function StockAnalyseClient({
   const [chartRange, setChartRange] = useState('1Y');
   const [chartMode, setChartMode] = useState('pct'); // 'pct' | 'growth'
   const [hoverIndex, setHoverIndex] = useState(null);
+  const isCompact = useCompactViewport(640);
   const chartTouchRef = useRef({ x: 0, y: 0, scrubbing: false, lastTouchAt: 0 });
   const [hoveredSector, setHoveredSector] = useState(null);
   const [searchInput, setSearchInput] = useState('');
@@ -415,10 +417,10 @@ export function StockAnalyseClient({
   const chartGeometry = useMemo(() => {
     if (!comparison.series.length || comparison.dates.length < 2) return null;
 
-    const width = 820;
-    const height = 270;
-    const padLeft = 58;
-    const padRight = 18;
+    const width = isCompact ? 390 : 820;
+    const height = isCompact ? 240 : 270;
+    const padLeft = isCompact ? 48 : 58;
+    const padRight = isCompact ? 12 : 18;
     const padTop = 18;
     const padBottom = 30;
     const plotW = width - padLeft - padRight;
@@ -511,7 +513,7 @@ export function StockAnalyseClient({
       xTicks,
       plottedSeries,
     };
-  }, [comparison, chartMode, chartRange]);
+  }, [comparison, chartMode, chartRange, isCompact]);
 
   const activeHoverDate =
     hoverIndex !== null && comparison.dates[hoverIndex]

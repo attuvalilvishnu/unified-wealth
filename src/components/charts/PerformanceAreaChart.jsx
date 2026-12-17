@@ -4,6 +4,7 @@ import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Card } from '@/components/common/Card';
 import { FilterPillDropdown } from '@/components/common/FilterPillDropdown';
 import { getAvailableChartRanges } from '@/lib/market/analyseMetrics';
+import { useCompactViewport } from '@/lib/hooks/useCompactViewport';
 import { computePerformanceMetrics } from '@/lib/portfolio/calculator';
 import { formatCurrency, formatPercent, formatShortDate } from '@/utils/format';
 import styles from './PerformanceAreaChart.module.css';
@@ -49,6 +50,7 @@ export function PerformanceAreaChart({
   const [benchmark, setBenchmark] = useState('NONE');
   const [benchmarkCache, setBenchmarkCache] = useState({});
   const [hoverIndex, setHoverIndex] = useState(null);
+  const isCompact = useCompactViewport(640);
   const touchRef = useRef({ x: 0, y: 0, scrubbing: false, lastTouchAt: 0 });
   const gradientId = useId();
 
@@ -151,10 +153,10 @@ export function PerformanceAreaChart({
   const chartGeometry = useMemo(() => {
     if (points.length < 2) return null;
 
-    const width = 680;
+    const width = isCompact ? 380 : 680;
     const height = 220;
-    const padLeft = 58;
-    const padRight = 14;
+    const padLeft = isCompact ? 48 : 58;
+    const padRight = isCompact ? 10 : 14;
     const padTop = 16;
     const padBottom = 26;
     const plotW = width - padLeft - padRight;
@@ -221,7 +223,7 @@ export function PerformanceAreaChart({
       yTicks,
       xTickIndices,
     };
-  }, [points]);
+  }, [points, isCompact]);
 
   const activeIdx =
     hoverIndex !== null && chartGeometry
