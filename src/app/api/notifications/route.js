@@ -68,17 +68,14 @@ export async function GET() {
 
     if (!ctx?.configured || !ctx?.supabase || !ctx?.user) {
       const items = [
-        ...SAMPLE_CONNECTIONS.map((c) => ({
+        ...SAMPLE_CONNECTIONS.filter((c) => c.connectionStatus !== 'connected').map((c) => ({
           id: `conn-${c.id}`,
-          category: c.connectionStatus === 'connected' ? 'sync' : 'alert',
-          title:
-            c.connectionStatus === 'connected'
-              ? `${c.brokerageName} synced`
-              : `${c.brokerageName} needs attention`,
-          detail: c.connectionStatus === 'connected' ? 'Connected via SnapTrade' : 'Reconnect required',
+          category: 'alert',
+          title: `${c.brokerageName} needs attention`,
+          detail: 'Reconnect required',
           timestamp: c.lastSyncedAt,
           href: '/accounts',
-          priority: c.connectionStatus === 'connected' ? 'normal' : 'high',
+          priority: 'high',
         })),
         ...SAMPLE_TRANSACTIONS.slice(0, 6).map(buildTransactionNotification),
       ];
@@ -147,19 +144,15 @@ export async function GET() {
 
     for (const c of connections || []) {
       const isAlert = c.connection_status === 'needs_reauth' || c.connection_status === 'error';
-      const syncStamp = c.last_synced_at ? `-${c.last_synced_at}` : '';
+      if (!isAlert) continue;
       items.push({
-        id: `conn-${c.id}${syncStamp}`,
-        category: isAlert ? 'alert' : 'sync',
-        title: isAlert
-          ? `${c.brokerage_name || 'Brokerage'} requires attention`
-          : `${c.brokerage_name || 'Brokerage'} synced`,
-        detail: isAlert
-          ? c.last_error_message || 'Reconnect brokerage to resume sync'
-          : 'SnapTrade connection active',
+        id: `conn-${c.id}`,
+        category: 'alert',
+        title: `${c.brokerage_name || 'Brokerage'} requires attention`,
+        detail: c.last_error_message || 'Reconnect brokerage to resume sync',
         timestamp: c.last_synced_at || null,
         href: '/accounts',
-        priority: isAlert ? 'high' : 'normal',
+        priority: 'high',
       });
     }
 

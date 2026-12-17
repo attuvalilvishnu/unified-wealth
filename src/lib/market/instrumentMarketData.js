@@ -750,7 +750,7 @@ export async function fetchLiveQuotesBatch(symbols = []) {
         .map((s) => String(s || '').trim().toUpperCase())
         .filter((s) => s && s !== 'CASH' && !s.endsWith('-CASH'))
     )
-  ).slice(0, 30);
+  ).slice(0, 60);
 
   if (unique.length === 0) return {};
 
@@ -769,11 +769,14 @@ export async function fetchLiveQuotesBatch(symbols = []) {
 
   if (toFetch.length === 0) return quotes;
 
-  const auth = await fetchYahooAuth().catch(() => null);
+  let auth = await fetchYahooAuth().catch(() => null);
+  if (!auth?.crumb) {
+    auth = await fetchYahooAuth(true).catch(() => null);
+  }
 
   // 1. Try single batch v7/finance/quote request first to avoid Yahoo 429 rate limits
   if (auth?.crumb && auth?.cookie) {
-    try {
+    const runBatchQuote = async (authObj) => {
       const candidateMap = new Map(); // yahooSym -> original sym
       const querySyms = [];
       for (const sym of toFetch) {
@@ -793,17 +796,30 @@ export async function fetchLiveQuotesBatch(symbols = []) {
       const timer = setTimeout(() => controller.abort(), CHART_TIMEOUT_MS);
       const quoteUrl = `https://query1.finance.yahoo.com/v7/finance/quote?symbols=${encodeURIComponent(
         Array.from(new Set(querySyms)).join(',')
-      )}&crumb=${encodeURIComponent(auth.crumb)}`;
+      )}&crumb=${encodeURIComponent(authObj.crumb)}`;
 
       const res = await fetch(quoteUrl, {
         signal: controller.signal,
         headers: {
           'User-Agent': UA,
           Accept: 'application/json',
-          Cookie: auth.cookie,
+          Cookie: authObj.cookie,
         },
         cache: 'no-store',
       }).finally(() => clearTimeout(timer));
+
+      return { res, candidateMap };
+    };
+
+    try {
+      let { res, candidateMap } = await runBatchQuote(auth);
+      if (res.status === 401 || res.status === 403) {
+        const fresh = await fetchYahooAuth(true).catch(() => null);
+        if (fresh?.crumb && fresh?.cookie) {
+          auth = fresh;
+          ({ res, candidateMap } = await runBatchQuote(fresh));
+        }
+      }
 
       if (res.ok) {
         const payload = await res.json();
@@ -843,39 +859,42 @@ export async function fetchLiveQuotesBatch(symbols = []) {
 
   const remaining = toFetch.filter((sym) => !quotes[sym]);
 
-  await Promise.all(
-    remaining.map(async (sym) => {
-      const primary = resolveYahooSymbol(sym);
-      let intraday = await fetchYahooIntraday(primary, auth);
-      if (
-        (!intraday || !intraday.previousClose || !intraday.regularMarketPrice) &&
-        !primary.includes('.') &&
-        !primary.includes('-')
-      ) {
-        const fb = await fetchYahooIntraday(`${primary}.TO`, auth);
-        if (fb && fb.previousClose && fb.regularMarketPrice) {
-          intraday = fb;
+  for (let i = 0; i < remaining.length; i += 6) {
+    const chunk = remaining.slice(i, i + 6);
+    await Promise.all(
+      chunk.map(async (sym) => {
+        const primary = resolveYahooSymbol(sym);
+        let intraday = await fetchYahooIntraday(primary, auth);
+        if (
+          (!intraday || !intraday.previousClose || !intraday.regularMarketPrice) &&
+          !primary.includes('.') &&
+          !primary.includes('-')
+        ) {
+          const fb = await fetchYahooIntraday(`${primary}.TO`, auth);
+          if (fb && fb.previousClose && fb.regularMarketPrice) {
+            intraday = fb;
+          }
         }
-      }
 
-      if (intraday?.previousClose && intraday?.regularMarketPrice) {
-        const dayChange = intraday.regularMarketPrice - intraday.previousClose;
-        const dayChangePct = (dayChange / intraday.previousClose) * 100;
-        const quoteObj = {
-          price: intraday.regularMarketPrice,
-          previousClose: intraday.previousClose,
-          dayChange: Number(dayChange.toFixed(4)),
-          dayChangePct: Number(dayChangePct.toFixed(4)),
-          currency: intraday.currency || null,
-        };
-        quotes[sym] = quoteObj;
-        batchQuoteCache.set(sym, {
-          expiresAt: Date.now() + BATCH_QUOTE_TTL_MS,
-          value: quoteObj,
-        });
-      }
-    })
-  );
+        if (intraday?.previousClose && intraday?.regularMarketPrice) {
+          const dayChange = intraday.regularMarketPrice - intraday.previousClose;
+          const dayChangePct = (dayChange / intraday.previousClose) * 100;
+          const quoteObj = {
+            price: intraday.regularMarketPrice,
+            previousClose: intraday.previousClose,
+            dayChange: Number(dayChange.toFixed(4)),
+            dayChangePct: Number(dayChangePct.toFixed(4)),
+            currency: intraday.currency || null,
+          };
+          quotes[sym] = quoteObj;
+          batchQuoteCache.set(sym, {
+            expiresAt: Date.now() + BATCH_QUOTE_TTL_MS,
+            value: quoteObj,
+          });
+        }
+      })
+    );
+  }
 
   return quotes;
 }

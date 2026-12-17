@@ -219,7 +219,7 @@ export function PortfolioBreakdownView({
       holdings.map((h) => {
         if (h.dayChangePct !== null && h.dayChangePct !== undefined) return h;
         const sym = String(h.ticker || '').trim().toUpperCase();
-        const q = liveQuotes[sym];
+        const q = liveQuotes[sym] || liveQuotes[formatSymbol(sym)];
         if (!q || q.dayChangePct === null || q.dayChangePct === undefined) return h;
         return {
           ...h,
