@@ -771,8 +771,80 @@ export async function fetchLiveQuotesBatch(symbols = []) {
 
   const auth = await fetchYahooAuth().catch(() => null);
 
+  // 1. Try single batch v7/finance/quote request first to avoid Yahoo 429 rate limits
+  if (auth?.crumb && auth?.cookie) {
+    try {
+      const candidateMap = new Map(); // yahooSym -> original sym
+      const querySyms = [];
+      for (const sym of toFetch) {
+        const primary = resolveYahooSymbol(sym);
+        querySyms.push(primary);
+        if (!candidateMap.has(primary)) candidateMap.set(primary, sym);
+        if (!primary.includes('.') && !primary.includes('-')) {
+          const toSym = `${primary}.TO`;
+          const neSym = `${primary}.NE`;
+          querySyms.push(toSym, neSym);
+          if (!candidateMap.has(toSym)) candidateMap.set(toSym, sym);
+          if (!candidateMap.has(neSym)) candidateMap.set(neSym, sym);
+        }
+      }
+
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), CHART_TIMEOUT_MS);
+      const quoteUrl = `https://query1.finance.yahoo.com/v7/finance/quote?symbols=${encodeURIComponent(
+        Array.from(new Set(querySyms)).join(',')
+      )}&crumb=${encodeURIComponent(auth.crumb)}`;
+
+      const res = await fetch(quoteUrl, {
+        signal: controller.signal,
+        headers: {
+          'User-Agent': UA,
+          Accept: 'application/json',
+          Cookie: auth.cookie,
+        },
+        cache: 'no-store',
+      }).finally(() => clearTimeout(timer));
+
+      if (res.ok) {
+        const payload = await res.json();
+        const rows = Array.isArray(payload?.quoteResponse?.result)
+          ? payload.quoteResponse.result
+          : [];
+        for (const r of rows) {
+          const rSym = String(r?.symbol || '').toUpperCase();
+          const origSym = candidateMap.get(rSym);
+          if (!origSym || quotes[origSym]) continue;
+          const price = Number(r?.regularMarketPrice);
+          const prev = Number(r?.regularMarketPreviousClose);
+          const pctRaw = Number(r?.regularMarketChangePercent);
+          const chgRaw = Number(r?.regularMarketChange);
+          if (Number.isFinite(price) && price > 0 && Number.isFinite(prev) && prev > 0) {
+            const dayChange = Number.isFinite(chgRaw) ? chgRaw : price - prev;
+            const dayChangePct = Number.isFinite(pctRaw) ? pctRaw : (dayChange / prev) * 100;
+            const quoteObj = {
+              price,
+              previousClose: prev,
+              dayChange: Number(dayChange.toFixed(4)),
+              dayChangePct: Number(dayChangePct.toFixed(4)),
+              currency: r?.currency || null,
+            };
+            quotes[origSym] = quoteObj;
+            batchQuoteCache.set(origSym, {
+              expiresAt: Date.now() + BATCH_QUOTE_TTL_MS,
+              value: quoteObj,
+            });
+          }
+        }
+      }
+    } catch {
+      // Fall through to per-symbol chart fallback
+    }
+  }
+
+  const remaining = toFetch.filter((sym) => !quotes[sym]);
+
   await Promise.all(
-    toFetch.map(async (sym) => {
+    remaining.map(async (sym) => {
       const primary = resolveYahooSymbol(sym);
       let intraday = await fetchYahooIntraday(primary, auth);
       if (

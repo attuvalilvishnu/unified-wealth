@@ -2,6 +2,7 @@
 
 import { useState, useSyncExternalStore } from 'react';
 import Link from 'next/link';
+import { Eye, EyeOff } from 'lucide-react';
 import { Button } from '@/components/common/Button';
 import { createClient } from '@/lib/supabase/client';
 import styles from '@/components/auth/AuthForm.module.css';
@@ -15,6 +16,7 @@ const getIdleReasonServerSnapshot = () => false;
 export default function LoginPage() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const isIdleLogout = useSyncExternalStore(
@@ -91,20 +93,33 @@ export default function LoginPage() {
             />
           </label>
 
-          <label className={styles.field} htmlFor="login-password">
-            <span className={styles.label}>Password</span>
-            <input
-              id="login-password"
-              type="password"
-              name="password"
-              required
-              autoComplete="current-password"
-              className={styles.input}
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              placeholder="••••••••"
-            />
-          </label>
+          <div className={styles.field}>
+            <label className={styles.label} htmlFor="login-password">
+              Password
+            </label>
+            <div className={styles.passwordWrap}>
+              <input
+                id="login-password"
+                type={showPassword ? 'text' : 'password'}
+                name="password"
+                required
+                autoComplete="current-password"
+                className={`${styles.input} ${styles.passwordInput}`}
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="••••••••"
+              />
+              <button
+                type="button"
+                className={styles.passwordToggle}
+                onClick={() => setShowPassword((prev) => !prev)}
+                aria-label={showPassword ? 'Hide password' : 'Show password'}
+                title={showPassword ? 'Hide password' : 'Show password'}
+              >
+                {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+              </button>
+            </div>
+          </div>
 
           {notice && !error && (
             <div style={{ fontSize: 13, color: 'var(--text-secondary)' }}>{notice}</div>
