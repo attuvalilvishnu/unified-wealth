@@ -372,16 +372,28 @@ export function TransactionsView({
                                 {formatCurrency(item.typicalAmount, item.currency)} {item.currency}
                               </strong>
                             </div>
-                            <div className={styles.mobileMeta}>
-                              <Link
-                                href={`/accounts/${encodeURIComponent(item.accountId)}`}
-                                className={styles.accountLink}
-                              >
-                                {item.accountName}
-                              </Link>
-                              <span>· Paid from {f?.paidFromLabel || item.accountName}</span>
-                              <span>· ~{formatCurrency(item.estimatedMonthly, item.currency)}/mo</span>
-                              <span>· Last {formatShortDate(item.lastDate)}</span>
+                            <div
+                              style={{
+                                display: 'flex',
+                                flexDirection: 'column',
+                                gap: 3,
+                                fontSize: 12,
+                                color: 'var(--text-muted)',
+                              }}
+                            >
+                              <div>
+                                <Link
+                                  href={`/accounts/${encodeURIComponent(item.accountId)}`}
+                                  className={styles.accountLink}
+                                >
+                                  {item.accountName}
+                                </Link>{' '}
+                                · Paid from {f?.paidFromLabel || item.accountName}
+                              </div>
+                              <div className="tabular-nums">
+                                ~{formatCurrency(item.estimatedMonthly, item.currency)}/mo · Last{' '}
+                                {formatShortDate(item.lastDate)}
+                              </div>
                             </div>
                             <div className={styles.mobileTop}>
                               <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>

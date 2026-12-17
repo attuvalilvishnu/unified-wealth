@@ -326,6 +326,14 @@
 }
 
 @media (max-width: 600px) {
+  .controls {
+    gap: 6px;
+  }
+
+  .currencyBtn {
+    padding: 5px 9px;
+  }
+
   .kpiGrid {
     grid-template-columns: 1fr;
   }

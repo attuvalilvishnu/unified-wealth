@@ -906,8 +906,17 @@
   }
 
   .pillRemoveBtn {
-    min-width: 26px;
-    min-height: 26px;
+    width: 28px;
+    height: 28px;
+  }
+
+  .searchInput {
+    min-height: 36px;
+  }
+
+  .addBtn {
+    min-height: 36px;
+    padding: 6px 14px;
   }
 
   .segmentBtn,
