@@ -10,6 +10,7 @@ import { Card } from '@/components/common/Card';
 import { EmptyState } from '@/components/common/EmptyState';
 import { FilterPillDropdown } from '@/components/common/FilterPillDropdown';
 import { InstrumentLogo } from '@/components/common/InstrumentLogo';
+import { usePreferences } from '@/components/layout/PreferencesContext';
 import {
   detectRecurringPurchases,
   evaluateRecurringFunding,
@@ -38,6 +39,7 @@ export function TransactionsView({
   fxRate = null,
   isSample = false,
 }) {
+  const { hideBalances } = usePreferences();
   const [activeTab, setActiveTab] = useState('all');
   const [showPausedRecurring, setShowPausedRecurring] = useState(false);
   const [search, setSearch] = useState('');
@@ -579,8 +581,14 @@ export function TransactionsView({
                             isPositive ? styles.positive : ''
                           }`}
                         >
-                          {formatSignedCurrency(tx.totalAmount, tx.currency)}{' '}
-                          <span className={styles.muted}>{tx.currency}</span>
+                          {hideBalances ? (
+                            '$••••'
+                          ) : (
+                            <>
+                              {formatSignedCurrency(tx.totalAmount, tx.currency)}{' '}
+                              <span className={styles.muted}>{tx.currency}</span>
+                            </>
+                          )}
                         </td>
                       </tr>
                     );
@@ -590,7 +598,7 @@ export function TransactionsView({
             </div>
 
             <div className={styles.mobileList}>
-              <ActivityFeed transactions={filtered} />
+              <ActivityFeed transactions={filtered} hideBalances={hideBalances} />
             </div>
           </>
         )}

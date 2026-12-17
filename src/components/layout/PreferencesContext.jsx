@@ -1,9 +1,30 @@
 'use client';
 
-import { createContext, useContext, useEffect, useState } from 'react';
+import { createContext, useContext, useEffect, useState, useSyncExternalStore } from 'react';
 import { hydrateRoomOverridesFromServer } from '@/lib/portfolio/contributionLimits';
 
 const HIDE_BALANCES_KEY = 'uw_hide_balances';
+const HIDE_BALANCES_EVENT = 'uw:hide-balances-change';
+
+function subscribeHideBalances(callback) {
+  if (typeof window === 'undefined') return () => {};
+  const handler = () => callback();
+  window.addEventListener('storage', handler);
+  window.addEventListener(HIDE_BALANCES_EVENT, handler);
+  return () => {
+    window.removeEventListener('storage', handler);
+    window.removeEventListener(HIDE_BALANCES_EVENT, handler);
+  };
+}
+
+function getHideBalancesSnapshot() {
+  if (typeof window === 'undefined') return false;
+  return window.localStorage.getItem(HIDE_BALANCES_KEY) === 'true';
+}
+
+function getHideBalancesServerSnapshot() {
+  return false;
+}
 
 const PreferencesContext = createContext({
   displayCurrency: 'CAD',
@@ -26,10 +47,11 @@ export function PreferencesProvider({
     initialCurrency === 'USD' ? 'USD' : 'CAD'
   );
   const [theme, setThemeState] = useState(initialTheme === 'light' ? 'light' : 'dark');
-  const [hideBalances, setHideBalancesState] = useState(() => {
-    if (typeof window === 'undefined') return false;
-    return window.localStorage.getItem(HIDE_BALANCES_KEY) === 'true';
-  });
+  const hideBalances = useSyncExternalStore(
+    subscribeHideBalances,
+    getHideBalancesSnapshot,
+    getHideBalancesServerSnapshot
+  );
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);
@@ -66,9 +88,9 @@ export function PreferencesProvider({
 
   const setHideBalances = (next) => {
     const bool = Boolean(next);
-    setHideBalancesState(bool);
     if (typeof window !== 'undefined') {
       window.localStorage.setItem(HIDE_BALANCES_KEY, bool ? 'true' : 'false');
+      window.dispatchEvent(new CustomEvent(HIDE_BALANCES_EVENT));
     }
   };
 

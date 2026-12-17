@@ -208,8 +208,7 @@ export function AccountDetailClient({
   fxRate,
   isSample = false,
 }) {
-  const { displayCurrency, setDisplayCurrency } = usePreferences();
-  const [hideBalances, setHideBalances] = useState(false);
+  const { displayCurrency, setDisplayCurrency, hideBalances, toggleHideBalances } = usePreferences();
   const [brokerFilter, setBrokerFilter] = useState('ALL');
   const [activityFilter, setActivityFilter] = useState('ALL');
   const [showAllActivity, setShowAllActivity] = useState(false);
@@ -933,7 +932,7 @@ export function AccountDetailClient({
           <button
             type="button"
             className={styles.privacyBtn}
-            onClick={() => setHideBalances((prev) => !prev)}
+            onClick={toggleHideBalances}
             aria-label={hideBalances ? 'Show balances' : 'Hide balances'}
           >
             {hideBalances ? <Eye size={20} /> : <EyeOff size={20} />}
