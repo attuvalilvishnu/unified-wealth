@@ -17,6 +17,7 @@ const BENCHMARKS = [
 ];
 
 const TIMEFRAME_DEFS = [
+  { value: '1W', label: '1W', days: 7 },
   { value: '1M', label: '1M', days: 30 },
   { value: '3M', label: '3M', days: 90 },
   { value: '6M', label: '6M', days: 180 },
@@ -30,7 +31,8 @@ function filterByTimeframe(series, timeframe) {
 
   const latestDate = new Date(series[series.length - 1].snapshotDate);
   const cutoff = new Date(latestDate);
-  if (timeframe === '1M') cutoff.setMonth(cutoff.getMonth() - 1);
+  if (timeframe === '1W') cutoff.setDate(cutoff.getDate() - 7);
+  else if (timeframe === '1M') cutoff.setMonth(cutoff.getMonth() - 1);
   else if (timeframe === '3M') cutoff.setMonth(cutoff.getMonth() - 3);
   else if (timeframe === '6M') cutoff.setMonth(cutoff.getMonth() - 6);
   else if (timeframe === '1Y') cutoff.setFullYear(cutoff.getFullYear() - 1);

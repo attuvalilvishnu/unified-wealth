@@ -35,6 +35,7 @@ import styles from './HoldingDetailClient.module.css';
 
 const CHART_RANGES = [
   { value: '1D', label: '1D', days: 1 },
+  { value: '1W', label: '1W', days: 7 },
   { value: '1M', label: '1M', days: 30 },
   { value: '3M', label: '3M', days: 90 },
   { value: '6M', label: '6M', days: 180 },

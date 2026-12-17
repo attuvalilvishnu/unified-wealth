@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from 'react';
 import Link from 'next/link';
-import { ArrowUpDown, Download, Repeat, Search, Upload } from 'lucide-react';
+import { ArrowLeftRight, ArrowUpDown, Download, Repeat, Search, Upload } from 'lucide-react';
 import { ActivityFeed, TransactionDetailModal } from '@/components/common/ActivityFeed';
 import { Badge } from '@/components/common/Badge';
 import { Button } from '@/components/common/Button';
@@ -11,6 +11,7 @@ import { EmptyState } from '@/components/common/EmptyState';
 import { FilterPillDropdown } from '@/components/common/FilterPillDropdown';
 import { InstrumentLogo } from '@/components/common/InstrumentLogo';
 import { usePreferences } from '@/components/layout/PreferencesContext';
+import { buildFxConversionSummary } from '@/lib/portfolio/fxConversions';
 import {
   detectRecurringPurchases,
   evaluateRecurringFunding,
@@ -51,6 +52,10 @@ export function TransactionsView({
   const [sortDir, setSortDir] = useState('desc');
 
   const recurring = useMemo(() => detectRecurringPurchases(transactions), [transactions]);
+  const fxSummary = useMemo(
+    () => buildFxConversionSummary({ transactions, fxRate }),
+    [transactions, fxRate]
+  );
   const recurringFunding = useMemo(
     () =>
       evaluateRecurringFunding({
@@ -180,9 +185,169 @@ export function TransactionsView({
           <Repeat size={13} />
           <span>Recurring Purchases ({recurring.activeCount})</span>
         </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'fx'}
+          className={`${styles.viewTabBtn} ${
+            activeTab === 'fx' ? styles.viewTabActive : ''
+          }`}
+          onClick={() => setActiveTab('fx')}
+        >
+          <ArrowLeftRight size={13} />
+          <span>FX Conversions ({fxSummary.allTime.count})</span>
+        </button>
       </div>
 
-      {activeTab === 'recurring' ? (
+      {activeTab === 'fx' ? (
+        <div className={styles.recurringSection}>
+          <div className={styles.fxKpiGrid}>
+            <div className={styles.fxKpiCard}>
+              <span className={styles.fxKpiLabel}>All-Time FX Cost Lost</span>
+              <span className={`${styles.fxKpiVal} tabular-nums`}>
+                {hideBalances ? '$••••' : `-${formatCurrency(fxSummary.allTime.costCad, 'CAD')}`}
+              </span>
+              <span className={`${styles.fxKpiSub} tabular-nums`}>
+                {fxSummary.allTime.count} conversions ·{' '}
+                {hideBalances ? '$••••' : formatCurrency(fxSummary.allTime.cadConverted, 'CAD')} CAD
+              </span>
+            </div>
+            <div className={styles.fxKpiCard}>
+              <span className={styles.fxKpiLabel}>This Year FX Cost Lost</span>
+              <span className={`${styles.fxKpiVal} tabular-nums`}>
+                {hideBalances ? '$••••' : `-${formatCurrency(fxSummary.thisYear.costCad, 'CAD')}`}
+              </span>
+              <span className={`${styles.fxKpiSub} tabular-nums`}>
+                {fxSummary.thisYear.count} conversions ·{' '}
+                {hideBalances ? '$••••' : formatCurrency(fxSummary.thisYear.cadConverted, 'CAD')} CAD
+              </span>
+            </div>
+            <div className={styles.fxKpiCard}>
+              <span className={styles.fxKpiLabel}>This Month FX Cost Lost</span>
+              <span className={`${styles.fxKpiVal} tabular-nums`}>
+                {hideBalances ? '$••••' : `-${formatCurrency(fxSummary.thisMonth.costCad, 'CAD')}`}
+              </span>
+              <span className={`${styles.fxKpiSub} tabular-nums`}>
+                {fxSummary.thisMonth.count} conversions ·{' '}
+                {hideBalances ? '$••••' : formatCurrency(fxSummary.thisMonth.cadConverted, 'CAD')} CAD
+              </span>
+            </div>
+          </div>
+
+          {fxSummary.conversions.length === 0 ? (
+            <Card>
+              <EmptyState
+                title="No currency conversions recorded yet"
+                description="Automatic CAD/USD brokerage conversions (like Questrade FXT) will appear here with estimated FX spread cost."
+              />
+            </Card>
+          ) : (
+            <>
+              {fxSummary.byMonth.length > 0 && (
+                <Card
+                  title="Monthly & Yearly FX Cost"
+                  subtitle={`Compared against market mid-rate (~${fxSummary.midRate.toFixed(4)} CAD/USD)`}
+                >
+                  <div className={styles.pillGroup}>
+                    {fxSummary.byYear.map((y) => (
+                      <span key={y.year} className={`${styles.filterPill} tabular-nums`}>
+                        <strong>{y.year}:</strong> -
+                        {hideBalances ? '$••••' : formatCurrency(y.costCad, 'CAD')} ({y.count})
+                      </span>
+                    ))}
+                    {fxSummary.byMonth.slice(0, 6).map((m) => (
+                      <span key={m.month} className={`${styles.filterPill} tabular-nums`}>
+                        {m.month}: -{hideBalances ? '$••••' : formatCurrency(m.costCad, 'CAD')} (
+                        {m.count})
+                      </span>
+                    ))}
+                  </div>
+                </Card>
+              )}
+
+              <Card
+                title="Currency Conversion History"
+                subtitle={`${fxSummary.conversions.length} paired automatic conversions`}
+              >
+                <div className={styles.tableWrap}>
+                  <table className={styles.table}>
+                    <thead>
+                      <tr>
+                        <th>Date</th>
+                        <th>Account</th>
+                        <th>Conversion</th>
+                        <th className={styles.num}>CAD</th>
+                        <th className={styles.num}>USD</th>
+                        <th className={styles.num}>Rate Used</th>
+                        <th className={styles.num}>Est. FX Lost</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {fxSummary.conversions.map((c) => (
+                        <tr key={c.id}>
+                          <td className="tabular-nums">{formatShortDate(c.date)}</td>
+                          <td>
+                            <div>{c.brokerageName}</div>
+                            <div className={styles.muted}>{c.accountName}</div>
+                          </td>
+                          <td>
+                            <Badge tone="neutral">{c.direction}</Badge>
+                          </td>
+                          <td className={`${styles.num} tabular-nums`}>
+                            {hideBalances ? '$••••' : formatCurrency(c.cadAmount, 'CAD')}
+                          </td>
+                          <td className={`${styles.num} tabular-nums`}>
+                            {hideBalances ? '$••••' : formatCurrency(c.usdAmount, 'USD')}
+                          </td>
+                          <td className={`${styles.num} tabular-nums`}>
+                            {c.impliedRate.toFixed(4)}
+                            <div className={styles.muted}>{c.spreadPct.toFixed(2)}% spread</div>
+                          </td>
+                          <td className={`${styles.num} ${styles.fxNegative} tabular-nums`}>
+                            {hideBalances ? '$••••' : `-${formatCurrency(c.costCad, 'CAD')}`}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+
+                <div className={styles.mobileList}>
+                  {fxSummary.conversions.map((c) => (
+                    <div key={`m-${c.id}`} className={styles.fxMobileCard}>
+                      <div className={styles.fxMobileTop}>
+                        <span>
+                          <strong>{c.direction}</strong> · {formatShortDate(c.date)}
+                        </span>
+                        <span className={`${styles.fxNegative} tabular-nums`}>
+                          {hideBalances ? '$••••' : `-${formatCurrency(c.costCad, 'CAD')}`}
+                        </span>
+                      </div>
+                      <div className={styles.fxMobileSub}>
+                        <span>
+                          {c.brokerageName} · {c.accountName}
+                        </span>
+                        <span className="tabular-nums">
+                          {hideBalances
+                            ? '$••••'
+                            : `${formatCurrency(c.cadAmount, 'CAD')} → ${formatCurrency(
+                                c.usdAmount,
+                                'USD'
+                              )}`}
+                        </span>
+                      </div>
+                      <div className={styles.fxMobileSub}>
+                        <span>Rate: {c.impliedRate.toFixed(4)}</span>
+                        <span>Spread: {c.spreadPct.toFixed(2)}%</span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </Card>
+            </>
+          )}
+        </div>
+      ) : activeTab === 'recurring' ? (
         <div className={styles.recurringSection}>
           <div className={styles.recurringToolbar}>
             <FilterPillDropdown
