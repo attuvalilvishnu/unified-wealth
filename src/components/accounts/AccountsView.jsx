@@ -334,6 +334,10 @@ export function AccountsView({
           </div>
 
           <div className={styles.actions}>
+            <Button variant="secondary" size="sm" onClick={() => setContribModalOpen(true)}>
+              <Upload size={14} />
+              <span>Upload CRA / CSV</span>
+            </Button>
             {onOpenCsvModal && (
               <Button variant="secondary" size="sm" onClick={onOpenCsvModal}>
                 <Upload size={14} />
@@ -541,14 +545,6 @@ export function AccountsView({
                     <span>Collapse All</span>
                   </>
                 )}
-              </Button>
-              <Button
-                variant="secondary"
-                size="sm"
-                onClick={() => setContribModalOpen(true)}
-              >
-                <Upload size={13} />
-                <span>Upload CRA / CSV</span>
               </Button>
             </div>
           </div>

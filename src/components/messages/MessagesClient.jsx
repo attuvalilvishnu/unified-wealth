@@ -100,15 +100,27 @@ export function MessagesClient() {
     }
     let cancelled = false;
     fetch(`/api/community/portfolio?userId=${encodeURIComponent(activePeerId)}`)
-      .then((res) => (res.ok ? res.json() : null))
+      .then(async (res) => {
+        const json = await res.json().catch(() => null);
+        if (!res.ok) {
+          return { shareEnabled: true, error: json?.error || `Failed to load allocation (${res.status}).` };
+        }
+        return json;
+      })
       .then((data) => {
         if (!cancelled) {
-          setPortfolioByUser((prev) => ({ ...prev, [activePeerId]: data || { shareEnabled: false } }));
+          setPortfolioByUser((prev) => ({
+            ...prev,
+            [activePeerId]: data || { shareEnabled: true, error: 'Could not load allocation.' },
+          }));
         }
       })
       .catch(() => {
         if (!cancelled) {
-          setPortfolioByUser((prev) => ({ ...prev, [activePeerId]: { shareEnabled: false } }));
+          setPortfolioByUser((prev) => ({
+            ...prev,
+            [activePeerId]: { shareEnabled: true, error: 'Could not load allocation.' },
+          }));
         }
       });
     return () => {
@@ -295,10 +307,26 @@ export function MessagesClient() {
                 {activePeer ? activePeer.displayName : 'Select a user'}
               </h2>
             </div>
-            {activePeer?.maskedEmail && (
-              <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-                {activePeer.maskedEmail}
-              </span>
+            {activePeer && (
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                {activePeer.maskedEmail && (
+                  <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+                    {activePeer.maskedEmail}
+                  </span>
+                )}
+                <button
+                  type="button"
+                  className={styles.mobileTabBtn}
+                  style={{
+                    border: '1px solid var(--border-subtle)',
+                    padding: '4px 9px',
+                    fontSize: 11.5,
+                  }}
+                  onClick={() => setMobilePane('portfolio')}
+                >
+                  Allocation %
+                </button>
+              </div>
             )}
           </div>
 
@@ -382,6 +410,8 @@ export function MessagesClient() {
               <div className={styles.emptyState}>Select a user to view their allocation %.</div>
             ) : portfolioLoading ? (
               <div className={styles.emptyState}>Loading allocation…</div>
+            ) : peerPortfolio?.error ? (
+              <div className={styles.emptyState}>{peerPortfolio.error}</div>
             ) : !peerPortfolio?.shareEnabled ? (
               <div className={styles.emptyState}>
                 {activePeer.displayName} has disabled portfolio allocation sharing in Settings.

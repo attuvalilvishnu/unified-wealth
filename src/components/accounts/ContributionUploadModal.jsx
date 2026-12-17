@@ -2,6 +2,7 @@
 
 import { useMemo, useRef, useState } from 'react';
 import {
+  Clock,
   Download,
   FileSpreadsheet,
   FileText,
@@ -20,7 +21,7 @@ import {
   parseContributionCsv,
   reconcileContributionRows,
 } from '@/lib/portfolio/contributionImport';
-import { formatCurrency } from '@/utils/format';
+import { formatCurrency, formatShortDate } from '@/utils/format';
 import styles from './ContributionUploadModal.module.css';
 
 const TABS = [
@@ -28,6 +29,7 @@ const TABS = [
   { id: 'cra_text', label: 'Paste CRA Text', icon: FileText },
   { id: 'csv', label: 'CSV Upload', icon: FileSpreadsheet },
   { id: 'manual', label: 'Manual Entry', icon: Plus },
+  { id: 'history', label: 'Upload History', icon: Clock },
 ];
 
 const SOURCE_LABELS = {
@@ -425,7 +427,9 @@ export function ContributionUploadModal({
                 }}
               >
                 <Icon size={14} />
-                <span>{tab.label}</span>
+                <span>
+                  {tab.id === 'history' ? `${tab.label} (${savedEntries.length})` : tab.label}
+                </span>
               </button>
             );
           })}
@@ -885,58 +889,68 @@ export function ContributionUploadModal({
           </details>
         )}
 
-        {savedEntries.length > 0 && (
+        {activeTab === 'history' && (
           <div className={styles.savedSection}>
             <div className={styles.savedTitle}>
-              Saved CRA &amp; Manual Entries ({savedEntries.length})
+              Saved CRA, CSV &amp; Manual Entries ({savedEntries.length})
             </div>
-            <div className={styles.tableWrap}>
-              <table className={styles.table}>
-                <thead>
-                  <tr>
-                    <th>Account</th>
-                    <th>Year</th>
-                    <th className={styles.numCol}>Amount</th>
-                    <th>Mode</th>
-                    <th>Source</th>
-                    <th>Notes</th>
-                    <th />
-                  </tr>
-                </thead>
-                <tbody>
-                  {savedEntries.map((entry) => (
-                    <tr key={entry.id}>
-                      <td>
-                        <strong>{entry.accountType}</strong>
-                      </td>
-                      <td className="tabular-nums">{entry.taxYear}</td>
-                      <td className={`${styles.numCol} tabular-nums`}>
-                        {formatCurrency(entry.amount, entry.currency || displayCurrency)}
-                      </td>
-                      <td>
-                        <Badge tone={entry.mode === 'override' ? 'amber' : 'blue'}>
-                          {entry.mode === 'override' ? 'Replace Auto' : 'Add to Auto'}
-                        </Badge>
-                      </td>
-                      <td>{SOURCE_LABELS[entry.source] || entry.source}</td>
-                      <td>{entry.description || entry.institution || '—'}</td>
-                      <td>
-                        <button
-                          type="button"
-                          className={styles.iconBtn}
-                          title="Delete saved entry"
-                          aria-label={`Delete saved ${entry.accountType} ${entry.taxYear}`}
-                          disabled={busy}
-                          onClick={() => handleDeleteSaved(entry.id)}
-                        >
-                          <Trash2 size={14} />
-                        </button>
-                      </td>
+            {savedEntries.length === 0 ? (
+              <div className={styles.warningBanner}>
+                No CRA documents, CSVs, or manual contribution entries saved yet.
+              </div>
+            ) : (
+              <div className={styles.tableWrap}>
+                <table className={styles.table}>
+                  <thead>
+                    <tr>
+                      <th>Uploaded</th>
+                      <th>Account</th>
+                      <th>Year</th>
+                      <th className={styles.numCol}>Amount</th>
+                      <th>Mode</th>
+                      <th>Source</th>
+                      <th>Notes</th>
+                      <th />
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                  </thead>
+                  <tbody>
+                    {savedEntries.map((entry) => (
+                      <tr key={entry.id}>
+                        <td className="tabular-nums">
+                          {entry.createdAt ? formatShortDate(entry.createdAt) : '—'}
+                        </td>
+                        <td>
+                          <strong>{entry.accountType}</strong>
+                        </td>
+                        <td className="tabular-nums">{entry.taxYear}</td>
+                        <td className={`${styles.numCol} tabular-nums`}>
+                          {formatCurrency(entry.amount, entry.currency || displayCurrency)}
+                        </td>
+                        <td>
+                          <Badge tone={entry.mode === 'override' ? 'amber' : 'blue'}>
+                            {entry.mode === 'override' ? 'Replace Auto' : 'Add to Auto'}
+                          </Badge>
+                        </td>
+                        <td>{SOURCE_LABELS[entry.source] || entry.source}</td>
+                        <td>{entry.description || entry.institution || '—'}</td>
+                        <td>
+                          <button
+                            type="button"
+                            className={styles.iconBtn}
+                            title="Delete saved entry"
+                            aria-label={`Delete saved ${entry.accountType} ${entry.taxYear}`}
+                            disabled={busy}
+                            onClick={() => handleDeleteSaved(entry.id)}
+                          >
+                            <Trash2 size={14} />
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </div>
         )}
       </div>
