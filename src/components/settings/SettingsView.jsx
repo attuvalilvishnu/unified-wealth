@@ -65,7 +65,8 @@ export function SettingsView({
     setPushMsg('');
     setPushBusy(true);
     try {
-      const reg = await navigator.serviceWorker.register('/sw.js');
+      await navigator.serviceWorker.register('/sw.js');
+      const reg = await navigator.serviceWorker.ready;
       const existing = await reg.pushManager.getSubscription();
       if (pushEnabled && existing) {
         await fetch('/api/push/subscribe', {
@@ -104,9 +105,28 @@ export function SettingsView({
       });
       if (!res.ok) throw new Error('Failed to save push subscription.');
       setPushEnabled(true);
-      setPushMsg('Push notifications enabled! You will receive alerts even when the app is closed.');
+      setPushMsg('Push notifications enabled! Tap "Send Test" to verify.');
     } catch (err) {
       setPushMsg(err?.message || 'Could not configure push notifications.');
+    } finally {
+      setPushBusy(false);
+    }
+  };
+
+  const handleSendTestPush = async () => {
+    setPushMsg('');
+    setPushBusy(true);
+    try {
+      const res = await fetch('/api/push/test', { method: 'POST' });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Failed to send test notification.');
+      setPushMsg(
+        data.sent > 0
+          ? `Test notification sent to ${data.sent} device(s).`
+          : 'No active push subscription found on server. Try disabling and re-enabling.'
+      );
+    } catch (err) {
+      setPushMsg(err?.message || 'Could not send test notification.');
     } finally {
       setPushBusy(false);
     }
@@ -282,22 +302,35 @@ export function SettingsView({
                 {pushEnabled ? 'Subscribed' : 'Off'}
               </Badge>
               {pushSupported ? (
-                <Button
-                  type="button"
-                  variant={pushEnabled ? 'secondary' : 'primary'}
-                  size="sm"
-                  disabled={pushBusy}
-                  onClick={handleTogglePush}
-                >
-                  <Bell size={14} />
-                  <span>
-                    {pushBusy
-                      ? 'Updating…'
-                      : pushEnabled
-                        ? 'Disable Push Notifications'
-                        : 'Enable Push Notifications'}
-                  </span>
-                </Button>
+                <>
+                  <Button
+                    type="button"
+                    variant={pushEnabled ? 'secondary' : 'primary'}
+                    size="sm"
+                    disabled={pushBusy}
+                    onClick={handleTogglePush}
+                  >
+                    <Bell size={14} />
+                    <span>
+                      {pushBusy
+                        ? 'Updating…'
+                        : pushEnabled
+                          ? 'Disable Push Notifications'
+                          : 'Enable Push Notifications'}
+                    </span>
+                  </Button>
+                  {pushEnabled && (
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      size="sm"
+                      disabled={pushBusy}
+                      onClick={handleSendTestPush}
+                    >
+                      Send Test
+                    </Button>
+                  )}
+                </>
               ) : (
                 <span style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
                   Requires HTTPS / Home Screen PWA and VAPID keys.

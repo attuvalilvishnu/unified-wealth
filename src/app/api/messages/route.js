@@ -194,12 +194,16 @@ export async function POST(request) {
 
   const senderName =
     ctx.profile?.display_name || ctx.user.email?.split('@')[0] || 'UnifiedWealth Investor';
-  sendPushToUser({
-    userId: recipientId,
-    title: `New message from ${senderName}`,
-    body: body.length > 120 ? `${body.slice(0, 117)}…` : body,
-    url: '/messages',
-  }).catch(() => {});
+  try {
+    await sendPushToUser({
+      userId: recipientId,
+      title: `New message from ${senderName}`,
+      body: body.length > 120 ? `${body.slice(0, 117)}…` : body,
+      url: '/messages',
+    });
+  } catch {
+    // Non-fatal if push delivery fails
+  }
 
   return NextResponse.json({
     message: {
