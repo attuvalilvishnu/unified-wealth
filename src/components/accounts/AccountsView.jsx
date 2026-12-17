@@ -368,19 +368,64 @@ export function AccountsView({
         {connections.length > 0 && (
           <section aria-label="Brokerage connections" className={styles.connectionsSide}>
             {connections.map((conn) => (
-              <Card key={conn.id} className={styles.connCardCompact} interactive>
-                <div className={styles.connTop}>
-                  <div className={styles.connTitleWrap}>
-                    <h2 className={styles.connNameCompact}>{conn.brokerageName}</h2>
-                    <p className={styles.connMetaCompact}>
-                      <RelativeTime date={conn.lastSyncedAt} />
-                    </p>
+              <Card key={conn.id} className={styles.connCardCompact}>
+                <div className={styles.connCompactRow}>
+                  <div className={styles.connCompactLeft}>
+                    <span className={styles.connAvatar} aria-hidden="true">
+                      {(conn.brokerageName || 'B').charAt(0).toUpperCase()}
+                    </span>
+                    <div className={styles.connTitleWrap}>
+                      <div className={styles.connTitleLine}>
+                        <h2 className={styles.connNameCompact}>{conn.brokerageName}</h2>
+                        <Badge tone={statusTone(conn.connectionStatus)} dot>
+                          {conn.connectionStatus === 'needs_reauth'
+                            ? 'Re-auth'
+                            : conn.connectionStatus}
+                        </Badge>
+                      </div>
+                      <p className={styles.connMetaCompact}>
+                        Synced <RelativeTime date={conn.lastSyncedAt} />
+                      </p>
+                    </div>
                   </div>
-                  <Badge tone={statusTone(conn.connectionStatus)} dot>
-                    {conn.connectionStatus === 'needs_reauth'
-                      ? 'Re-auth'
-                      : conn.connectionStatus}
-                  </Badge>
+
+                  <div className={styles.connActionsCompact}>
+                    {conn.provider === 'snaptrade' && onConnectBrokerage && (
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        disabled={busyAction !== null}
+                        onClick={() =>
+                          handleAction(`reconnect-${conn.id}`, () =>
+                            onConnectBrokerage(conn.externalConnectionId)
+                          )
+                        }
+                      >
+                        <RefreshCw size={12} />
+                        <span>
+                          {conn.connectionStatus === 'needs_reauth' ? 'Reconnect' : 'Manage'}
+                        </span>
+                      </Button>
+                    )}
+                    {conn.provider === 'snaptrade' &&
+                      conn.connectionStatus !== 'disconnected' &&
+                      onDisconnect && (
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          className={styles.connDisconnectBtn}
+                          aria-label={`Disconnect ${conn.brokerageName}`}
+                          title={`Disconnect ${conn.brokerageName}`}
+                          disabled={busyAction !== null}
+                          onClick={() =>
+                            handleAction(`disconnect-${conn.id}`, () => onDisconnect(conn.id))
+                          }
+                        >
+                          <Unlink size={13} />
+                          <span>Disconnect</span>
+                        </Button>
+                      )}
+                  </div>
                 </div>
 
                 {conn.lastErrorMessage && (
@@ -388,41 +433,6 @@ export function AccountsView({
                     {conn.lastErrorMessage}
                   </p>
                 )}
-
-                <div className={styles.connActionsCompact}>
-                  {conn.provider === 'snaptrade' && onConnectBrokerage && (
-                    <Button
-                      variant="secondary"
-                      size="sm"
-                      disabled={busyAction !== null}
-                      onClick={() =>
-                        handleAction(`reconnect-${conn.id}`, () =>
-                          onConnectBrokerage(conn.externalConnectionId)
-                        )
-                      }
-                    >
-                      <RefreshCw size={12} />
-                      <span>
-                        {conn.connectionStatus === 'needs_reauth' ? 'Reconnect' : 'Manage'}
-                      </span>
-                    </Button>
-                  )}
-                  {conn.provider === 'snaptrade' &&
-                    conn.connectionStatus !== 'disconnected' &&
-                    onDisconnect && (
-                    <Button
-                      variant="danger"
-                      size="sm"
-                      disabled={busyAction !== null}
-                      onClick={() =>
-                        handleAction(`disconnect-${conn.id}`, () => onDisconnect(conn.id))
-                      }
-                    >
-                      <Unlink size={12} />
-                      <span>Disconnect</span>
-                    </Button>
-                  )}
-                </div>
               </Card>
             ))}
           </section>

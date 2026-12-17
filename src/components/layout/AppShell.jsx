@@ -1,12 +1,18 @@
 'use client';
 
 import { Suspense } from 'react';
+import { AutoSyncGuard } from '@/components/auth/AutoSyncGuard';
 import { IdleLogoutGuard } from '@/components/auth/IdleLogoutGuard';
 import { AssistantDrawer } from '@/components/assistant/AssistantDrawer';
 import { TopNav } from './TopNav';
 import styles from './AppShell.module.css';
 
-export function AppShell({ alertCount = 0, children }) {
+export function AppShell({
+  alertCount = 0,
+  hasConnectedSnaptrade = false,
+  lastSyncedAt = null,
+  children,
+}) {
   return (
     <div className={styles.shell}>
       <Suspense fallback={<header style={{ height: 'var(--nav-height)' }} />}>
@@ -14,6 +20,7 @@ export function AppShell({ alertCount = 0, children }) {
       </Suspense>
       <Suspense fallback={null}>
         <IdleLogoutGuard />
+        <AutoSyncGuard enabled={hasConnectedSnaptrade} lastSyncedAt={lastSyncedAt} />
       </Suspense>
       <main className={styles.main}>{children}</main>
       <AssistantDrawer />

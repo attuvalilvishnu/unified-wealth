@@ -1,9 +1,10 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import {
+  AlertTriangle,
   ArrowLeftRight,
   Bell,
   Briefcase,
@@ -14,9 +15,11 @@ import {
   LogOut,
   Menu,
   PieChart,
+  RefreshCw,
   Scale,
   Search,
   Settings,
+  Upload,
   Wallet,
   X,
 } from 'lucide-react';
@@ -37,6 +40,32 @@ const NAV_ITEMS = [
   { href: '/settings', label: 'Settings', icon: Settings },
 ];
 
+const SEEN_STORAGE_KEY = 'uw_notifications_seen_at';
+const SEEN_IDS_STORAGE_KEY = 'uw_notifications_seen_ids';
+
+function formatNotifTime(iso) {
+  if (!iso) return '';
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return '';
+  const diffMs = Date.now() - date.getTime();
+  const mins = Math.floor(diffMs / 60000);
+  if (mins < 1) return 'Just now';
+  if (mins < 60) return `${mins}m ago`;
+  const hrs = Math.floor(mins / 60);
+  if (hrs < 24) return `${hrs}h ago`;
+  const days = Math.floor(hrs / 24);
+  if (days < 7) return `${days}d ago`;
+  return date.toLocaleDateString('en-CA', { month: 'short', day: 'numeric' });
+}
+
+function NotifCategoryIcon({ category }) {
+  if (category === 'alert') return <AlertTriangle size={14} />;
+  if (category === 'dividend') return <Coins size={14} />;
+  if (category === 'sync') return <RefreshCw size={14} />;
+  if (category === 'import') return <Upload size={14} />;
+  return <ArrowLeftRight size={14} />;
+}
+
 export function TopNav({ alertCount = 0, onQuickSearch }) {
   const pathname = usePathname();
   const router = useRouter();
@@ -44,6 +73,25 @@ export function TopNav({ alertCount = 0, onQuickSearch }) {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
+  const [notifOpen, setNotifOpen] = useState(false);
+  const [notifItems, setNotifItems] = useState([]);
+  const [notifLoading, setNotifLoading] = useState(false);
+  const [notifLoaded, setNotifLoaded] = useState(false);
+  const [seenAt, setSeenAt] = useState(() => {
+    if (typeof window === 'undefined') return 0;
+    const raw = window.localStorage.getItem(SEEN_STORAGE_KEY);
+    return raw ? Number(raw) || 0 : 0;
+  });
+  const [seenIds, setSeenIds] = useState(() => {
+    if (typeof window === 'undefined') return new Set();
+    try {
+      const raw = window.localStorage.getItem(SEEN_IDS_STORAGE_KEY);
+      return raw ? new Set(JSON.parse(raw)) : new Set();
+    } catch {
+      return new Set();
+    }
+  });
+  const notifWrapRef = useRef(null);
 
   useEffect(() => {
     const onKey = (e) => {
@@ -51,10 +99,94 @@ export function TopNav({ alertCount = 0, onQuickSearch }) {
         e.preventDefault();
         setSearchOpen((prev) => !prev);
       }
+      if (e.key === 'Escape') {
+        setNotifOpen(false);
+        setProfileMenuOpen(false);
+      }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, []);
+
+  useEffect(() => {
+    if (!notifOpen) return;
+    const onDocClick = (e) => {
+      if (notifWrapRef.current && !notifWrapRef.current.contains(e.target)) {
+        setNotifOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', onDocClick);
+    return () => document.removeEventListener('mousedown', onDocClick);
+  }, [notifOpen]);
+
+  const loadNotifications = async () => {
+    setNotifLoading(true);
+    try {
+      const res = await fetch('/api/notifications');
+      if (res.ok) {
+        const data = await res.json();
+        setNotifItems(Array.isArray(data.items) ? data.items : []);
+      }
+    } catch {
+      // Ignore transient errors
+    } finally {
+      setNotifLoading(false);
+      setNotifLoaded(true);
+    }
+  };
+
+  const toggleNotifMenu = () => {
+    const next = !notifOpen;
+    setNotifOpen(next);
+    setProfileMenuOpen(false);
+    if (next && !notifLoaded) {
+      loadNotifications();
+    }
+  };
+
+  const markAllRead = () => {
+    let maxTs = Date.now();
+    const nextIds = new Set(seenIds);
+    for (const item of notifItems) {
+      if (item.id) nextIds.add(item.id);
+      if (item.timestamp) {
+        const t = new Date(item.timestamp).getTime();
+        if (Number.isFinite(t) && t > maxTs) maxTs = t;
+      }
+    }
+    setSeenAt(maxTs);
+    setSeenIds(nextIds);
+    if (typeof window !== 'undefined') {
+      window.localStorage.setItem(SEEN_STORAGE_KEY, String(maxTs));
+      window.localStorage.setItem(SEEN_IDS_STORAGE_KEY, JSON.stringify(Array.from(nextIds)));
+    }
+  };
+
+  const markItemRead = (item) => {
+    if (!item?.id) return;
+    const nextIds = new Set(seenIds);
+    nextIds.add(item.id);
+    setSeenIds(nextIds);
+    if (typeof window !== 'undefined') {
+      window.localStorage.setItem(SEEN_IDS_STORAGE_KEY, JSON.stringify(Array.from(nextIds)));
+    }
+  };
+
+  const isItemUnread = (item) => {
+    if (item.id && seenIds.has(item.id)) return false;
+    if (item.priority === 'high') return true;
+    if (!item.timestamp) return false;
+    const t = new Date(item.timestamp).getTime();
+    return Number.isFinite(t) && t > seenAt;
+  };
+
+  const visibleNotifItems = notifItems.filter(isItemUnread);
+
+  const unreadCount = notifLoaded
+    ? visibleNotifItems.length
+    : seenAt > 0
+      ? 0
+      : alertCount;
 
   const displayName =
     user?.displayName || user?.email?.split('@')[0] || 'Personal Portfolio';
@@ -145,15 +277,115 @@ export function TopNav({ alertCount = 0, onQuickSearch }) {
               <Search size={16} />
             </button>
 
-            <Link
-              href="/accounts"
-              className={styles.iconBtn}
-              aria-label="Account sync status"
-              title="Account sync status"
-            >
-              <Bell size={16} />
-              {alertCount > 0 && <span className={styles.notifBadge}>{alertCount}</span>}
-            </Link>
+            <div className={styles.menuWrap} ref={notifWrapRef}>
+              <button
+                type="button"
+                className={styles.iconBtn}
+                onClick={toggleNotifMenu}
+                aria-label="Notifications and recent updates"
+                aria-expanded={notifOpen}
+                aria-haspopup="menu"
+                title="Notifications & updates"
+              >
+                <Bell size={16} />
+                {unreadCount > 0 && (
+                  <span className={styles.notifBadge}>
+                    {unreadCount > 9 ? '9+' : unreadCount}
+                  </span>
+                )}
+              </button>
+
+              {notifOpen && (
+                <div
+                  className={styles.notifDropdown}
+                  role="region"
+                  aria-label="Notifications"
+                >
+                  <div className={styles.notifHeader}>
+                    <span className={styles.notifTitle}>Recent Updates</span>
+                    {notifItems.length > 0 &&
+                      (unreadCount > 0 ? (
+                        <button
+                          type="button"
+                          className={styles.notifClearBtn}
+                          onClick={markAllRead}
+                        >
+                          Mark all read
+                        </button>
+                      ) : (
+                        <span className={styles.notifItemTime}>All caught up</span>
+                      ))}
+                  </div>
+
+                  <div className={styles.notifList}>
+                    {notifLoading && !notifLoaded ? (
+                      <div className={styles.notifEmpty}>Loading updates…</div>
+                    ) : visibleNotifItems.length === 0 ? (
+                      <div className={styles.notifEmpty}>
+                        {notifItems.length === 0
+                          ? 'No recent updates yet.'
+                          : 'All caught up — no unread updates.'}
+                      </div>
+                    ) : (
+                      visibleNotifItems.map((item) => (
+                        <Link
+                          key={item.id}
+                          href={item.href || '/accounts'}
+                          className={`${styles.notifItem} ${styles.notifItemUnread}`}
+                          onClick={() => {
+                            markItemRead(item);
+                            setNotifOpen(false);
+                          }}
+                        >
+                          <span
+                            className={`${styles.notifItemIcon} ${
+                              item.category === 'alert'
+                                ? styles.notifItemIconAlert
+                                : item.category === 'dividend'
+                                  ? styles.notifItemIconDividend
+                                  : ''
+                            }`}
+                          >
+                            <NotifCategoryIcon category={item.category} />
+                          </span>
+                          <div className={styles.notifItemBody}>
+                            <span className={styles.notifItemTitle}>
+                              <span className={styles.notifUnreadDot} />
+                              <span>{item.title}</span>
+                            </span>
+                            {item.detail && (
+                              <span className={styles.notifItemDetail}>{item.detail}</span>
+                            )}
+                            {item.timestamp && (
+                              <span className={styles.notifItemTime}>
+                                {formatNotifTime(item.timestamp)}
+                              </span>
+                            )}
+                          </div>
+                        </Link>
+                      ))
+                    )}
+                  </div>
+
+                  <div className={styles.notifFooter}>
+                    <Link
+                      href="/transactions"
+                      className={styles.notifFooterLink}
+                      onClick={() => setNotifOpen(false)}
+                    >
+                      View all activity →
+                    </Link>
+                    <Link
+                      href="/accounts"
+                      className={styles.notifFooterLink}
+                      onClick={() => setNotifOpen(false)}
+                    >
+                      Sync status
+                    </Link>
+                  </div>
+                </div>
+              )}
+            </div>
 
             <div className={styles.menuWrap}>
               <button

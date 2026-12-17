@@ -21,13 +21,27 @@ async function PortalSessionShell({ children }) {
     : null;
 
   let alertCount = 0;
+  let hasConnectedSnaptrade = false;
+  let lastSyncedAt = null;
   if (ctx.user && ctx.supabase) {
-    const { count } = await ctx.supabase
+    const { data: connRows } = await ctx.supabase
       .from('brokerage_connections')
-      .select('id', { count: 'exact', head: true })
-      .eq('user_id', ctx.user.id)
-      .in('connection_status', ['needs_reauth', 'error']);
-    alertCount = count || 0;
+      .select('connection_status, last_synced_at, provider')
+      .eq('user_id', ctx.user.id);
+
+    for (const row of connRows || []) {
+      if (row.connection_status === 'needs_reauth' || row.connection_status === 'error') {
+        alertCount += 1;
+      }
+      if (row.provider === 'snaptrade' && row.connection_status === 'connected') {
+        hasConnectedSnaptrade = true;
+        if (row.last_synced_at) {
+          if (!lastSyncedAt || new Date(row.last_synced_at) > new Date(lastSyncedAt)) {
+            lastSyncedAt = row.last_synced_at;
+          }
+        }
+      }
+    }
   }
 
   return (
@@ -36,7 +50,13 @@ async function PortalSessionShell({ children }) {
       initialTheme={ctx.profile?.theme_preference || 'dark'}
       initialUser={initialUser}
     >
-      <AppShell alertCount={alertCount}>{children}</AppShell>
+      <AppShell
+        alertCount={alertCount}
+        hasConnectedSnaptrade={hasConnectedSnaptrade}
+        lastSyncedAt={lastSyncedAt}
+      >
+        {children}
+      </AppShell>
     </PreferencesProvider>
   );
 }
