@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Button } from '@/components/common/Button';
+import { PasswordInput } from '@/components/common/PasswordInput';
 import { createClient } from '@/lib/supabase/client';
 import styles from '@/components/auth/AuthForm.module.css';
 
@@ -51,14 +52,13 @@ export default function ResetPasswordPage() {
         <form className={styles.form} onSubmit={handleSubmit}>
           <label className={styles.field}>
             <span className={styles.label}>New Password (min 8 chars)</span>
-            <input
-              type="password"
+            <PasswordInput
               required
               minLength={8}
-              className={styles.input}
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               placeholder="••••••••"
+              autoComplete="new-password"
             />
           </label>
 

@@ -8,6 +8,8 @@ import { Badge } from '@/components/common/Badge';
 import { Button } from '@/components/common/Button';
 import { Card } from '@/components/common/Card';
 import { EmptyState } from '@/components/common/EmptyState';
+import { PasswordInput } from '@/components/common/PasswordInput';
+import { createClient } from '@/lib/supabase/client';
 import { clearStoredActivity } from '@/components/auth/IdleLogoutGuard';
 import {
   disableBiometricLock,
@@ -47,6 +49,11 @@ export function SettingsView({
   const [pushEnabled, setPushEnabled] = useState(false);
   const [pushBusy, setPushBusy] = useState(false);
   const [pushMsg, setPushMsg] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [passwordBusy, setPasswordBusy] = useState(false);
+  const [passwordMsg, setPasswordMsg] = useState('');
+  const [passwordError, setPasswordError] = useState('');
 
   useEffect(() => {
     isBiometricSupported().then(setBiometricSupported);
@@ -158,6 +165,70 @@ export function SettingsView({
     router.refresh();
   };
 
+  const handleUpdatePassword = async (e) => {
+    e.preventDefault();
+    setPasswordMsg('');
+    setPasswordError('');
+
+    if (newPassword.length < 8) {
+      setPasswordError('Password must be at least 8 characters.');
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      setPasswordError('Passwords do not match.');
+      return;
+    }
+
+    const supabase = createClient();
+    if (!supabase) {
+      setPasswordError('Supabase environment variables are not configured.');
+      return;
+    }
+
+    setPasswordBusy(true);
+    try {
+      const { error } = await supabase.auth.updateUser({ password: newPassword });
+      if (error) {
+        setPasswordError(error.message || 'Could not update password.');
+        return;
+      }
+      setNewPassword('');
+      setConfirmPassword('');
+      setPasswordMsg('Password updated successfully.');
+    } finally {
+      setPasswordBusy(false);
+    }
+  };
+
+  const handleSendPasswordReset = async () => {
+    setPasswordMsg('');
+    setPasswordError('');
+
+    if (!user?.email) {
+      setPasswordError('No account email is associated with this session.');
+      return;
+    }
+
+    const supabase = createClient();
+    if (!supabase) {
+      setPasswordError('Supabase environment variables are not configured.');
+      return;
+    }
+
+    setPasswordBusy(true);
+    try {
+      const redirectTo = `${window.location.origin}/auth/callback?next=/reset-password`;
+      const { error } = await supabase.auth.resetPasswordForEmail(user.email, { redirectTo });
+      if (error) {
+        setPasswordError(error.message || 'Could not send reset email.');
+        return;
+      }
+      setPasswordMsg(`Password reset email sent to ${user.email}.`);
+    } finally {
+      setPasswordBusy(false);
+    }
+  };
+
   return (
     <div className={styles.page}>
       <header className={styles.header}>
@@ -258,6 +329,51 @@ export function SettingsView({
             <div>
               <Button variant="solid" type="submit" disabled={saving}>
                 {saving ? 'Saving…' : 'Save Preferences'}
+              </Button>
+            </div>
+          </form>
+        </Card>
+
+        <Card title="Password & Security">
+          <form className={styles.form} onSubmit={handleUpdatePassword}>
+            <label className={styles.field}>
+              <span className={styles.label}>New Password (min 8 chars)</span>
+              <PasswordInput
+                value={newPassword}
+                onChange={(e) => setNewPassword(e.target.value)}
+                placeholder="Enter new password"
+                minLength={8}
+                required
+                autoComplete="new-password"
+              />
+            </label>
+
+            <label className={styles.field}>
+              <span className={styles.label}>Confirm New Password</span>
+              <PasswordInput
+                value={confirmPassword}
+                onChange={(e) => setConfirmPassword(e.target.value)}
+                placeholder="Re-enter new password"
+                minLength={8}
+                required
+                autoComplete="new-password"
+              />
+            </label>
+
+            {passwordMsg && <p className={styles.statusMsg}>{passwordMsg}</p>}
+            {passwordError && <p className={styles.errorMsg}>{passwordError}</p>}
+
+            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+              <Button variant="solid" type="submit" disabled={passwordBusy}>
+                {passwordBusy ? 'Updating…' : 'Update Password'}
+              </Button>
+              <Button
+                type="button"
+                variant="secondary"
+                disabled={passwordBusy || !user?.email}
+                onClick={handleSendPasswordReset}
+              >
+                Send Reset Email
               </Button>
             </div>
           </form>
