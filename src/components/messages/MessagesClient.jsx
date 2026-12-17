@@ -5,7 +5,7 @@ import { Lock, MessageSquare, PieChart, Search, Send } from 'lucide-react';
 import { Badge } from '@/components/common/Badge';
 import { Button } from '@/components/common/Button';
 import { InstrumentLogo } from '@/components/common/InstrumentLogo';
-import { SectorPieChart } from '@/components/charts/SectorPieChart';
+import { PortfolioRingChart } from '@/components/charts/PortfolioRingChart';
 import styles from './MessagesClient.module.css';
 
 function formatMsgTime(iso) {
@@ -137,12 +137,18 @@ export function MessagesClient() {
     const p = peerPortfolio?.portfolio;
     if (!p) return [];
     if (pieView === 'sector' && p.bySector?.length > 0) {
-      return p.bySector.map((s) => ({ name: s.label, weightPct: s.pct }));
+      return p.bySector.map((s) => ({ label: s.label, pct: s.pct }));
     }
     if (pieView === 'asset' && p.byAssetClass?.length > 0) {
-      return p.byAssetClass.map((a) => ({ name: a.label, weightPct: a.pct }));
+      return p.byAssetClass.map((a) => ({ label: a.label, pct: a.pct }));
     }
-    return (p.holdings || []).map((h) => ({ name: h.ticker, weightPct: h.weightPct }));
+    return (p.holdings || []).map((h) => ({
+      label: h.ticker,
+      ticker: h.ticker,
+      assetType: h.assetType,
+      securityName: h.securityName,
+      pct: h.weightPct,
+    }));
   }, [peerPortfolio, pieView]);
 
   useEffect(() => {
@@ -450,6 +456,41 @@ export function MessagesClient() {
               <div className={styles.emptyState}>No holdings recorded yet.</div>
             ) : (
               <>
+                {(peerPortfolio.portfolio.allTimeReturnPct !== null &&
+                  peerPortfolio.portfolio.allTimeReturnPct !== undefined) ||
+                (peerPortfolio.portfolio.dividendYieldPct !== null &&
+                  peerPortfolio.portfolio.dividendYieldPct !== undefined) ? (
+                  <div className={styles.metricsRow}>
+                    <div className={styles.metricCard}>
+                      <span className={styles.metricLabel}>All-Time Return</span>
+                      <span
+                        className={`${styles.metricValue} tabular-nums ${
+                          peerPortfolio.portfolio.allTimeReturnPct === null ||
+                          peerPortfolio.portfolio.allTimeReturnPct === undefined
+                            ? ''
+                            : peerPortfolio.portfolio.allTimeReturnPct >= 0
+                              ? styles.positive
+                              : styles.negative
+                        }`}
+                      >
+                        {peerPortfolio.portfolio.allTimeReturnPct !== null &&
+                        peerPortfolio.portfolio.allTimeReturnPct !== undefined
+                          ? `${peerPortfolio.portfolio.allTimeReturnPct >= 0 ? '+' : ''}${peerPortfolio.portfolio.allTimeReturnPct.toFixed(1)}%`
+                          : '—'}
+                      </span>
+                    </div>
+                    <div className={styles.metricCard}>
+                      <span className={styles.metricLabel}>Est. Div. Yield</span>
+                      <span className={`${styles.metricValue} tabular-nums`}>
+                        {peerPortfolio.portfolio.dividendYieldPct !== null &&
+                        peerPortfolio.portfolio.dividendYieldPct !== undefined
+                          ? `${peerPortfolio.portfolio.dividendYieldPct.toFixed(2)}%`
+                          : '—'}
+                      </span>
+                    </div>
+                  </div>
+                ) : null}
+
                 {pieChartData.length > 0 && (
                   <div className={styles.pieCard}>
                     <div className={styles.pieHeader}>
@@ -494,10 +535,18 @@ export function MessagesClient() {
                         )}
                       </div>
                     </div>
-                    <SectorPieChart
-                      sectors={pieChartData}
-                      compact
-                      ariaLabel={`${activePeer.displayName} ${pieView} allocation pie chart`}
+                    <PortfolioRingChart
+                      items={pieChartData}
+                      centerTitle={`${peerPortfolio.portfolio.totalSymbols}`}
+                      centerSubtitle={
+                        pieView === 'sector'
+                          ? 'Sectors'
+                          : pieView === 'asset'
+                            ? 'Asset Mix'
+                            : 'Symbols'
+                      }
+                      showInstrumentLogos={pieView === 'holdings'}
+                      ariaLabel={`${activePeer.displayName} ${pieView} allocation ring chart`}
                     />
                   </div>
                 )}
@@ -545,6 +594,26 @@ export function MessagesClient() {
                           <div style={{ minWidth: 0 }}>
                             <div className={styles.holdingTicker}>{h.ticker}</div>
                             <div className={styles.holdingName}>{h.securityName}</div>
+                            {(h.returnPct !== null && h.returnPct !== undefined) ||
+                            (h.dividendYieldPct !== null && h.dividendYieldPct !== undefined) ? (
+                              <div className={`${styles.holdingMeta} tabular-nums`}>
+                                {h.returnPct !== null && h.returnPct !== undefined && (
+                                  <span
+                                    className={h.returnPct >= 0 ? styles.positive : styles.negative}
+                                  >
+                                    {h.returnPct >= 0 ? '+' : ''}
+                                    {h.returnPct.toFixed(1)}%
+                                  </span>
+                                )}
+                                {h.returnPct !== null &&
+                                  h.returnPct !== undefined &&
+                                  h.dividendYieldPct !== null &&
+                                  h.dividendYieldPct !== undefined && <span>·</span>}
+                                {h.dividendYieldPct !== null && h.dividendYieldPct !== undefined && (
+                                  <span>Div {h.dividendYieldPct.toFixed(2)}%</span>
+                                )}
+                              </div>
+                            ) : null}
                           </div>
                         </div>
                         <div className={styles.holdingRight}>
