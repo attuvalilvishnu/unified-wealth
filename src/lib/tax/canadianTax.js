@@ -194,15 +194,18 @@ function computeTaxForIncome({
   cppPaid,
   eiPaid,
   donations,
+  spouseTuitionTransfer = 0,
 }) {
   const prov = PROVINCIAL_2025[province] || PROVINCIAL_2025.ON;
 
   const fedGross = computeBracketTax(taxableIncome, FEDERAL_2025.brackets);
+  const cappedFedTuition = Math.min(5000, Math.max(0, Number(spouseTuitionTransfer) || 0));
   const fedCreditsBase =
     FEDERAL_2025.bpa +
     Math.min(employmentIncome, FEDERAL_2025.cea) +
     cppPaid +
-    eiPaid;
+    eiPaid +
+    cappedFedTuition;
   const fedDonationCredit =
     donations > 0
       ? Math.min(donations, 200) * 0.15 + Math.max(0, donations - 200) * 0.29
@@ -265,6 +268,9 @@ export function calculateCanadianTax({
   unionDues = 0, // T4 Box 44
   rrspContribution = 0,
   fhsaContribution = 0,
+  childCareExpenses = 0,
+  wfhExpenses = 0,
+  spouseTuitionTransfer = 0,
   otherDeductions = 0,
   donations = 0,
 }) {
@@ -279,13 +285,16 @@ export function calculateCanadianTax({
   const dues = Math.max(0, Number(unionDues) || 0);
   const rrsp = Math.max(0, Number(rrspContribution) || 0);
   const fhsa = Math.max(0, Number(fhsaContribution) || 0);
+  const childCare = Math.max(0, Number(childCareExpenses) || 0);
+  const wfh = Math.max(0, Number(wfhExpenses) || 0);
+  const spouseTuition = Math.min(5000, Math.max(0, Number(spouseTuitionTransfer) || 0));
   const otherDed = Math.max(0, Number(otherDeductions) || 0);
   const don = Math.max(0, Number(donations) || 0);
 
   const registeredDeductions = rrsp + fhsa;
-  const totalDeductions = registeredDeductions + rpp + dues + otherDed;
+  const totalDeductions = registeredDeductions + rpp + dues + childCare + wfh + otherDed;
   const taxableIncome = Math.max(0, grossIncome - totalDeductions);
-  const taxableWithoutReg = Math.max(0, grossIncome - (rpp + dues + otherDed));
+  const taxableWithoutReg = Math.max(0, grossIncome - (rpp + dues + childCare + wfh + otherDed));
 
   const withReg = computeTaxForIncome({
     taxableIncome,
@@ -294,6 +303,7 @@ export function calculateCanadianTax({
     cppPaid: cpp,
     eiPaid: ei,
     donations: don,
+    spouseTuitionTransfer: spouseTuition,
   });
 
   const withoutReg = computeTaxForIncome({
@@ -303,6 +313,7 @@ export function calculateCanadianTax({
     cppPaid: cpp,
     eiPaid: ei,
     donations: don,
+    spouseTuitionTransfer: spouseTuition,
   });
 
   const rrspFhsaTaxSavings = Math.max(0, withoutReg.totalTax - withReg.totalTax);

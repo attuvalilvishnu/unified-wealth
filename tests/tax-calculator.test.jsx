@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { render, screen } from '@testing-library/react';
-import { parseT4SlipText } from '@/lib/tax/t4Parser';
+import { parseT4SlipText, parseTaxDocumentText } from '@/lib/tax/t4Parser';
 import { calculateCanadianTax } from '@/lib/tax/canadianTax';
 import { TaxCalculatorClient } from '@/components/tax/TaxCalculatorClient';
 import { SAMPLE_ACCOUNTS, SAMPLE_FX_RATE, SAMPLE_TRANSACTIONS } from '@/lib/sample/portfolioSample';
@@ -30,8 +30,8 @@ describe('T4 Slip Parser & Canadian Tax Calculator', () => {
     expect(result.detectedCount).toBe(7);
   });
 
-  it('computes federal + provincial tax and RRSP/FHSA savings', () => {
-    const res = calculateCanadianTax({
+  it('computes federal + provincial tax, RRSP/FHSA savings, child care, and spouse tuition transfer', () => {
+    const base = calculateCanadianTax({
       province: 'ON',
       employmentIncome: 100000,
       taxDeducted: 24000,
@@ -40,23 +40,78 @@ describe('T4 Slip Parser & Canadian Tax Calculator', () => {
       rrspContribution: 10000,
       fhsaContribution: 8000,
     });
-    expect(res.taxableIncome).toBe(82000);
-    expect(res.rrspFhsaTaxSavings).toBeGreaterThan(4500);
-    expect(res.refundOrOwing).toBeGreaterThan(0);
-    expect(res.marginalRatePct).toBeGreaterThan(25);
+    expect(base.taxableIncome).toBe(82000);
+    expect(base.rrspFhsaTaxSavings).toBeGreaterThan(4500);
+    expect(base.refundOrOwing).toBeGreaterThan(0);
+    expect(base.marginalRatePct).toBeGreaterThan(25);
+
+    const withFamily = calculateCanadianTax({
+      province: 'ON',
+      employmentIncome: 100000,
+      taxDeducted: 24000,
+      cppPaid: 4034,
+      eiPaid: 1077,
+      rrspContribution: 10000,
+      fhsaContribution: 8000,
+      childCareExpenses: 8000,
+      spouseTuitionTransfer: 5000,
+    });
+    expect(withFamily.taxableIncome).toBe(74000);
+    expect(withFamily.totalTax).toBeLessThan(base.totalTax);
+    expect(withFamily.refundOrOwing).toBeGreaterThan(base.refundOrOwing);
+  });
+
+  it('parses T2202, RRSP, Child Care, and Donation receipts via parseTaxDocumentText', () => {
+    const t2202 = parseTaxDocumentText('T2202 Tuition and Enrolment Certificate 2025\nTotal eligible tuition fees: $6,400.00');
+    expect(t2202.docType).toBe('T2202');
+    expect(t2202.receipts.tuition).toBe(6400);
+
+    const rrsp = parseTaxDocumentText('Manulife RRSP Contribution Receipt\nTotal RRSP contributions: $4,250.00');
+    expect(rrsp.docType).toBe('RRSP Receipt');
+    expect(rrsp.receipts.rrsp).toBe(4250);
+
+    const childCare = parseTaxDocumentText('YMCA Child Care Tax Receipt 2025\nTotal amount paid: $5,800.00');
+    expect(childCare.docType).toBe('Child Care Receipt');
+    expect(childCare.receipts.childCare).toBe(5800);
+
+    const wfh = parseTaxDocumentText('Form T2200 / T777 Work From Home\nTotal employment expenses: $1,850.00');
+    expect(wfh.docType).toBe('T2200 / WFH');
+    expect(wfh.receipts.wfh).toBe(1850);
+
+    const donation = parseTaxDocumentText('Official Donation Receipt\nEligible amount of gift: $500.00');
+    expect(donation.docType).toBe('Donation Receipt');
+    expect(donation.receipts.donations).toBe(500);
   });
 
   it('renders TaxCalculatorClient with T4 upload and pre-filled RRSP/FHSA', () => {
+    const currentYear = new Date().getFullYear();
     render(
       <TaxCalculatorClient
         accounts={SAMPLE_ACCOUNTS}
         transactions={SAMPLE_TRANSACTIONS}
-        contributionEntries={[]}
+        contributionEntries={[
+          {
+            id: 'c1',
+            accountType: 'RRSP',
+            taxYear: currentYear,
+            amount: 3500,
+            mode: 'additive',
+          },
+          {
+            id: 'c2',
+            accountType: 'FHSA',
+            taxYear: currentYear,
+            amount: 2000,
+            mode: 'additive',
+          },
+        ]}
         fxRate={SAMPLE_FX_RATE}
       />
     );
     expect(screen.getByText(/Canadian Tax & Refund Calculator/i)).toBeTruthy();
-    expect(screen.getByText(/Upload T4 Slip \(PDF or TXT\)/i)).toBeTruthy();
+    expect(screen.getByText(/Upload T4 & Tax Receipts \(PDF or TXT\)/i)).toBeTruthy();
     expect(screen.getByText(/RRSP, FHSA & Other Deductions/i)).toBeTruthy();
+    expect(screen.getByDisplayValue('3500')).toBeTruthy();
+    expect(screen.getByDisplayValue('2000')).toBeTruthy();
   });
 });

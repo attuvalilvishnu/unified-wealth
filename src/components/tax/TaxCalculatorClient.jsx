@@ -13,7 +13,7 @@ import { Badge } from '@/components/common/Badge';
 import { Button } from '@/components/common/Button';
 import { buildRegisteredContributions } from '@/lib/portfolio/contributions';
 import { calculateCanadianTax, PROVINCES } from '@/lib/tax/canadianTax';
-import { parseT4SlipText } from '@/lib/tax/t4Parser';
+import { parseTaxDocumentText } from '@/lib/tax/t4Parser';
 import { formatCurrency } from '@/utils/format';
 import styles from './TaxCalculatorClient.module.css';
 
@@ -37,24 +37,27 @@ export function TaxCalculatorClient({
       buildRegisteredContributions({
         accounts,
         transactions,
-        contributionEntries,
+        manualEntries: contributionEntries,
         fxRate,
       }),
     [accounts, transactions, contributionEntries, fxRate]
   );
 
-  // Extract current-year RRSP, FHSA, TFSA, RESP from synced + CRA/manual contributions
+  const [taxYear, setTaxYear] = useState(currentYear);
+
+  // Extract RRSP, FHSA, TFSA, RESP for the selected taxYear from synced + CRA/manual contributions
   const syncedByType = useMemo(() => {
     const map = { RRSP: 0, FHSA: 0, TFSA: 0, RESP: 0 };
+    const yrKey = String(taxYear);
     for (const group of syncedSummary.byType || []) {
-      if (group.type in map) {
-        map[group.type] = Number(group.currentYearNet || 0);
+      const regType = group.accountType;
+      if (regType in map) {
+        map[regType] = Number(group.byYearMap?.[yrKey]?.contributions || 0);
       }
     }
     return map;
-  }, [syncedSummary]);
+  }, [syncedSummary, taxYear]);
 
-  const [taxYear, setTaxYear] = useState(currentYear);
   const [province, setProvince] = useState('ON');
 
   // T4 Slip Fields
@@ -72,6 +75,9 @@ export function TaxCalculatorClient({
   const [fhsaContribution, setFhsaContribution] = useState(() =>
     toInputStr(syncedByType.FHSA)
   );
+  const [childCareExpenses, setChildCareExpenses] = useState('0');
+  const [wfhExpenses, setWfhExpenses] = useState('0');
+  const [spouseTuitionTransfer, setSpouseTuitionTransfer] = useState('0');
   const [otherDeductions, setOtherDeductions] = useState('0');
   const [donations, setDonations] = useState('0');
   const [otherIncome, setOtherIncome] = useState('0');
@@ -85,8 +91,21 @@ export function TaxCalculatorClient({
   const [parseError, setParseError] = useState('');
   const [parseWarnings, setParseWarnings] = useState([]);
 
-  const applyParsedT4 = (parsed, sourceLabel) => {
+  const handleTaxYearChange = (nextYear) => {
+    setTaxYear(nextYear);
+    const yrKey = String(nextYear);
+    for (const group of syncedSummary.byType || []) {
+      if (group.accountType === 'RRSP') {
+        setRrspContribution(toInputStr(group.byYearMap?.[yrKey]?.contributions || 0));
+      } else if (group.accountType === 'FHSA') {
+        setFhsaContribution(toInputStr(group.byYearMap?.[yrKey]?.contributions || 0));
+      }
+    }
+  };
+
+  const applyParsedDocument = (parsed, sourceLabel) => {
     const b = parsed?.boxes || {};
+    const r = parsed?.receipts || {};
     if (b.box14 !== null && b.box14 !== undefined) setEmploymentIncome(toInputStr(b.box14));
     if (b.box22 !== null && b.box22 !== undefined) setTaxDeducted(toInputStr(b.box22));
     const totalCpp = (Number(b.box16) || 0) + (Number(b.box16a) || 0);
@@ -94,38 +113,58 @@ export function TaxCalculatorClient({
     if (b.box18 !== null && b.box18 !== undefined) setEiPaid(toInputStr(b.box18));
     if (b.box20 !== null && b.box20 !== undefined) setRppContributions(toInputStr(b.box20));
     if (b.box44 !== null && b.box44 !== undefined) setUnionDues(toInputStr(b.box44));
-    if (parsed?.taxYear) setTaxYear(parsed.taxYear);
-    setParseWarnings(Array.isArray(parsed?.warnings) ? parsed.warnings : []);
-    if (parsed?.detectedCount > 0) {
-      setParseStatus(`Extracted ${parsed.detectedCount} T4 box(es) from ${sourceLabel}.`);
-    } else {
-      setParseStatus('');
+
+    if (r.rrsp !== null && r.rrsp !== undefined) setRrspContribution(toInputStr(r.rrsp));
+    if (r.fhsa !== null && r.fhsa !== undefined) setFhsaContribution(toInputStr(r.fhsa));
+    if (r.childCare !== null && r.childCare !== undefined) setChildCareExpenses(toInputStr(r.childCare));
+    if (r.wfh !== null && r.wfh !== undefined) setWfhExpenses(toInputStr(r.wfh));
+    if (r.tuition !== null && r.tuition !== undefined) {
+      setSpouseTuitionTransfer(toInputStr(Math.min(5000, Number(r.tuition))));
     }
+    if (r.donations !== null && r.donations !== undefined) setDonations(toInputStr(r.donations));
+
+    if (parsed?.taxYear) handleTaxYearChange(parsed.taxYear);
+    setParseWarnings((prev) => [
+      ...prev,
+      ...(Array.isArray(parsed?.warnings) ? parsed.warnings : []),
+    ]);
+    if (parsed?.detectedCount > 0) {
+      const label = parsed?.docType && parsed.docType !== 'unknown' ? `${parsed.docType} · ` : '';
+      return `${label}${parsed.detectedCount} field(s) from ${sourceLabel}`;
+    }
+    return null;
   };
 
   const handleFileChange = async (e) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+    const files = Array.from(e.target.files || []);
+    if (files.length === 0) return;
     setParsing(true);
     setParseError('');
     setParseStatus('');
     setParseWarnings([]);
 
     try {
-      const formData = new FormData();
-      formData.append('file', file);
-      const res = await fetch('/api/tax/parse-t4', {
-        method: 'POST',
-        body: formData,
-      });
-      const json = await res.json().catch(() => null);
-      if (!res.ok) {
-        setParseError(json?.error || `Failed to parse T4 (${res.status}).`);
-        return;
+      const summaries = [];
+      for (const file of files) {
+        const formData = new FormData();
+        formData.append('file', file);
+        const res = await fetch('/api/tax/parse-t4', {
+          method: 'POST',
+          body: formData,
+        });
+        const json = await res.json().catch(() => null);
+        if (!res.ok) {
+          setParseError(json?.error || `Failed to parse ${file.name} (${res.status}).`);
+          continue;
+        }
+        const summary = applyParsedDocument(json, file.name);
+        if (summary) summaries.push(summary);
       }
-      applyParsedT4(json, file.name);
+      if (summaries.length > 0) {
+        setParseStatus(`Extracted: ${summaries.join(' | ')}`);
+      }
     } catch {
-      setParseError('Network error while parsing T4 file.');
+      setParseError('Network error while parsing tax document.');
     } finally {
       setParsing(false);
       e.target.value = '';
@@ -135,8 +174,10 @@ export function TaxCalculatorClient({
   const handleParseText = () => {
     setParseError('');
     setParseStatus('');
-    const parsed = parseT4SlipText(pasteText);
-    applyParsedT4(parsed, 'pasted T4 text');
+    setParseWarnings([]);
+    const parsed = parseTaxDocumentText(pasteText);
+    const summary = applyParsedDocument(parsed, 'pasted text');
+    if (summary) setParseStatus(`Extracted: ${summary}`);
   };
 
   const handleResetSynced = () => {
@@ -158,6 +199,9 @@ export function TaxCalculatorClient({
         unionDues: Number(unionDues) || 0,
         rrspContribution: (Number(rrspContribution) || 0) + whatIfExtraRrsp,
         fhsaContribution: Number(fhsaContribution) || 0,
+        childCareExpenses: Number(childCareExpenses) || 0,
+        wfhExpenses: Number(wfhExpenses) || 0,
+        spouseTuitionTransfer: Number(spouseTuitionTransfer) || 0,
         otherDeductions: Number(otherDeductions) || 0,
         donations: Number(donations) || 0,
       }),
@@ -173,6 +217,9 @@ export function TaxCalculatorClient({
       rrspContribution,
       whatIfExtraRrsp,
       fhsaContribution,
+      childCareExpenses,
+      wfhExpenses,
+      spouseTuitionTransfer,
       otherDeductions,
       donations,
     ]
@@ -208,7 +255,7 @@ export function TaxCalculatorClient({
             aria-label="Tax Year"
             className={styles.selectPill}
             value={taxYear}
-            onChange={(e) => setTaxYear(Number(e.target.value))}
+            onChange={(e) => handleTaxYearChange(Number(e.target.value))}
           >
             <option value={2025}>2025 Tax Year</option>
             <option value={2026}>2026 Tax Year</option>
@@ -231,13 +278,14 @@ export function TaxCalculatorClient({
                 size="sm"
                 onClick={() => setShowPaste((v) => !v)}
               >
-                {showPaste ? 'Hide Paste Text' : 'Paste T4 Text'}
+                {showPaste ? 'Hide Paste Text' : 'Paste Slip / Receipt Text'}
               </Button>
             </div>
 
             <input
               ref={fileInputRef}
               type="file"
+              multiple
               accept=".pdf,.txt,application/pdf,text/plain"
               className={styles.fileInput}
               onChange={handleFileChange}
@@ -255,10 +303,10 @@ export function TaxCalculatorClient({
                 <Upload size={20} style={{ color: 'var(--accent-emerald)' }} />
               )}
               <span className={styles.dropTitle}>
-                {parsing ? 'Parsing T4 slip…' : 'Upload T4 Slip (PDF or TXT)'}
+                {parsing ? 'Parsing tax documents…' : 'Upload T4 & Tax Receipts (PDF or TXT)'}
               </span>
               <span className={styles.dropSub}>
-                Parsed privately — extracts Boxes 14, 16, 18, 20, 22, and 44
+                Supports T4, T2200 (WFH), T2202 (Tuition), RRSP, FHSA, Child Care &amp; Donations
               </span>
             </button>
 
@@ -414,7 +462,7 @@ export function TaxCalculatorClient({
             </div>
 
             <div className={styles.syncedNote}>
-              Pre-filled from your {syncedSummary.currentYear} synced accounts &amp; CRA entries:{' '}
+              Pre-filled from your {taxYear} synced accounts &amp; CRA entries:{' '}
               <strong>RRSP {formatCurrency(syncedByType.RRSP, 'CAD')}</strong> ·{' '}
               <strong>FHSA {formatCurrency(syncedByType.FHSA, 'CAD')}</strong>
               {(syncedByType.TFSA > 0 || syncedByType.RESP > 0) && (
@@ -459,6 +507,61 @@ export function TaxCalculatorClient({
                     className={`${styles.numberInput} tabular-nums`}
                     value={fhsaContribution}
                     onChange={(e) => setFhsaContribution(e.target.value)}
+                  />
+                </div>
+              </label>
+
+              <label className={styles.field}>
+                <span className={styles.fieldLabel}>
+                  <span>Child Care Expenses</span>
+                  <Badge tone="emerald">Deductible</Badge>
+                </span>
+                <div className={styles.inputWrap}>
+                  <span className={styles.prefix}>$</span>
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    className={`${styles.numberInput} tabular-nums`}
+                    value={childCareExpenses}
+                    onChange={(e) => setChildCareExpenses(e.target.value)}
+                  />
+                </div>
+              </label>
+
+              <label className={styles.field}>
+                <span className={styles.fieldLabel}>
+                  <span>WFH Expenses (T2200)</span>
+                  <Badge tone="emerald">Deductible</Badge>
+                </span>
+                <div className={styles.inputWrap}>
+                  <span className={styles.prefix}>$</span>
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    className={`${styles.numberInput} tabular-nums`}
+                    value={wfhExpenses}
+                    onChange={(e) => setWfhExpenses(e.target.value)}
+                  />
+                </div>
+              </label>
+
+              <label className={styles.field}>
+                <span className={styles.fieldLabel}>
+                  <span>Spouse Tuition Transfer</span>
+                  <span className={styles.boxTag}>Max $5,000 Fed</span>
+                </span>
+                <div className={styles.inputWrap}>
+                  <span className={styles.prefix}>$</span>
+                  <input
+                    type="number"
+                    min="0"
+                    max="5000"
+                    step="0.01"
+                    className={`${styles.numberInput} tabular-nums`}
+                    value={spouseTuitionTransfer}
+                    onChange={(e) => setSpouseTuitionTransfer(e.target.value)}
                   />
                 </div>
               </label>
@@ -606,7 +709,7 @@ export function TaxCalculatorClient({
                 </strong>
               </div>
               <div className={styles.breakdownRow}>
-                <span>Total Deductions (RRSP, FHSA, RPP, Dues)</span>
+                <span>Total Deductions (RRSP, FHSA, Child Care, RPP, Dues)</span>
                 <strong className="tabular-nums">
                   -{formatCurrency(taxResult.totalDeductions, 'CAD')}
                 </strong>

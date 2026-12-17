@@ -111,3 +111,157 @@ export function parseT4SlipText(rawText = '') {
     warnings,
   };
 }
+
+/**
+ * Auto-detects and parses Canadian tax slips and receipts:
+ * - T4 (Employment income & deductions)
+ * - T2202 (Tuition certificate -> Spouse Tuition Transfer)
+ * - RRSP / T4FHSA contribution receipts
+ * - Child Care receipts
+ * - Charitable Donation receipts
+ */
+export function parseTaxDocumentText(rawText = '') {
+  const text = String(rawText || '').replace(/\r\n/g, '\n');
+  if (!text.trim()) {
+    return {
+      docType: 'unknown',
+      taxYear: null,
+      boxes: {
+        box14: null,
+        box16: null,
+        box16a: null,
+        box18: null,
+        box20: null,
+        box22: null,
+        box44: null,
+        box52: null,
+      },
+      receipts: {
+        rrsp: null,
+        fhsa: null,
+        childCare: null,
+        wfh: null,
+        tuition: null,
+        donations: null,
+      },
+      detectedCount: 0,
+      warnings: ['No text was found in the uploaded document.'],
+    };
+  }
+
+  const numPattern = '([0-9]{1,3}(?:,[0-9]{3})*(?:\\.[0-9]{1,2})?|[0-9]+(?:\\.[0-9]{1,2})?)';
+  const yearMatch =
+    text.match(/(?:Year|Ann[ée]e|Tax\s*year)\s*[:\-]?\s*(202[0-9])/i) ||
+    text.match(/\b(202[3-7])\b/);
+  const taxYear = yearMatch ? Number(yearMatch[1]) : null;
+
+  const isT4 =
+    /\bT4\b(?!FHSA)/i.test(text) ||
+    /Statement\s+of\s+Remuneration\s+Paid/i.test(text) ||
+    /Box\s*14\b/i.test(text);
+
+  const t4Result = isT4
+    ? parseT4SlipText(text)
+    : {
+        taxYear,
+        boxes: {
+          box14: null,
+          box16: null,
+          box16a: null,
+          box18: null,
+          box20: null,
+          box22: null,
+          box44: null,
+          box52: null,
+        },
+        detectedCount: 0,
+        warnings: [],
+      };
+
+  const isT2202 =
+    /T2202/i.test(text) || /Tuition\s+and\s+Enrolment\s+Certificate/i.test(text);
+  const isRrsp =
+    /RRSP/i.test(text) || /Registered\s+Retirement\s+Savings\s+Plan/i.test(text);
+  const isFhsa =
+    /T4FHSA|FHSA/i.test(text) || /First\s+Home\s+Savings\s+Account/i.test(text);
+  const isChildCare =
+    /child\s*care|childcare|daycare|before\s+and\s+after\s+school/i.test(text);
+  const isWfh =
+    /T2200|T777|work[\s-]+from[\s-]+home|home\s+office|employment\s+expenses/i.test(text);
+  const isDonation =
+    /official\s+donation\s+receipt|eligible\s+amount\s+of\s+gift|charitable\s+donation/i.test(text);
+
+  const tuition = isT2202
+    ? extractAmountAfterMatch(text, [
+        new RegExp(`Total\\s+eligible\\s+tuition[^\\d\\n]{0,40}\\$?${numPattern}`, 'i'),
+        new RegExp(`Eligible\\s+tuition\\s+fees[^\\d\\n]{0,40}\\$?${numPattern}`, 'i'),
+        new RegExp(`Tuition\\s+fees[^\\d\\n]{0,40}\\$?${numPattern}`, 'i'),
+      ])
+    : null;
+
+  const rrsp = isRrsp
+    ? extractAmountAfterMatch(text, [
+        new RegExp(`Total\\s+(?:RRSP\\s+)?contributions[^\\d\\n]{0,40}\\$?${numPattern}`, 'i'),
+        new RegExp(`RRSP\\s+contribution(?:s)?\\s+(?:amount|receipt)?[^\\d\\n]{0,40}\\$?${numPattern}`, 'i'),
+        new RegExp(`(?:First\\s+60\\s+days|Remainder\\s+of\\s+(?:the\\s+)?year)[^\\d\\n]{0,40}\\$?${numPattern}`, 'i'),
+        new RegExp(`Amount\\s+contributed[^\\d\\n]{0,40}\\$?${numPattern}`, 'i'),
+      ])
+    : null;
+
+  const fhsa = isFhsa
+    ? extractAmountAfterMatch(text, [
+        new RegExp(`(?:Box\\s*18|FHSA\\s+contributions|Total\\s+FHSA\\s+contributions)[^\\d\\n]{0,40}\\$?${numPattern}`, 'i'),
+        new RegExp(`Amount\\s+contributed[^\\d\\n]{0,40}\\$?${numPattern}`, 'i'),
+      ])
+    : null;
+
+  const childCare = isChildCare
+    ? extractAmountAfterMatch(text, [
+        new RegExp(`(?:Total\\s+(?:amount\\s+)?paid|Total\\s+child\\s*care|Amount\\s+paid|Receipt\\s+total)[^\\d\\n]{0,40}\\$?${numPattern}`, 'i'),
+        new RegExp(`(?:Fee|Amount|Total)[^\\d\\n]{0,30}\\$?${numPattern}`, 'i'),
+      ])
+    : null;
+
+  const wfh = isWfh
+    ? extractAmountAfterMatch(text, [
+        new RegExp(`(?:Total\\s+(?:employment|home\\s+office|WFH)\\s+expenses|Allowable\\s+employment\\s+expenses|Home\\s+office\\s+expenses)[^\\d\\n]{0,40}\\$?${numPattern}`, 'i'),
+        new RegExp(`(?:Line\\s*22900|Total\\s+expenses)[^\\d\\n]{0,30}\\$?${numPattern}`, 'i'),
+      ])
+    : null;
+
+  const donations = isDonation
+    ? extractAmountAfterMatch(text, [
+        new RegExp(`Eligible\\s+amount\\s+of\\s+gift[^\\d\\n]{0,40}\\$?${numPattern}`, 'i'),
+        new RegExp(`(?:Total\\s+donation|Donation\\s+amount|Amount\\s+received)[^\\d\\n]{0,40}\\$?${numPattern}`, 'i'),
+      ])
+    : null;
+
+  const receipts = { rrsp, fhsa, childCare, wfh, tuition, donations };
+  const receiptCount = Object.values(receipts).filter((v) => v !== null).length;
+  const detectedCount = t4Result.detectedCount + receiptCount;
+
+  let docType = 'unknown';
+  if (t4Result.detectedCount > 0) docType = 'T4';
+  else if (tuition !== null) docType = 'T2202';
+  else if (wfh !== null) docType = 'T2200 / WFH';
+  else if (rrsp !== null) docType = 'RRSP Receipt';
+  else if (fhsa !== null) docType = 'FHSA Receipt';
+  else if (childCare !== null) docType = 'Child Care Receipt';
+  else if (donations !== null) docType = 'Donation Receipt';
+
+  const warnings = [];
+  if (detectedCount === 0) {
+    warnings.push(
+      'Could not automatically match T4 boxes or receipt totals. You can paste the text or enter the amounts manually below.'
+    );
+  }
+
+  return {
+    docType,
+    taxYear: t4Result.taxYear || taxYear,
+    boxes: t4Result.boxes,
+    receipts,
+    detectedCount,
+    warnings,
+  };
+}

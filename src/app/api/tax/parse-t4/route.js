@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { getAuthenticatedContext } from '@/lib/supabase/server';
-import { parseT4SlipText } from '@/lib/tax/t4Parser';
+import { parseTaxDocumentText } from '@/lib/tax/t4Parser';
 
 const MAX_UPLOAD_BYTES = 5 * 1024 * 1024;
 
@@ -67,7 +67,7 @@ export async function POST(request) {
 
       if (lowerName.endsWith('.txt')) {
         const plainText = new TextDecoder('utf-8').decode(bytes);
-        return NextResponse.json({ ...parseT4SlipText(plainText), fileName });
+        return NextResponse.json({ ...parseTaxDocumentText(plainText), fileName });
       }
 
       const isPdfMagic =
@@ -112,7 +112,7 @@ export async function POST(request) {
         );
       }
 
-      return NextResponse.json({ ...parseT4SlipText(extractedText), fileName });
+      return NextResponse.json({ ...parseTaxDocumentText(extractedText), fileName });
     }
 
     const body = await request.json();
@@ -121,7 +121,7 @@ export async function POST(request) {
       return NextResponse.json({ error: 'Missing T4 slip text.' }, { status: 400 });
     }
 
-    return NextResponse.json(parseT4SlipText(text));
+    return NextResponse.json(parseTaxDocumentText(text));
   } catch (err) {
     console.error('[api/tax/parse-t4] POST error:', err);
     return NextResponse.json(
