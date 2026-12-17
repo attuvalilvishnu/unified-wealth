@@ -38,6 +38,8 @@ export function DividendsView({
   const [upcomingStatusFilter, setUpcomingStatusFilter] = useState('ALL');
   const [showAllPayouts, setShowAllPayouts] = useState(false);
   const [payoutSearch, setPayoutSearch] = useState('');
+  const [payoutSortBy, setPayoutSortBy] = useState('date');
+  const [payoutSortDir, setPayoutSortDir] = useState('desc');
 
   const toggleCard = (key) =>
     setCollapsed((prev) => ({ ...prev, [key]: !prev[key] }));
@@ -282,14 +284,6 @@ export function DividendsView({
               </button>
             ))}
           </div>
-          <button
-            type="button"
-            className={styles.privacyBtn}
-            onClick={toggleHideBalances}
-            aria-label={hideBalances ? 'Show dividend amounts' : 'Hide dividend amounts'}
-          >
-            {hideBalances ? <Eye size={18} /> : <EyeOff size={18} />}
-          </button>
         </div>
       </header>
 
@@ -814,7 +808,7 @@ export function DividendsView({
       {/* TAB 4: PAYOUT HISTORY */}
       {activeTab === 'history' && (() => {
         const q = payoutSearch.trim().toLowerCase();
-        const filteredPayouts = q
+        const filteredPayouts = (q
           ? analytics.payouts.filter(
               (p) =>
                 String(p.symbol || '').toLowerCase().includes(q) ||
@@ -822,7 +816,33 @@ export function DividendsView({
                 String(p.accountName || '').toLowerCase().includes(q) ||
                 String(p.date || '').toLowerCase().includes(q)
             )
-          : analytics.payouts;
+          : [...analytics.payouts]
+        ).sort((a, b) => {
+          const dir = payoutSortDir === 'asc' ? 1 : -1;
+          if (payoutSortBy === 'amount') {
+            return (Number(a.displayAmount || 0) - Number(b.displayAmount || 0)) * dir;
+          }
+          if (payoutSortBy === 'symbol') {
+            return String(a.symbol || '').localeCompare(String(b.symbol || '')) * dir;
+          }
+          if (payoutSortBy === 'brokerage') {
+            return String(a.brokerageName || '').localeCompare(String(b.brokerageName || '')) * dir;
+          }
+          if (payoutSortBy === 'account') {
+            return String(a.accountName || '').localeCompare(String(b.accountName || '')) * dir;
+          }
+          return String(a.date || '').localeCompare(String(b.date || '')) * dir;
+        });
+        const togglePayoutSort = (col) => {
+          if (payoutSortBy === col) {
+            setPayoutSortDir((d) => (d === 'asc' ? 'desc' : 'asc'));
+          } else {
+            setPayoutSortBy(col);
+            setPayoutSortDir(col === 'date' || col === 'amount' ? 'desc' : 'asc');
+          }
+        };
+        const sortIndicator = (col) =>
+          payoutSortBy === col ? (payoutSortDir === 'asc' ? ' ↑' : ' ↓') : '';
         const visiblePayouts = showAllPayouts ? filteredPayouts : filteredPayouts.slice(0, 25);
 
         const exportPayoutsCsv = () => {
@@ -907,11 +927,51 @@ export function DividendsView({
               <table className={styles.table}>
                 <thead>
                   <tr>
-                    <th>Date</th>
-                    <th>Symbol</th>
-                    <th>Brokerage</th>
-                    <th>Account</th>
-                    <th className={styles.numCol}>Amount ({displayCurrency})</th>
+                    <th>
+                      <button
+                        type="button"
+                        onClick={() => togglePayoutSort('date')}
+                        style={{ all: 'unset', cursor: 'pointer', fontWeight: 600 }}
+                      >
+                        Date{sortIndicator('date')}
+                      </button>
+                    </th>
+                    <th>
+                      <button
+                        type="button"
+                        onClick={() => togglePayoutSort('symbol')}
+                        style={{ all: 'unset', cursor: 'pointer', fontWeight: 600 }}
+                      >
+                        Symbol{sortIndicator('symbol')}
+                      </button>
+                    </th>
+                    <th>
+                      <button
+                        type="button"
+                        onClick={() => togglePayoutSort('brokerage')}
+                        style={{ all: 'unset', cursor: 'pointer', fontWeight: 600 }}
+                      >
+                        Brokerage{sortIndicator('brokerage')}
+                      </button>
+                    </th>
+                    <th>
+                      <button
+                        type="button"
+                        onClick={() => togglePayoutSort('account')}
+                        style={{ all: 'unset', cursor: 'pointer', fontWeight: 600 }}
+                      >
+                        Account{sortIndicator('account')}
+                      </button>
+                    </th>
+                    <th className={styles.numCol}>
+                      <button
+                        type="button"
+                        onClick={() => togglePayoutSort('amount')}
+                        style={{ all: 'unset', cursor: 'pointer', fontWeight: 600 }}
+                      >
+                        Amount ({displayCurrency}){sortIndicator('amount')}
+                      </button>
+                    </th>
                   </tr>
                 </thead>
                 <tbody>

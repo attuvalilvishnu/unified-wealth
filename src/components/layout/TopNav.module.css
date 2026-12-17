@@ -619,7 +619,8 @@
 }
 
 .mobileAiBtn {
-  display: none;
+  display: inline-flex;
+  color: var(--accent-emerald-bright);
 }
 
 @media (max-width: 768px) {
@@ -636,13 +637,10 @@
     right: 0;
     bottom: 0;
     z-index: 45;
-    background-color: #0d1117;
+    background-color: var(--bg-nav);
+    backdrop-filter: blur(14px);
     border-top: 1px solid var(--border-subtle);
     padding: 6px 4px calc(6px + env(safe-area-inset-bottom));
-  }
-
-  :global([data-theme="light"]) .mobileBottomNav {
-    background-color: #ffffff;
   }
 
   .mobileBottomLink {

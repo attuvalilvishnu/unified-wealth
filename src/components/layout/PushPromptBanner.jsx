@@ -22,6 +22,7 @@ export function PushPromptBanner() {
   const [errorMsg, setErrorMsg] = useState('');
 
   useEffect(() => {
+    if (typeof window !== 'undefined' && window.location.pathname !== '/messages') return;
     if (!isPushSupported()) return;
     let active = true;
 

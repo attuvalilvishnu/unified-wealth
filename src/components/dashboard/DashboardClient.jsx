@@ -313,15 +313,6 @@ export function DashboardClient({
           <span className={`${styles.wsHeroAmount} tabular-nums`}>
             {maskOrFormat(summary.totals.totalPortfolioDisplay)}
           </span>
-          <button
-            type="button"
-            className={styles.privacyBtn}
-            onClick={toggleHideBalances}
-            aria-label={hideBalances ? 'Show balances' : 'Hide balances'}
-            title={hideBalances ? 'Show balances' : 'Hide balances'}
-          >
-            {hideBalances ? <Eye size={20} /> : <EyeOff size={20} />}
-          </button>
         </div>
         <Link href="/accounts" className={styles.wsNetWorthLink}>
           <span>Net worth ({displayCurrency})</span>

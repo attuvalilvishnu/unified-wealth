@@ -4,9 +4,20 @@ import { describe, expect, it } from 'vitest';
 import { InstrumentLogo, getCandidateLogoUrls } from '@/components/common/InstrumentLogo';
 
 describe('InstrumentLogo', () => {
-  it('tries raw ticker then stripped symbol before falling back to text', () => {
-    const { container } = render(
+  it('renders dark monogram by default and tries external URLs when enabled', () => {
+    const { container: defaultContainer } = render(
       <InstrumentLogo symbol="XEQT.TO" assetType="ETF" securityName="iShares Core Equity" />
+    );
+    expect(defaultContainer.querySelector('img')).toBeNull();
+    expect(screen.getByText('XEQT')).toBeInTheDocument();
+
+    const { container } = render(
+      <InstrumentLogo
+        symbol="XEQT.TO"
+        assetType="ETF"
+        securityName="iShares Core Equity"
+        useExternalLogo
+      />
     );
 
     const img1 = container.querySelector('img');
@@ -18,7 +29,7 @@ describe('InstrumentLogo', () => {
 
     fireEvent.error(img2);
     expect(container.querySelector('img')).toBeNull();
-    expect(screen.getByText('XEQT')).toBeInTheDocument();
+    expect(screen.getAllByText('XEQT').length).toBeGreaterThanOrEqual(1);
   });
 
   it('skips external requests for cash and currency symbols including CASH.TO', () => {

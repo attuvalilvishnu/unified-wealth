@@ -160,15 +160,20 @@ export function MessagesClient() {
     [users, activePeerId]
   );
 
+  const otherUsers = useMemo(
+    () => (currentUserId ? users.filter((u) => u.id !== currentUserId) : users),
+    [users, currentUserId]
+  );
+
   const filteredUsers = useMemo(() => {
     const q = search.trim().toLowerCase();
-    if (!q) return users;
-    return users.filter(
+    if (!q) return otherUsers;
+    return otherUsers.filter(
       (u) =>
         u.displayName.toLowerCase().includes(q) ||
         (u.maskedEmail || '').toLowerCase().includes(q)
     );
-  }, [users, search]);
+  }, [otherUsers, search]);
 
   const handleSelectPeer = (peerId) => {
     setActivePeerId(peerId);
@@ -269,7 +274,7 @@ export function MessagesClient() {
           className={`${styles.panel} ${mobilePane !== 'people' ? styles.hideOnMobile : ''}`}
         >
           <div className={styles.panelHeader}>
-            <h2 className={styles.panelTitle}>Investors ({users.length})</h2>
+            <h2 className={styles.panelTitle}>Investors ({otherUsers.length})</h2>
           </div>
           <div className={styles.searchWrap}>
             <Search size={14} className={styles.searchIcon} />

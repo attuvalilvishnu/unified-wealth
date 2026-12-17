@@ -325,6 +325,12 @@
   }
 }
 
+@media (max-width: 960px) {
+  .twoColGrid {
+    grid-template-columns: 1fr;
+  }
+}
+
 @media (max-width: 600px) {
   .controls {
     gap: 6px;
@@ -577,11 +583,7 @@
   color: var(--text-primary);
 }
 
-@media (max-width: 960px) {
-  .twoColGrid {
-    grid-template-columns: 1fr;
-  }
-}
+
 
 /* Monthly Dividend Goal Bar */
 .goalCard {

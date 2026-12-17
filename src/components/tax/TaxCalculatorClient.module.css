@@ -41,6 +41,7 @@
 
 .selectPill {
   min-height: 36px;
+  max-width: 175px;
   padding: 0 12px;
   border-radius: var(--radius-pill);
   border: 1px solid var(--border-subtle);

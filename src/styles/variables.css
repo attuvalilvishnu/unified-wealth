@@ -13,6 +13,7 @@
   /* Core Surfaces (Wealthsimple OLED Black & Charcoal) */
   --bg-canvas: #000000;
   --bg-surface: #141414;
+  --bg-card: #141414;
   --bg-surface-elevated: #1c1c1e;
   --bg-surface-subtle: #242426;
   --bg-surface-hover: #2c2c2e;
@@ -95,6 +96,7 @@
 [data-theme="light"] {
   --bg-canvas: #f7f6f2;
   --bg-surface: #ffffff;
+  --bg-card: #ffffff;
   --bg-surface-elevated: #faf9f6;
   --bg-surface-subtle: #f0eee9;
   --bg-surface-hover: #e7e4dc;

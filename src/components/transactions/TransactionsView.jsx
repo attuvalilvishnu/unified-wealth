@@ -178,7 +178,7 @@ export function TransactionsView({
           className={`${styles.viewTabBtn} ${activeTab === 'all' ? styles.viewTabActive : ''}`}
           onClick={() => setActiveTab('all')}
         >
-          All Transactions ({transactions.length})
+          All Transactions ({nonFxTransactions.length.toLocaleString()})
         </button>
         <button
           type="button"
