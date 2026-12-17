@@ -206,7 +206,14 @@ export function PerformanceAreaChart({
     const xTickIndices =
       coords.length <= 4
         ? coords.map((_, i) => i)
-        : [0, Math.floor((coords.length - 1) * 0.33), Math.floor((coords.length - 1) * 0.66), coords.length - 1];
+        : isCompact
+          ? [0, Math.floor((coords.length - 1) / 2), coords.length - 1]
+          : [
+              0,
+              Math.floor((coords.length - 1) * 0.33),
+              Math.floor((coords.length - 1) * 0.66),
+              coords.length - 1,
+            ];
 
     return {
       width,
