@@ -41,54 +41,78 @@ function formatDateGroupLabel(dateValue) {
     .toUpperCase();
 }
 
+function cleanLabel(text) {
+  const raw = String(text || '').trim();
+  if (!raw) return '';
+  if (/^[A-Z0-9_]+$/.test(raw)) {
+    return raw
+      .toLowerCase()
+      .split('_')
+      .map((w, idx) => (idx === 0 ? w.charAt(0).toUpperCase() + w.slice(1) : w))
+      .join(' ');
+  }
+  return raw;
+}
+
 function getActivityMeta(tx) {
   const t = String(tx.transactionType || '').toUpperCase();
+  const desc = String(tx.description || '').toUpperCase();
   const sym = tx.ticker ? formatSymbol(tx.ticker) : '';
+  const isPos = Number(tx.totalAmount) > 0;
 
   if (t.includes('DIV')) {
     return {
-      title: sym ? `Dividend · ${sym}` : tx.description || 'Dividend',
+      title: sym ? `Dividend · ${sym}` : cleanLabel(tx.description) || 'Dividend',
       icon: <Coins size={17} />,
       toneClass: styles.iconDiv,
     };
   }
   if (t.includes('BUY') || t.includes('PURCHASE') || t.includes('DRIP')) {
     return {
-      title: sym ? `Buy ${sym}` : tx.description || 'Buy',
+      title: sym ? `Buy ${sym}` : cleanLabel(tx.description) || 'Buy',
       icon: <ArrowDownLeft size={17} />,
       toneClass: styles.iconBuy,
     };
   }
   if (t.includes('SELL')) {
     return {
-      title: sym ? `Sell ${sym}` : tx.description || 'Sell',
+      title: sym ? `Sell ${sym}` : cleanLabel(tx.description) || 'Sell',
       icon: <ArrowUpRight size={17} />,
       toneClass: styles.iconSell,
     };
   }
-  if (t.includes('TRANSFER') || t.includes('FX')) {
+  if (t.includes('TRANSFER') || desc.includes('INTERNAL_CASH_TRANSFER') || t.includes('FX')) {
+    const label = t.includes('FX')
+      ? 'Currency conversion'
+      : desc.includes('INTERNAL_CASH_TRANSFER') || t.includes('TRANSFER')
+        ? isPos
+          ? 'Transfer in'
+          : 'Transfer out'
+        : cleanLabel(tx.description) || 'Transfer';
     return {
-      title: tx.description || (t.includes('FX') ? 'Currency conversion' : 'Transfer'),
+      title: label,
       icon: <ArrowLeftRight size={17} />,
       toneClass: '',
     };
   }
   if (t.includes('CONTRIBUTION') || t.includes('DEPOSIT')) {
     return {
-      title: tx.description || 'Deposit',
+      title: cleanLabel(tx.description) || 'Deposit',
       icon: <Plus size={17} />,
       toneClass: styles.iconDiv,
     };
   }
   if (t.includes('WITHDRAWAL') || t.includes('FEE')) {
     return {
-      title: tx.description || tx.transactionType || 'Withdrawal',
+      title: cleanLabel(tx.description || tx.transactionType) || 'Withdrawal',
       icon: <Minus size={17} />,
       toneClass: '',
     };
   }
   return {
-    title: sym ? `${tx.transactionType} ${sym}` : tx.description || tx.transactionType || 'Activity',
+    title: sym
+      ? `${cleanLabel(tx.transactionType)} ${sym}`
+      : cleanLabel(tx.description || tx.transactionType) || 'Activity',
     icon: <ArrowLeftRight size={17} />,
     toneClass: '',
   };
@@ -129,7 +153,10 @@ export function ActivityFeed({
               const meta = getActivityMeta(tx);
               const isPos = Number(tx.totalAmount) > 0;
               const subParts = [];
-              if (showAccount && tx.accountName) subParts.push(tx.accountName);
+              const cleanAcct = tx.accountName
+                ? String(tx.accountName).replace(/^Wealthsimple\s+Trade\s+/i, '').trim()
+                : '';
+              if (showAccount && cleanAcct) subParts.push(cleanAcct);
               if (showAccount && tx.brokerageName) subParts.push(tx.brokerageName);
               if (!showAccount && tx.transactionType) subParts.push(tx.transactionType);
 

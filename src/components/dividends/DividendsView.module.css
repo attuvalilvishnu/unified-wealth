@@ -158,7 +158,8 @@
   color: var(--text-primary);
 }
 
-.pillActive {
+.pillActive,
+.pillActive:hover {
   background-color: var(--cta-bg);
   border-color: var(--cta-bg);
   color: var(--cta-fg);

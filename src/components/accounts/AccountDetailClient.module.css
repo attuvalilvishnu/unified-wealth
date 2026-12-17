@@ -585,7 +585,8 @@
   border-color: var(--border-default);
 }
 
-.activityPillActive {
+.activityPillActive,
+.activityPillActive:hover {
   background: var(--cta-bg);
   border-color: var(--cta-bg);
   color: var(--cta-fg);

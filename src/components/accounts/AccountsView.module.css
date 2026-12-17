@@ -181,7 +181,8 @@
   border-color: var(--border-strong, var(--border-subtle));
 }
 
-.filterPillActive {
+.filterPillActive,
+.filterPillActive:hover {
   background: var(--cta-bg);
   border-color: var(--cta-bg);
   color: var(--cta-fg);
