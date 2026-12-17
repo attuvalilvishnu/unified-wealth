@@ -1,11 +1,19 @@
 'use client';
 
-import { useId, useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useState } from 'react';
 import { Card } from '@/components/common/Card';
+import { FilterPillDropdown } from '@/components/common/FilterPillDropdown';
 import { getAvailableChartRanges } from '@/lib/market/analyseMetrics';
 import { computePerformanceMetrics } from '@/lib/portfolio/calculator';
 import { formatCurrency, formatPercent, formatShortDate } from '@/utils/format';
 import styles from './PerformanceAreaChart.module.css';
+
+const BENCHMARKS = [
+  { value: 'NONE', label: 'No Benchmark' },
+  { value: 'VOO', label: 'VOO (S&P 500)' },
+  { value: 'XEQT.TO', label: 'XEQT.TO' },
+  { value: 'QQQM', label: 'QQQM (Nasdaq)' },
+];
 
 const TIMEFRAME_DEFS = [
   { value: '1M', label: '1M', days: 30 },
@@ -38,8 +46,34 @@ export function PerformanceAreaChart({
   isSample = false,
 }) {
   const [timeframe, setTimeframe] = useState('1Y');
+  const [benchmark, setBenchmark] = useState('NONE');
+  const [benchmarkCache, setBenchmarkCache] = useState({});
   const [hoverIndex, setHoverIndex] = useState(null);
   const gradientId = useId();
+
+  useEffect(() => {
+    if (benchmark === 'NONE' || benchmarkCache[benchmark]) {
+      return undefined;
+    }
+    let cancelled = false;
+    fetch(`/api/instruments/${encodeURIComponent(benchmark)}`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (cancelled) return;
+        const hist = Array.isArray(data?.history) ? data.history : [];
+        setBenchmarkCache((prev) => ({ ...prev, [benchmark]: hist }));
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setBenchmarkCache((prev) => ({ ...prev, [benchmark]: [] }));
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [benchmark, benchmarkCache]);
+
+  const benchmarkHistory = benchmark === 'NONE' ? null : benchmarkCache[benchmark] || null;
 
   const availableTimeframes = useMemo(() => {
     const avail = getAvailableChartRanges(TIMEFRAME_DEFS, snapshots, {
@@ -70,7 +104,7 @@ export function PerformanceAreaChart({
   );
 
   const points = useMemo(() => {
-    return filteredSnapshots.map((item) => ({
+    const basePoints = filteredSnapshots.map((item) => ({
       date: item.snapshotDate,
       value: currency === 'USD' ? Number(item.totalValueUsd) : Number(item.totalValueCad),
       invested:
@@ -79,8 +113,39 @@ export function PerformanceAreaChart({
             ? Number(item.totalInvestedCad) / Number(item.fxRateUsed)
             : Number(item.totalInvestedCad)
           : null,
+      benchmarkValue: null,
     }));
-  }, [filteredSnapshots, currency]);
+
+    if (
+      benchmark !== 'NONE' &&
+      Array.isArray(benchmarkHistory) &&
+      benchmarkHistory.length > 0 &&
+      basePoints.length >= 2
+    ) {
+      const findCloseOnOrBefore = (targetDate) => {
+        let best = null;
+        for (const h of benchmarkHistory) {
+          if (h.date <= targetDate) best = h.close;
+          else break;
+        }
+        return best ?? benchmarkHistory[0]?.close ?? null;
+      };
+
+      const startPortfolio = basePoints[0].value;
+      const startClose = findCloseOnOrBefore(String(basePoints[0].date).slice(0, 10));
+      if (startPortfolio > 0 && startClose > 0) {
+        return basePoints.map((pt) => {
+          const close = findCloseOnOrBefore(String(pt.date).slice(0, 10));
+          return {
+            ...pt,
+            benchmarkValue: close ? startPortfolio * (close / startClose) : null,
+          };
+        });
+      }
+    }
+
+    return basePoints;
+  }, [filteredSnapshots, currency, benchmark, benchmarkHistory]);
 
   const chartGeometry = useMemo(() => {
     if (points.length < 2) return null;
@@ -94,7 +159,9 @@ export function PerformanceAreaChart({
     const plotW = width - padLeft - padRight;
     const plotH = height - padTop - padBottom;
 
-    const values = points.map((p) => p.value);
+    const values = points.flatMap((p) =>
+      p.benchmarkValue !== null ? [p.value, p.benchmarkValue] : [p.value]
+    );
     const minRaw = Math.min(...values);
     const maxRaw = Math.max(...values);
     const span = maxRaw - minRaw || Math.max(maxRaw * 0.1, 1000);
@@ -105,12 +172,23 @@ export function PerformanceAreaChart({
     const coords = points.map((pt, idx) => {
       const x = padLeft + (idx / (points.length - 1)) * plotW;
       const y = padTop + (1 - (pt.value - yMin) / yRange) * plotH;
-      return { ...pt, x, y };
+      const benchmarkY =
+        pt.benchmarkValue !== null
+          ? padTop + (1 - (pt.benchmarkValue - yMin) / yRange) * plotH
+          : null;
+      return { ...pt, x, y, benchmarkY };
     });
 
     const linePath = coords
       .map((c, idx) => `${idx === 0 ? 'M' : 'L'} ${c.x.toFixed(1)} ${c.y.toFixed(1)}`)
       .join(' ');
+
+    const hasBenchmarkLine = coords.every((c) => c.benchmarkY !== null);
+    const benchmarkPath = hasBenchmarkLine
+      ? coords
+          .map((c, idx) => `${idx === 0 ? 'M' : 'L'} ${c.x.toFixed(1)} ${c.benchmarkY.toFixed(1)}`)
+          .join(' ')
+      : null;
 
     const areaPath = `${linePath} L ${coords[coords.length - 1].x.toFixed(1)} ${(
       padTop + plotH
@@ -137,6 +215,7 @@ export function PerformanceAreaChart({
       plotH,
       coords,
       linePath,
+      benchmarkPath,
       areaPath,
       yTicks,
       xTickIndices,
@@ -159,20 +238,29 @@ export function PerformanceAreaChart({
       : null;
 
   const timeframeControl = (
-    <div className={styles.timeframeGroup} role="group" aria-label="Performance timeframe">
-      {availableTimeframes.map((tf) => (
-        <button
-          key={tf}
-          type="button"
-          className={`${styles.tfBtn} ${effectiveTimeframe === tf ? styles.tfBtnActive : ''}`}
-          onClick={() => {
-            setTimeframe(tf);
-            setHoverIndex(null);
-          }}
-        >
-          {tf}
-        </button>
-      ))}
+    <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+      <FilterPillDropdown
+        prefix="vs:"
+        ariaLabel="Compare with benchmark"
+        value={benchmark}
+        options={BENCHMARKS}
+        onChange={setBenchmark}
+      />
+      <div className={styles.timeframeGroup} role="group" aria-label="Performance timeframe">
+        {availableTimeframes.map((tf) => (
+          <button
+            key={tf}
+            type="button"
+            className={`${styles.tfBtn} ${effectiveTimeframe === tf ? styles.tfBtnActive : ''}`}
+            onClick={() => {
+              setTimeframe(tf);
+              setHoverIndex(null);
+            }}
+          >
+            {tf}
+          </button>
+        ))}
+      </div>
     </div>
   );
 
@@ -270,6 +358,16 @@ export function PerformanceAreaChart({
               })}
 
               <path d={chartGeometry.areaPath} fill={`url(#${gradientId})`} />
+              {chartGeometry.benchmarkPath && (
+                <path
+                  d={chartGeometry.benchmarkPath}
+                  fill="none"
+                  stroke="#f59e0b"
+                  strokeWidth="1.8"
+                  strokeDasharray="5 4"
+                  strokeLinecap="round"
+                />
+              )}
               <path
                 d={chartGeometry.linePath}
                 fill="none"
@@ -302,8 +400,15 @@ export function PerformanceAreaChart({
               )}
             </svg>
 
-            {activePoint && (
-              <div className={styles.tooltip}>
+            {hoverIndex !== null && activePoint && (
+              <div
+                className={styles.tooltip}
+                style={
+                  activeIdx !== null && activeIdx >= chartGeometry.coords.length / 2
+                    ? { left: '68px', right: 'auto' }
+                    : { right: '12px', left: 'auto' }
+                }
+              >
                 <div className={styles.tooltipDate}>{formatShortDate(activePoint.date)}</div>
                 <div className={`${styles.tooltipValue} tabular-nums`}>
                   {formatCurrency(activePoint.value, currency)}
@@ -321,6 +426,15 @@ export function PerformanceAreaChart({
                 {activePoint.invested !== null && (
                   <div className={`${styles.tooltipMeta} tabular-nums`}>
                     Invested: {formatCurrency(activePoint.invested, currency)}
+                  </div>
+                )}
+                {activePoint.benchmarkValue !== null && firstPoint?.value > 0 && (
+                  <div className={`${styles.tooltipMeta} tabular-nums`} style={{ color: '#f59e0b' }}>
+                    {benchmark}:{' '}
+                    {formatPercent(
+                      ((activePoint.benchmarkValue - firstPoint.value) / firstPoint.value) * 100,
+                      { signed: true, decimals: 1 }
+                    )}
                   </div>
                 )}
               </div>

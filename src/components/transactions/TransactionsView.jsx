@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from 'react';
 import Link from 'next/link';
-import { ArrowUpDown, Repeat, Search, Upload } from 'lucide-react';
+import { ArrowUpDown, Download, Repeat, Search, Upload } from 'lucide-react';
 import { Badge } from '@/components/common/Badge';
 import { Button } from '@/components/common/Button';
 import { Card } from '@/components/common/Card';
@@ -13,6 +13,7 @@ import {
   detectRecurringPurchases,
   evaluateRecurringFunding,
 } from '@/lib/portfolio/recurringPurchases';
+import { downloadCsv } from '@/utils/csvExport';
 import {
   formatCurrency,
   formatQuantity,
@@ -102,6 +103,26 @@ export function TransactionsView({
     }
   };
 
+  const handleExportCsv = () => {
+    downloadCsv(
+      `transactions-${new Date().toISOString().slice(0, 10)}.csv`,
+      [
+        { label: 'Date', key: 'transactionDate' },
+        { label: 'Type', key: 'transactionType' },
+        { label: 'Symbol', value: (r) => (r.ticker ? formatSymbol(r.ticker) : '') },
+        { label: 'Brokerage', key: 'brokerageName' },
+        { label: 'Account', key: 'accountName' },
+        { label: 'Quantity', key: 'quantity' },
+        { label: 'Price', key: 'price' },
+        { label: 'Fees', key: 'fees' },
+        { label: 'Total Amount', key: 'totalAmount' },
+        { label: 'Currency', key: 'currency' },
+        { label: 'Description', key: 'description' },
+      ],
+      filtered
+    );
+  };
+
   return (
     <div className={styles.page}>
       <header className={styles.header}>
@@ -112,12 +133,20 @@ export function TransactionsView({
           </p>
         </div>
 
-        <Link href="/accounts?action=csv">
-          <Button variant="secondary">
-            <Upload size={15} />
-            <span>Import Activity CSV</span>
-          </Button>
-        </Link>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+          {filtered.length > 0 && (
+            <Button variant="secondary" onClick={handleExportCsv}>
+              <Download size={15} />
+              <span>Export CSV</span>
+            </Button>
+          )}
+          <Link href="/accounts?action=csv">
+            <Button variant="secondary">
+              <Upload size={15} />
+              <span>Import Activity CSV</span>
+            </Button>
+          </Link>
+        </div>
       </header>
 
       <p className={styles.notice}>

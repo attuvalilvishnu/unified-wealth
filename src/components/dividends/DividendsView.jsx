@@ -8,6 +8,7 @@ import { EmptyState } from '@/components/common/EmptyState';
 import { FilterPillDropdown } from '@/components/common/FilterPillDropdown';
 import { InstrumentLogo } from '@/components/common/InstrumentLogo';
 import { usePreferences } from '@/components/layout/PreferencesContext';
+import { convertCurrency } from '@/lib/portfolio/calculator';
 import { buildDividendAnalytics } from '@/lib/portfolio/dividends';
 import { formatCurrency, formatPercent, formatShortDate } from '@/utils/format';
 import styles from './DividendsView.module.css';
@@ -18,8 +19,16 @@ export function DividendsView({
   fxRate = null,
   isSample = false,
 }) {
-  const { displayCurrency, setDisplayCurrency } = usePreferences();
-  const [hideBalances, setHideBalances] = useState(false);
+  const { displayCurrency, setDisplayCurrency, hideBalances, toggleHideBalances } =
+    usePreferences();
+  const [monthlyGoal, setMonthlyGoal] = useState(() => {
+    if (typeof window === 'undefined') return 150;
+    const raw = window.localStorage.getItem('uw_dividend_goal_monthly');
+    const parsed = Number(raw);
+    return Number.isFinite(parsed) && parsed > 0 ? parsed : 150;
+  });
+  const [editingGoal, setEditingGoal] = useState(false);
+  const [goalDraft, setGoalDraft] = useState('');
   const [brokerFilter, setBrokerFilter] = useState('ALL');
   const [activeTab, setActiveTab] = useState('overview');
   const [chartPeriod, setChartPeriod] = useState('12M');
@@ -71,6 +80,44 @@ export function DividendsView({
       }),
     [scopedTransactions, scopedHoldings, fxRate, displayCurrency]
   );
+
+  const yieldOnCostPct = useMemo(() => {
+    const usdToCad = Number(fxRate?.rate) > 0 ? Number(fxRate.rate) : 1.432;
+    let totalCostDisplay = 0;
+    for (const h of scopedHoldings) {
+      const qty = Number(h.quantity || 0);
+      const avg = Number(h.averageCost);
+      if (qty > 0 && Number.isFinite(avg) && avg > 0 && h.costBasisReliable !== false) {
+        const nativeCost = qty * avg;
+        const converted = convertCurrency(
+          nativeCost,
+          (h.currency || 'CAD').toUpperCase(),
+          displayCurrency,
+          usdToCad
+        );
+        if (converted !== null) totalCostDisplay += converted;
+      }
+    }
+    if (totalCostDisplay <= 0 || !analytics.totals.expectedNextYear) return null;
+    return (analytics.totals.expectedNextYear / totalCostDisplay) * 100;
+  }, [scopedHoldings, fxRate, displayCurrency, analytics.totals.expectedNextYear]);
+
+  const goalProgressPct =
+    monthlyGoal > 0
+      ? Math.min(100, (analytics.totals.expectedNextYearMonthly / monthlyGoal) * 100)
+      : 0;
+
+  const saveGoal = (e) => {
+    e.preventDefault();
+    const val = Number(goalDraft);
+    if (Number.isFinite(val) && val > 0) {
+      setMonthlyGoal(val);
+      if (typeof window !== 'undefined') {
+        window.localStorage.setItem('uw_dividend_goal_monthly', String(val));
+      }
+    }
+    setEditingGoal(false);
+  };
 
   const maskOrFormat = (val, curr = displayCurrency) => {
     if (hideBalances) return '$••••••';
@@ -237,7 +284,7 @@ export function DividendsView({
           <button
             type="button"
             className={styles.privacyBtn}
-            onClick={() => setHideBalances((prev) => !prev)}
+            onClick={toggleHideBalances}
             aria-label={hideBalances ? 'Show dividend amounts' : 'Hide dividend amounts'}
           >
             {hideBalances ? <Eye size={18} /> : <EyeOff size={18} />}
@@ -283,9 +330,66 @@ export function DividendsView({
             {formatPercent(analytics.totals.portfolioForwardYieldPct, { decimals: 2 })}
           </span>
           <span className={styles.kpiFoot}>
-            Across {analytics.totals.payingHoldingsCount} paying{' '}
+            {yieldOnCostPct !== null
+              ? `YoC: ${formatPercent(yieldOnCostPct, { decimals: 2 })} · `
+              : ''}
+            {analytics.totals.payingHoldingsCount} paying{' '}
             {analytics.totals.payingHoldingsCount === 1 ? 'holding' : 'holdings'}
           </span>
+        </div>
+      </section>
+
+      {/* Monthly Dividend Goal Progress */}
+      <section className={styles.goalCard} aria-label="Monthly dividend goal">
+        <div className={styles.goalHeader}>
+          <span className={styles.goalTitle}>Monthly Dividend Goal</span>
+          <div className={styles.goalMeta}>
+            <span className="tabular-nums">
+              {maskOrFormat(analytics.totals.expectedNextYearMonthly)} /{' '}
+              {maskOrFormat(monthlyGoal)} ({goalProgressPct.toFixed(1)}%)
+            </span>
+            {editingGoal ? (
+              <form onSubmit={saveGoal} style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}>
+                <input
+                  type="number"
+                  min="1"
+                  step="any"
+                  className={styles.goalInput}
+                  value={goalDraft}
+                  onChange={(e) => setGoalDraft(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Escape') setEditingGoal(false);
+                  }}
+                  aria-label="Monthly dividend goal amount"
+                  autoFocus
+                />
+                <button type="submit" className={styles.goalEditBtn}>
+                  Save
+                </button>
+                <button
+                  type="button"
+                  className={styles.goalEditBtn}
+                  onClick={() => setEditingGoal(false)}
+                >
+                  Cancel
+                </button>
+              </form>
+            ) : (
+              <button
+                type="button"
+                className={styles.goalEditBtn}
+                onClick={() => {
+                  setGoalDraft(String(monthlyGoal));
+                  setEditingGoal(true);
+                }}
+              >
+                Edit Goal
+              </button>
+            )}
+          </div>
+        </div>
+        <div className={styles.goalTrack}>
+          <div className={styles.goalFill} style={{ width: `${goalProgressPct}%` }} />
         </div>
       </section>
 

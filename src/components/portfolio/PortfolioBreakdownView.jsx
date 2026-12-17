@@ -22,6 +22,7 @@ import {
   computeNetDepositsInCurrency,
   computePerformanceMetrics,
 } from '@/lib/portfolio/calculator';
+import { analyzeTaxLocation } from '@/lib/portfolio/taxLocation';
 import {
   formatCurrency,
   formatPercent,
@@ -111,14 +112,14 @@ export function PortfolioBreakdownView({
   initialLiveQuotes = {},
 }) {
   const router = useRouter();
-  const { displayCurrency, setDisplayCurrency } = usePreferences();
+  const { displayCurrency, setDisplayCurrency, hideBalances, toggleHideBalances } =
+    usePreferences();
   const [selectedBrokerage, setSelectedBrokerage] = useState('ALL');
   const [selectedAccountType, setSelectedAccountType] = useState('ALL');
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
   const [liveQuotes, setLiveQuotes] = useState(initialLiveQuotes);
   const [returnPeriod, setReturnPeriod] = useState('TODAY');
   const [sortBy, setSortBy] = useState('value_desc');
-  const [hideBalances, setHideBalances] = useState(false);
   const [hoveredSlice, setHoveredSlice] = useState(null);
   const accountMenuRef = useRef(null);
 
@@ -612,6 +613,18 @@ export function PortfolioBreakdownView({
     };
   }, [selectedPeriodReturn, selectedBrokerage, selectedAccountType, consolidatedHoldings]);
 
+  const taxAnalysis = useMemo(
+    () =>
+      analyzeTaxLocation({
+        holdings: summary.holdings,
+        fxRate,
+        displayCurrency,
+      }),
+    [summary.holdings, fxRate, displayCurrency]
+  );
+
+  const [taxExpanded, setTaxExpanded] = useState(false);
+
   const maskOrFormat = (val, curr = displayCurrency, opts = {}) => {
     if (hideBalances) return '$••••••';
     return formatCurrency(val, curr, opts);
@@ -973,7 +986,7 @@ export function PortfolioBreakdownView({
 
             <button
               type="button"
-              onClick={() => setHideBalances((v) => !v)}
+              onClick={toggleHideBalances}
               aria-pressed={hideBalances}
               className={styles.quickAction}
             >
@@ -1000,6 +1013,112 @@ export function PortfolioBreakdownView({
           </div>
         </div>
       </section>
+
+      {taxAnalysis.totalUsValue > 0 && (
+        <section
+          aria-label="US withholding tax and asset location"
+          style={{
+            marginBottom: '16px',
+            backgroundColor: 'var(--bg-surface)',
+            border: '1px solid var(--border-subtle)',
+            borderRadius: 'var(--radius-lg)',
+            padding: '12px 16px',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: '10px',
+          }}
+        >
+          <div
+            style={{
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              flexWrap: 'wrap',
+              gap: '8px',
+            }}
+          >
+            <div>
+              <h2 style={{ fontSize: '14px', fontWeight: 600, color: 'var(--text-primary)', margin: 0 }}>
+                US Dividend Withholding &amp; Asset Location
+              </h2>
+              <p style={{ fontSize: '12px', color: 'var(--text-secondary)', margin: '2px 0 0' }}>
+                US-listed holdings in RRSP are exempt from the 15% IRS dividend withholding tax; TFSA/FHSA/RESP holdings are not recoverable.
+              </p>
+            </div>
+            <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
+              <Badge tone="emerald">
+                RRSP Exempt: {maskOrFormat(taxAnalysis.rrspUsValue)}
+              </Badge>
+              {taxAnalysis.unrecoverableUsValue > 0 && (
+                <Badge tone="amber">
+                  TFSA/FHSA/RESP: {maskOrFormat(taxAnalysis.unrecoverableUsValue)} (Est. tax:{' '}
+                  {maskOrFormat(taxAnalysis.estAnnualWithholdingDrag)}/yr)
+                </Badge>
+              )}
+              {taxAnalysis.flaggedPositions.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setTaxExpanded((prev) => !prev)}
+                  style={{
+                    background: 'none',
+                    border: '1px solid var(--border-subtle)',
+                    borderRadius: 'var(--radius-sm)',
+                    color: 'var(--text-secondary)',
+                    fontSize: '11px',
+                    padding: '3px 9px',
+                    cursor: 'pointer',
+                  }}
+                >
+                  {taxExpanded ? 'Hide breakdown' : `Details (${taxAnalysis.flaggedPositions.length})`}
+                </button>
+              )}
+            </div>
+          </div>
+
+          {taxExpanded && taxAnalysis.flaggedPositions.length > 0 && (
+            <div
+              style={{
+                display: 'grid',
+                gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
+                gap: '8px',
+              }}
+            >
+              {taxAnalysis.flaggedPositions.map((pos) => (
+                <div
+                  key={pos.id}
+                  style={{
+                    backgroundColor: 'var(--bg-surface-elevated)',
+                    border: '1px solid var(--border-subtle)',
+                    borderRadius: 'var(--radius-md)',
+                    padding: '10px 12px',
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    gap: '8px',
+                    fontSize: '12px',
+                  }}
+                >
+                  <div>
+                    <strong style={{ color: 'var(--text-primary)' }}>{pos.ticker}</strong>{' '}
+                    <span style={{ color: 'var(--text-muted)' }}>· {pos.accountType}</span>
+                    <div style={{ color: 'var(--text-secondary)' }}>
+                      {maskOrFormat(pos.marketValueDisplay)}
+                    </div>
+                  </div>
+                  <div style={{ textAlign: 'right' }}>
+                    <div style={{ color: 'var(--accent-amber, #f59e0b)', fontWeight: 600 }}>
+                      -{maskOrFormat(pos.estTaxDrag)}/yr
+                    </div>
+                    <div style={{ color: 'var(--text-muted)', fontSize: '11px' }}>
+                      15% on {pos.yieldPct.toFixed(1)}% yield
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+      )}
 
       {/* Holdings Table */}
       <section className={styles.holdingsSection} aria-label="Consolidated holdings">

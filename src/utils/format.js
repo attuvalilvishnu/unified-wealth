@@ -101,3 +101,8 @@ export function formatRelativeTime(dateValue, nowMs = null) {
   const diffDays = Math.floor(diffHours / 24);
   return `${diffDays}d ago`;
 }
+
+export function maskAmount(formattedValue, hideBalances = false) {
+  if (!hideBalances) return formattedValue;
+  return '••••';
+}

@@ -11,6 +11,8 @@ import {
   Calculator,
   ChevronDown,
   Coins,
+  Eye,
+  EyeOff,
   LayoutDashboard,
   LogOut,
   Menu,
@@ -69,7 +71,8 @@ function NotifCategoryIcon({ category }) {
 export function TopNav({ alertCount = 0, onQuickSearch }) {
   const pathname = usePathname();
   const router = useRouter();
-  const { displayCurrency, setDisplayCurrency, user } = usePreferences();
+  const { displayCurrency, setDisplayCurrency, hideBalances, toggleHideBalances, user } =
+    usePreferences();
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
@@ -275,6 +278,16 @@ export function TopNav({ alertCount = 0, onQuickSearch }) {
               title="Search symbols (⌘K)"
             >
               <Search size={16} />
+            </button>
+
+            <button
+              type="button"
+              className={styles.iconBtn}
+              onClick={toggleHideBalances}
+              aria-label={hideBalances ? 'Show balances' : 'Hide balances'}
+              title={hideBalances ? 'Show balances' : 'Hide balances'}
+            >
+              {hideBalances ? <EyeOff size={16} /> : <Eye size={16} />}
             </button>
 
             <div className={styles.menuWrap} ref={notifWrapRef}>

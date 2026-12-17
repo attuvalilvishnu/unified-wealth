@@ -3,12 +3,13 @@
 import { useId, useMemo, useState } from 'react';
 import Link from 'next/link';
 import {
+  ChevronDown,
   ChevronRight,
+  ChevronUp,
   Eye,
   EyeOff,
   Plus,
   RefreshCw,
-  SlidersHorizontal,
   Upload,
 } from 'lucide-react';
 import { AllocationDonutChart } from '@/components/charts/AllocationDonutChart';
@@ -117,8 +118,11 @@ export function DashboardClient({
   syncing = false,
   syncMessage = '',
 }) {
-  const { displayCurrency, setDisplayCurrency } = usePreferences();
-  const [hideBalances, setHideBalances] = useState(false);
+  const { displayCurrency, setDisplayCurrency, hideBalances, toggleHideBalances } =
+    usePreferences();
+  const [accountBrokerFilter, setAccountBrokerFilter] = useState('ALL');
+  const [showAllAccounts, setShowAllAccounts] = useState(false);
+  const [accountsCollapsed, setAccountsCollapsed] = useState(false);
 
   const summary = useMemo(
     () =>
@@ -278,7 +282,7 @@ export function DashboardClient({
           <button
             type="button"
             className={styles.privacyBtn}
-            onClick={() => setHideBalances((prev) => !prev)}
+            onClick={toggleHideBalances}
             aria-label={hideBalances ? 'Show balances' : 'Hide balances'}
             title={hideBalances ? 'Show balances' : 'Hide balances'}
           >
@@ -390,65 +394,6 @@ export function DashboardClient({
         <ChevronRight size={18} className={styles.wsChevron} />
       </Link>
 
-      {/* Wealthsimple "All accounts >" Stacked List */}
-      <section className={styles.wsAccountsSection} aria-label="All accounts">
-        <div className={styles.wsSectionHeader}>
-          <Link href="/accounts" className={styles.wsSectionTitleLink}>
-            <span>All accounts</span>
-            <ChevronRight size={17} />
-          </Link>
-          <Link
-            href="/accounts"
-            className={styles.wsFilterIconBtn}
-            aria-label="Filter and manage accounts"
-          >
-            <SlidersHorizontal size={16} />
-          </Link>
-        </div>
-
-        <div className={styles.wsAccountListCard}>
-          {activeAccountsWithReturn.length === 0 ? (
-            <div style={{ padding: '20px' }}>
-              <EmptyState
-                title="No accounts connected yet"
-                description="Connect Wealthsimple or Questrade on Accounts to view balances."
-              />
-            </div>
-          ) : (
-            activeAccountsWithReturn.map((acct) => (
-              <Link
-                key={acct.id}
-                href={`/accounts/${encodeURIComponent(acct.id)}`}
-                className={styles.wsAccountRow}
-              >
-                <div className={styles.wsAccountLeft}>
-                  <span className={styles.wsAccountTitle}>{acct.shortLabel}</span>
-                  <span className={styles.wsAccountSub}>
-                    {acct.brokerageName} · {acct.currency}
-                    {acct.maskedAccountNumber ? ` · ${acct.maskedAccountNumber}` : ''}
-                  </span>
-                </div>
-                <div className={styles.wsAccountRight}>
-                  <span className={`${styles.wsAccountBal} tabular-nums`}>
-                    {maskOrFormat(acct.totalBalance, acct.currency)}
-                  </span>
-                  {acct.returnPct !== null && !hideBalances && (
-                    <span
-                      className={`${
-                        acct.returnPct >= 0 ? styles.wsAccountGainPos : styles.wsAccountGainNeg
-                      } tabular-nums`}
-                    >
-                      {acct.returnPct >= 0 ? '+ ' : '- '}
-                      {Math.abs(acct.returnPct).toFixed(2)}% all time
-                    </span>
-                  )}
-                </div>
-              </Link>
-            ))
-          )}
-        </div>
-      </section>
-
       {/* Detailed KPIs & Interactive Charts */}
       <KpiGrid summary={summary} />
 
@@ -468,6 +413,139 @@ export function DashboardClient({
           currency={displayCurrency}
         />
       </div>
+
+      {/* Compact Collapsible Accounts Grid */}
+      <section className={styles.wsAccountsSection} aria-label="All accounts">
+        <div className={styles.wsSectionHeader}>
+          <Link href="/accounts" className={styles.wsSectionTitleLink}>
+            <span>All accounts ({activeAccountsWithReturn.length})</span>
+            <ChevronRight size={17} />
+          </Link>
+
+          <div className={styles.wsAccountControls}>
+            {Array.from(
+              new Set(activeAccountsWithReturn.map((a) => a.brokerageName).filter(Boolean))
+            ).length > 1 && (
+              <>
+                <button
+                  type="button"
+                  className={`${styles.wsAccountFilterPill} ${
+                    accountBrokerFilter === 'ALL' ? styles.wsAccountFilterPillActive : ''
+                  }`}
+                  onClick={() => setAccountBrokerFilter('ALL')}
+                >
+                  All
+                </button>
+                {Array.from(
+                  new Set(activeAccountsWithReturn.map((a) => a.brokerageName).filter(Boolean))
+                ).map((b) => (
+                  <button
+                    key={b}
+                    type="button"
+                    className={`${styles.wsAccountFilterPill} ${
+                      accountBrokerFilter === b ? styles.wsAccountFilterPillActive : ''
+                    }`}
+                    onClick={() => setAccountBrokerFilter(b)}
+                  >
+                    {b}
+                  </button>
+                ))}
+              </>
+            )}
+
+            <button
+              type="button"
+              className={styles.wsAccountFilterPill}
+              onClick={() => setAccountsCollapsed((prev) => !prev)}
+              aria-expanded={!accountsCollapsed}
+            >
+              {accountsCollapsed ? (
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                  Expand <ChevronDown size={13} />
+                </span>
+              ) : (
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                  Collapse <ChevronUp size={13} />
+                </span>
+              )}
+            </button>
+          </div>
+        </div>
+
+        {!accountsCollapsed && (
+          <>
+            {activeAccountsWithReturn.length === 0 ? (
+              <div style={{ padding: '20px' }}>
+                <EmptyState
+                  title="No accounts connected yet"
+                  description="Connect Wealthsimple or Questrade on Accounts to view balances."
+                />
+              </div>
+            ) : (
+              (() => {
+                const scoped =
+                  accountBrokerFilter === 'ALL'
+                    ? activeAccountsWithReturn
+                    : activeAccountsWithReturn.filter(
+                        (a) => a.brokerageName === accountBrokerFilter
+                      );
+                const visible = showAllAccounts ? scoped : scoped.slice(0, 6);
+                return (
+                  <>
+                    <div className={styles.wsAccountListCard}>
+                      {visible.map((acct) => (
+                        <Link
+                          key={acct.id}
+                          href={`/accounts/${encodeURIComponent(acct.id)}`}
+                          className={styles.wsAccountRow}
+                        >
+                          <div className={styles.wsAccountLeft}>
+                            <span className={styles.wsAccountTitle}>{acct.shortLabel}</span>
+                            <span className={styles.wsAccountSub}>
+                              {acct.brokerageName} · {acct.currency}
+                              {acct.maskedAccountNumber ? ` · ${acct.maskedAccountNumber}` : ''}
+                            </span>
+                          </div>
+                          <div className={styles.wsAccountRight}>
+                            <span className={`${styles.wsAccountBal} tabular-nums`}>
+                              {maskOrFormat(acct.totalBalance, acct.currency)}
+                            </span>
+                            {acct.returnPct !== null && !hideBalances && (
+                              <span
+                                className={`${
+                                  acct.returnPct >= 0
+                                    ? styles.wsAccountGainPos
+                                    : styles.wsAccountGainNeg
+                                } tabular-nums`}
+                              >
+                                {acct.returnPct >= 0 ? '+ ' : '- '}
+                                {Math.abs(acct.returnPct).toFixed(2)}% all time
+                              </span>
+                            )}
+                          </div>
+                        </Link>
+                      ))}
+                    </div>
+                    {scoped.length > 6 && (
+                      <div style={{ display: 'flex', justifyContent: 'center', marginTop: 4 }}>
+                        <button
+                          type="button"
+                          className={styles.wsAccountFilterPill}
+                          onClick={() => setShowAllAccounts((prev) => !prev)}
+                        >
+                          {showAllAccounts
+                            ? 'Show fewer accounts'
+                            : `Show all ${scoped.length} accounts`}
+                        </button>
+                      </div>
+                    )}
+                  </>
+                );
+              })()
+            )}
+          </>
+        )}
+      </section>
 
       <div className={styles.bottomRow}>
         <Card

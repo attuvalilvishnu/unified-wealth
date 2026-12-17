@@ -1,0 +1,85 @@
+import { convertCurrency } from '@/lib/portfolio/calculator';
+import { getInstrumentCatalogProfile } from '@/lib/market/etfCatalog';
+import { formatSymbol } from '@/utils/format';
+
+const WITHHOLDING_RATE = 0.15; // 15% US-Canada treaty withholding rate
+
+function classifyAccountBucket(accountName = '') {
+  const upper = String(accountName).toUpperCase();
+  if (upper.includes('RRSP') || upper.includes('RRIF') || upper.includes('LIRA')) {
+    return 'RRSP';
+  }
+  if (upper.includes('TFSA')) return 'TFSA';
+  if (upper.includes('FHSA')) return 'FHSA';
+  if (upper.includes('RESP')) return 'RESP';
+  return 'TAXABLE';
+}
+
+/**
+ * Analyzes US-listed holdings across Canadian registered vs. non-registered accounts
+ * to highlight 15% IRS dividend withholding tax exposure (exempt in RRSP, unrecoverable in TFSA/FHSA/RESP).
+ */
+export function analyzeTaxLocation({
+  holdings = [],
+  fxRate = null,
+  displayCurrency = 'CAD',
+}) {
+  const usdToCad = Number(fxRate?.rate) > 0 ? Number(fxRate.rate) : 1.432;
+  const target = displayCurrency === 'USD' ? 'USD' : 'CAD';
+
+  let rrspUsValue = 0;
+  let unrecoverableUsValue = 0;
+  let taxableUsValue = 0;
+  let estAnnualWithholdingDrag = 0;
+  const flaggedPositions = [];
+
+  for (const h of holdings) {
+    const curr = (h.currency || 'CAD').toUpperCase();
+    const assetType = (h.assetType || '').toUpperCase();
+    if (curr !== 'USD' || assetType === 'CASH') continue;
+
+    const mvNative = Number(
+      h.marketValueNative ??
+        h.marketValue ??
+        (h.currentPrice ? Number(h.quantity || 0) * Number(h.currentPrice) : 0)
+    );
+    if (!Number.isFinite(mvNative) || mvNative <= 0) continue;
+
+    const mvDisplay = convertCurrency(mvNative, 'USD', target, usdToCad) ?? 0;
+    const bucket = classifyAccountBucket(h.accountName);
+    const divProfile = getInstrumentCatalogProfile(h.ticker);
+    const annualYield = Number(divProfile?.dividendYieldPct || 0) / 100;
+    const estAnnualDiv = mvDisplay * annualYield;
+    const estTaxDrag = estAnnualDiv * WITHHOLDING_RATE;
+
+    if (bucket === 'RRSP') {
+      rrspUsValue += mvDisplay;
+    } else if (bucket === 'TFSA' || bucket === 'FHSA' || bucket === 'RESP') {
+      unrecoverableUsValue += mvDisplay;
+      estAnnualWithholdingDrag += estTaxDrag;
+      flaggedPositions.push({
+        id: h.id,
+        ticker: formatSymbol(h.ticker),
+        accountType: bucket,
+        accountName: h.accountName,
+        marketValueDisplay: mvDisplay,
+        yieldPct: divProfile?.dividendYieldPct || 0,
+        estTaxDrag,
+      });
+    } else {
+      taxableUsValue += mvDisplay;
+    }
+  }
+
+  flaggedPositions.sort((a, b) => b.estTaxDrag - a.estTaxDrag || b.marketValueDisplay - a.marketValueDisplay);
+
+  return {
+    rrspUsValue,
+    unrecoverableUsValue,
+    taxableUsValue,
+    totalUsValue: rrspUsValue + unrecoverableUsValue + taxableUsValue,
+    estAnnualWithholdingDrag,
+    flaggedPositions: flaggedPositions.slice(0, 6),
+    flaggedCount: flaggedPositions.length,
+  };
+}

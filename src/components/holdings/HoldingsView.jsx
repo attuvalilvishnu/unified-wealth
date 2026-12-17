@@ -8,6 +8,7 @@ import {
   ArrowUpDown,
   ChevronDown,
   ChevronRight,
+  Download,
   Plus,
   Search,
   Trash2,
@@ -21,12 +22,14 @@ import { InstrumentLogo } from '@/components/common/InstrumentLogo';
 import { Modal } from '@/components/common/Modal';
 import { usePreferences } from '@/components/layout/PreferencesContext';
 import { buildPortfolioSummary } from '@/lib/portfolio/calculator';
+import { downloadCsv } from '@/utils/csvExport';
 import {
   formatCurrency,
   formatPercent,
   formatQuantity,
   formatSignedCurrency,
   formatSymbol,
+  maskAmount,
 } from '@/utils/format';
 import styles from './HoldingsView.module.css';
 
@@ -54,7 +57,7 @@ export function HoldingsView({
   onAddManualHolding,
   onDeleteManualHolding,
 }) {
-  const { displayCurrency } = usePreferences();
+  const { displayCurrency, hideBalances } = usePreferences();
   const [viewMode, setViewMode] = useState('positions'); // 'positions' | 'consolidated'
   const [expandedSymbols, setExpandedSymbols] = useState(() => new Set());
   const [search, setSearch] = useState('');
@@ -377,6 +380,26 @@ export function HoldingsView({
   const getWeightPct = (val) =>
     kpis.filteredValue > 0 && val ? (Number(val) / kpis.filteredValue) * 100 : 0;
 
+  const handleExportCsv = () => {
+    downloadCsv(
+      `holdings-${new Date().toISOString().slice(0, 10)}.csv`,
+      [
+        { label: 'Symbol', value: (r) => formatSymbol(r.ticker) },
+        { label: 'Security Name', key: 'securityName' },
+        { label: 'Brokerage', key: 'brokerageName' },
+        { label: 'Account', key: 'accountName' },
+        { label: 'Asset Type', key: 'assetType' },
+        { label: 'Currency', key: 'currency' },
+        { label: 'Quantity', key: 'quantity' },
+        { label: 'Avg Cost', key: 'averageCost' },
+        { label: 'Price', key: 'currentPrice' },
+        { label: `Market Value (${displayCurrency})`, key: 'marketValueDisplay' },
+        { label: 'Unrealized P/L (Native)', key: 'unrealizedGainNative' },
+      ],
+      filtered
+    );
+  };
+
   return (
     <div className={styles.page}>
       <header className={styles.header}>
@@ -412,6 +435,13 @@ export function HoldingsView({
             </button>
           </div>
 
+          {filtered.length > 0 && (
+            <Button variant="secondary" onClick={handleExportCsv}>
+              <Download size={15} />
+              <span>Export CSV</span>
+            </Button>
+          )}
+
           <Button variant="primary" onClick={() => setModalOpen(true)}>
             <Plus size={15} />
             <span>Add Manual Holding</span>
@@ -426,7 +456,7 @@ export function HoldingsView({
             {hasActiveFilters ? 'Filtered Value' : 'Holdings Value'}
           </span>
           <strong className={`${styles.kpiValue} tabular-nums`}>
-            {formatCurrency(kpis.filteredValue, displayCurrency)}
+            {maskAmount(formatCurrency(kpis.filteredValue, displayCurrency), hideBalances)}
           </strong>
           <span className={styles.kpiSub}>
             {hasActiveFilters && kpis.shareOfAllHoldings !== null
@@ -446,7 +476,10 @@ export function HoldingsView({
                   kpis.filteredGainDisplay >= 0 ? styles.gainPos : styles.gainNeg
                 }`}
               >
-                {formatSignedCurrency(kpis.filteredGainDisplay, displayCurrency)}
+                {maskAmount(
+                  formatSignedCurrency(kpis.filteredGainDisplay, displayCurrency),
+                  hideBalances
+                )}
               </strong>
               <span className={styles.kpiSub}>
                 {kpis.filteredGainPct !== null
