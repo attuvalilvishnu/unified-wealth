@@ -248,7 +248,7 @@ export function PerformanceAreaChart({
       : null;
 
   const timeframeControl = (
-    <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+    <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', maxWidth: '100%' }}>
       <FilterPillDropdown
         prefix="vs:"
         ariaLabel="Compare with benchmark"

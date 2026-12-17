@@ -672,6 +672,43 @@
   overflow-x: auto;
 }
 
+.recurringMobileList {
+  display: none;
+}
+
+.recurringMobileCard {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.recurringMobileTop {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.recurringMobileBadges {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+@media (max-width: 780px) {
+  .recurringTableWrap {
+    display: none;
+  }
+
+  .recurringMobileList {
+    display: flex;
+    flex-direction: column;
+  }
+}
+
 .recurringTable {
   width: 100%;
   border-collapse: collapse;
@@ -792,7 +829,8 @@
   color: var(--text-primary);
 }
 
-.viewTabActive {
+.viewTabActive,
+.viewTabActive:hover {
   background: var(--cta-bg);
   color: var(--cta-fg);
   font-weight: 600;

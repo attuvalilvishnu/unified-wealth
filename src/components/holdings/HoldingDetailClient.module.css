@@ -808,7 +808,8 @@
   color: var(--text-primary);
 }
 
-.viewTabActive {
+.viewTabActive,
+.viewTabActive:hover {
   background: var(--cta-bg);
   color: var(--cta-fg);
   font-weight: 600;

@@ -341,6 +341,76 @@ export function TransactionsView({
                         </tbody>
                       </table>
                     </div>
+
+                    <div className={styles.mobileList}>
+                      {visibleItems.map((item) => {
+                        const f = recurringFunding.byItemId.get(item.id);
+                        return (
+                          <div
+                            key={`mob-rec-${item.id}`}
+                            className={styles.mobileCard}
+                            style={
+                              f?.status === 'insufficient'
+                                ? { borderColor: 'rgba(239, 68, 68, 0.4)' }
+                                : undefined
+                            }
+                          >
+                            <div className={styles.mobileTop}>
+                              <Link
+                                href={`/holdings/${encodeURIComponent(item.ticker)}`}
+                                className={styles.symbolLink}
+                              >
+                                <InstrumentLogo
+                                  symbol={item.ticker}
+                                  securityName={item.symbol}
+                                  size={26}
+                                />
+                                <strong>{item.symbol}</strong>
+                              </Link>
+                              <strong className="tabular-nums">
+                                {formatCurrency(item.typicalAmount, item.currency)} {item.currency}
+                              </strong>
+                            </div>
+                            <div className={styles.mobileMeta}>
+                              <Link
+                                href={`/accounts/${encodeURIComponent(item.accountId)}`}
+                                className={styles.accountLink}
+                              >
+                                {item.accountName}
+                              </Link>
+                              <span>· Paid from {f?.paidFromLabel || item.accountName}</span>
+                              <span>· ~{formatCurrency(item.estimatedMonthly, item.currency)}/mo</span>
+                              <span>· Last {formatShortDate(item.lastDate)}</span>
+                            </div>
+                            <div className={styles.mobileTop}>
+                              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                                <Badge tone="blue">{item.cadence}</Badge>
+                                <Badge tone={item.isActive ? 'emerald' : 'amber'} dot>
+                                  {item.isActive ? 'Active' : 'Paused'}
+                                </Badge>
+                              </div>
+                              <div>
+                                {!f?.hasAccountAccess ? (
+                                  <Badge tone="neutral">No account access</Badge>
+                                ) : f.status === 'insufficient' ? (
+                                  <Badge tone="red" dot>
+                                    Low cash ({formatCurrency(f.accountCashNative, f.accountCashCurrency)})
+                                  </Badge>
+                                ) : f.status === 'batch_shortfall' ? (
+                                  <Badge tone="amber" dot>
+                                    Batch short
+                                  </Badge>
+                                ) : f.status === 'paused' ? (
+                                  <Badge tone="neutral">—</Badge>
+                                ) : (
+                                  <Badge tone="emerald">Covered</Badge>
+                                )}
+                              </div>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
                   </Card>
                 );
               })

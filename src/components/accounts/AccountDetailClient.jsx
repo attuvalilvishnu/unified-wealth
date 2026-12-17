@@ -1677,6 +1677,7 @@ export function AccountDetailClient({
                     </div>
 
                     {!isGroupCollapsed && (
+                      <>
                       <div className={styles.recurringTableWrap}>
                         <table className={styles.recurringTable}>
                           <thead>
@@ -1760,6 +1761,64 @@ export function AccountDetailClient({
                           </tbody>
                         </table>
                       </div>
+                      <div className={styles.recurringMobileList}>
+                        {visibleItems.map((item) => {
+                          const itemFunding = recurringByAccount.fundingByItemId.get(item.id);
+                          const rowLowCash = itemFunding?.status === 'insufficient';
+                          return (
+                            <div
+                              key={`mob-${item.id}`}
+                              className={`${styles.recurringMobileCard} ${
+                                rowLowCash ? styles.recurringRowLowCash : ''
+                              }`}
+                            >
+                              <div className={styles.recurringMobileTop}>
+                                <Link
+                                  href={`/holdings/${encodeURIComponent(item.ticker)}`}
+                                  className={styles.recurringSymbolLink}
+                                >
+                                  <InstrumentLogo
+                                    symbol={item.ticker}
+                                    securityName={item.symbol}
+                                    size={24}
+                                  />
+                                  <strong>{item.symbol}</strong>
+                                </Link>
+                                <strong className="tabular-nums">
+                                  {maskOrFormat(item.typicalAmount, item.currency)}
+                                </strong>
+                              </div>
+                              <div className={styles.wsRowSub}>
+                                Paid from {itemFunding?.paidFromLabel || item.accountName} ·{' '}
+                                {maskOrFormat(item.estimatedMonthly, item.currency)}/mo ·{' '}
+                                {item.executionCount}× · Last {formatShortDate(item.lastDate)}
+                              </div>
+                              <div className={styles.recurringMobileBadges}>
+                                <Badge tone="blue">{item.cadence}</Badge>
+                                <Badge tone={item.isActive ? 'emerald' : 'amber'} dot>
+                                  {item.isActive ? 'Active' : 'Paused'}
+                                </Badge>
+                                {!itemFunding?.hasAccountAccess ? (
+                                  <Badge tone="neutral">No account access</Badge>
+                                ) : itemFunding.status === 'insufficient' ? (
+                                  <Badge tone="red" dot>
+                                    Low cash ({maskOrFormat(itemFunding.accountCashNative, itemFunding.accountCashCurrency)})
+                                  </Badge>
+                                ) : itemFunding.status === 'batch_shortfall' ? (
+                                  <Badge tone="amber" dot>
+                                    Batch short
+                                  </Badge>
+                                ) : itemFunding.status === 'paused' ? (
+                                  <Badge tone="neutral">—</Badge>
+                                ) : (
+                                  <Badge tone="emerald">Covered</Badge>
+                                )}
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                      </>
                     )}
                   </div>
                 );
