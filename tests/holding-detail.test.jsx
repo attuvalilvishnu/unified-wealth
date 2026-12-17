@@ -123,8 +123,8 @@ describe('Holding Detail & ETF Catalog', () => {
     // Underlying stocks shown initially; toggling Underlying ETFs shows ITOT / XEC
     expect(screen.getByText('NVIDIA Corp.')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('tab', { name: 'Underlying ETFs' }));
-    expect(screen.getByText('ITOT')).toBeInTheDocument();
-    expect(screen.getByText('XEC')).toBeInTheDocument();
+    expect(screen.getAllByText('ITOT').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('XEC').length).toBeGreaterThan(0);
 
     fireEvent.click(screen.getByRole('tab', { name: 'Sector & Geography' }));
     expect(screen.getByText('Sector Breakdown')).toBeInTheDocument();

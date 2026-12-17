@@ -43,8 +43,10 @@ export function InstrumentLogo({
   const candidates = getCandidateLogoUrls(symbol, assetType);
   const candidateKey = candidates.join('|');
   const [attempt, setAttempt] = useState({ key: '', index: 0 });
+  const [loadedUrl, setLoadedUrl] = useState('');
   const activeIndex = attempt.key === candidateKey ? attempt.index : 0;
   const logoUrl = candidates[activeIndex] || null;
+  const isImageLoaded = Boolean(logoUrl) && loadedUrl === logoUrl;
   const ticker = formatSymbol(symbol);
   const label = securityName || ticker || 'Investment';
   const fallbackText = (ticker || '?').slice(0, 4);
@@ -57,23 +59,13 @@ export function InstrumentLogo({
 
   return (
     <span
-      className={`${styles.logo} ${logoUrl ? styles.logoWithImage : ''} ${className}`.trim()}
+      className={`${styles.logo} ${isImageLoaded ? styles.logoWithImage : ''} ${className}`.trim()}
       style={{ width: size, height: size }}
       role="img"
       aria-label={`${label} logo`}
       title={label}
     >
-      {logoUrl ? (
-        <Image
-          src={logoUrl}
-          alt=""
-          fill
-          sizes={`${size}px`}
-          unoptimized
-          className={styles.image}
-          onError={() => setAttempt({ key: candidateKey, index: activeIndex + 1 })}
-        />
-      ) : (
+      {!isImageLoaded && (
         <span
           className={styles.fallback}
           style={{ fontSize: fallbackFontSize }}
@@ -81,6 +73,18 @@ export function InstrumentLogo({
         >
           {fallbackText}
         </span>
+      )}
+      {logoUrl && (
+        <Image
+          src={logoUrl}
+          alt=""
+          fill
+          sizes={`${size}px`}
+          unoptimized
+          className={`${styles.image} ${isImageLoaded ? styles.imageLoaded : ''}`.trim()}
+          onLoad={() => setLoadedUrl(logoUrl)}
+          onError={() => setAttempt({ key: candidateKey, index: activeIndex + 1 })}
+        />
       )}
     </span>
   );

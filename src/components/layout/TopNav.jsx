@@ -49,6 +49,16 @@ const NAV_ITEMS = [
   { href: '/settings', label: 'Settings', icon: Settings },
 ];
 
+const PRIMARY_DESKTOP_HREFS = new Set([
+  '/dashboard',
+  '/portfolio',
+  '/holdings',
+  '/dividends',
+  '/accounts',
+  '/transactions',
+  '/messages',
+]);
+
 const SEEN_STORAGE_KEY = 'uw_notifications_seen_at';
 const SEEN_IDS_STORAGE_KEY = 'uw_notifications_seen_ids';
 
@@ -88,6 +98,7 @@ export function TopNav({ alertCount = 0, unreadMessageCount = 0, onQuickSearch }
   const { displayCurrency, setDisplayCurrency, hideBalances, toggleHideBalances, user } =
     usePreferences();
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [moreMenuOpen, setMoreMenuOpen] = useState(false);
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
@@ -108,6 +119,7 @@ export function TopNav({ alertCount = 0, unreadMessageCount = 0, onQuickSearch }
       return new Set();
     }
   });
+  const moreWrapRef = useRef(null);
   const notifWrapRef = useRef(null);
 
   useEffect(() => {
@@ -124,6 +136,17 @@ export function TopNav({ alertCount = 0, unreadMessageCount = 0, onQuickSearch }
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, []);
+
+  useEffect(() => {
+    if (!moreMenuOpen) return undefined;
+    const onDocClick = (e) => {
+      if (moreWrapRef.current && !moreWrapRef.current.contains(e.target)) {
+        setMoreMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', onDocClick);
+    return () => document.removeEventListener('mousedown', onDocClick);
+  }, [moreMenuOpen]);
 
   useEffect(() => {
     if (!notifOpen) return;
@@ -279,7 +302,7 @@ export function TopNav({ alertCount = 0, unreadMessageCount = 0, onQuickSearch }
 
             <nav aria-label="Primary">
               <ul className={styles.navList}>
-                {NAV_ITEMS.map((item) => {
+                {NAV_ITEMS.filter((item) => PRIMARY_DESKTOP_HREFS.has(item.href)).map((item) => {
                   const active = pathname === item.href || pathname?.startsWith(`${item.href}/`);
                   return (
                     <li key={item.href}>
@@ -298,6 +321,62 @@ export function TopNav({ alertCount = 0, unreadMessageCount = 0, onQuickSearch }
                     </li>
                   );
                 })}
+                <li className={styles.moreWrap} ref={moreWrapRef}>
+                  {(() => {
+                    const moreItems = NAV_ITEMS.filter(
+                      (item) => !PRIMARY_DESKTOP_HREFS.has(item.href)
+                    );
+                    const moreActive = moreItems.some(
+                      (item) => pathname === item.href || pathname?.startsWith(`${item.href}/`)
+                    );
+                    return (
+                      <>
+                        <button
+                          type="button"
+                          className={`${styles.navLink} ${styles.moreBtn} ${
+                            moreActive ? styles.navLinkActive : ''
+                          }`}
+                          aria-expanded={moreMenuOpen}
+                          aria-haspopup="menu"
+                          onClick={() => {
+                            setMoreMenuOpen((v) => !v);
+                            setProfileMenuOpen(false);
+                            setNotifOpen(false);
+                          }}
+                        >
+                          <span>More</span>
+                          <ChevronDown size={13} />
+                        </button>
+                        {moreMenuOpen && (
+                          <div className={styles.moreMenu} role="menu" aria-label="More pages">
+                            {moreItems.map((item) => {
+                              const Icon = item.icon;
+                              const active =
+                                pathname === item.href || pathname?.startsWith(`${item.href}/`);
+                              return (
+                                <Link
+                                  key={item.href}
+                                  href={item.href}
+                                  role="menuitem"
+                                  className={`${styles.moreItem} ${
+                                    active ? styles.moreItemActive : ''
+                                  }`}
+                                  onClick={() => {
+                                    triggerNavTap();
+                                    setMoreMenuOpen(false);
+                                  }}
+                                >
+                                  <Icon size={15} />
+                                  <span>{item.label}</span>
+                                </Link>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </>
+                    );
+                  })()}
+                </li>
               </ul>
             </nav>
           </div>

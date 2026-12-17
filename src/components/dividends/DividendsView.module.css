@@ -334,6 +334,24 @@
     padding: 5px 9px;
   }
 
+  .viewTabs {
+    flex-wrap: nowrap;
+    max-width: 100%;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .viewTabs::-webkit-scrollbar {
+    display: none;
+  }
+
+  .viewTab {
+    white-space: nowrap;
+    flex: 0 0 auto;
+    padding: 6px 12px;
+    font-size: 12px;
+  }
+
   .kpiGrid {
     grid-template-columns: 1fr;
   }
@@ -560,10 +578,6 @@
 }
 
 @media (max-width: 960px) {
-  .kpiGrid {
-    grid-template-columns: 1fr;
-  }
-
   .twoColGrid {
     grid-template-columns: 1fr;
   }

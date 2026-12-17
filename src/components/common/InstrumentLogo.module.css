@@ -19,6 +19,12 @@
 .image {
   object-fit: contain;
   padding: 4px;
+  opacity: 0;
+  transition: opacity 0.15s ease;
+}
+
+.imageLoaded {
+  opacity: 1;
 }
 
 .fallback {

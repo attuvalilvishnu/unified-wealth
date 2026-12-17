@@ -12,6 +12,8 @@ html {
   height: 100%;
   color-scheme: dark;
   -webkit-text-size-adjust: 100%;
+  scrollbar-color: var(--border-strong) transparent;
+  scrollbar-width: thin;
 }
 
 html[data-theme="light"] {
@@ -21,7 +23,7 @@ html[data-theme="light"] {
 html,
 body {
   max-width: 100%;
-  overflow-x: hidden;
+  overflow-x: clip;
 }
 
 body {
@@ -33,7 +35,6 @@ body {
   line-height: 1.5;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
-  padding-bottom: env(safe-area-inset-bottom);
 }
 
 a {
