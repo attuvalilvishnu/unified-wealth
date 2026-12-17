@@ -760,14 +760,14 @@ export function HoldingsView({
                             </td>
                             <td className={`${styles.num} tabular-nums`}>
                               {h.costBasisReliable ? (
-                                formatCurrency(h.averageCost, h.currency)
+                                formatCurrency(h.averageCost, h.currency, { showCode: true })
                               ) : (
                                 <span className={styles.muted}>Unavailable</span>
                               )}
                             </td>
                             <td className={`${styles.num} tabular-nums`}>
                               {h.currentPrice !== null
-                                ? formatCurrency(h.currentPrice, h.currency)
+                                ? formatCurrency(h.currentPrice, h.currency, { showCode: true })
                                 : '—'}
                             </td>
                             <td className={`${styles.num} tabular-nums`}>
@@ -895,14 +895,14 @@ export function HoldingsView({
                               </td>
                               <td className={`${styles.num} tabular-nums`}>
                                 {g.averageCost !== null ? (
-                                  formatCurrency(g.averageCost, g.currency)
+                                  formatCurrency(g.averageCost, g.currency, { showCode: true })
                                 ) : (
                                   <span className={styles.muted}>Unavailable</span>
                                 )}
                               </td>
                               <td className={`${styles.num} tabular-nums`}>
                                 {g.currentPrice !== null
-                                  ? formatCurrency(g.currentPrice, g.currency)
+                                  ? formatCurrency(g.currentPrice, g.currency, { showCode: true })
                                   : '—'}
                               </td>
                               <td className={`${styles.num} tabular-nums`}>

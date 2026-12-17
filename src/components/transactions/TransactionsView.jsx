@@ -771,7 +771,7 @@ export function TransactionsView({
                           {tx.quantity ? formatQuantity(tx.quantity) : '—'}
                         </td>
                         <td className={`${styles.num} tabular-nums`}>
-                          {tx.price ? formatCurrency(tx.price, tx.currency) : '—'}
+                          {tx.price ? formatCurrency(tx.price, tx.currency, { showCode: true }) : '—'}
                         </td>
                         <td className={`${styles.num} tabular-nums`}>
                           {tx.fees ? formatCurrency(tx.fees, tx.currency) : '—'}

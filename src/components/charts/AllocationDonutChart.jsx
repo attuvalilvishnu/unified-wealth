@@ -43,6 +43,19 @@ export function AllocationDonutChart({
   const radius = 62;
   const circumference = 2 * Math.PI * radius;
 
+  const rawTenths = activeItems.map((item) =>
+    total > 0 ? (Number(item.value || 0) / total) * 1000 : 0
+  );
+  const floorTenths = rawTenths.map((v) => Math.floor(v));
+  let remTenths = total > 0 ? 1000 - floorTenths.reduce((a, b) => a + b, 0) : 0;
+  const orderByFrac = rawTenths
+    .map((v, i) => ({ i, frac: v - floorTenths[i] }))
+    .sort((a, b) => b.frac - a.frac);
+  for (let k = 0; k < orderByFrac.length && remTenths > 0; k += 1) {
+    floorTenths[orderByFrac[k].i] += 1;
+    remTenths -= 1;
+  }
+
   const segments = activeItems.reduce((acc, item, index) => {
     const share = total > 0 ? Number(item.value || 0) / total : 0;
     const prevOffset = acc.length > 0 ? acc[acc.length - 1].nextOffset : 0;
@@ -50,7 +63,7 @@ export function AllocationDonutChart({
     acc.push({
       ...item,
       index,
-      sharePct: share * 100,
+      sharePct: floorTenths[index] / 10,
       color: PALETTE[index % PALETTE.length],
       strokeLength,
       dashOffset: -prevOffset,

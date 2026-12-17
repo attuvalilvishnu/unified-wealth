@@ -427,6 +427,12 @@ export function buildDividendAnalytics({
       const estimatedDate = receivedInfo?.latestDate
         ? receivedInfo.latestDate
         : `${ym}-${String(clampedDay).padStart(2, '0')}`;
+      if (!receivedInfo && estimatedDate < todayStr) {
+        const daysPast = Math.floor(
+          (new Date(todayStr).getTime() - new Date(estimatedDate).getTime()) / 86400000
+        );
+        if (daysPast > 5) continue;
+      }
       const status = receivedInfo
         ? 'Received'
         : estimatedDate < todayStr

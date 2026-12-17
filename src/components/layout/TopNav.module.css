@@ -118,6 +118,16 @@
   cursor: pointer;
 }
 
+.moreBtn.navLinkActive {
+  color: var(--cta-fg);
+  background-color: var(--cta-bg);
+}
+
+.moreBtn.navLinkActive:hover {
+  color: var(--cta-fg);
+  background-color: var(--cta-bg-hover);
+}
+
 .moreMenu {
   position: absolute;
   top: calc(100% + 8px);
@@ -599,8 +609,10 @@
   }
 
   .iconBtn {
-    width: 34px;
-    height: 34px;
+    width: 40px;
+    height: 40px;
+    min-width: 40px;
+    min-height: 40px;
     flex-shrink: 0;
   }
 

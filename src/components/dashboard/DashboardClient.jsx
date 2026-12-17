@@ -393,7 +393,12 @@ export function DashboardClient({
           </div>
           <span className={styles.wsHoldingsCount}>
             {distinctSymbols.length || summary.holdings.length}{' '}
-            {(distinctSymbols.length || summary.holdings.length) === 1 ? 'holding' : 'holdings'}
+            {(distinctSymbols.length || summary.holdings.length) === 1
+              ? 'unique holding'
+              : 'unique holdings'}
+            {summary.holdings.length > distinctSymbols.length
+              ? ` (${summary.holdings.length} positions)`
+              : ''}
           </span>
         </div>
         <ChevronRight size={18} className={styles.wsChevron} />
@@ -673,7 +678,13 @@ export function DashboardClient({
                       {formatSymbol(item.ticker)}
                     </div>
                     <div className={styles.holdingSub}>
-                      {item.brokerageName} · {item.currency}
+                      {item.brokerageName}
+                      {item.accountType
+                        ? ` · ${item.accountType}`
+                        : item.accountName
+                          ? ` · ${item.accountName}`
+                          : ''}{' '}
+                      · {item.currency}
                     </div>
                   </div>
                   <div className={styles.barTrack} aria-hidden="true">

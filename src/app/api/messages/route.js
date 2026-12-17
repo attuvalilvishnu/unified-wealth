@@ -92,8 +92,10 @@ export async function GET(request) {
     }
   }
 
-  // Build peer summaries
-  const users = (profiles || []).map((p) => {
+  // Build peer summaries (exclude logged-in user)
+  const users = (profiles || [])
+    .filter((p) => p.id !== ctx.user.id)
+    .map((p) => {
     const peerMsgs = allMsgs.filter(
       (m) =>
         (m.sender_id === p.id && m.recipient_id === ctx.user.id) ||

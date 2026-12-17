@@ -72,25 +72,43 @@ export function PortfolioRingChart({
     const gapDeg = rawSlices.length > 1 ? 2.4 : 0;
     const gapLen = (gapDeg / 360) * circumference;
 
-    let cumulativeShare = 0;
-    const slices = rawSlices.map((s, index) => {
-      const share = s.pct / total;
-      const rawLen = share * circumference;
-      const strokeLength = Math.max(2, rawLen - gapLen);
-      const midDeg = -90 + (cumulativeShare + share / 2) * 360;
-      const midRad = (midDeg * Math.PI) / 180;
-      const dashOffset = -cumulativeShare * circumference - gapLen / 2;
-      cumulativeShare += share;
+    const { items: baseSlices } = rawSlices.reduce(
+      (acc, s, index) => {
+        const share = s.pct / total;
+        const rawLen = share * circumference;
+        const strokeLength = Math.max(2, rawLen - gapLen);
+        const midDeg = -90 + (acc.cum + share / 2) * 360;
+        const dashOffset = -acc.cum * circumference - gapLen / 2;
+        acc.items.push({
+          ...s,
+          index,
+          strokeLength,
+          dashOffset,
+          midDeg,
+        });
+        acc.cum += share;
+        return acc;
+      },
+      { cum: 0, items: [] }
+    );
 
+    // Enforce minimum angular spacing between adjacent pill callouts so small slices never overlap
+    const minGapDeg = baseSlices.length > 1 ? Math.min(28, 300 / baseSlices.length) : 0;
+    const adjustedDegs = baseSlices.map((s) => s.midDeg);
+    for (let i = 1; i < adjustedDegs.length; i += 1) {
+      if (adjustedDegs[i] - adjustedDegs[i - 1] < minGapDeg) {
+        adjustedDegs[i] = adjustedDegs[i - 1] + minGapDeg;
+      }
+    }
+
+    const slices = baseSlices.map((s, i) => {
+      const pillRad = (adjustedDegs[i] * Math.PI) / 180;
       const pillRadius = r + 24;
-      const pillX = cx + Math.cos(midRad) * pillRadius;
-      const pillY = cy + Math.sin(midRad) * pillRadius;
+      const pillX = cx + Math.cos(pillRad) * pillRadius;
+      const pillY = cy + Math.sin(pillRad) * pillRadius;
 
       return {
         ...s,
-        index,
-        strokeLength,
-        dashOffset,
         pillLeftPct: (pillX / 400) * 100,
         pillTopPct: (pillY / 380) * 100,
       };

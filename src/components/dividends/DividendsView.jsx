@@ -35,7 +35,7 @@ export function DividendsView({
   const [hoverIdx, setHoverIdx] = useState(null);
   const [collapsed, setCollapsed] = useState({});
   const [upcomingScope, setUpcomingScope] = useState('BOTH');
-  const [upcomingStatusFilter, setUpcomingStatusFilter] = useState('ALL');
+  const [upcomingStatusFilter, setUpcomingStatusFilter] = useState('UPCOMING');
   const [showAllPayouts, setShowAllPayouts] = useState(false);
   const [payoutSearch, setPayoutSearch] = useState('');
   const [payoutSortBy, setPayoutSortBy] = useState('date');

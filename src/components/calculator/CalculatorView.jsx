@@ -17,10 +17,10 @@ function formatCompactMoney(amount, currency = 'CAD') {
   const num = Number(amount || 0);
   const sign = num < 0 ? '-' : '';
   const abs = Math.abs(num);
-  if (abs >= 1_000_000) {
-    return `${sign}$${(abs / 1_000_000).toFixed(2)}M`;
-  }
   const suffix = currency ? ` ${currency}` : '';
+  if (abs >= 1_000_000) {
+    return `${sign}$${(abs / 1_000_000).toFixed(2)}M${suffix}`;
+  }
   return `${sign}$${Math.round(abs).toLocaleString('en-CA')}${suffix}`;
 }
 
@@ -283,7 +283,7 @@ export function CalculatorView({
           <div
             key={m.year}
             className={`${styles.milestoneCard} ${
-              m.year === yearsCount || m.year === 20 ? styles.milestoneCardFeatured : ''
+              m.year === yearsCount ? styles.milestoneCardFeatured : ''
             }`}
           >
             <div className={styles.milestoneTop}>
