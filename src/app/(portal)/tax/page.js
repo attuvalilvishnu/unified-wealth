@@ -18,6 +18,7 @@ async function TaxDataLoader() {
       transactions={data.transactions}
       contributionEntries={data.contributionEntries}
       fxRate={data.fxRate}
+      initialSavedDrafts={ctx.user?.user_metadata?.uwTaxDrafts || null}
     />
   );
 }

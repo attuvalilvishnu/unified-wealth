@@ -114,4 +114,30 @@ describe('T4 Slip Parser & Canadian Tax Calculator', () => {
     expect(screen.getByDisplayValue('3500')).toBeTruthy();
     expect(screen.getByDisplayValue('2000')).toBeTruthy();
   });
+
+  it('restores saved tax calculation values from initialSavedDrafts', () => {
+    const currentYear = new Date().getFullYear();
+    render(
+      <TaxCalculatorClient
+        accounts={SAMPLE_ACCOUNTS}
+        transactions={SAMPLE_TRANSACTIONS}
+        contributionEntries={[]}
+        fxRate={SAMPLE_FX_RATE}
+        initialSavedDrafts={{
+          [String(currentYear)]: {
+            province: 'BC',
+            employmentIncome: '112000',
+            childCareExpenses: '4200',
+            wfhExpenses: '1600',
+            spouseTuitionTransfer: '3000',
+            updatedAt: 1700000000000,
+          },
+        }}
+      />
+    );
+    expect(screen.getByDisplayValue('112000')).toBeTruthy();
+    expect(screen.getByDisplayValue('4200')).toBeTruthy();
+    expect(screen.getByDisplayValue('1600')).toBeTruthy();
+    expect(screen.getByDisplayValue('3000')).toBeTruthy();
+  });
 });

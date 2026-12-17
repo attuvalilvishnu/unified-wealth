@@ -1,16 +1,18 @@
 'use client';
 
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   FileText,
   Loader2,
   RotateCcw,
+  Save,
   ShieldCheck,
   Sparkles,
   Upload,
 } from 'lucide-react';
 import { Badge } from '@/components/common/Badge';
 import { Button } from '@/components/common/Button';
+import { createClient } from '@/lib/supabase/client';
 import { buildRegisteredContributions } from '@/lib/portfolio/contributions';
 import { calculateCanadianTax, PROVINCES } from '@/lib/tax/canadianTax';
 import { parseTaxDocumentText } from '@/lib/tax/t4Parser';
@@ -23,11 +25,47 @@ function toInputStr(val) {
   return Number.isFinite(num) ? String(Math.round(num * 100) / 100) : '';
 }
 
+const TAX_DRAFT_STORAGE_KEY = 'uw_tax_calculator_drafts_v1';
+
+function readLocalDrafts() {
+  if (typeof window === 'undefined') return {};
+  try {
+    const raw = window.localStorage.getItem(TAX_DRAFT_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function writeLocalDrafts(drafts) {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(TAX_DRAFT_STORAGE_KEY, JSON.stringify(drafts));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+function mergeDraftStores(serverDrafts, localDrafts) {
+  const merged = { ...(serverDrafts && typeof serverDrafts === 'object' ? serverDrafts : {}) };
+  for (const [yr, localVal] of Object.entries(localDrafts || {})) {
+    if (!localVal || typeof localVal !== 'object') continue;
+    const srvVal = merged[yr];
+    if (!srvVal || Number(localVal.updatedAt || 0) >= Number(srvVal.updatedAt || 0)) {
+      merged[yr] = localVal;
+    }
+  }
+  return merged;
+}
+
 export function TaxCalculatorClient({
   accounts = [],
   transactions = [],
   contributionEntries = [],
   fxRate = null,
+  initialSavedDrafts = null,
 }) {
   const currentYear = new Date().getFullYear();
   const fileInputRef = useRef(null);
@@ -45,6 +83,11 @@ export function TaxCalculatorClient({
 
   const [taxYear, setTaxYear] = useState(currentYear);
 
+  const [savedDrafts, setSavedDrafts] = useState(() =>
+    mergeDraftStores(initialSavedDrafts, readLocalDrafts())
+  );
+  const initialDraft = savedDrafts[String(currentYear)] || null;
+
   // Extract RRSP, FHSA, TFSA, RESP for the selected taxYear from synced + CRA/manual contributions
   const syncedByType = useMemo(() => {
     const map = { RRSP: 0, FHSA: 0, TFSA: 0, RESP: 0 };
@@ -58,30 +101,45 @@ export function TaxCalculatorClient({
     return map;
   }, [syncedSummary, taxYear]);
 
-  const [province, setProvince] = useState('ON');
+  const [province, setProvince] = useState(initialDraft?.province || 'ON');
 
   // T4 Slip Fields
-  const [employmentIncome, setEmploymentIncome] = useState('95000');
-  const [taxDeducted, setTaxDeducted] = useState('21500');
-  const [cppPaid, setCppPaid] = useState('4034');
-  const [eiPaid, setEiPaid] = useState('1077');
-  const [rppContributions, setRppContributions] = useState('0');
-  const [unionDues, setUnionDues] = useState('0');
+  const [employmentIncome, setEmploymentIncome] = useState(
+    initialDraft?.employmentIncome ?? '95000'
+  );
+  const [taxDeducted, setTaxDeducted] = useState(initialDraft?.taxDeducted ?? '21500');
+  const [cppPaid, setCppPaid] = useState(initialDraft?.cppPaid ?? '4034');
+  const [eiPaid, setEiPaid] = useState(initialDraft?.eiPaid ?? '1077');
+  const [rppContributions, setRppContributions] = useState(
+    initialDraft?.rppContributions ?? '0'
+  );
+  const [unionDues, setUnionDues] = useState(initialDraft?.unionDues ?? '0');
 
-  // Contributions & Additional Deductions (pre-filled from synced RRSP/FHSA)
-  const [rrspContribution, setRrspContribution] = useState(() =>
-    toInputStr(syncedByType.RRSP)
+  // Contributions & Additional Deductions (pre-filled from saved draft or synced RRSP/FHSA)
+  const [rrspContribution, setRrspContribution] = useState(
+    () => initialDraft?.rrspContribution ?? toInputStr(syncedByType.RRSP)
   );
-  const [fhsaContribution, setFhsaContribution] = useState(() =>
-    toInputStr(syncedByType.FHSA)
+  const [fhsaContribution, setFhsaContribution] = useState(
+    () => initialDraft?.fhsaContribution ?? toInputStr(syncedByType.FHSA)
   );
-  const [childCareExpenses, setChildCareExpenses] = useState('0');
-  const [wfhExpenses, setWfhExpenses] = useState('0');
-  const [spouseTuitionTransfer, setSpouseTuitionTransfer] = useState('0');
-  const [otherDeductions, setOtherDeductions] = useState('0');
-  const [donations, setDonations] = useState('0');
-  const [otherIncome, setOtherIncome] = useState('0');
-  const [whatIfExtraRrsp, setWhatIfExtraRrsp] = useState(0);
+  const [childCareExpenses, setChildCareExpenses] = useState(
+    initialDraft?.childCareExpenses ?? '0'
+  );
+  const [wfhExpenses, setWfhExpenses] = useState(initialDraft?.wfhExpenses ?? '0');
+  const [spouseTuitionTransfer, setSpouseTuitionTransfer] = useState(
+    initialDraft?.spouseTuitionTransfer ?? '0'
+  );
+  const [otherDeductions, setOtherDeductions] = useState(
+    initialDraft?.otherDeductions ?? '0'
+  );
+  const [donations, setDonations] = useState(initialDraft?.donations ?? '0');
+  const [otherIncome, setOtherIncome] = useState(initialDraft?.otherIncome ?? '0');
+  const [whatIfExtraRrsp, setWhatIfExtraRrsp] = useState(
+    Number(initialDraft?.whatIfExtraRrsp || 0)
+  );
+  const [saving, setSaving] = useState(false);
+  const [saveNotice, setSaveNotice] = useState('');
+  const didMountRef = useRef(false);
 
   // T4 Upload / Paste State
   const [showPaste, setShowPaste] = useState(false);
@@ -91,15 +149,160 @@ export function TaxCalculatorClient({
   const [parseError, setParseError] = useState('');
   const [parseWarnings, setParseWarnings] = useState([]);
 
-  const handleTaxYearChange = (nextYear) => {
-    setTaxYear(nextYear);
-    const yrKey = String(nextYear);
+  const currentDraftPayload = useMemo(
+    () => ({
+      province,
+      employmentIncome,
+      taxDeducted,
+      cppPaid,
+      eiPaid,
+      rppContributions,
+      unionDues,
+      rrspContribution,
+      fhsaContribution,
+      childCareExpenses,
+      wfhExpenses,
+      spouseTuitionTransfer,
+      otherDeductions,
+      donations,
+      otherIncome,
+      whatIfExtraRrsp,
+    }),
+    [
+      province,
+      employmentIncome,
+      taxDeducted,
+      cppPaid,
+      eiPaid,
+      rppContributions,
+      unionDues,
+      rrspContribution,
+      fhsaContribution,
+      childCareExpenses,
+      wfhExpenses,
+      spouseTuitionTransfer,
+      otherDeductions,
+      donations,
+      otherIncome,
+      whatIfExtraRrsp,
+    ]
+  );
+
+  // Auto-save current year's draft to localStorage on edits so user can resume immediately
+  useEffect(() => {
+    if (!didMountRef.current) {
+      didMountRef.current = true;
+      return;
+    }
+    const existing = readLocalDrafts();
+    const next = {
+      ...existing,
+      [String(taxYear)]: { ...currentDraftPayload, updatedAt: Date.now() },
+    };
+    writeLocalDrafts(next);
+  }, [taxYear, currentDraftPayload]);
+
+  const applyDraftForYear = (yr, draftsMap) => {
+    const yrKey = String(yr);
+    const saved = draftsMap?.[yrKey];
+    if (saved) {
+      if (saved.province) setProvince(saved.province);
+      if (saved.employmentIncome !== undefined) setEmploymentIncome(saved.employmentIncome);
+      if (saved.taxDeducted !== undefined) setTaxDeducted(saved.taxDeducted);
+      if (saved.cppPaid !== undefined) setCppPaid(saved.cppPaid);
+      if (saved.eiPaid !== undefined) setEiPaid(saved.eiPaid);
+      if (saved.rppContributions !== undefined) setRppContributions(saved.rppContributions);
+      if (saved.unionDues !== undefined) setUnionDues(saved.unionDues);
+      if (saved.rrspContribution !== undefined) setRrspContribution(saved.rrspContribution);
+      if (saved.fhsaContribution !== undefined) setFhsaContribution(saved.fhsaContribution);
+      if (saved.childCareExpenses !== undefined) setChildCareExpenses(saved.childCareExpenses);
+      if (saved.wfhExpenses !== undefined) setWfhExpenses(saved.wfhExpenses);
+      if (saved.spouseTuitionTransfer !== undefined) {
+        setSpouseTuitionTransfer(saved.spouseTuitionTransfer);
+      }
+      if (saved.otherDeductions !== undefined) setOtherDeductions(saved.otherDeductions);
+      if (saved.donations !== undefined) setDonations(saved.donations);
+      if (saved.otherIncome !== undefined) setOtherIncome(saved.otherIncome);
+      if (saved.whatIfExtraRrsp !== undefined) setWhatIfExtraRrsp(Number(saved.whatIfExtraRrsp) || 0);
+      return;
+    }
+
     for (const group of syncedSummary.byType || []) {
       if (group.accountType === 'RRSP') {
         setRrspContribution(toInputStr(group.byYearMap?.[yrKey]?.contributions || 0));
       } else if (group.accountType === 'FHSA') {
         setFhsaContribution(toInputStr(group.byYearMap?.[yrKey]?.contributions || 0));
       }
+    }
+  };
+
+  const handleTaxYearChange = (nextYear) => {
+    const nextDrafts = {
+      ...savedDrafts,
+      [String(taxYear)]: { ...currentDraftPayload, updatedAt: Date.now() },
+    };
+    setSavedDrafts(nextDrafts);
+    writeLocalDrafts(nextDrafts);
+    setTaxYear(nextYear);
+    applyDraftForYear(nextYear, nextDrafts);
+  };
+
+  const handleSaveDraft = async () => {
+    setSaving(true);
+    setSaveNotice('');
+    const nextDrafts = {
+      ...savedDrafts,
+      [String(taxYear)]: { ...currentDraftPayload, updatedAt: Date.now() },
+    };
+    setSavedDrafts(nextDrafts);
+    writeLocalDrafts(nextDrafts);
+    try {
+      const supabase = createClient();
+      if (supabase) {
+        const { error } = await supabase.auth.updateUser({
+          data: { uwTaxDrafts: nextDrafts },
+        });
+        if (error) {
+          setSaveNotice('Saved locally (sync failed).');
+          return;
+        }
+      }
+      setSaveNotice('Saved ✓');
+    } catch {
+      setSaveNotice('Saved locally.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleClearSavedDraft = async () => {
+    const nextDrafts = { ...savedDrafts };
+    delete nextDrafts[String(taxYear)];
+    setSavedDrafts(nextDrafts);
+    writeLocalDrafts(nextDrafts);
+    setEmploymentIncome('95000');
+    setTaxDeducted('21500');
+    setCppPaid('4034');
+    setEiPaid('1077');
+    setRppContributions('0');
+    setUnionDues('0');
+    setChildCareExpenses('0');
+    setWfhExpenses('0');
+    setSpouseTuitionTransfer('0');
+    setOtherDeductions('0');
+    setDonations('0');
+    setOtherIncome('0');
+    setWhatIfExtraRrsp(0);
+    setRrspContribution(toInputStr(syncedByType.RRSP));
+    setFhsaContribution(toInputStr(syncedByType.FHSA));
+    setSaveNotice('Cleared saved draft');
+    try {
+      const supabase = createClient();
+      if (supabase) {
+        await supabase.auth.updateUser({ data: { uwTaxDrafts: nextDrafts } });
+      }
+    } catch {
+      // Ignore network errors when clearing remote draft
     }
   };
 
@@ -260,6 +463,26 @@ export function TaxCalculatorClient({
             <option value={2025}>2025 Tax Year</option>
             <option value={2026}>2026 Tax Year</option>
           </select>
+          <Button
+            type="button"
+            variant="primary"
+            size="sm"
+            disabled={saving}
+            onClick={handleSaveDraft}
+          >
+            <Save size={14} />
+            <span>{saving ? 'Saving…' : saveNotice || 'Save'}</span>
+          </Button>
+          {savedDrafts[String(taxYear)] && (
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              onClick={handleClearSavedDraft}
+            >
+              Reset
+            </Button>
+          )}
         </div>
       </header>
 
