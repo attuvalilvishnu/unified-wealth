@@ -2,6 +2,7 @@
 
 import { Suspense } from 'react';
 import { AutoSyncGuard } from '@/components/auth/AutoSyncGuard';
+import { BiometricLockGuard } from '@/components/auth/BiometricLockGuard';
 import { IdleLogoutGuard } from '@/components/auth/IdleLogoutGuard';
 import { AssistantDrawer } from '@/components/assistant/AssistantDrawer';
 import { TopNav } from './TopNav';
@@ -19,6 +20,7 @@ export function AppShell({
         <TopNav alertCount={alertCount} />
       </Suspense>
       <Suspense fallback={null}>
+        <BiometricLockGuard />
         <IdleLogoutGuard />
         <AutoSyncGuard enabled={hasConnectedSnaptrade} lastSyncedAt={lastSyncedAt} />
       </Suspense>

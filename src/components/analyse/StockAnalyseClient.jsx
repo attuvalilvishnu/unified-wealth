@@ -1045,6 +1045,32 @@ export function StockAnalyseClient({
                       const idx = Math.round(ratio * (comparison.dates.length - 1));
                       setHoverIndex(idx);
                     }}
+                    onTouchStart={(e) => {
+                      const touch = e.touches?.[0];
+                      if (!touch) return;
+                      const rect = e.currentTarget.getBoundingClientRect();
+                      if (rect.width <= 0) return;
+                      const relX =
+                        ((touch.clientX - rect.left) / rect.width) * chartGeometry.width;
+                      const ratio = Math.max(
+                        0,
+                        Math.min(1, (relX - chartGeometry.padLeft) / chartGeometry.plotW)
+                      );
+                      setHoverIndex(Math.round(ratio * (comparison.dates.length - 1)));
+                    }}
+                    onTouchMove={(e) => {
+                      const touch = e.touches?.[0];
+                      if (!touch) return;
+                      const rect = e.currentTarget.getBoundingClientRect();
+                      if (rect.width <= 0) return;
+                      const relX =
+                        ((touch.clientX - rect.left) / rect.width) * chartGeometry.width;
+                      const ratio = Math.max(
+                        0,
+                        Math.min(1, (relX - chartGeometry.padLeft) / chartGeometry.plotW)
+                      );
+                      setHoverIndex(Math.round(ratio * (comparison.dates.length - 1)));
+                    }}
                   >
                     {chartGeometry.gridTicks.map((tick, idx) => (
                       <g key={`grid-${idx}`}>

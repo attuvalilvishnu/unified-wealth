@@ -519,6 +519,27 @@ export function TopNav({ alertCount = 0, onQuickSearch }) {
         </div>
       )}
       <SymbolSearchModal open={searchOpen} onClose={() => setSearchOpen(false)} />
+
+      <nav className={styles.mobileBottomNav} aria-label="Mobile quick navigation">
+        {NAV_ITEMS.filter((i) =>
+          ['/dashboard', '/portfolio', '/holdings', '/dividends', '/accounts'].includes(i.href)
+        ).map((item) => {
+          const Icon = item.icon;
+          const active = pathname === item.href || pathname?.startsWith(`${item.href}/`);
+          return (
+            <Link
+              key={item.href}
+              href={item.href}
+              className={`${styles.mobileBottomLink} ${
+                active ? styles.mobileBottomLinkActive : ''
+              }`}
+            >
+              <Icon size={18} />
+              <span>{item.label}</span>
+            </Link>
+          );
+        })}
+      </nav>
     </>
   );
 }

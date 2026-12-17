@@ -309,9 +309,9 @@
   justify-content: space-between;
 }
 
-@media (max-width: 640px) {
+@media (max-width: 768px) {
   .fab {
-    right: 16px;
-    bottom: 16px;
+    right: 14px;
+    bottom: calc(74px + env(safe-area-inset-bottom));
   }
 }

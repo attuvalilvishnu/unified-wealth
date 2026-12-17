@@ -46,6 +46,9 @@ export default function LoginPage() {
       return;
     }
 
+    if (typeof window !== 'undefined') {
+      window.sessionStorage.setItem('uw_prompt_biometric', '1');
+    }
     window.location.assign('/dashboard');
   };
 

@@ -12,8 +12,8 @@
   padding: var(--space-6) var(--space-5) var(--space-8);
 }
 
-@media (max-width: 640px) {
+@media (max-width: 768px) {
   .main {
-    padding: var(--space-4) var(--space-4) var(--space-8);
+    padding: var(--space-4) var(--space-4) calc(84px + env(safe-area-inset-bottom));
   }
 }

@@ -807,6 +807,28 @@ export function HoldingDetailClient({
                   const idx = Math.round(ratio * (chartData.points.length - 1));
                   setHoverIdx(idx);
                 }}
+                onTouchStart={(e) => {
+                  const touch = e.touches?.[0];
+                  if (!touch) return;
+                  const rect = e.currentTarget.getBoundingClientRect();
+                  if (rect.width <= 0) return;
+                  const ratio = Math.max(
+                    0,
+                    Math.min(1, (touch.clientX - rect.left) / rect.width)
+                  );
+                  setHoverIdx(Math.round(ratio * (chartData.points.length - 1)));
+                }}
+                onTouchMove={(e) => {
+                  const touch = e.touches?.[0];
+                  if (!touch) return;
+                  const rect = e.currentTarget.getBoundingClientRect();
+                  if (rect.width <= 0) return;
+                  const ratio = Math.max(
+                    0,
+                    Math.min(1, (touch.clientX - rect.left) / rect.width)
+                  );
+                  setHoverIdx(Math.round(ratio * (chartData.points.length - 1)));
+                }}
               >
                 <defs>
                   <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">

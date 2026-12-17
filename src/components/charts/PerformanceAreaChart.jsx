@@ -305,6 +305,38 @@ export function PerformanceAreaChart({
                 });
                 setHoverIndex(closest);
               }}
+              onTouchStart={(e) => {
+                const touch = e.touches?.[0];
+                if (!touch) return;
+                const rect = e.currentTarget.getBoundingClientRect();
+                const relX = ((touch.clientX - rect.left) / rect.width) * chartGeometry.width;
+                let closest = 0;
+                let minDist = Infinity;
+                chartGeometry.coords.forEach((c, idx) => {
+                  const d = Math.abs(c.x - relX);
+                  if (d < minDist) {
+                    minDist = d;
+                    closest = idx;
+                  }
+                });
+                setHoverIndex(closest);
+              }}
+              onTouchMove={(e) => {
+                const touch = e.touches?.[0];
+                if (!touch) return;
+                const rect = e.currentTarget.getBoundingClientRect();
+                const relX = ((touch.clientX - rect.left) / rect.width) * chartGeometry.width;
+                let closest = 0;
+                let minDist = Infinity;
+                chartGeometry.coords.forEach((c, idx) => {
+                  const d = Math.abs(c.x - relX);
+                  if (d < minDist) {
+                    minDist = d;
+                    closest = idx;
+                  }
+                });
+                setHoverIndex(closest);
+              }}
             >
               <defs>
                 <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">

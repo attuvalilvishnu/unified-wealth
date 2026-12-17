@@ -1,14 +1,20 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { LogOut, Moon, Sun } from 'lucide-react';
+import { Fingerprint, LogOut, Moon, Sun } from 'lucide-react';
 import { Badge } from '@/components/common/Badge';
 import { Button } from '@/components/common/Button';
 import { Card } from '@/components/common/Card';
 import { EmptyState } from '@/components/common/EmptyState';
 import { clearStoredActivity } from '@/components/auth/IdleLogoutGuard';
+import {
+  disableBiometricLock,
+  isBiometricEnabled,
+  isBiometricSupported,
+  registerBiometricLock,
+} from '@/lib/auth/biometric';
 import { usePreferences } from '@/components/layout/PreferencesContext';
 import { RelativeTime } from '@/components/common/RelativeTime';
 import { formatShortDate } from '@/utils/format';
@@ -26,6 +32,35 @@ export function SettingsView({
   const [saving, setSaving] = useState(false);
   const [savedMsg, setSavedMsg] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
+  const [biometricSupported, setBiometricSupported] = useState(false);
+  const [biometricEnabled, setBiometricEnabled] = useState(() => isBiometricEnabled());
+  const [biometricBusy, setBiometricBusy] = useState(false);
+  const [biometricMsg, setBiometricMsg] = useState('');
+
+  useEffect(() => {
+    isBiometricSupported().then(setBiometricSupported);
+  }, []);
+
+  const handleToggleBiometric = async () => {
+    setBiometricMsg('');
+    if (biometricEnabled) {
+      disableBiometricLock();
+      setBiometricEnabled(false);
+      setBiometricMsg('Touch ID / Face ID lock disabled on this device.');
+      return;
+    }
+
+    setBiometricBusy(true);
+    try {
+      await registerBiometricLock(user?.email || displayName || 'UnifiedWealth');
+      setBiometricEnabled(true);
+      setBiometricMsg('Touch ID / Face ID lock enabled for this device.');
+    } catch (err) {
+      setBiometricMsg(err?.message || 'Could not enable Touch ID lock.');
+    } finally {
+      setBiometricBusy(false);
+    }
+  };
 
   const handleSave = async (e) => {
     e.preventDefault();
@@ -142,6 +177,43 @@ export function SettingsView({
               </Button>
             </div>
           </form>
+        </Card>
+
+        <Card title="Mobile Touch ID / Face ID Lock">
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+            <p style={{ margin: 0, fontSize: '13px', color: 'var(--text-secondary)' }}>
+              Require Touch ID, Face ID, or device fingerprint whenever you reopen UnifiedWealth on
+              this phone or browser.
+            </p>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+              <Badge tone={biometricEnabled ? 'emerald' : 'neutral'}>
+                {biometricEnabled ? 'Enabled on this device' : 'Disabled'}
+              </Badge>
+              {biometricSupported || biometricEnabled ? (
+                <Button
+                  type="button"
+                  variant={biometricEnabled ? 'secondary' : 'primary'}
+                  size="sm"
+                  disabled={biometricBusy}
+                  onClick={handleToggleBiometric}
+                >
+                  <Fingerprint size={14} />
+                  <span>
+                    {biometricBusy
+                      ? 'Prompting…'
+                      : biometricEnabled
+                        ? 'Disable Touch ID Lock'
+                        : 'Enable Touch ID / Face ID'}
+                  </span>
+                </Button>
+              ) : (
+                <span style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
+                  Not available on this browser/device.
+                </span>
+              )}
+            </div>
+            {biometricMsg && <p className={styles.statusMsg}>{biometricMsg}</p>}
+          </div>
         </Card>
 
         <Card
