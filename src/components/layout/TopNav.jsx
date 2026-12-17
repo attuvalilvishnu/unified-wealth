@@ -19,6 +19,7 @@ import {
   Menu,
   MessageSquare,
   PieChart,
+  Receipt,
   RefreshCw,
   Scale,
   Search,
@@ -43,6 +44,7 @@ const NAV_ITEMS = [
   { href: '/accounts', label: 'Accounts', icon: Wallet },
   { href: '/transactions', label: 'Transactions', icon: ArrowLeftRight },
   { href: '/calculator', label: 'Calculator', icon: Calculator },
+  { href: '/tax', label: 'Tax', icon: Receipt },
   { href: '/messages', label: 'Community', icon: Users },
   { href: '/settings', label: 'Settings', icon: Settings },
 ];
