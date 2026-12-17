@@ -384,7 +384,10 @@ export async function syncSnapTradePortfolio({
             .slice(0, 10);
           const candidateDeposits = mappedTx.filter(
             (t) =>
-              (t.transaction_type === 'DEPOSIT' || t.transaction_type === 'CONTRIBUTION') &&
+              (t.transaction_type === 'DEPOSIT' ||
+                t.transaction_type === 'CONTRIBUTION' ||
+                t.transaction_type === 'INTERNAL_CASH_TRANSFER_IN' ||
+                t.transaction_type === 'TRANSFER') &&
               Number(t.total_amount || 0) > 0 &&
               String(t.transaction_date || '') >= sevenDaysAgoStr
           );
