@@ -137,4 +137,9 @@
   .chartBox {
     height: 195px;
   }
+
+  .tfBtn {
+    min-height: 34px;
+    padding: 6px 11px;
+  }
 }

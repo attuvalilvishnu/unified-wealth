@@ -21,11 +21,7 @@ function renderInlineMarkdown(text) {
       return <strong key={idx}>{part.slice(2, -2)}</strong>;
     }
     if (part.startsWith('`') && part.endsWith('`') && part.length > 2) {
-      if (pathname?.startsWith('/messages') && !open) {
-    return null;
-  }
-
-  return (
+      return (
         <code key={idx} className={styles.mdCode}>
           {part.slice(1, -1)}
         </code>
@@ -99,11 +95,7 @@ export function AssistantDrawer() {
       }
     };
     window.addEventListener('keydown', onKeyDown);
-    if (pathname?.startsWith('/messages') && !open) {
-    return null;
-  }
-
-  return () => window.removeEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
   }, [open]);
 
   useEffect(() => {
@@ -119,11 +111,7 @@ export function AssistantDrawer() {
         }
       })
       .catch(() => {});
-    if (pathname?.startsWith('/messages') && !open) {
-    return null;
-  }
-
-  return () => {
+    return () => {
       cancelled = true;
     };
   }, [open]);
@@ -177,6 +165,12 @@ export function AssistantDrawer() {
       sendMessage();
     }
   };
+
+  useEffect(() => {
+    const handleOpenEvent = () => setOpen(true);
+    window.addEventListener('uw:open-ai-assistant', handleOpenEvent);
+    return () => window.removeEventListener('uw:open-ai-assistant', handleOpenEvent);
+  }, []);
 
   if (pathname?.startsWith('/messages') && !open) {
     return null;

@@ -233,27 +233,24 @@
 .wsBadgeStack {
   display: inline-flex;
   align-items: center;
+  gap: 4px;
 }
 
 .wsStackChip {
-  width: 34px;
-  height: 34px;
-  border-radius: 10px;
+  min-width: 34px;
+  height: 30px;
+  padding: 0 6px;
+  border-radius: 9px;
   background-color: var(--bg-surface-elevated);
   border: 1.5px solid var(--border-default);
   color: var(--text-primary);
-  font-size: 9px;
+  font-size: 9.5px;
   font-weight: 700;
   letter-spacing: -0.02em;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  margin-left: -8px;
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
-}
-
-.wsStackChip:first-child {
-  margin-left: 0;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.25);
 }
 
 .wsChipTone0 {
@@ -612,6 +609,11 @@
 }
 
 @media (max-width: 640px) {
+  .currencyBtn {
+    min-height: 34px;
+    padding: 6px 12px;
+  }
+
   .wsHero {
     padding: 10px 0 4px;
   }

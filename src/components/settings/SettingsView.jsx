@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Bell, Fingerprint, LogOut, Moon, Sun } from 'lucide-react';
@@ -28,6 +28,9 @@ import { RelativeTime } from '@/components/common/RelativeTime';
 import { formatShortDate } from '@/utils/format';
 import styles from './SettingsView.module.css';
 
+const noopSubscribe = () => () => {};
+const getServerFalse = () => false;
+
 export function SettingsView({
   connections = [],
   csvHistory = [],
@@ -42,10 +45,18 @@ export function SettingsView({
   const [savedMsg, setSavedMsg] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
   const [biometricSupported, setBiometricSupported] = useState(false);
-  const [biometricEnabled, setBiometricEnabled] = useState(() => isBiometricEnabled());
+  const initialBiometricEnabled = useSyncExternalStore(
+    noopSubscribe,
+    isBiometricEnabled,
+    getServerFalse
+  );
+  const [biometricOverride, setBiometricOverride] = useState(null);
+  const biometricEnabled =
+    biometricOverride !== null ? biometricOverride : initialBiometricEnabled;
+  const setBiometricEnabled = setBiometricOverride;
   const [biometricBusy, setBiometricBusy] = useState(false);
   const [biometricMsg, setBiometricMsg] = useState('');
-  const [pushSupported] = useState(() => isPushSupported());
+  const pushSupported = useSyncExternalStore(noopSubscribe, isPushSupported, getServerFalse);
   const [pushEnabled, setPushEnabled] = useState(false);
   const [pushBusy, setPushBusy] = useState(false);
   const [pushMsg, setPushMsg] = useState('');

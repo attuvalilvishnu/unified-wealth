@@ -22,6 +22,7 @@ import {
   Scale,
   Search,
   Settings,
+  Sparkles,
   Upload,
   Wallet,
   X,
@@ -270,6 +271,16 @@ export function TopNav({ alertCount = 0, onQuickSearch }) {
           </div>
 
           <div className={styles.utilities}>
+            <button
+              type="button"
+              className={`${styles.iconBtn} ${styles.mobileAiBtn}`}
+              onClick={() => window.dispatchEvent(new CustomEvent('uw:open-ai-assistant'))}
+              aria-label="Open AI Portfolio Assistant"
+              title="Ask AI"
+            >
+              <Sparkles size={16} />
+            </button>
+
             <button
               type="button"
               className={`${styles.iconBtn} ${styles.searchTrigger}`}
