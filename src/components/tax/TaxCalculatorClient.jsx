@@ -1,7 +1,8 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import {
+  AlertTriangle,
   FileText,
   Loader2,
   RotateCcw,
@@ -14,6 +15,14 @@ import { Badge } from '@/components/common/Badge';
 import { Button } from '@/components/common/Button';
 import { createClient } from '@/lib/supabase/client';
 import { buildRegisteredContributions } from '@/lib/portfolio/contributions';
+import {
+  buildContributionRoom,
+  getRoomOverridesServerSnapshot,
+  getRoomOverridesSnapshot,
+  getRrspDollarLimit,
+  FHSA_ANNUAL_LIMIT,
+  subscribeRoomOverrides,
+} from '@/lib/portfolio/contributionLimits';
 import { calculateCanadianTax, PROVINCES } from '@/lib/tax/canadianTax';
 import { parseTaxDocumentText } from '@/lib/tax/t4Parser';
 import { formatCurrency } from '@/utils/format';
@@ -82,6 +91,30 @@ export function TaxCalculatorClient({
   );
 
   const [taxYear, setTaxYear] = useState(currentYear);
+
+  const roomOverrides = useSyncExternalStore(
+    subscribeRoomOverrides,
+    getRoomOverridesSnapshot,
+    getRoomOverridesServerSnapshot
+  );
+
+  const roomByType = useMemo(() => {
+    const rows = buildContributionRoom({
+      contributions: syncedSummary,
+      today: new Date(`${taxYear}-06-15T12:00:00Z`),
+      overrides: roomOverrides,
+      fxRate,
+      targetCurrency: 'CAD',
+    });
+    const map = {};
+    for (const r of rows) {
+      map[r.accountType] = r;
+    }
+    return map;
+  }, [syncedSummary, taxYear, roomOverrides, fxRate]);
+
+  const rrspLimit = Number(roomByType.RRSP?.limit ?? getRrspDollarLimit(taxYear));
+  const fhsaLimit = Number(roomByType.FHSA?.limit ?? FHSA_ANNUAL_LIMIT);
 
   const [savedDrafts, setSavedDrafts] = useState(() =>
     mergeDraftStores(initialSavedDrafts, readLocalDrafts())
@@ -428,6 +461,11 @@ export function TaxCalculatorClient({
     ]
   );
 
+  const effectiveRrspTotal = (Number(rrspContribution) || 0) + whatIfExtraRrsp;
+  const effectiveFhsaTotal = Number(fhsaContribution) || 0;
+  const rrspOverLimit = Math.max(0, effectiveRrspTotal - rrspLimit);
+  const fhsaOverLimit = Math.max(0, effectiveFhsaTotal - fhsaLimit);
+
   const isRefund = taxResult.refundOrOwing >= 0;
 
   return (
@@ -697,13 +735,51 @@ export function TaxCalculatorClient({
               )}
             </div>
 
+            {(rrspOverLimit > 0 || fhsaOverLimit > 0) && (
+              <div
+                className={styles.bannerErr}
+                role="alert"
+                style={{ display: 'flex', gap: 8, alignItems: 'flex-start' }}
+              >
+                <AlertTriangle size={16} style={{ flexShrink: 0, marginTop: 1 }} />
+                <div>
+                  {rrspOverLimit > 0 && (
+                    <div>
+                      <strong>RRSP Over-Contribution:</strong>{' '}
+                      {formatCurrency(effectiveRrspTotal, 'CAD')} exceeds your {taxYear} limit (
+                      {formatCurrency(rrspLimit, 'CAD')}) by{' '}
+                      <strong>{formatCurrency(rrspOverLimit, 'CAD')}</strong>. CRA charges
+                      1%/month on excess over $2,000.
+                    </div>
+                  )}
+                  {fhsaOverLimit > 0 && (
+                    <div>
+                      <strong>FHSA Over-Contribution:</strong>{' '}
+                      {formatCurrency(effectiveFhsaTotal, 'CAD')} exceeds your {taxYear} limit (
+                      {formatCurrency(fhsaLimit, 'CAD')}) by{' '}
+                      <strong>{formatCurrency(fhsaOverLimit, 'CAD')}</strong>. CRA charges
+                      1%/month on excess FHSA contributions.
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+
             <div className={styles.fieldsGrid}>
               <label className={styles.field}>
                 <span className={styles.fieldLabel}>
                   <span>RRSP Contributions</span>
-                  <Badge tone="emerald">Deductible</Badge>
+                  {rrspOverLimit > 0 ? (
+                    <Badge tone="red">Over Limit</Badge>
+                  ) : (
+                    <Badge tone="emerald">Deductible</Badge>
+                  )}
                 </span>
-                <div className={styles.inputWrap}>
+                <div
+                  className={`${styles.inputWrap} ${
+                    rrspOverLimit > 0 ? styles.inputWrapError : ''
+                  }`}
+                >
                   <span className={styles.prefix}>$</span>
                   <input
                     type="number"
@@ -719,9 +795,17 @@ export function TaxCalculatorClient({
               <label className={styles.field}>
                 <span className={styles.fieldLabel}>
                   <span>FHSA Contributions</span>
-                  <Badge tone="emerald">Deductible</Badge>
+                  {fhsaOverLimit > 0 ? (
+                    <Badge tone="red">Over Limit</Badge>
+                  ) : (
+                    <Badge tone="emerald">Deductible</Badge>
+                  )}
                 </span>
-                <div className={styles.inputWrap}>
+                <div
+                  className={`${styles.inputWrap} ${
+                    fhsaOverLimit > 0 ? styles.inputWrapError : ''
+                  }`}
+                >
                   <span className={styles.prefix}>$</span>
                   <input
                     type="number"

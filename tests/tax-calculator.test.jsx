@@ -140,4 +140,26 @@ describe('T4 Slip Parser & Canadian Tax Calculator', () => {
     expect(screen.getByDisplayValue('1600')).toBeTruthy();
     expect(screen.getByDisplayValue('3000')).toBeTruthy();
   });
+
+  it('shows over-contribution alert when RRSP or FHSA exceeds the limit', () => {
+    const currentYear = new Date().getFullYear();
+    render(
+      <TaxCalculatorClient
+        accounts={SAMPLE_ACCOUNTS}
+        transactions={SAMPLE_TRANSACTIONS}
+        contributionEntries={[]}
+        fxRate={SAMPLE_FX_RATE}
+        initialSavedDrafts={{
+          [String(currentYear)]: {
+            rrspContribution: '45000',
+            fhsaContribution: '12000',
+            updatedAt: 1700000000000,
+          },
+        }}
+      />
+    );
+    const alert = screen.getByRole('alert');
+    expect(alert.textContent).toMatch(/RRSP Over-Contribution/i);
+    expect(alert.textContent).toMatch(/FHSA Over-Contribution/i);
+  });
 });
