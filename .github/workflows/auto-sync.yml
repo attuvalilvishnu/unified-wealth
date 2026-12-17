@@ -2,8 +2,8 @@ name: Auto Sync Brokerages
 
 on:
   schedule:
-    # Runs every 2 hours (UTC) even when the web app is not open
-    - cron: '0 */2 * * *'
+    # Runs every 30 minutes (UTC) even when the web app is not open
+    - cron: '*/30 * * * *'
   workflow_dispatch:
 
 jobs:

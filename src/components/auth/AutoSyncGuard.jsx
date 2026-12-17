@@ -3,13 +3,13 @@
 import { useEffect, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 
-const AUTO_SYNC_INTERVAL_MS = 2 * 60 * 60 * 1000; // 2 hours
-const CHECK_POLL_MS = 15 * 60 * 1000; // check every 15 minutes while open
+const AUTO_SYNC_INTERVAL_MS = 15 * 60 * 1000; // 15 minutes
+const CHECK_POLL_MS = 5 * 60 * 1000; // check every 5 minutes while open
 const STORAGE_KEY = 'uw_last_auto_sync_at';
 
 /**
- * Automatically triggers a background SnapTrade sync when at least 2 hours
- * have elapsed since the last sync (on page load and every 15m while visible).
+ * Automatically triggers a background SnapTrade sync when at least 15 minutes
+ * have elapsed since the last sync (on page load and every 5m while visible).
  */
 export function AutoSyncGuard({ enabled = false, lastSyncedAt = null }) {
   const router = useRouter();
