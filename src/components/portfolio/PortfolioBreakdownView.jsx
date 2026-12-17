@@ -427,19 +427,13 @@ export function PortfolioBreakdownView({
       const weightPct =
         totalPortfolioVal > 0 ? (item.marketValueDisplay / totalPortfolioVal) * 100 : 0;
 
-      // Today's Return per row
+      // Today's Return per row (only when real per-symbol daily change is available)
       let todayGainDisplay = null;
       let todayGainPct = null;
       if (item.hasDayChange) {
         todayGainDisplay = item.dayGainDisplay;
         const base = item.marketValueDisplay - item.dayGainDisplay;
         todayGainPct = base > 0 ? (item.dayGainDisplay / base) * 100 : 0;
-      } else if (todayReturn && item.marketValueDisplay > 0) {
-        const pct = todayReturn.returnPct || 0;
-        const prevEst =
-          pct > -99 ? item.marketValueDisplay / (1 + pct / 100) : item.marketValueDisplay;
-        todayGainDisplay = item.marketValueDisplay - prevEst;
-        todayGainPct = pct;
       }
 
       // All-Time Return (Unrealized P&L) per row
