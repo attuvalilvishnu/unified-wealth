@@ -438,7 +438,75 @@
 }
 
 @media (max-width: 680px) {
+  .page {
+    gap: 14px;
+  }
+
+  .title {
+    font-size: 20px;
+  }
+
+  .card,
+  .chartCard {
+    padding: 14px;
+    gap: 12px;
+  }
+
   .milestonesGrid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+
+  .milestoneCard {
+    padding: 12px;
+    gap: 6px;
+  }
+
+  .milestoneCardFeatured {
+    grid-column: 1 / -1;
+  }
+
+  .milestoneValue {
+    font-size: 17px;
+  }
+
+  .chartWrap {
+    min-height: 200px;
+  }
+
+  .chartSvg {
+    height: 200px;
+    overflow: hidden;
+  }
+
+  .tooltipBar {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    padding: 10px 12px;
+  }
+
+  .presetBtn,
+  .resetBtn,
+  .tabBtn {
+    min-height: 32px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .table th,
+  .table td {
+    padding: 8px 8px;
+    font-size: 12px;
+    white-space: nowrap;
+  }
+
+  .table th:first-child,
+  .table td:first-child {
+    position: sticky;
+    left: 0;
+    background-color: var(--bg-card, #14181f);
+    z-index: 1;
   }
 }
