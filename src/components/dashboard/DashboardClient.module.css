@@ -205,6 +205,10 @@
   color: var(--accent-emerald-bright);
 }
 
+.wsNegativeText {
+  color: var(--accent-red);
+}
+
 /* Wealthsimple "N holdings >" Pill Bar */
 .wsHoldingsBar {
   background-color: var(--bg-surface);
