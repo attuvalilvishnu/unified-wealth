@@ -1,4 +1,5 @@
 import { Suspense } from 'react';
+import { PageSkeleton } from '@/components/common/PageSkeleton';
 import { DividendsView } from '@/components/dividends/DividendsView';
 import { loadPortalPortfolioData } from '@/lib/portfolio/repository';
 import { getAuthenticatedContext } from '@/lib/supabase/server';
@@ -23,13 +24,7 @@ async function DividendsDataLoader() {
 
 export default function DividendsPage() {
   return (
-    <Suspense
-      fallback={
-        <div style={{ padding: 24, color: 'var(--text-muted)' }}>
-          Loading dividends…
-        </div>
-      }
-    >
+    <Suspense fallback={<PageSkeleton />}>
       <DividendsDataLoader />
     </Suspense>
   );

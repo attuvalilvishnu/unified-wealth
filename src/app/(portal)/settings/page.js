@@ -1,4 +1,5 @@
 import { Suspense } from 'react';
+import { PageSkeleton } from '@/components/common/PageSkeleton';
 import { SettingsLiveClient } from '@/components/settings/SettingsLiveClient';
 import { loadPortalPortfolioData } from '@/lib/portfolio/repository';
 import { getAuthenticatedContext } from '@/lib/supabase/server';
@@ -22,7 +23,7 @@ async function SettingsDataLoader() {
 
 export default function SettingsPage() {
   return (
-    <Suspense fallback={<div style={{ padding: 24, color: 'var(--text-muted)' }}>Loading settings…</div>}>
+    <Suspense fallback={<PageSkeleton />}>
       <SettingsDataLoader />
     </Suspense>
   );

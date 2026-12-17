@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Lock, MessageSquare, PieChart, Search, Send } from 'lucide-react';
+import { Loader2, Lock, MessageSquare, PieChart, Search, Send } from 'lucide-react';
 import { Badge } from '@/components/common/Badge';
 import { Button } from '@/components/common/Button';
 import { InstrumentLogo } from '@/components/common/InstrumentLogo';
@@ -284,7 +284,10 @@ export function MessagesClient() {
           </div>
           <div className={styles.userList}>
             {loading ? (
-              <div className={styles.emptyState}>Loading users…</div>
+              <div className={styles.inlineLoader} role="status" aria-label="Loading users">
+                <Loader2 size={20} className={styles.spinIcon} />
+                <span>Loading community…</span>
+              </div>
             ) : filteredUsers.length === 0 ? (
               <div className={styles.emptyState}>No other users found yet.</div>
             ) : (
@@ -429,7 +432,10 @@ export function MessagesClient() {
             {!activePeer ? (
               <div className={styles.emptyState}>Select a user to view their allocation %.</div>
             ) : portfolioLoading ? (
-              <div className={styles.emptyState}>Loading allocation…</div>
+              <div className={styles.inlineLoader} role="status" aria-label="Loading allocation">
+                <Loader2 size={22} className={styles.spinIcon} />
+                <span>Loading allocation…</span>
+              </div>
             ) : peerPortfolio?.error ? (
               <div className={styles.emptyState}>
                 <p style={{ margin: '0 0 10px' }}>{peerPortfolio.error}</p>

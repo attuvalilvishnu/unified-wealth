@@ -1,4 +1,5 @@
 import { Suspense } from 'react';
+import { PageSkeleton } from '@/components/common/PageSkeleton';
 import { StockAnalyseClient } from '@/components/analyse/StockAnalyseClient';
 import { loadPortalPortfolioData } from '@/lib/portfolio/repository';
 import { getAuthenticatedContext } from '@/lib/supabase/server';
@@ -23,13 +24,7 @@ async function AnalyseDataLoader() {
 
 export default function AnalysePage() {
   return (
-    <Suspense
-      fallback={
-        <div style={{ padding: 24, color: 'var(--text-muted)' }}>
-          Loading stock &amp; ETF analyser…
-        </div>
-      }
-    >
+    <Suspense fallback={<PageSkeleton />}>
       <AnalyseDataLoader />
     </Suspense>
   );

@@ -1,4 +1,5 @@
 import { Suspense } from 'react';
+import { PageSkeleton } from '@/components/common/PageSkeleton';
 import { DashboardLiveClient } from '@/components/dashboard/DashboardLiveClient';
 import { loadPortalPortfolioData } from '@/lib/portfolio/repository';
 import { getAuthenticatedContext } from '@/lib/supabase/server';
@@ -26,7 +27,7 @@ async function DashboardDataLoader() {
 
 export default function DashboardPage() {
   return (
-    <Suspense fallback={<div style={{ padding: 24, color: 'var(--text-muted)' }}>Loading portfolio…</div>}>
+    <Suspense fallback={<PageSkeleton />}>
       <DashboardDataLoader />
     </Suspense>
   );

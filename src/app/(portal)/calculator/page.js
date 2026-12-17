@@ -1,4 +1,5 @@
 import { Suspense } from 'react';
+import { PageSkeleton } from '@/components/common/PageSkeleton';
 import { CalculatorView } from '@/components/calculator/CalculatorView';
 import { loadPortalPortfolioData } from '@/lib/portfolio/repository';
 import { getAuthenticatedContext } from '@/lib/supabase/server';
@@ -25,13 +26,7 @@ async function CalculatorDataLoader() {
 
 export default function CalculatorPage() {
   return (
-    <Suspense
-      fallback={
-        <div style={{ padding: 24, color: 'var(--text-muted)' }}>
-          Loading calculator…
-        </div>
-      }
-    >
+    <Suspense fallback={<PageSkeleton />}>
       <CalculatorDataLoader />
     </Suspense>
   );

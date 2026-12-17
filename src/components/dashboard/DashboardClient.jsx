@@ -433,13 +433,12 @@ export function DashboardClient({
           <span className={styles.moversLabel}>Top Movers (Since Buy)</span>
           <div className={styles.moversRows}>
             {[
-              { key: 'gainers', label: 'Top +ve', items: topMovers.gainers },
-              { key: 'losers', label: 'Top -ve', items: topMovers.losers },
+              { key: 'gainers', items: topMovers.gainers },
+              { key: 'losers', items: topMovers.losers },
             ]
               .filter((group) => group.items.length > 0)
               .map((group) => (
                 <div key={group.key} className={styles.moversRow}>
-                  <span className={styles.moversRowLabel}>{group.label}</span>
                   {group.items.map((m) => (
                     <Link
                       key={m.symbol}

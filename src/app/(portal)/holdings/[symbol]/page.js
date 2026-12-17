@@ -1,4 +1,5 @@
 import { Suspense } from 'react';
+import { PageSkeleton } from '@/components/common/PageSkeleton';
 import { HoldingDetailClient } from '@/components/holdings/HoldingDetailClient';
 import { loadPortalPortfolioData } from '@/lib/portfolio/repository';
 import { getAuthenticatedContext } from '@/lib/supabase/server';
@@ -28,13 +29,7 @@ async function HoldingDetailLoader({ paramsPromise }) {
 
 export default function HoldingDetailPage({ params }) {
   return (
-    <Suspense
-      fallback={
-        <div style={{ padding: 24, color: 'var(--text-muted)' }}>
-          Loading holding details…
-        </div>
-      }
-    >
+    <Suspense fallback={<PageSkeleton />}>
       <HoldingDetailLoader paramsPromise={params} />
     </Suspense>
   );

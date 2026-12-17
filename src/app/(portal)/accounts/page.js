@@ -1,4 +1,5 @@
 import { Suspense } from 'react';
+import { PageSkeleton } from '@/components/common/PageSkeleton';
 import { AccountsLiveClient } from '@/components/accounts/AccountsLiveClient';
 import { loadPortalPortfolioData } from '@/lib/portfolio/repository';
 import { getAuthenticatedContext } from '@/lib/supabase/server';
@@ -25,7 +26,7 @@ async function AccountsDataLoader() {
 
 export default function AccountsPage() {
   return (
-    <Suspense fallback={<div style={{ padding: 24, color: 'var(--text-muted)' }}>Loading accounts…</div>}>
+    <Suspense fallback={<PageSkeleton />}>
       <AccountsDataLoader />
     </Suspense>
   );

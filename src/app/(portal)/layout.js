@@ -1,5 +1,6 @@
 import { Suspense } from 'react';
 import { redirect } from 'next/navigation';
+import { PageSkeleton } from '@/components/common/PageSkeleton';
 import { AppShell } from '@/components/layout/AppShell';
 import { PreferencesProvider } from '@/components/layout/PreferencesContext';
 import { getAuthenticatedContext } from '@/lib/supabase/server';
@@ -77,7 +78,7 @@ export default function PortalLayout({ children }) {
       fallback={
         <PreferencesProvider initialCurrency="CAD" initialTheme="dark">
           <AppShell>
-            <div style={{ padding: 24, color: 'var(--text-muted)' }}>Loading…</div>
+            <PageSkeleton />
           </AppShell>
         </PreferencesProvider>
       }

@@ -1,4 +1,5 @@
 import { Suspense } from 'react';
+import { PageSkeleton } from '@/components/common/PageSkeleton';
 import { PortfolioBreakdownView } from '@/components/portfolio/PortfolioBreakdownView';
 import { fetchLiveQuotesBatch } from '@/lib/market/instrumentMarketData';
 import { loadPortalPortfolioData } from '@/lib/portfolio/repository';
@@ -49,13 +50,7 @@ async function PortfolioDataLoader() {
 
 export default function PortfolioPage() {
   return (
-    <Suspense
-      fallback={
-        <div style={{ padding: 24, color: 'var(--text-muted)' }}>
-          Loading portfolio…
-        </div>
-      }
-    >
+    <Suspense fallback={<PageSkeleton />}>
       <PortfolioDataLoader />
     </Suspense>
   );

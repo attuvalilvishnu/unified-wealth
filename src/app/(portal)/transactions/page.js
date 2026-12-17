@@ -1,4 +1,5 @@
 import { Suspense } from 'react';
+import { PageSkeleton } from '@/components/common/PageSkeleton';
 import { TransactionsView } from '@/components/transactions/TransactionsView';
 import { loadPortalPortfolioData } from '@/lib/portfolio/repository';
 import { getAuthenticatedContext } from '@/lib/supabase/server';
@@ -23,7 +24,7 @@ async function TransactionsDataLoader() {
 
 export default function TransactionsPage() {
   return (
-    <Suspense fallback={<div style={{ padding: 24, color: 'var(--text-muted)' }}>Loading transactions…</div>}>
+    <Suspense fallback={<PageSkeleton />}>
       <TransactionsDataLoader />
     </Suspense>
   );
