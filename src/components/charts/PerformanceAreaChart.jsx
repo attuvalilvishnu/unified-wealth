@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useId, useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Card } from '@/components/common/Card';
 import { FilterPillDropdown } from '@/components/common/FilterPillDropdown';
 import { getAvailableChartRanges } from '@/lib/market/analyseMetrics';
@@ -49,6 +49,7 @@ export function PerformanceAreaChart({
   const [benchmark, setBenchmark] = useState('NONE');
   const [benchmarkCache, setBenchmarkCache] = useState({});
   const [hoverIndex, setHoverIndex] = useState(null);
+  const touchRef = useRef({ x: 0, y: 0, scrubbing: false });
   const gradientId = useId();
 
   useEffect(() => {
@@ -308,6 +309,21 @@ export function PerformanceAreaChart({
               onTouchStart={(e) => {
                 const touch = e.touches?.[0];
                 if (!touch) return;
+                touchRef.current = { x: touch.clientX, y: touch.clientY, scrubbing: false };
+              }}
+              onTouchMove={(e) => {
+                const touch = e.touches?.[0];
+                if (!touch) return;
+                if (!touchRef.current.scrubbing) {
+                  const dx = Math.abs(touch.clientX - touchRef.current.x);
+                  const dy = Math.abs(touch.clientY - touchRef.current.y);
+                  if (dy > 6 && dy >= dx) return;
+                  if (dx > 6 && dx > dy) {
+                    touchRef.current.scrubbing = true;
+                  } else {
+                    return;
+                  }
+                }
                 const rect = e.currentTarget.getBoundingClientRect();
                 const relX = ((touch.clientX - rect.left) / rect.width) * chartGeometry.width;
                 let closest = 0;
@@ -321,21 +337,13 @@ export function PerformanceAreaChart({
                 });
                 setHoverIndex(closest);
               }}
-              onTouchMove={(e) => {
-                const touch = e.touches?.[0];
-                if (!touch) return;
-                const rect = e.currentTarget.getBoundingClientRect();
-                const relX = ((touch.clientX - rect.left) / rect.width) * chartGeometry.width;
-                let closest = 0;
-                let minDist = Infinity;
-                chartGeometry.coords.forEach((c, idx) => {
-                  const d = Math.abs(c.x - relX);
-                  if (d < minDist) {
-                    minDist = d;
-                    closest = idx;
-                  }
-                });
-                setHoverIndex(closest);
+              onTouchEnd={() => {
+                touchRef.current.scrubbing = false;
+                setHoverIndex(null);
+              }}
+              onTouchCancel={() => {
+                touchRef.current.scrubbing = false;
+                setHoverIndex(null);
               }}
             >
               <defs>

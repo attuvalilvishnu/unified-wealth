@@ -164,6 +164,7 @@ export function StockAnalyseClient({
   const [chartRange, setChartRange] = useState('1Y');
   const [chartMode, setChartMode] = useState('pct'); // 'pct' | 'growth'
   const [hoverIndex, setHoverIndex] = useState(null);
+  const chartTouchRef = useRef({ x: 0, y: 0, scrubbing: false });
   const [hoveredSector, setHoveredSector] = useState(null);
   const [searchInput, setSearchInput] = useState('');
   const [dropdownOpen, setDropdownOpen] = useState(false);
@@ -376,18 +377,20 @@ export function StockAnalyseClient({
     });
   }, [selectedTickers, marketBySymbol, positionByTicker]);
 
-  // Aligned performance comparison series
+  // Aligned performance comparison series — use shortest common history so 10Y/MAX only show if all compared tickers have data
   const visibleAnalyseRanges = useMemo(() => {
-    let longestHistory = [];
+    let commonHistory = null;
     for (const inst of resolvedInstruments) {
-      if (Array.isArray(inst?.history) && inst.history.length > longestHistory.length) {
-        longestHistory = inst.history;
+      if (Array.isArray(inst?.history) && inst.history.length >= 2) {
+        if (!commonHistory || inst.history.length < commonHistory.length) {
+          commonHistory = inst.history;
+        }
       }
     }
     const hasIntraday = resolvedInstruments.some(
       (inst) => Array.isArray(inst?.intradayHistory) && inst.intradayHistory.length >= 2
     );
-    return getAvailableChartRanges(ANALYSE_RANGES, longestHistory, {
+    return getAvailableChartRanges(ANALYSE_RANGES, commonHistory || [], {
       dateField: 'date',
       hasIntraday,
     });
@@ -1048,6 +1051,21 @@ export function StockAnalyseClient({
                     onTouchStart={(e) => {
                       const touch = e.touches?.[0];
                       if (!touch) return;
+                      chartTouchRef.current = { x: touch.clientX, y: touch.clientY, scrubbing: false };
+                    }}
+                    onTouchMove={(e) => {
+                      const touch = e.touches?.[0];
+                      if (!touch) return;
+                      if (!chartTouchRef.current.scrubbing) {
+                        const dx = Math.abs(touch.clientX - chartTouchRef.current.x);
+                        const dy = Math.abs(touch.clientY - chartTouchRef.current.y);
+                        if (dy > 6 && dy >= dx) return;
+                        if (dx > 6 && dx > dy) {
+                          chartTouchRef.current.scrubbing = true;
+                        } else {
+                          return;
+                        }
+                      }
                       const rect = e.currentTarget.getBoundingClientRect();
                       if (rect.width <= 0) return;
                       const relX =
@@ -1058,18 +1076,13 @@ export function StockAnalyseClient({
                       );
                       setHoverIndex(Math.round(ratio * (comparison.dates.length - 1)));
                     }}
-                    onTouchMove={(e) => {
-                      const touch = e.touches?.[0];
-                      if (!touch) return;
-                      const rect = e.currentTarget.getBoundingClientRect();
-                      if (rect.width <= 0) return;
-                      const relX =
-                        ((touch.clientX - rect.left) / rect.width) * chartGeometry.width;
-                      const ratio = Math.max(
-                        0,
-                        Math.min(1, (relX - chartGeometry.padLeft) / chartGeometry.plotW)
-                      );
-                      setHoverIndex(Math.round(ratio * (comparison.dates.length - 1)));
+                    onTouchEnd={() => {
+                      chartTouchRef.current.scrubbing = false;
+                      setHoverIndex(null);
+                    }}
+                    onTouchCancel={() => {
+                      chartTouchRef.current.scrubbing = false;
+                      setHoverIndex(null);
                     }}
                   >
                     {chartGeometry.gridTicks.map((tick, idx) => (

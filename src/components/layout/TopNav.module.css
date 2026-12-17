@@ -474,8 +474,12 @@
     padding: 0 var(--space-4);
   }
 
-  .searchTrigger {
-    display: none;
+  .notifDropdown {
+    position: fixed;
+    top: calc(var(--nav-height) + 6px);
+    left: 12px;
+    right: 12px;
+    width: auto;
   }
 }
 

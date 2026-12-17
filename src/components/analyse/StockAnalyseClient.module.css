@@ -368,6 +368,14 @@
   border-radius: var(--radius-pill);
   background-color: var(--bg-surface-elevated);
   border: 1px solid var(--border-subtle);
+  max-width: 100%;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.segmentGroup::-webkit-scrollbar,
+.rangePills::-webkit-scrollbar {
+  display: none;
 }
 
 .segmentBtn,
@@ -379,6 +387,8 @@
   font-size: 12px;
   font-weight: 600;
   color: var(--text-muted);
+  flex-shrink: 0;
+  white-space: nowrap;
 }
 
 .segmentBtnActive,

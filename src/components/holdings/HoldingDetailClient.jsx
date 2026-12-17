@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useId, useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import {
   ArrowLeft,
@@ -127,6 +127,7 @@ export function HoldingDetailClient({
   const { displayCurrency: globalDisplayCurrency } = usePreferences();
   const [chartRange, setChartRange] = useState('3M');
   const [hoverIdx, setHoverIdx] = useState(null);
+  const chartTouchRef = useRef({ x: 0, y: 0, scrubbing: false });
   const [underlyingTab, setUnderlyingTab] = useState('stocks');
   const [activityTab, setActivityTab] = useState('dividends');
   const [detailTab, setDetailTab] = useState('overview');
@@ -810,6 +811,21 @@ export function HoldingDetailClient({
                 onTouchStart={(e) => {
                   const touch = e.touches?.[0];
                   if (!touch) return;
+                  chartTouchRef.current = { x: touch.clientX, y: touch.clientY, scrubbing: false };
+                }}
+                onTouchMove={(e) => {
+                  const touch = e.touches?.[0];
+                  if (!touch) return;
+                  if (!chartTouchRef.current.scrubbing) {
+                    const dx = Math.abs(touch.clientX - chartTouchRef.current.x);
+                    const dy = Math.abs(touch.clientY - chartTouchRef.current.y);
+                    if (dy > 6 && dy >= dx) return;
+                    if (dx > 6 && dx > dy) {
+                      chartTouchRef.current.scrubbing = true;
+                    } else {
+                      return;
+                    }
+                  }
                   const rect = e.currentTarget.getBoundingClientRect();
                   if (rect.width <= 0) return;
                   const ratio = Math.max(
@@ -818,16 +834,13 @@ export function HoldingDetailClient({
                   );
                   setHoverIdx(Math.round(ratio * (chartData.points.length - 1)));
                 }}
-                onTouchMove={(e) => {
-                  const touch = e.touches?.[0];
-                  if (!touch) return;
-                  const rect = e.currentTarget.getBoundingClientRect();
-                  if (rect.width <= 0) return;
-                  const ratio = Math.max(
-                    0,
-                    Math.min(1, (touch.clientX - rect.left) / rect.width)
-                  );
-                  setHoverIdx(Math.round(ratio * (chartData.points.length - 1)));
+                onTouchEnd={() => {
+                  chartTouchRef.current.scrubbing = false;
+                  setHoverIdx(null);
+                }}
+                onTouchCancel={() => {
+                  chartTouchRef.current.scrubbing = false;
+                  setHoverIdx(null);
                 }}
               >
                 <defs>

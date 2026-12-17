@@ -198,9 +198,9 @@ describe('Stock & ETF Analyse', () => {
     expect(screen.getByText(/Intraday window:/i)).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: '5Y' }));
-    fireEvent.click(screen.getByRole('button', { name: '10Y' }));
-    // When full history is <= 10Y + 60 days, MAX is hidden because 10Y already covers it
-    expect(screen.queryByRole('button', { name: 'MAX' })).not.toBeInTheDocument();
+    // XEQT.TO only has ~7 years of common history, so 10Y is hidden and MAX covers the full ~7Y overlap
+    expect(screen.queryByRole('button', { name: '10Y' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'MAX' })).toBeInTheDocument();
 
     // Add 3rd ticker SCHD via input + submit
     const input = screen.getByLabelText('Add ticker to compare');
