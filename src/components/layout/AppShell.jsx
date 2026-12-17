@@ -25,7 +25,9 @@ export function AppShell({
         <AutoSyncGuard enabled={hasConnectedSnaptrade} lastSyncedAt={lastSyncedAt} />
       </Suspense>
       <main className={styles.main}>{children}</main>
-      <AssistantDrawer />
+      <Suspense fallback={null}>
+        <AssistantDrawer />
+      </Suspense>
     </div>
   );
 }

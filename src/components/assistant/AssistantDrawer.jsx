@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import { usePathname } from 'next/navigation';
 import { Loader2, Send, Sparkles, Trash2, X } from 'lucide-react';
 import { usePreferences } from '@/components/layout/PreferencesContext';
 import styles from './AssistantDrawer.module.css';
@@ -20,7 +21,11 @@ function renderInlineMarkdown(text) {
       return <strong key={idx}>{part.slice(2, -2)}</strong>;
     }
     if (part.startsWith('`') && part.endsWith('`') && part.length > 2) {
-      return (
+      if (pathname?.startsWith('/messages') && !open) {
+    return null;
+  }
+
+  return (
         <code key={idx} className={styles.mdCode}>
           {part.slice(1, -1)}
         </code>
@@ -72,6 +77,7 @@ function FormattedMessage({ content }) {
 }
 
 export function AssistantDrawer() {
+  const pathname = usePathname();
   const { displayCurrency } = usePreferences();
   const [open, setOpen] = useState(false);
   const [messages, setMessages] = useState([]);
@@ -93,7 +99,11 @@ export function AssistantDrawer() {
       }
     };
     window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+    if (pathname?.startsWith('/messages') && !open) {
+    return null;
+  }
+
+  return () => window.removeEventListener('keydown', onKeyDown);
   }, [open]);
 
   useEffect(() => {
@@ -109,7 +119,11 @@ export function AssistantDrawer() {
         }
       })
       .catch(() => {});
-    return () => {
+    if (pathname?.startsWith('/messages') && !open) {
+    return null;
+  }
+
+  return () => {
       cancelled = true;
     };
   }, [open]);
@@ -163,6 +177,10 @@ export function AssistantDrawer() {
       sendMessage();
     }
   };
+
+  if (pathname?.startsWith('/messages') && !open) {
+    return null;
+  }
 
   return (
     <>

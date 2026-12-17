@@ -25,10 +25,19 @@ async function PortalSessionShell({ children }) {
   let hasConnectedSnaptrade = false;
   let lastSyncedAt = null;
   if (ctx.user && ctx.supabase) {
-    const { data: connRows } = await ctx.supabase
-      .from('brokerage_connections')
-      .select('connection_status, last_synced_at, provider')
-      .eq('user_id', ctx.user.id);
+    const [{ data: connRows }, { count: unreadMsgCount }] = await Promise.all([
+      ctx.supabase
+        .from('brokerage_connections')
+        .select('connection_status, last_synced_at, provider')
+        .eq('user_id', ctx.user.id),
+      ctx.supabase
+        .from('direct_messages')
+        .select('id', { count: 'exact', head: true })
+        .eq('recipient_id', ctx.user.id)
+        .is('read_at', null),
+    ]);
+
+    alertCount += unreadMsgCount || 0;
 
     for (const row of connRows || []) {
       if (row.connection_status === 'needs_reauth' || row.connection_status === 'error') {

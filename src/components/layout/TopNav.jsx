@@ -63,6 +63,7 @@ function formatNotifTime(iso) {
 }
 
 function NotifCategoryIcon({ category }) {
+  if (category === 'message') return <MessageSquare size={14} />;
   if (category === 'alert') return <AlertTriangle size={14} />;
   if (category === 'dividend') return <Coins size={14} />;
   if (category === 'sync') return <RefreshCw size={14} />;

@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { sendPushToUser } from '@/lib/push/sendPush';
 import { getAuthenticatedContext } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 
@@ -190,6 +191,15 @@ export async function POST(request) {
   if (error) {
     return NextResponse.json({ error: error.message }, { status: 400 });
   }
+
+  const senderName =
+    ctx.profile?.display_name || ctx.user.email?.split('@')[0] || 'UnifiedWealth Investor';
+  sendPushToUser({
+    userId: recipientId,
+    title: `New message from ${senderName}`,
+    body: body.length > 120 ? `${body.slice(0, 117)}…` : body,
+    url: '/messages',
+  }).catch(() => {});
 
   return NextResponse.json({
     message: {

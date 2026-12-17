@@ -28,9 +28,21 @@ function randomBytes(len = 32) {
   return arr;
 }
 
+export function isMobileOrTabletDevice() {
+  if (typeof window === 'undefined' || typeof navigator === 'undefined') return false;
+  const ua = navigator.userAgent || '';
+  const isMobileOrTabletUa = /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini|Mobile|Tablet/i.test(
+    ua
+  );
+  // iPadOS 13+ reports Macintosh in UA with maxTouchPoints > 1
+  const isIpadOs = /Macintosh/i.test(ua) && Number(navigator.maxTouchPoints || 0) > 1;
+  return isMobileOrTabletUa || isIpadOs;
+}
+
 export async function isBiometricSupported() {
   if (
     typeof window === 'undefined' ||
+    !isMobileOrTabletDevice() ||
     !window.PublicKeyCredential ||
     !navigator.credentials
   ) {
@@ -47,7 +59,7 @@ export async function isBiometricSupported() {
 }
 
 export function isBiometricEnabled() {
-  if (typeof window === 'undefined') return false;
+  if (typeof window === 'undefined' || !isMobileOrTabletDevice()) return false;
   return (
     window.localStorage.getItem(BIOMETRIC_ENABLED_KEY) === 'true' &&
     Boolean(window.localStorage.getItem(BIOMETRIC_CRED_KEY))

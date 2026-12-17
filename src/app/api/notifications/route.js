@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { createAdminClient } from '@/lib/supabase/admin';
 import { getAuthenticatedContext } from '@/lib/supabase/server';
 import { SAMPLE_CONNECTIONS, SAMPLE_TRANSACTIONS } from '@/lib/sample/portfolioSample';
 import { formatCurrency, formatSymbol } from '@/utils/format';
@@ -86,29 +87,63 @@ export async function GET() {
 
     const { supabase, user } = ctx;
 
-    const [{ data: connections }, { data: transactions }, { data: csvImports }] = await Promise.all([
-      supabase
-        .from('brokerage_connections')
-        .select('id, brokerage_name, connection_status, last_synced_at, last_error_message')
-        .eq('user_id', user.id)
-        .order('last_synced_at', { ascending: false })
-        .limit(10),
-      supabase
-        .from('transactions')
-        .select('id, transaction_type, ticker, total_amount, currency, transaction_date, description, created_at')
-        .eq('user_id', user.id)
-        .order('transaction_date', { ascending: false })
-        .order('created_at', { ascending: false })
-        .limit(10),
-      supabase
-        .from('csv_imports')
-        .select('id, filename, brokerage, imported_rows, created_at')
-        .eq('user_id', user.id)
-        .order('created_at', { ascending: false })
-        .limit(3),
-    ]);
+    const [{ data: connections }, { data: transactions }, { data: csvImports }, { data: incomingMsgs }] =
+      await Promise.all([
+        supabase
+          .from('brokerage_connections')
+          .select('id, brokerage_name, connection_status, last_synced_at, last_error_message')
+          .eq('user_id', user.id)
+          .order('last_synced_at', { ascending: false })
+          .limit(10),
+        supabase
+          .from('transactions')
+          .select('id, transaction_type, ticker, total_amount, currency, transaction_date, description, created_at')
+          .eq('user_id', user.id)
+          .order('transaction_date', { ascending: false })
+          .order('created_at', { ascending: false })
+          .limit(10),
+        supabase
+          .from('csv_imports')
+          .select('id, filename, brokerage, imported_rows, created_at')
+          .eq('user_id', user.id)
+          .order('created_at', { ascending: false })
+          .limit(3),
+        supabase
+          .from('direct_messages')
+          .select('id, sender_id, body, read_at, created_at')
+          .eq('recipient_id', user.id)
+          .order('created_at', { ascending: false })
+          .limit(8),
+      ]);
 
     const items = [];
+
+    if (Array.isArray(incomingMsgs) && incomingMsgs.length > 0) {
+      const senderIds = Array.from(new Set(incomingMsgs.map((m) => m.sender_id).filter(Boolean)));
+      const senderNames = new Map();
+      const admin = createAdminClient();
+      if (admin && senderIds.length > 0) {
+        const { data: senders } = await admin
+          .from('profiles')
+          .select('id, display_name, email')
+          .in('id', senderIds);
+        for (const s of senders || []) {
+          senderNames.set(s.id, s.display_name || s.email?.split('@')[0] || 'Investor');
+        }
+      }
+      for (const m of incomingMsgs) {
+        const senderName = senderNames.get(m.sender_id) || 'Investor';
+        items.push({
+          id: `msg-${m.id}`,
+          category: 'message',
+          title: `Message from ${senderName}`,
+          detail: m.body,
+          timestamp: m.created_at,
+          href: '/messages',
+          priority: !m.read_at ? 'high' : 'normal',
+        });
+      }
+    }
 
     for (const c of connections || []) {
       const isAlert = c.connection_status === 'needs_reauth' || c.connection_status === 'error';

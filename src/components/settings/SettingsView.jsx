@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { Fingerprint, LogOut, Moon, Sun } from 'lucide-react';
+import { Bell, Fingerprint, LogOut, Moon, Sun } from 'lucide-react';
 import { Badge } from '@/components/common/Badge';
 import { Button } from '@/components/common/Button';
 import { Card } from '@/components/common/Card';
@@ -37,10 +37,80 @@ export function SettingsView({
   const [biometricEnabled, setBiometricEnabled] = useState(() => isBiometricEnabled());
   const [biometricBusy, setBiometricBusy] = useState(false);
   const [biometricMsg, setBiometricMsg] = useState('');
+  const [pushSupported] = useState(
+    () =>
+      typeof window !== 'undefined' &&
+      'serviceWorker' in navigator &&
+      'PushManager' in window &&
+      Boolean(process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY)
+  );
+  const [pushEnabled, setPushEnabled] = useState(false);
+  const [pushBusy, setPushBusy] = useState(false);
+  const [pushMsg, setPushMsg] = useState('');
 
   useEffect(() => {
     isBiometricSupported().then(setBiometricSupported);
-  }, []);
+    if (pushSupported) {
+      navigator.serviceWorker
+        .getRegistration('/sw.js')
+        .then((reg) => reg?.pushManager?.getSubscription())
+        .then((sub) => {
+          if (sub) setPushEnabled(true);
+        })
+        .catch(() => {});
+    }
+  }, [pushSupported]);
+
+  const handleTogglePush = async () => {
+    setPushMsg('');
+    setPushBusy(true);
+    try {
+      const reg = await navigator.serviceWorker.register('/sw.js');
+      const existing = await reg.pushManager.getSubscription();
+      if (pushEnabled && existing) {
+        await fetch('/api/push/subscribe', {
+          method: 'DELETE',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ endpoint: existing.endpoint }),
+        });
+        await existing.unsubscribe();
+        setPushEnabled(false);
+        setPushMsg('Push notifications disabled on this device.');
+        return;
+      }
+
+      const perm = await Notification.requestPermission();
+      if (perm !== 'granted') {
+        setPushMsg('Notification permission was denied in browser settings.');
+        return;
+      }
+
+      const vapidPublicKey = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY;
+      const pad = '='.repeat((4 - (vapidPublicKey.length % 4)) % 4);
+      const base64 = (vapidPublicKey + pad).replace(/-/g, '+').replace(/_/g, '/');
+      const raw = atob(base64);
+      const appServerKey = new Uint8Array(raw.length);
+      for (let i = 0; i < raw.length; i += 1) appServerKey[i] = raw.charCodeAt(i);
+
+      const sub = await reg.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: appServerKey,
+      });
+
+      const res = await fetch('/api/push/subscribe', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(sub.toJSON()),
+      });
+      if (!res.ok) throw new Error('Failed to save push subscription.');
+      setPushEnabled(true);
+      setPushMsg('Push notifications enabled! You will receive alerts even when the app is closed.');
+    } catch (err) {
+      setPushMsg(err?.message || 'Could not configure push notifications.');
+    } finally {
+      setPushBusy(false);
+    }
+  };
 
   const handleToggleBiometric = async () => {
     setBiometricMsg('');
@@ -201,6 +271,43 @@ export function SettingsView({
           </form>
         </Card>
 
+        <Card title="Push Notifications (Outside App)">
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+            <p style={{ margin: 0, fontSize: '13px', color: 'var(--text-secondary)' }}>
+              Receive mobile &amp; desktop notifications when you get a new message, even when
+              UnifiedWealth is closed. (On iPhone, open from your Home Screen app icon.)
+            </p>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+              <Badge tone={pushEnabled ? 'emerald' : 'neutral'}>
+                {pushEnabled ? 'Subscribed' : 'Off'}
+              </Badge>
+              {pushSupported ? (
+                <Button
+                  type="button"
+                  variant={pushEnabled ? 'secondary' : 'primary'}
+                  size="sm"
+                  disabled={pushBusy}
+                  onClick={handleTogglePush}
+                >
+                  <Bell size={14} />
+                  <span>
+                    {pushBusy
+                      ? 'Updating…'
+                      : pushEnabled
+                        ? 'Disable Push Notifications'
+                        : 'Enable Push Notifications'}
+                  </span>
+                </Button>
+              ) : (
+                <span style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
+                  Requires HTTPS / Home Screen PWA and VAPID keys.
+                </span>
+              )}
+            </div>
+            {pushMsg && <p className={styles.statusMsg}>{pushMsg}</p>}
+          </div>
+        </Card>
+
         <Card title="Mobile Touch ID / Face ID Lock">
           <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
             <p style={{ margin: 0, fontSize: '13px', color: 'var(--text-secondary)' }}>
@@ -230,7 +337,7 @@ export function SettingsView({
                 </Button>
               ) : (
                 <span style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
-                  Not available on this browser/device.
+                  Available on mobile &amp; tablet app only.
                 </span>
               )}
             </div>
