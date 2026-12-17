@@ -103,8 +103,28 @@ export function buildFxConversionSummary({
           impliedRate: Number(impliedRate.toFixed(4)),
           midRate: Number(midRate.toFixed(4)),
           spreadPct: Number(spreadPct.toFixed(2)),
+          spreadCostCad: Number(spreadCostCad.toFixed(2)),
+          explicitFees: Number(explicitFees.toFixed(2)),
           costCad: totalCostCad,
           description: neg.description || pos.description || 'Currency conversion',
+          negLeg: {
+            id: neg.id,
+            transactionType: neg.transactionType || neg.transaction_type || 'FXT',
+            amount: Number(neg.amountNum.toFixed(2)),
+            currency: neg.currency || (isCadToUsd ? 'CAD' : 'USD'),
+            fees: Number(neg.feesNum.toFixed(2)),
+            description: neg.description || '',
+            date: neg.transactionDate || neg.transaction_date || neg.dateKey,
+          },
+          posLeg: {
+            id: pos.id,
+            transactionType: pos.transactionType || pos.transaction_type || 'FXT',
+            amount: Number(pos.amountNum.toFixed(2)),
+            currency: pos.currency || (isCadToUsd ? 'USD' : 'CAD'),
+            fees: Number(pos.feesNum.toFixed(2)),
+            description: pos.description || '',
+            date: pos.transactionDate || pos.transaction_date || pos.dateKey,
+          },
         });
       }
     }

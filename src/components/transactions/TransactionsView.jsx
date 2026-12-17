@@ -10,8 +10,9 @@ import { Card } from '@/components/common/Card';
 import { EmptyState } from '@/components/common/EmptyState';
 import { FilterPillDropdown } from '@/components/common/FilterPillDropdown';
 import { InstrumentLogo } from '@/components/common/InstrumentLogo';
+import { Modal } from '@/components/common/Modal';
 import { usePreferences } from '@/components/layout/PreferencesContext';
-import { buildFxConversionSummary } from '@/lib/portfolio/fxConversions';
+import { buildFxConversionSummary, isFxConversionTx } from '@/lib/portfolio/fxConversions';
 import {
   detectRecurringPurchases,
   evaluateRecurringFunding,
@@ -44,6 +45,7 @@ export function TransactionsView({
   const [activeTab, setActiveTab] = useState('all');
   const [showPausedRecurring, setShowPausedRecurring] = useState(false);
   const [selectedTx, setSelectedTx] = useState(null);
+  const [selectedFx, setSelectedFx] = useState(null);
   const [search, setSearch] = useState('');
   const [brokerageFilter, setBrokerageFilter] = useState('ALL');
   const [typeFilter, setTypeFilter] = useState('ALL');
@@ -72,14 +74,19 @@ export function TransactionsView({
     [transactions]
   );
 
-  const types = useMemo(
-    () => Array.from(new Set(transactions.map((t) => t.transactionType).filter(Boolean))),
+  const nonFxTransactions = useMemo(
+    () => transactions.filter((t) => !isFxConversionTx(t)),
     [transactions]
+  );
+
+  const types = useMemo(
+    () => Array.from(new Set(nonFxTransactions.map((t) => t.transactionType).filter(Boolean))),
+    [nonFxTransactions]
   );
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
-    const list = transactions.filter((t) => {
+    const list = nonFxTransactions.filter((t) => {
       if (q) {
         const matches =
           (t.ticker || '').toLowerCase().includes(q) ||
@@ -102,7 +109,7 @@ export function TransactionsView({
         (new Date(a.transactionDate).getTime() - new Date(b.transactionDate).getTime()) * dir
       );
     });
-  }, [transactions, search, brokerageFilter, typeFilter, currencyFilter, sortBy, sortDir]);
+  }, [nonFxTransactions, search, brokerageFilter, typeFilter, currencyFilter, sortBy, sortDir]);
 
   const toggleSort = (col) => {
     if (sortBy === col) setSortDir((d) => (d === 'asc' ? 'desc' : 'asc'));
@@ -284,7 +291,12 @@ export function TransactionsView({
                     </thead>
                     <tbody>
                       {fxSummary.conversions.map((c) => (
-                        <tr key={c.id}>
+                        <tr
+                          key={c.id}
+                          onClick={() => setSelectedFx(c)}
+                          style={{ cursor: 'pointer' }}
+                          title="Click for full conversion details"
+                        >
                           <td className="tabular-nums">{formatShortDate(c.date)}</td>
                           <td>
                             <div>{c.brokerageName}</div>
@@ -314,7 +326,20 @@ export function TransactionsView({
 
                 <div className={styles.mobileList}>
                   {fxSummary.conversions.map((c) => (
-                    <div key={`m-${c.id}`} className={styles.fxMobileCard}>
+                    <div
+                      key={`m-${c.id}`}
+                      className={styles.fxMobileCard}
+                      role="button"
+                      tabIndex={0}
+                      onClick={() => setSelectedFx(c)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          setSelectedFx(c);
+                        }
+                      }}
+                      style={{ cursor: 'pointer' }}
+                    >
                       <div className={styles.fxMobileTop}>
                         <span>
                           <strong>{c.direction}</strong> · {formatShortDate(c.date)}
@@ -785,6 +810,104 @@ export function TransactionsView({
         onClose={() => setSelectedTx(null)}
         hideBalances={hideBalances}
       />
+      <Modal
+        open={Boolean(selectedFx)}
+        onClose={() => setSelectedFx(null)}
+        title={selectedFx ? `FX Conversion · ${selectedFx.direction}` : 'FX Conversion Details'}
+      >
+        {selectedFx && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 14, fontSize: 13 }}>
+            <div
+              style={{
+                display: 'grid',
+                gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
+                gap: 10,
+                padding: 12,
+                borderRadius: 10,
+                background: 'var(--bg-surface-elevated)',
+                border: '1px solid var(--border-subtle)',
+              }}
+            >
+              <div>
+                <div className={styles.muted}>Date</div>
+                <div className="tabular-nums" style={{ fontWeight: 600 }}>
+                  {formatShortDate(selectedFx.date)}
+                </div>
+              </div>
+              <div>
+                <div className={styles.muted}>Account</div>
+                <div style={{ fontWeight: 600 }}>
+                  {selectedFx.brokerageName} · {selectedFx.accountName}
+                </div>
+              </div>
+              <div>
+                <div className={styles.muted}>Rate Used vs. Mid-Rate</div>
+                <div className="tabular-nums" style={{ fontWeight: 600 }}>
+                  {selectedFx.impliedRate.toFixed(4)} vs. {selectedFx.midRate.toFixed(4)}
+                </div>
+              </div>
+              <div>
+                <div className={styles.muted}>Est. FX Cost Lost ({selectedFx.spreadPct.toFixed(2)}%)</div>
+                <div className={`${styles.fxNegative} tabular-nums`} style={{ fontWeight: 700 }}>
+                  {hideBalances ? '$••••' : `-${formatCurrency(selectedFx.costCad, 'CAD')}`}
+                </div>
+              </div>
+            </div>
+
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+              <div style={{ fontWeight: 600, fontSize: 12, color: 'var(--text-secondary)' }}>
+                Paired Conversion Legs
+              </div>
+              {[
+                { label: 'Outgoing Leg', leg: selectedFx.negLeg },
+                { label: 'Incoming Leg', leg: selectedFx.posLeg },
+              ]
+                .filter((entry) => entry.leg)
+                .map(({ label, leg }) => (
+                  <div
+                    key={leg.id || label}
+                    style={{
+                      padding: 10,
+                      borderRadius: 8,
+                      border: '1px solid var(--border-subtle)',
+                      background: 'var(--bg-surface)',
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      gap: 10,
+                    }}
+                  >
+                    <div style={{ minWidth: 0 }}>
+                      <div style={{ fontWeight: 600 }}>
+                        {label} · {leg.transactionType}
+                      </div>
+                      <div className={styles.muted} style={{ wordBreak: 'break-word' }}>
+                        {leg.description || selectedFx.description}
+                      </div>
+                    </div>
+                    <div className="tabular-nums" style={{ fontWeight: 700, whiteSpace: 'nowrap' }}>
+                      {hideBalances
+                        ? '$••••'
+                        : `${formatSignedCurrency(leg.amount, leg.currency)} ${leg.currency}`}
+                    </div>
+                  </div>
+                ))}
+            </div>
+
+            {(selectedFx.spreadCostCad !== undefined || selectedFx.explicitFees > 0) && (
+              <div className={styles.muted} style={{ fontSize: 12 }}>
+                Breakdown: Spread cost{' '}
+                {hideBalances ? '$••••' : formatCurrency(selectedFx.spreadCostCad ?? selectedFx.costCad, 'CAD')}
+                {selectedFx.explicitFees > 0
+                  ? ` + Explicit fees ${
+                      hideBalances ? '$••••' : formatCurrency(selectedFx.explicitFees, 'CAD')
+                    }`
+                  : ''}
+              </div>
+            )}
+          </div>
+        )}
+      </Modal>
     </div>
   );
 }
