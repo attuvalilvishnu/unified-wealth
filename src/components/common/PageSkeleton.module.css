@@ -1,0 +1,87 @@
+.page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+  padding: var(--space-2) 0;
+}
+
+.header {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.shimmer {
+  background: linear-gradient(
+    90deg,
+    var(--bg-surface) 25%,
+    var(--bg-surface-elevated) 50%,
+    var(--bg-surface) 75%
+  );
+  background-size: 200% 100%;
+  animation: pulseSlide 1.4s ease-in-out infinite;
+  border-radius: var(--radius-md);
+}
+
+@keyframes pulseSlide {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
+}
+
+.titleBar {
+  width: 180px;
+  height: 26px;
+}
+
+.subBar {
+  width: 260px;
+  max-width: 85%;
+  height: 14px;
+}
+
+.kpiGrid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--space-4);
+}
+
+.kpiCard {
+  height: 104px;
+  border-radius: var(--radius-lg);
+}
+
+.chartRow {
+  display: grid;
+  grid-template-columns: 1.5fr 1fr;
+  gap: var(--space-4);
+}
+
+.chartCard {
+  height: 280px;
+  border-radius: var(--radius-lg);
+}
+
+@media (max-width: 960px) {
+  .kpiGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+
+  .chartRow {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 540px) {
+  .kpiCard {
+    height: 86px;
+  }
+
+  .chartCard {
+    height: 220px;
+  }
+}

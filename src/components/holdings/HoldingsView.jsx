@@ -63,6 +63,7 @@ export function HoldingsView({
   const [search, setSearch] = useState('');
   const [brokerageFilter, setBrokerageFilter] = useState('ALL');
   const [accountFilter, setAccountFilter] = useState('ALL');
+  const [accountTypeFilter, setAccountTypeFilter] = useState('ALL');
   const [currencyFilter, setCurrencyFilter] = useState('ALL');
   const [assetFilter, setAssetFilter] = useState('ALL');
   const [sortBy, setSortBy] = useState('marketValue');
@@ -155,6 +156,12 @@ export function HoldingsView({
       }
       if (brokerageFilter !== 'ALL' && h.brokerageName !== brokerageFilter) return false;
       if (accountFilter !== 'ALL' && h.accountName !== accountFilter) return false;
+      if (
+        accountTypeFilter !== 'ALL' &&
+        !String(h.accountName || '').toUpperCase().includes(accountTypeFilter)
+      ) {
+        return false;
+      }
       if (currencyFilter !== 'ALL' && h.currency !== currencyFilter) return false;
       if (assetFilter !== 'ALL' && (h.assetType || 'Other') !== assetFilter) return false;
       return true;
@@ -175,6 +182,7 @@ export function HoldingsView({
     search,
     brokerageFilter,
     accountFilter,
+    accountTypeFilter,
     currencyFilter,
     assetFilter,
     sortBy,
@@ -528,6 +536,25 @@ export function HoldingsView({
       </section>
 
       <Card compact>
+        <div className={styles.quickTypeChips} role="group" aria-label="Quick account type filter">
+          {['ALL', 'TFSA', 'RRSP', 'FHSA', 'RESP', 'PERSONAL'].filter((t) => {
+            if (t === 'ALL') return true;
+            return summary.holdings.some((h) =>
+              String(h.accountName || '').toUpperCase().includes(t)
+            );
+          }).map((t) => (
+            <button
+              key={t}
+              type="button"
+              className={`${styles.quickChip} ${
+                accountTypeFilter === t ? styles.quickChipActive : ''
+              }`}
+              onClick={() => setAccountTypeFilter(t)}
+            >
+              {t === 'ALL' ? 'All Accounts' : t === 'PERSONAL' ? 'Personal' : t}
+            </button>
+          ))}
+        </div>
         <div className={styles.filtersCard}>
           <div className={styles.searchWrap}>
             <Search size={15} className={styles.searchIcon} />

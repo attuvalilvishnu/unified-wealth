@@ -185,6 +185,26 @@ export function DashboardClient({
     return list;
   }, [summary.holdings]);
 
+  const topMovers = useMemo(() => {
+    const bySym = new Map();
+    for (const h of summary.holdings) {
+      const sym = formatSymbol(h.ticker);
+      if (!sym || sym === '—' || h.unrealizedGainPct === null || h.unrealizedGainPct === undefined) {
+        continue;
+      }
+      if (!bySym.has(sym)) {
+        bySym.set(sym, {
+          symbol: sym,
+          pct: Number(h.unrealizedGainPct),
+          value: Number(h.marketValueDisplay || 0),
+        });
+      }
+    }
+    return Array.from(bySym.values())
+      .sort((a, b) => Math.abs(b.pct) - Math.abs(a.pct))
+      .slice(0, 5);
+  }, [summary.holdings]);
+
   const activeAccountsWithReturn = useMemo(() => {
     const gainByAccount = new Map();
     for (const h of summary.holdings) {
@@ -393,6 +413,30 @@ export function DashboardClient({
         </div>
         <ChevronRight size={18} className={styles.wsChevron} />
       </Link>
+
+      {topMovers.length > 0 && (
+        <section className={styles.moversStrip} aria-label="Top performing holdings">
+          <span className={styles.moversLabel}>Top Movers</span>
+          <div className={styles.moversList}>
+            {topMovers.map((m) => (
+              <Link
+                key={m.symbol}
+                href={`/holdings/${encodeURIComponent(m.symbol)}`}
+                className={styles.moverChip}
+              >
+                <span className={styles.moverSym}>{m.symbol}</span>
+                <span
+                  className={`${
+                    m.pct >= 0 ? styles.wsPositiveText : styles.wsNegativeText
+                  } tabular-nums`}
+                >
+                  {formatPercent(m.pct, { signed: true, decimals: 1 })}
+                </span>
+              </Link>
+            ))}
+          </div>
+        </section>
+      )}
 
       {/* Detailed KPIs & Interactive Charts */}
       <KpiGrid summary={summary} />

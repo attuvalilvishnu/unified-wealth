@@ -634,3 +634,53 @@
     min-height: 144px;
   }
 }
+
+.moversStrip {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding: 2px 0;
+}
+
+.moversStrip::-webkit-scrollbar {
+  display: none;
+}
+
+.moversLabel {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text-muted);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.moversList {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.moverChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 11px;
+  border-radius: var(--radius-pill);
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: border-color 0.15s ease;
+}
+
+.moverChip:hover {
+  border-color: var(--border-default);
+}
+
+.moverSym {
+  color: var(--text-primary);
+}

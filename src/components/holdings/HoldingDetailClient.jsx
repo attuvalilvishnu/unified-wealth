@@ -17,6 +17,7 @@ import { EmptyState } from '@/components/common/EmptyState';
 import { InstrumentLogo } from '@/components/common/InstrumentLogo';
 import { SectorPieChart } from '@/components/charts/SectorPieChart';
 import { usePreferences } from '@/components/layout/PreferencesContext';
+import { useCompactViewport } from '@/lib/hooks/useCompactViewport';
 import { getAvailableChartRanges } from '@/lib/market/analyseMetrics';
 import { getInstrumentCatalogProfile } from '@/lib/market/etfCatalog';
 import { buildPortfolioSummary, convertCurrency } from '@/lib/portfolio/calculator';
@@ -127,6 +128,7 @@ export function HoldingDetailClient({
   const { displayCurrency: globalDisplayCurrency } = usePreferences();
   const [chartRange, setChartRange] = useState('3M');
   const [hoverIdx, setHoverIdx] = useState(null);
+  const isCompact = useCompactViewport(640);
   const chartTouchRef = useRef({ x: 0, y: 0, scrubbing: false });
   const [underlyingTab, setUnderlyingTab] = useState('stocks');
   const [activityTab, setActivityTab] = useState('dividends');
@@ -530,9 +532,9 @@ export function HoldingDetailClient({
     if (filtered.length < 2) return null;
 
     const sampled = downsampleHistory(filtered, 260);
-    const width = 680;
-    const height = 224;
-    const padX = 8;
+    const width = isCompact ? 380 : 680;
+    const height = isCompact ? 210 : 224;
+    const padX = isCompact ? 6 : 8;
     const padTop = 14;
     const padBottom = 28;
     const plotH = height - padTop - padBottom;
@@ -622,7 +624,7 @@ export function HoldingDetailClient({
       rangeLabel,
       prevCloseY,
     };
-  }, [liveHistory, liveIntraday, effectiveChartRange, liveQuote, assetType]);
+  }, [liveHistory, liveIntraday, effectiveChartRange, liveQuote, assetType, isCompact]);
 
   const activeHoverPoint =
     hoverIdx !== null && chartData?.points[hoverIdx] ? chartData.points[hoverIdx] : null;
