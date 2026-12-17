@@ -48,12 +48,12 @@
 .chartBox {
   position: relative;
   width: 100%;
-  min-height: 235px;
+  height: 240px;
 }
 
 .svg {
   width: 100%;
-  height: 240px;
+  height: 100%;
   display: block;
   overflow: visible;
   touch-action: pan-y;
@@ -131,4 +131,10 @@
 .footnote {
   font-size: 11px;
   color: var(--text-muted);
+}
+
+@media (max-width: 640px) {
+  .chartBox {
+    height: 195px;
+  }
 }

@@ -611,13 +611,24 @@
   }
 }
 
+@media (max-width: 640px) {
+  .wsHero {
+    padding: 10px 0 4px;
+  }
+
+  .wsTile {
+    padding: 14px;
+    min-height: 152px;
+  }
+}
+
 @media (max-width: 420px) {
   .wsSplitGrid {
     gap: 10px;
   }
 
   .wsTile {
-    padding: 14px;
-    min-height: 168px;
+    padding: 12px;
+    min-height: 144px;
   }
 }

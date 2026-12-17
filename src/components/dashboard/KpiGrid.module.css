@@ -94,14 +94,29 @@
 
 @media (max-width: 540px) {
   .kpiGrid {
-    grid-template-columns: 1fr;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
   }
 
   .kpiCard {
-    padding: var(--space-4);
+    padding: 12px 14px;
+    gap: 6px;
+  }
+
+  .label {
+    font-size: 12px;
+  }
+
+  .iconBox {
+    width: 28px;
+    height: 28px;
   }
 
   .primaryValue {
-    font-size: 23px;
+    font-size: 18px;
+  }
+
+  .metaRow {
+    font-size: 11px;
   }
 }

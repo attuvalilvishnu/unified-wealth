@@ -164,7 +164,7 @@ export function StockAnalyseClient({
   const [chartRange, setChartRange] = useState('1Y');
   const [chartMode, setChartMode] = useState('pct'); // 'pct' | 'growth'
   const [hoverIndex, setHoverIndex] = useState(null);
-  const chartTouchRef = useRef({ x: 0, y: 0, scrubbing: false });
+  const chartTouchRef = useRef({ x: 0, y: 0, scrubbing: false, lastTouchAt: 0 });
   const [hoveredSector, setHoveredSector] = useState(null);
   const [searchInput, setSearchInput] = useState('');
   const [dropdownOpen, setDropdownOpen] = useState(false);
@@ -1037,6 +1037,7 @@ export function StockAnalyseClient({
                     aria-label="Multi-stock normalized comparison line chart"
                     onMouseLeave={() => setHoverIndex(null)}
                     onMouseMove={(e) => {
+                      if (Date.now() - chartTouchRef.current.lastTouchAt < 600) return;
                       const rect = e.currentTarget.getBoundingClientRect();
                       if (rect.width <= 0) return;
                       const relX =
@@ -1051,7 +1052,12 @@ export function StockAnalyseClient({
                     onTouchStart={(e) => {
                       const touch = e.touches?.[0];
                       if (!touch) return;
-                      chartTouchRef.current = { x: touch.clientX, y: touch.clientY, scrubbing: false };
+                      chartTouchRef.current = {
+                        x: touch.clientX,
+                        y: touch.clientY,
+                        scrubbing: false,
+                        lastTouchAt: Date.now(),
+                      };
                     }}
                     onTouchMove={(e) => {
                       const touch = e.touches?.[0];
@@ -1078,10 +1084,12 @@ export function StockAnalyseClient({
                     }}
                     onTouchEnd={() => {
                       chartTouchRef.current.scrubbing = false;
+                      chartTouchRef.current.lastTouchAt = Date.now();
                       setHoverIndex(null);
                     }}
                     onTouchCancel={() => {
                       chartTouchRef.current.scrubbing = false;
+                      chartTouchRef.current.lastTouchAt = Date.now();
                       setHoverIndex(null);
                     }}
                   >

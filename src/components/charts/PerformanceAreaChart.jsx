@@ -49,7 +49,7 @@ export function PerformanceAreaChart({
   const [benchmark, setBenchmark] = useState('NONE');
   const [benchmarkCache, setBenchmarkCache] = useState({});
   const [hoverIndex, setHoverIndex] = useState(null);
-  const touchRef = useRef({ x: 0, y: 0, scrubbing: false });
+  const touchRef = useRef({ x: 0, y: 0, scrubbing: false, lastTouchAt: 0 });
   const gradientId = useId();
 
   useEffect(() => {
@@ -293,6 +293,7 @@ export function PerformanceAreaChart({
               aria-label="Portfolio performance area chart"
               onMouseLeave={() => setHoverIndex(null)}
               onMouseMove={(e) => {
+                if (Date.now() - touchRef.current.lastTouchAt < 600) return;
                 const rect = e.currentTarget.getBoundingClientRect();
                 const relX = ((e.clientX - rect.left) / rect.width) * chartGeometry.width;
                 let closest = 0;
@@ -309,7 +310,12 @@ export function PerformanceAreaChart({
               onTouchStart={(e) => {
                 const touch = e.touches?.[0];
                 if (!touch) return;
-                touchRef.current = { x: touch.clientX, y: touch.clientY, scrubbing: false };
+                touchRef.current = {
+                  x: touch.clientX,
+                  y: touch.clientY,
+                  scrubbing: false,
+                  lastTouchAt: Date.now(),
+                };
               }}
               onTouchMove={(e) => {
                 const touch = e.touches?.[0];
@@ -339,10 +345,12 @@ export function PerformanceAreaChart({
               }}
               onTouchEnd={() => {
                 touchRef.current.scrubbing = false;
+                touchRef.current.lastTouchAt = Date.now();
                 setHoverIndex(null);
               }}
               onTouchCancel={() => {
                 touchRef.current.scrubbing = false;
+                touchRef.current.lastTouchAt = Date.now();
                 setHoverIndex(null);
               }}
             >

@@ -194,7 +194,7 @@ export function AssistantDrawer() {
           <span className={styles.fabIcon}>
             <Sparkles size={16} />
           </span>
-          <span>Ask AI</span>
+          <span className={styles.fabLabel}>Ask AI</span>
         </button>
       )}
 
