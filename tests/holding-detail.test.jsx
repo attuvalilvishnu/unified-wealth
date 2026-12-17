@@ -118,11 +118,7 @@ describe('Holding Detail & ETF Catalog', () => {
     expect(screen.getByRole('heading', { name: 'XEQT' })).toBeInTheDocument();
     expect(screen.getByText('0.20%')).toBeInTheDocument();
     expect(screen.getByText('1.92%')).toBeInTheDocument();
-    expect(screen.getByText('Sector Breakdown')).toBeInTheDocument();
-    expect(
-      screen.getByRole('img', { name: 'Sector breakdown pie chart' })
-    ).toBeInTheDocument();
-    expect(screen.getByText('Geographic Exposure')).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Sector & Geography' })).toBeInTheDocument();
 
     // Underlying stocks shown initially; toggling Underlying ETFs shows ITOT / XEC
     expect(screen.getByText('NVIDIA Corp.')).toBeInTheDocument();
@@ -130,8 +126,16 @@ describe('Holding Detail & ETF Catalog', () => {
     expect(screen.getByText('ITOT')).toBeInTheDocument();
     expect(screen.getByText('XEC')).toBeInTheDocument();
 
+    fireEvent.click(screen.getByRole('tab', { name: 'Sector & Geography' }));
+    expect(screen.getByText('Sector Breakdown')).toBeInTheDocument();
+    expect(screen.getByText('Geographic Exposure')).toBeInTheDocument();
+    expect(
+      screen.getByRole('img', { name: 'Sector breakdown pie chart' })
+    ).toBeInTheDocument();
+
     // Held across accounts & personal dividends
     expect(screen.getByText(/Held Across Your Accounts/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('tab', { name: /Dividends & Orders/ }));
     expect(screen.getAllByText(/\$145\.25/).length).toBeGreaterThanOrEqual(2);
 
     await waitFor(() => {
@@ -488,17 +492,16 @@ describe('Holding Detail & ETF Catalog', () => {
 
     const btn1d = await screen.findByRole('button', { name: '1D' });
     const btn5y = screen.getByRole('button', { name: '5Y' });
-    const btn10y = screen.getByRole('button', { name: '10Y' });
     const btnMax = screen.getByRole('button', { name: 'MAX' });
+
+    // Aug 14, 2019 -> Dec 15, 2026 is ~7.3 years, so 10Y is hidden while 5Y and MAX are available
+    expect(screen.queryByRole('button', { name: '10Y' })).not.toBeInTheDocument();
 
     fireEvent.click(btn1d);
     expect(screen.getByText('Today')).toBeInTheDocument();
 
     fireEvent.click(btn5y);
     expect(screen.getByText('Past 5Y')).toBeInTheDocument();
-
-    fireEvent.click(btn10y);
-    expect(screen.getByText(/Since Aug 14, 2019/)).toBeInTheDocument();
 
     fireEvent.click(btnMax);
     expect(screen.getByText(/Since Aug 14, 2019/)).toBeInTheDocument();

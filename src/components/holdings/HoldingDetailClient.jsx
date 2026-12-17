@@ -17,6 +17,7 @@ import { EmptyState } from '@/components/common/EmptyState';
 import { InstrumentLogo } from '@/components/common/InstrumentLogo';
 import { SectorPieChart } from '@/components/charts/SectorPieChart';
 import { usePreferences } from '@/components/layout/PreferencesContext';
+import { getAvailableChartRanges } from '@/lib/market/analyseMetrics';
 import { getInstrumentCatalogProfile } from '@/lib/market/etfCatalog';
 import { buildPortfolioSummary, convertCurrency } from '@/lib/portfolio/calculator';
 import { isDividendTransaction } from '@/lib/portfolio/dividends';
@@ -128,6 +129,7 @@ export function HoldingDetailClient({
   const [hoverIdx, setHoverIdx] = useState(null);
   const [underlyingTab, setUnderlyingTab] = useState('stocks');
   const [activityTab, setActivityTab] = useState('dividends');
+  const [detailTab, setDetailTab] = useState('overview');
   const [marketState, setMarketState] = useState({ ticker: null, data: null });
   const [currencyOverride, setCurrencyOverride] = useState({ ticker: null, currency: null });
   const gradientId = useId();
@@ -489,9 +491,23 @@ export function HoldingDetailClient({
     return { low, high, pct };
   }, [liveQuote, headlinePrice]);
 
+  const visibleChartRanges = useMemo(
+    () =>
+      getAvailableChartRanges(CHART_RANGES, liveHistory, {
+        dateField: 'date',
+        hasIntraday: liveIntraday.length >= 2,
+      }),
+    [liveHistory, liveIntraday.length]
+  );
+
+  const effectiveChartRange = visibleChartRanges.some((r) => r.value === chartRange)
+    ? chartRange
+    : (visibleChartRanges.find((r) => r.value === '3M') ||
+        visibleChartRanges[visibleChartRanges.length - 1])?.value || '1D';
+
   // Price chart SVG geometry
   const chartData = useMemo(() => {
-    const isIntradayMode = chartRange === '1D';
+    const isIntradayMode = effectiveChartRange === '1D';
     let filtered = [];
     if (isIntradayMode) {
       if (liveIntraday.length >= 2) {
@@ -507,7 +523,7 @@ export function HoldingDetailClient({
         }));
       }
     } else {
-      filtered = filterPriceHistory(liveHistory, chartRange);
+      filtered = filterPriceHistory(liveHistory, effectiveChartRange);
     }
 
     if (filtered.length < 2) return null;
@@ -558,7 +574,7 @@ export function HoldingDetailClient({
       const pt = points[idx];
       xTicks.push({
         x: pt.x,
-        label: formatXAxisTick(pt.date, chartRange, Boolean(pt.isIntraday)),
+        label: formatXAxisTick(pt.date, effectiveChartRange, Boolean(pt.isIntraday)),
         anchor: i === 0 ? 'start' : i === tickCount - 1 ? 'end' : 'middle',
       });
     }
@@ -570,10 +586,10 @@ export function HoldingDetailClient({
     let rangeLabel;
     if (isIntradayMode) {
       rangeLabel = assetType === 'Crypto' ? 'Past 24h' : 'Today';
-    } else if (chartRange === 'MAX') {
+    } else if (effectiveChartRange === 'MAX') {
       rangeLabel = `Since ${formatShortDate(filtered[0].date)}`;
     } else {
-      const cfg = CHART_RANGES.find((r) => r.value === chartRange) || CHART_RANGES[2];
+      const cfg = CHART_RANGES.find((r) => r.value === effectiveChartRange) || CHART_RANGES[2];
       const latestDate = new Date(`${filtered[filtered.length - 1].date}T00:00:00Z`);
       const firstDate = new Date(`${filtered[0].date}T00:00:00Z`);
       const expectedCutoff = new Date(latestDate);
@@ -583,7 +599,7 @@ export function HoldingDetailClient({
       rangeLabel =
         shortfallDays > 180
           ? `Since ${formatShortDate(filtered[0].date)}`
-          : `Past ${chartRange}`;
+          : `Past ${effectiveChartRange}`;
     }
 
     const prevCloseY =
@@ -605,7 +621,7 @@ export function HoldingDetailClient({
       rangeLabel,
       prevCloseY,
     };
-  }, [liveHistory, liveIntraday, chartRange, liveQuote, assetType]);
+  }, [liveHistory, liveIntraday, effectiveChartRange, liveQuote, assetType]);
 
   const activeHoverPoint =
     hoverIdx !== null && chartData?.points[hoverIdx] ? chartData.points[hoverIdx] : null;
@@ -613,14 +629,19 @@ export function HoldingDetailClient({
 
   const hasUnderlyingStocks = Boolean(effectiveProfile?.topHoldings?.length);
   const hasUnderlyingEtfs = Boolean(effectiveProfile?.underlyingEtfs?.length);
+  const hasSectors = Boolean(effectiveProfile?.sectorAllocation?.length);
+  const hasGeography = Boolean(effectiveProfile?.geographicAllocation?.length);
+  const underlyingTabOptions = [
+    ...(hasUnderlyingStocks ? [{ key: 'stocks', label: 'Top Underlying Stocks' }] : []),
+    ...(hasUnderlyingEtfs ? [{ key: 'etfs', label: 'Underlying ETFs' }] : []),
+    ...(hasSectors || hasGeography
+      ? [{ key: 'allocation', label: 'Sector & Geography' }]
+      : []),
+  ];
   const activeUnderlyingView =
-    underlyingTab === 'etfs' && hasUnderlyingEtfs
-      ? 'etfs'
-      : hasUnderlyingStocks
-        ? 'stocks'
-        : hasUnderlyingEtfs
-          ? 'etfs'
-          : null;
+    underlyingTabOptions.some((t) => t.key === underlyingTab)
+      ? underlyingTab
+      : underlyingTabOptions[0]?.key || null;
 
   const hasAllocationSection =
     Boolean(effectiveProfile?.sectorAllocation?.length) ||
@@ -751,12 +772,12 @@ export function HoldingDetailClient({
               </div>
 
               <div className={styles.rangePills} role="group" aria-label="Price chart range">
-                {CHART_RANGES.map((r) => (
+                {visibleChartRanges.map((r) => (
                   <button
                     key={r.value}
                     type="button"
                     className={`${styles.rangeBtn} ${
-                      chartRange === r.value ? styles.rangeBtnActive : ''
+                      effectiveChartRange === r.value ? styles.rangeBtnActive : ''
                     }`}
                     onClick={() => {
                       setChartRange(r.value);
@@ -869,28 +890,66 @@ export function HoldingDetailClient({
           )
         )}
 
-        {/* 52-Week Range Bar (when live 52W low/high are available) */}
-        {week52Progress && (
-          <div className={styles.week52BarWrap}>
-            <div className={styles.week52Labels}>
-              <span className="tabular-nums">
-                52W Low: {formatCurrency(week52Progress.low, nativeCurrency)}
-              </span>
-              <span className={styles.week52Title}>52-Week Range</span>
-              <span className="tabular-nums">
-                52W High: {formatCurrency(week52Progress.high, nativeCurrency)}
-              </span>
-            </div>
-            <div className={styles.week52Track}>
-              <div
-                className={styles.week52Fill}
-                style={{ width: `${week52Progress.pct}%` }}
-              />
-              <span
-                className={styles.week52Thumb}
-                style={{ left: `${week52Progress.pct}%` }}
-              />
-            </div>
+        {/* Compact Key-Price Strip */}
+        {(week52Progress ||
+          (liveQuote?.dayLow > 0 && liveQuote?.dayHigh > 0) ||
+          (positionTotals?.avgCostNative > 0 && headlinePrice > 0)) && (
+          <div className={styles.keyPriceStrip}>
+            {liveQuote?.dayLow > 0 && liveQuote?.dayHigh > 0 && (
+              <div className={styles.keyPriceItem}>
+                <span className={styles.keyPriceLabel}>Day Range</span>
+                <span className={`${styles.keyPriceValue} tabular-nums`}>
+                  {formatCurrency(liveQuote.dayLow, nativeCurrency)} –{' '}
+                  {formatCurrency(liveQuote.dayHigh, nativeCurrency)}
+                </span>
+              </div>
+            )}
+
+            {week52Progress && (
+              <>
+                <div className={styles.keyPriceItem}>
+                  <span className={styles.keyPriceLabel}>52W Range</span>
+                  <span className={`${styles.keyPriceValue} tabular-nums`}>
+                    52W Low: {formatCurrency(week52Progress.low, nativeCurrency)} · High:{' '}
+                    {formatCurrency(week52Progress.high, nativeCurrency)}
+                  </span>
+                </div>
+                {headlinePrice > 0 && week52Progress.high > 0 && (
+                  <div className={styles.keyPriceItem}>
+                    <span className={styles.keyPriceLabel}>From 52W High</span>
+                    <span
+                      className={`${styles.keyPriceValue} ${
+                        headlinePrice >= week52Progress.high ? styles.gainGreen : styles.gainRed
+                      } tabular-nums`}
+                    >
+                      {formatPercent(
+                        ((headlinePrice - week52Progress.high) / week52Progress.high) * 100,
+                        { signed: true, decimals: 2 }
+                      )}
+                    </span>
+                  </div>
+                )}
+              </>
+            )}
+
+            {positionTotals?.avgCostNative > 0 && headlinePrice > 0 && (
+              <div className={styles.keyPriceItem}>
+                <span className={styles.keyPriceLabel}>vs. Avg Cost</span>
+                <span
+                  className={`${styles.keyPriceValue} ${
+                    headlinePrice >= positionTotals.avgCostNative ? styles.gainGreen : styles.gainRed
+                  } tabular-nums`}
+                >
+                  {formatPercent(
+                    ((headlinePrice - positionTotals.avgCostNative) /
+                      positionTotals.avgCostNative) *
+                      100,
+                    { signed: true, decimals: 2 }
+                  )}{' '}
+                  ({formatCurrency(positionTotals.avgCostNative, nativeCurrency)})
+                </span>
+              </div>
+            )}
           </div>
         )}
       </section>
@@ -970,7 +1029,49 @@ export function HoldingDetailClient({
         </section>
       )}
 
+      <div className={styles.viewTabs} role="tablist" aria-label="Security detail sections">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={detailTab === 'overview'}
+          className={`${styles.viewTab} ${detailTab === 'overview' ? styles.viewTabActive : ''}`}
+          onClick={() => setDetailTab('overview')}
+        >
+          Overview
+        </button>
+        {(hasUnderlyingStocks || hasUnderlyingEtfs || hasAllocationSection) && (
+          <button
+            type="button"
+            role="tab"
+            aria-selected={detailTab === 'holdings'}
+            className={`${styles.viewTab} ${detailTab === 'holdings' ? styles.viewTabActive : ''}`}
+            onClick={() => setDetailTab('holdings')}
+          >
+            Holdings &amp; Sectors
+          </button>
+        )}
+        <button
+          type="button"
+          role="tab"
+          aria-selected={detailTab === 'accounts'}
+          className={`${styles.viewTab} ${detailTab === 'accounts' ? styles.viewTabActive : ''}`}
+          onClick={() => setDetailTab('accounts')}
+        >
+          Accounts &amp; Metrics ({matchedPositions.length})
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={detailTab === 'activity'}
+          className={`${styles.viewTab} ${detailTab === 'activity' ? styles.viewTabActive : ''}`}
+          onClick={() => setDetailTab('activity')}
+        >
+          Dividends &amp; Orders ({symbolDividends.length + symbolTrades.length})
+        </button>
+      </div>
+
       {/* Key Fund / Security Details + Overview */}
+      {(detailTab === 'overview' || detailTab === 'accounts') && (
       <section className={styles.sectionCard} aria-label="Fund and security metrics">
         <div className={styles.sectionHeader}>
           <div className={styles.sectionTitleGroup}>
@@ -1100,48 +1201,46 @@ export function HoldingDetailClient({
           </div>
         )}
       </section>
+      )}
 
-      {/* Underlying Stocks & Underlying ETFs */}
-      {(hasUnderlyingStocks || hasUnderlyingEtfs) && (
-        <section className={styles.sectionCard} aria-label="Underlying stocks and holdings">
+      {/* Underlying Stocks, ETFs, Sector Breakdown & Geographic Exposure */}
+      {(detailTab === 'overview' || detailTab === 'holdings') &&
+        underlyingTabOptions.length > 0 && (
+        <section className={styles.sectionCard} aria-label="Underlying holdings and allocation">
           <div className={styles.sectionHeader}>
             <div className={styles.sectionTitleGroup}>
-              <Layers size={18} className={styles.sectionIcon} aria-hidden="true" />
+              {activeUnderlyingView === 'allocation' ? (
+                <PieChart size={18} className={styles.sectionIcon} aria-hidden="true" />
+              ) : (
+                <Layers size={18} className={styles.sectionIcon} aria-hidden="true" />
+              )}
               <h2 className={styles.sectionTitle}>
-                {activeUnderlyingView === 'etfs'
-                  ? 'Underlying ETFs'
-                  : 'Top Underlying Stocks'}
+                {underlyingTabOptions.find((t) => t.key === activeUnderlyingView)?.label ||
+                  'Holdings & Allocation'}
               </h2>
             </div>
 
-            {hasUnderlyingStocks && hasUnderlyingEtfs && (
-              <div className={styles.segmentGroup} role="tablist" aria-label="Underlying view">
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={activeUnderlyingView === 'stocks'}
-                  className={`${styles.segmentBtn} ${
-                    activeUnderlyingView === 'stocks' ? styles.segmentBtnActive : ''
-                  }`}
-                  onClick={() => setUnderlyingTab('stocks')}
-                >
-                  Top Underlying Stocks
-                </button>
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={activeUnderlyingView === 'etfs'}
-                  className={`${styles.segmentBtn} ${
-                    activeUnderlyingView === 'etfs' ? styles.segmentBtnActive : ''
-                  }`}
-                  onClick={() => setUnderlyingTab('etfs')}
-                >
-                  Underlying ETFs
-                </button>
+            {underlyingTabOptions.length > 1 && (
+              <div className={styles.segmentGroup} role="tablist" aria-label="Holdings and allocation view">
+                {underlyingTabOptions.map((opt) => (
+                  <button
+                    key={opt.key}
+                    type="button"
+                    role="tab"
+                    aria-selected={activeUnderlyingView === opt.key}
+                    className={`${styles.segmentBtn} ${
+                      activeUnderlyingView === opt.key ? styles.segmentBtnActive : ''
+                    }`}
+                    onClick={() => setUnderlyingTab(opt.key)}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
               </div>
             )}
           </div>
 
+          {(activeUnderlyingView === 'stocks' || activeUnderlyingView === 'etfs') && (
           <div className={styles.underlyingList}>
             {(activeUnderlyingView === 'etfs'
               ? effectiveProfile.underlyingEtfs
@@ -1198,63 +1297,59 @@ export function HoldingDetailClient({
               );
             })}
           </div>
-        </section>
-      )}
-
-      {/* Sector & Geographic Allocation Breakdown */}
-      {hasAllocationSection && (
-        <section className={styles.allocGrid} aria-label="Sector and geographic breakdown">
-          {effectiveProfile?.sectorAllocation?.length > 0 && (
-            <div className={styles.sectionCard}>
-              <div className={styles.sectionHeader}>
-                <div className={styles.sectionTitleGroup}>
-                  <PieChart size={18} className={styles.sectionIcon} aria-hidden="true" />
-                  <h2 className={styles.sectionTitle}>Sector Breakdown</h2>
-                </div>
-              </div>
-              <SectorPieChart
-                sectors={effectiveProfile.sectorAllocation}
-                ariaLabel="Sector breakdown pie chart"
-              />
-            </div>
           )}
 
-          {effectiveProfile?.geographicAllocation?.length > 0 && (
-            <div className={styles.sectionCard}>
-              <div className={styles.sectionHeader}>
-                <div className={styles.sectionTitleGroup}>
-                  <Globe size={18} className={styles.sectionIcon} aria-hidden="true" />
-                  <h2 className={styles.sectionTitle}>Geographic Exposure</h2>
-                </div>
-              </div>
-              <div className={styles.allocList}>
-                {effectiveProfile.geographicAllocation.map((geo, idx) => (
-                  <div key={geo.name} className={styles.allocRow}>
-                    <div className={styles.allocLabelRow}>
-                      <span className={styles.allocName}>{geo.name}</span>
-                      <span className={`${styles.allocPct} tabular-nums`}>
-                        {geo.weightPct.toFixed(1)}%
-                      </span>
-                    </div>
-                    <div className={styles.allocTrack}>
-                      <div
-                        className={styles.allocFill}
-                        style={{
-                          width: `${Math.min(100, geo.weightPct)}%`,
-                          backgroundColor: BAR_PALETTE[(idx + 2) % BAR_PALETTE.length],
-                        }}
-                      />
-                    </div>
+          {activeUnderlyingView === 'allocation' && (hasSectors || hasGeography) && (
+            <div className={styles.allocGrid}>
+              {hasSectors && (
+                <div>
+                  <div className={styles.sectionTitleGroup} style={{ marginBottom: 12 }}>
+                    <PieChart size={16} className={styles.sectionIcon} aria-hidden="true" />
+                    <h3 style={{ fontSize: 14, fontWeight: 600, margin: 0 }}>Sector Breakdown</h3>
                   </div>
-                ))}
-              </div>
+                  <SectorPieChart
+                    sectors={effectiveProfile.sectorAllocation}
+                    ariaLabel="Sector breakdown pie chart"
+                  />
+                </div>
+              )}
+
+              {hasGeography && (
+                <div>
+                  <div className={styles.sectionTitleGroup} style={{ marginBottom: 12 }}>
+                    <Globe size={16} className={styles.sectionIcon} aria-hidden="true" />
+                    <h3 style={{ fontSize: 14, fontWeight: 600, margin: 0 }}>Geographic Exposure</h3>
+                  </div>
+                  <div className={styles.allocList}>
+                    {effectiveProfile.geographicAllocation.map((geo, idx) => (
+                      <div key={geo.name} className={styles.allocRow}>
+                        <div className={styles.allocLabelRow}>
+                          <span className={styles.allocName}>{geo.name}</span>
+                          <span className={`${styles.allocPct} tabular-nums`}>
+                            {geo.weightPct.toFixed(1)}%
+                          </span>
+                        </div>
+                        <div className={styles.allocTrack}>
+                          <div
+                            className={styles.allocFill}
+                            style={{
+                              width: `${Math.min(100, geo.weightPct)}%`,
+                              backgroundColor: BAR_PALETTE[(idx + 2) % BAR_PALETTE.length],
+                            }}
+                          />
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
           )}
         </section>
       )}
 
       {/* Held Across Your Accounts */}
-      {matchedPositions.length > 0 && (
+      {(detailTab === 'overview' || detailTab === 'accounts') && matchedPositions.length > 0 && (
         <section className={styles.sectionCard} aria-label="Accounts holding this security">
           <div className={styles.sectionHeader}>
             <h2 className={styles.sectionTitle}>
@@ -1306,6 +1401,7 @@ export function HoldingDetailClient({
       )}
 
       {/* Dividends & Trade History */}
+      {detailTab === 'activity' && (
       <section className={styles.sectionCard} aria-label="Dividends and transaction history">
         <div className={styles.sectionHeader}>
           <h2 className={styles.sectionTitle}>Dividend &amp; Order History</h2>
@@ -1397,6 +1493,7 @@ export function HoldingDetailClient({
           </div>
         )}
       </section>
+      )}
     </div>
   );
 }

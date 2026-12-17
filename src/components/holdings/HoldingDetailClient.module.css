@@ -255,50 +255,35 @@
   border: 1px solid var(--border-subtle);
 }
 
-/* 52W Range Bar */
-.week52BarWrap {
+/* Compact Key-Price Strip */
+.keyPriceStrip {
   display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding-top: 8px;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 20px;
+  padding-top: 12px;
   border-top: 1px solid var(--border-subtle);
 }
 
-.week52Labels {
+.keyPriceItem {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  font-size: 12px;
-  color: var(--text-secondary);
+  flex-direction: column;
+  gap: 2px;
 }
 
-.week52Title {
+.keyPriceLabel {
+  font-size: 11px;
   font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
   color: var(--text-muted);
 }
 
-.week52Track {
-  position: relative;
-  height: 6px;
-  border-radius: var(--radius-pill);
-  background-color: var(--bg-surface-elevated);
-}
-
-.week52Fill {
-  height: 100%;
-  border-radius: var(--radius-pill);
-  background: linear-gradient(90deg, #2dd4bf, #4cd964);
-}
-
-.week52Thumb {
-  position: absolute;
-  top: 50%;
-  width: 12px;
-  height: 12px;
-  border-radius: 50%;
-  background-color: #ffffff;
-  border: 2px solid #2dd4bf;
-  transform: translate(-50%, -50%);
+.keyPriceValue {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-primary);
 }
 
 /* Position Bento */
@@ -792,4 +777,39 @@
   .positionGrid {
     grid-template-columns: 1fr 1fr;
   }
+}
+
+.viewTabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px;
+  border-radius: 999px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  align-self: flex-start;
+  flex-wrap: wrap;
+}
+
+.viewTab {
+  appearance: none;
+  border: none;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 13px;
+  font-weight: 500;
+  padding: 7px 14px;
+  border-radius: 999px;
+  cursor: pointer;
+  transition: color 140ms ease, background-color 140ms ease;
+}
+
+.viewTab:hover {
+  color: var(--text-primary);
+}
+
+.viewTabActive {
+  background: var(--cta-bg);
+  color: var(--cta-fg);
+  font-weight: 600;
 }

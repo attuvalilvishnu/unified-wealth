@@ -361,6 +361,121 @@ export function buildDividendAnalytics({
       ? Number(((expectedNextYearTotal / totalHoldingsValueDisplay) * 100).toFixed(2))
       : 0;
 
+  // Upcoming / Expected dividends for current & next calendar month
+  const latestPayoutDateBySymbol = new Map();
+  const payoutsByMonthAndSymbol = new Map();
+  for (const p of payoutsWithAssetType) {
+    if (!p.symbol) continue;
+    if (!latestPayoutDateBySymbol.has(p.symbol) && p.date) {
+      latestPayoutDateBySymbol.set(p.symbol, p.date);
+    }
+    const ym = String(p.date || '').slice(0, 7);
+    if (!/^\d{4}-\d{2}$/.test(ym)) continue;
+    if (!payoutsByMonthAndSymbol.has(ym)) {
+      payoutsByMonthAndSymbol.set(ym, new Map());
+    }
+    const symMap = payoutsByMonthAndSymbol.get(ym);
+    const prev = symMap.get(p.symbol) || { amount: 0, latestDate: p.date };
+    prev.amount += Number(p.displayAmount || 0);
+    if (p.date > prev.latestDate) prev.latestDate = p.date;
+    symMap.set(p.symbol, prev);
+  }
+
+  const todayStr = now.toISOString().slice(0, 10);
+
+  const buildUpcomingForMonth = (yr, mNum) => {
+    const ym = `${yr}-${String(mNum).padStart(2, '0')}`;
+    const daysInMonth = new Date(Date.UTC(yr, mNum, 0)).getUTCDate();
+    const monthDate = new Date(Date.UTC(yr, mNum - 1, 1));
+    const monthLabel = `${monthDate.toLocaleString('en-US', { month: 'long', timeZone: 'UTC' })} ${yr}`;
+    const shortMonth = `${MONTH_LABELS[mNum - 1]} ${yr}`;
+    const symMap = payoutsByMonthAndSymbol.get(ym) || new Map();
+
+    const items = [];
+    let totalExpected = 0;
+    let totalReceived = 0;
+
+    for (const proj of projectedBySymbol) {
+      const sym = proj.symbol;
+      const receivedInfo = symMap.get(sym) || null;
+      const lastDate = latestPayoutDateBySymbol.get(sym) || null;
+      const lastMonth = lastDate ? Number(lastDate.slice(5, 7)) : null;
+      const lastDay = lastDate ? Number(lastDate.slice(8, 10)) : 28;
+
+      let paysInMonth = false;
+      let divisor = 12;
+      const cad = String(proj.cadence || '');
+      if (cad.startsWith('Monthly')) {
+        paysInMonth = true;
+        divisor = 12;
+      } else if (cad.startsWith('Quarterly')) {
+        divisor = 4;
+        paysInMonth = lastMonth != null && lastMonth % 3 === mNum % 3;
+      } else if (cad.startsWith('Semi-Annual')) {
+        divisor = 2;
+        paysInMonth = lastMonth != null && lastMonth % 6 === mNum % 6;
+      } else if (cad.startsWith('Annual')) {
+        divisor = 1;
+        paysInMonth = lastMonth != null && lastMonth === mNum;
+      }
+
+      if (!paysInMonth && !receivedInfo) continue;
+
+      const estAmt = Number((proj.expectedAnnual / divisor).toFixed(2));
+      const receivedAmt = receivedInfo ? Number(receivedInfo.amount.toFixed(2)) : 0;
+      const clampedDay = Math.max(1, Math.min(daysInMonth, Number.isFinite(lastDay) ? lastDay : 28));
+      const estimatedDate = receivedInfo?.latestDate
+        ? receivedInfo.latestDate
+        : `${ym}-${String(clampedDay).padStart(2, '0')}`;
+      const status = receivedInfo
+        ? 'Received'
+        : estimatedDate < todayStr
+        ? 'Pending'
+        : 'Upcoming';
+
+      const effectiveExpected = status === 'Received' ? receivedAmt : estAmt;
+      totalExpected += effectiveExpected;
+      totalReceived += receivedAmt;
+
+      items.push({
+        symbol: sym,
+        rawTicker: proj.rawTicker,
+        assetType: proj.assetType,
+        cadence: proj.cadence,
+        monthKey: ym,
+        monthLabel: shortMonth,
+        estimatedDate,
+        estimatedAmount: effectiveExpected,
+        receivedAmount: receivedAmt,
+        status,
+        lastDate,
+      });
+    }
+
+    items.sort(
+      (a, b) =>
+        a.estimatedDate.localeCompare(b.estimatedDate) ||
+        b.estimatedAmount - a.estimatedAmount
+    );
+
+    return {
+      monthKey: ym,
+      monthLabel,
+      shortMonth,
+      totalExpected: Number(totalExpected.toFixed(2)),
+      totalReceived: Number(totalReceived.toFixed(2)),
+      totalRemaining: Number(Math.max(0, totalExpected - totalReceived).toFixed(2)),
+      items,
+    };
+  };
+
+  const upcomingThisMonth = buildUpcomingForMonth(currentYear, now.getUTCMonth() + 1);
+  const nextMonthDate = new Date(Date.UTC(currentYear, now.getUTCMonth() + 1, 1));
+  const upcomingNextMonth = buildUpcomingForMonth(
+    nextMonthDate.getUTCFullYear(),
+    nextMonthDate.getUTCMonth() + 1
+  );
+
   return {
     currency: target,
     currentYear,
@@ -381,6 +496,8 @@ export function buildDividendAnalytics({
     yearlyBreakdown,
     monthlyByYear,
     trailing12Months,
+    upcomingThisMonth,
+    upcomingNextMonth,
     projectedBySymbol,
     topLifetimeSymbols,
     byAccount,

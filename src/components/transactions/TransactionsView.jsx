@@ -9,7 +9,10 @@ import { Card } from '@/components/common/Card';
 import { EmptyState } from '@/components/common/EmptyState';
 import { FilterPillDropdown } from '@/components/common/FilterPillDropdown';
 import { InstrumentLogo } from '@/components/common/InstrumentLogo';
-import { detectRecurringPurchases } from '@/lib/portfolio/recurringPurchases';
+import {
+  detectRecurringPurchases,
+  evaluateRecurringFunding,
+} from '@/lib/portfolio/recurringPurchases';
 import {
   formatCurrency,
   formatQuantity,
@@ -27,7 +30,12 @@ function typeTone(type) {
   return 'neutral';
 }
 
-export function TransactionsView({ transactions = [], isSample = false }) {
+export function TransactionsView({
+  transactions = [],
+  accounts = [],
+  fxRate = null,
+  isSample = false,
+}) {
   const [activeTab, setActiveTab] = useState('all');
   const [showPausedRecurring, setShowPausedRecurring] = useState(false);
   const [search, setSearch] = useState('');
@@ -38,6 +46,16 @@ export function TransactionsView({ transactions = [], isSample = false }) {
   const [sortDir, setSortDir] = useState('desc');
 
   const recurring = useMemo(() => detectRecurringPurchases(transactions), [transactions]);
+  const recurringFunding = useMemo(
+    () =>
+      evaluateRecurringFunding({
+        items: recurring.allItems,
+        accounts,
+        transactions,
+        fxRate,
+      }),
+    [recurring.allItems, accounts, transactions, fxRate]
+  );
 
   const brokerages = useMemo(
     () => Array.from(new Set(transactions.map((t) => t.brokerageName).filter(Boolean))),
@@ -156,6 +174,23 @@ export function TransactionsView({ transactions = [], isSample = false }) {
             >
               {showPausedRecurring ? 'Hide Paused' : 'Include Paused'}
             </button>
+            {(() => {
+              const totals = {};
+              for (const b of recurring.byBrokerage) {
+                if (brokerageFilter !== 'ALL' && b.brokerageName !== brokerageFilter) continue;
+                for (const [ccy, amt] of Object.entries(b.monthlyTotalsByCurrency || {})) {
+                  totals[ccy] = (totals[ccy] || 0) + amt;
+                }
+              }
+              const summary = Object.entries(totals)
+                .map(([ccy, amt]) => `~${formatCurrency(amt, ccy)} ${ccy}/mo`)
+                .join(' · ');
+              return summary ? (
+                <span className="tabular-nums" style={{ marginLeft: 'auto', fontSize: 13, color: 'var(--text-secondary)' }}>
+                  Total Est. Monthly: <strong style={{ color: 'var(--text-primary)' }}>{summary}</strong>
+                </span>
+              ) : null;
+            })()}
           </div>
 
           {recurring.byBrokerage.length === 0 ? (
@@ -192,17 +227,28 @@ export function TransactionsView({ transactions = [], isSample = false }) {
                           <tr>
                             <th>Symbol</th>
                             <th>Account</th>
+                            <th>Paid From</th>
                             <th className={styles.num}>Order Amount</th>
                             <th>Cadence</th>
                             <th className={styles.num}>Est. Monthly</th>
                             <th className={styles.num}>Executions</th>
                             <th>Last Buy</th>
+                            <th>Balance Check</th>
                             <th>Status</th>
                           </tr>
                         </thead>
                         <tbody>
-                          {visibleItems.map((item) => (
-                            <tr key={item.id}>
+                          {visibleItems.map((item) => {
+                            const f = recurringFunding.byItemId.get(item.id);
+                            return (
+                            <tr
+                              key={item.id}
+                              style={
+                                f?.status === 'insufficient'
+                                  ? { background: 'rgba(239, 68, 68, 0.06)' }
+                                  : undefined
+                              }
+                            >
                               <td>
                                 <Link
                                   href={`/holdings/${encodeURIComponent(item.ticker)}`}
@@ -224,6 +270,9 @@ export function TransactionsView({ transactions = [], isSample = false }) {
                                   {item.accountName}
                                 </Link>
                               </td>
+                              <td>
+                                <span>{f?.paidFromLabel || item.accountName}</span>
+                              </td>
                               <td className={`${styles.num} tabular-nums`}>
                                 {formatCurrency(item.typicalAmount, item.currency)} {item.currency}
                               </td>
@@ -236,12 +285,30 @@ export function TransactionsView({ transactions = [], isSample = false }) {
                               <td className={`${styles.num} tabular-nums`}>{item.executionCount}</td>
                               <td className="tabular-nums">{formatShortDate(item.lastDate)}</td>
                               <td>
-                                <Badge tone={item.isActive ? 'emerald' : 'neutral'}>
+                                {!f?.hasAccountAccess ? (
+                                  <Badge tone="neutral">No account access</Badge>
+                                ) : f.status === 'insufficient' ? (
+                                  <Badge tone="red" dot>
+                                    Low cash ({formatCurrency(f.accountCashNative, f.accountCashCurrency)})
+                                  </Badge>
+                                ) : f.status === 'batch_shortfall' ? (
+                                  <Badge tone="amber" dot>
+                                    Batch short
+                                  </Badge>
+                                ) : f.status === 'paused' ? (
+                                  <Badge tone="neutral">—</Badge>
+                                ) : (
+                                  <Badge tone="emerald">Covered</Badge>
+                                )}
+                              </td>
+                              <td>
+                                <Badge tone={item.isActive ? 'emerald' : 'amber'} dot>
                                   {item.isActive ? 'Active' : 'Paused'}
                                 </Badge>
                               </td>
                             </tr>
-                          ))}
+                            );
+                          })}
                         </tbody>
                       </table>
                     </div>

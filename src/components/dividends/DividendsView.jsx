@@ -21,9 +21,13 @@ export function DividendsView({
   const { displayCurrency, setDisplayCurrency } = usePreferences();
   const [hideBalances, setHideBalances] = useState(false);
   const [brokerFilter, setBrokerFilter] = useState('ALL');
+  const [activeTab, setActiveTab] = useState('overview');
   const [chartPeriod, setChartPeriod] = useState('12M');
   const [hoverIdx, setHoverIdx] = useState(null);
   const [collapsed, setCollapsed] = useState({});
+  const [upcomingScope, setUpcomingScope] = useState('BOTH');
+  const [upcomingStatusFilter, setUpcomingStatusFilter] = useState('ALL');
+  const [showAllPayouts, setShowAllPayouts] = useState(false);
 
   const toggleCard = (key) =>
     setCollapsed((prev) => ({ ...prev, [key]: !prev[key] }));
@@ -114,6 +118,83 @@ export function DividendsView({
   const activeBar =
     hoverIdx !== null && chartSeries[hoverIdx] ? chartSeries[hoverIdx] : null;
 
+  // Unified By-Symbol list merging projected next-year + lifetime earned
+  const unifiedSymbols = useMemo(() => {
+    const map = new Map();
+    for (const p of analytics.projectedBySymbol || []) {
+      map.set(p.symbol, {
+        symbol: p.symbol,
+        rawTicker: p.rawTicker,
+        assetType: p.assetType,
+        cadence: p.cadence,
+        marketValueDisplay: p.marketValueDisplay,
+        impliedYieldPct: p.impliedYieldPct,
+        expectedAnnual: p.expectedAnnual,
+        expectedMonthlyAvg: p.expectedMonthlyAvg,
+        lifetimeTotal: p.historicalEarned || 0,
+        payoutCount: 0,
+        lastDate: null,
+        currentlyHeld: true,
+      });
+    }
+    for (const l of analytics.topLifetimeSymbols || []) {
+      const existing = map.get(l.symbol);
+      if (existing) {
+        existing.lifetimeTotal = l.total;
+        existing.payoutCount = l.count;
+        existing.lastDate = l.lastDate;
+        existing.currentlyHeld = l.currentlyHeld;
+      } else {
+        map.set(l.symbol, {
+          symbol: l.symbol,
+          rawTicker: l.rawTicker,
+          assetType: l.assetType,
+          cadence: '—',
+          marketValueDisplay: 0,
+          impliedYieldPct: 0,
+          expectedAnnual: 0,
+          expectedMonthlyAvg: 0,
+          lifetimeTotal: l.total,
+          payoutCount: l.count,
+          lastDate: l.lastDate,
+          currentlyHeld: Boolean(l.currentlyHeld),
+        });
+      }
+    }
+    return Array.from(map.values()).sort(
+      (a, b) => b.expectedAnnual - a.expectedAnnual || b.lifetimeTotal - a.lifetimeTotal
+    );
+  }, [analytics.projectedBySymbol, analytics.topLifetimeSymbols]);
+
+  const curMonth = analytics.upcomingThisMonth;
+  const nxtMonth = analytics.upcomingNextMonth;
+  const combinedUpcoming = useMemo(
+    () => [...(curMonth?.items || []), ...(nxtMonth?.items || [])],
+    [curMonth, nxtMonth]
+  );
+
+  const upcomingPreview = useMemo(
+    () =>
+      combinedUpcoming
+        .filter((i) => i.status !== 'Received')
+        .slice(0, 6),
+    [combinedUpcoming]
+  );
+
+  const visibleUpcomingItems = useMemo(() => {
+    const base =
+      upcomingScope === 'CURRENT'
+        ? curMonth?.items || []
+        : upcomingScope === 'NEXT'
+        ? nxtMonth?.items || []
+        : combinedUpcoming;
+    if (upcomingStatusFilter === 'ALL') return base;
+    return base.filter((i) => i.status.toUpperCase() === upcomingStatusFilter);
+  }, [upcomingScope, upcomingStatusFilter, curMonth, nxtMonth, combinedUpcoming]);
+
+  const statusTone = (status) =>
+    status === 'Received' ? 'emerald' : status === 'Upcoming' ? 'blue' : 'amber';
+
   return (
     <div className={styles.page}>
       {/* Top Bar */}
@@ -153,36 +234,31 @@ export function DividendsView({
               </button>
             ))}
           </div>
-        </div>
-      </header>
-
-      {/* Wealthsimple Centered Total Dividend Hero */}
-      <section className={styles.hero} aria-label="Total dividends earned">
-        <div className={styles.heroAmountRow}>
-          <span className={`${styles.heroAmount} tabular-nums`}>
-            {maskOrFormat(analytics.totals.totalEarned)}
-          </span>
           <button
             type="button"
             className={styles.privacyBtn}
             onClick={() => setHideBalances((prev) => !prev)}
             aria-label={hideBalances ? 'Show dividend amounts' : 'Hide dividend amounts'}
           >
-            {hideBalances ? <Eye size={20} /> : <EyeOff size={20} />}
+            {hideBalances ? <Eye size={18} /> : <EyeOff size={18} />}
           </button>
         </div>
-        <p className={styles.heroSub}>
-          Total dividends earned so far ({displayCurrency}) ·{' '}
-          {analytics.totals.totalPayoutCount} payouts recorded
-        </p>
-      </section>
+      </header>
 
-      {/* 3-Up KPI Summary Tiles */}
+      {/* Compact 4-Up KPI Bar */}
       <section className={styles.kpiGrid} aria-label="Dividend metrics">
         <div className={styles.kpiTile}>
-          <span className={styles.kpiLabel}>
-            Earned in {analytics.currentYear} (YTD)
+          <span className={styles.kpiLabel}>Total Earned (All-Time)</span>
+          <span className={`${styles.kpiValue} tabular-nums`}>
+            {maskOrFormat(analytics.totals.totalEarned)}
           </span>
+          <span className={styles.kpiFoot}>
+            {analytics.totals.totalPayoutCount} payouts recorded
+          </span>
+        </div>
+
+        <div className={styles.kpiTile}>
+          <span className={styles.kpiLabel}>Earned in {analytics.currentYear} (YTD)</span>
           <span className={`${styles.kpiValue} tabular-nums`}>
             {maskOrFormat(analytics.totals.totalEarnedYtd)}
           </span>
@@ -192,9 +268,7 @@ export function DividendsView({
         </div>
 
         <div className={`${styles.kpiTile} ${styles.kpiTileHighlight}`}>
-          <span className={styles.kpiLabel}>
-            Expected in {analytics.nextYear} (Est.)
-          </span>
+          <span className={styles.kpiLabel}>Expected in {analytics.nextYear} (Est.)</span>
           <span className={`${styles.kpiValue} ${styles.greenText} tabular-nums`}>
             {maskOrFormat(analytics.totals.expectedNextYear)}
           </span>
@@ -209,327 +283,499 @@ export function DividendsView({
             {formatPercent(analytics.totals.portfolioForwardYieldPct, { decimals: 2 })}
           </span>
           <span className={styles.kpiFoot}>
-            Across {analytics.totals.payingHoldingsCount} active dividend{' '}
+            Across {analytics.totals.payingHoldingsCount} paying{' '}
             {analytics.totals.payingHoldingsCount === 1 ? 'holding' : 'holdings'}
           </span>
         </div>
       </section>
 
-      {/* Monthly & Yearly Dividend Bar Chart */}
-      <Card
-        title={
-          chartPeriod === 'YEARLY'
-            ? 'Dividends Earned Per Year'
-            : chartPeriod === '12M'
-              ? 'Dividends Earned Per Month (Last 12 Months)'
-              : `Dividends Earned Per Month (${chartPeriod})`
-        }
-        subtitle={
-          activeBar
-            ? `${activeBar.sub}: ${maskOrFormat(activeBar.amount)}`
-            : `Period total: ${maskOrFormat(periodTotal)}`
-        }
-        actions={
-          <div className={styles.periodPills} role="group" aria-label="Dividend chart period">
-            <button
-              type="button"
-              className={`${styles.pill} ${chartPeriod === '12M' ? styles.pillActive : ''}`}
-              onClick={() => {
-                setChartPeriod('12M');
-                setHoverIdx(null);
-              }}
-            >
-              Last 12M
-            </button>
-            {analytics.availableYears.map((yr) => (
-              <button
-                key={yr}
-                type="button"
-                className={`${styles.pill} ${
-                  chartPeriod === String(yr) ? styles.pillActive : ''
-                }`}
-                onClick={() => {
-                  setChartPeriod(String(yr));
-                  setHoverIdx(null);
-                }}
-              >
-                {yr}
-              </button>
-            ))}
-            <button
-              type="button"
-              className={`${styles.pill} ${chartPeriod === 'YEARLY' ? styles.pillActive : ''}`}
-              onClick={() => {
-                setChartPeriod('YEARLY');
-                setHoverIdx(null);
-              }}
-            >
-              By Year
-            </button>
-            <button
-              type="button"
-              className={styles.collapseIconBtn}
-              aria-expanded={!collapsed.chart}
-              aria-label={`${collapsed.chart ? 'Expand' : 'Collapse'} dividend chart`}
-              title={collapsed.chart ? 'Expand' : 'Collapse'}
-              onClick={() => toggleCard('chart')}
-            >
-              {collapsed.chart ? <ChevronDown size={14} /> : <ChevronUp size={14} />}
-            </button>
-          </div>
-        }
-      >
-        {!collapsed.chart && (
-        analytics.totals.totalPayoutCount === 0 ? (
-          <EmptyState
-            title="No dividend payouts recorded yet"
-            description="Sync Wealthsimple or Questrade, or import an activity CSV containing dividend transactions."
-          />
-        ) : (
-          <div className={styles.barChartWrap}>
-            <div className={styles.barsRow}>
-              {chartSeries.map((item, idx) => {
-                const heightPct = item.amount > 0 ? Math.max(6, (item.amount / maxBar) * 100) : 2;
-                const isHovered = hoverIdx === idx;
-                return (
-                  <div
-                    key={item.key}
-                    className={styles.barCol}
-                    onMouseEnter={() => setHoverIdx(idx)}
-                    onMouseLeave={() => setHoverIdx(null)}
-                  >
-                    <span className={`${styles.barAmount} tabular-nums`}>
-                      {item.amount > 0
-                        ? hideBalances
-                          ? '••'
-                          : formatCurrency(item.amount, displayCurrency, {
-                              compact: item.amount >= 1000,
-                              decimals: item.amount >= 100 ? 0 : 2,
-                            })
-                        : ''}
-                    </span>
-                    <div className={styles.barTrack}>
-                      <div
-                        className={`${styles.barFill} ${
-                          item.amount === 0 ? styles.barFillZero : ''
-                        } ${isHovered ? styles.barFillActive : ''}`}
-                        style={{ height: `${heightPct}%` }}
-                      />
-                    </div>
-                    <span className={styles.barLabel}>{item.label}</span>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-        )
-        )}
-      </Card>
+      {/* View Tabs */}
+      <div className={styles.viewTabs} role="tablist" aria-label="Dividend views">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'overview'}
+          className={`${styles.viewTab} ${activeTab === 'overview' ? styles.viewTabActive : ''}`}
+          onClick={() => setActiveTab('overview')}
+        >
+          Overview
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'upcoming'}
+          className={`${styles.viewTab} ${activeTab === 'upcoming' ? styles.viewTabActive : ''}`}
+          onClick={() => setActiveTab('upcoming')}
+        >
+          Upcoming ({combinedUpcoming.length})
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'symbols'}
+          className={`${styles.viewTab} ${activeTab === 'symbols' ? styles.viewTabActive : ''}`}
+          onClick={() => setActiveTab('symbols')}
+        >
+          By Symbol ({unifiedSymbols.length})
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'history'}
+          className={`${styles.viewTab} ${activeTab === 'history' ? styles.viewTabActive : ''}`}
+          onClick={() => setActiveTab('history')}
+        >
+          Payout History ({analytics.payouts.length})
+        </button>
+      </div>
 
-      {/* Yearly Summary Cards if multiple years or YTD summary */}
-      {analytics.yearlyBreakdown.length > 0 && (
-        <section className={styles.yearSummarySection} aria-label="Yearly dividend totals">
-          <h2 className={styles.sectionHeading}>Yearly Summary</h2>
-          <div className={styles.yearCardsGrid}>
-            {analytics.yearlyBreakdown.map((yr) => (
-              <div key={yr.year} className={styles.yearCard}>
-                <div className={styles.yearCardTop}>
-                  <span className={styles.yearTitle}>{yr.year}</span>
-                  <Badge tone="emerald">{yr.count} payouts</Badge>
+      {/* TAB 1: OVERVIEW */}
+      {activeTab === 'overview' && (
+          <div className={styles.overviewGrid}>
+            <div className={styles.overviewLeftCol}>
+            <Card
+              title={
+                chartPeriod === 'YEARLY'
+                  ? 'Dividends Earned Per Year'
+                  : chartPeriod === '12M'
+                  ? 'Dividends Per Month (Last 12 Months)'
+                  : `Dividends Per Month (${chartPeriod})`
+              }
+              subtitle={
+                activeBar
+                  ? `${activeBar.sub}: ${maskOrFormat(activeBar.amount)}`
+                  : `Period total: ${maskOrFormat(periodTotal)}`
+              }
+              actions={
+                <div className={styles.cardActionsRow}>
+                  <div className={styles.periodPills} role="group" aria-label="Dividend chart period">
+                    <button
+                      type="button"
+                      className={`${styles.pill} ${chartPeriod === '12M' ? styles.pillActive : ''}`}
+                      onClick={() => {
+                        setChartPeriod('12M');
+                        setHoverIdx(null);
+                      }}
+                    >
+                      12M
+                    </button>
+                    {analytics.availableYears.map((yr) => (
+                      <button
+                        key={yr}
+                        type="button"
+                        className={`${styles.pill} ${
+                          chartPeriod === String(yr) ? styles.pillActive : ''
+                        }`}
+                        onClick={() => {
+                          setChartPeriod(String(yr));
+                          setHoverIdx(null);
+                        }}
+                      >
+                        {yr}
+                      </button>
+                    ))}
+                    <button
+                      type="button"
+                      className={`${styles.pill} ${chartPeriod === 'YEARLY' ? styles.pillActive : ''}`}
+                      onClick={() => {
+                        setChartPeriod('YEARLY');
+                        setHoverIdx(null);
+                      }}
+                    >
+                      Yearly
+                    </button>
+                  </div>
+                  <button
+                    type="button"
+                    className={styles.collapseIconBtn}
+                    aria-expanded={!collapsed.chart}
+                    aria-label={`${collapsed.chart ? 'Expand' : 'Collapse'} dividend chart`}
+                    onClick={() => toggleCard('chart')}
+                  >
+                    {collapsed.chart ? <ChevronDown size={14} /> : <ChevronUp size={14} />}
+                  </button>
                 </div>
-                <span className={`${styles.yearTotal} tabular-nums`}>
-                  {maskOrFormat(yr.total)}
-                </span>
-                <span className={`${styles.yearMeta} tabular-nums`}>
-                  Avg {maskOrFormat(yr.monthlyAverage)} / active month ({yr.monthsWithPayouts}{' '}
-                  {yr.monthsWithPayouts === 1 ? 'month' : 'months'})
-                </span>
-              </div>
-            ))}
+              }
+            >
+              {!collapsed.chart &&
+                (analytics.totals.totalPayoutCount === 0 ? (
+                  <EmptyState
+                    title="No dividends recorded yet"
+                    description="Sync Wealthsimple or Questrade, or import an activity CSV containing dividend transactions."
+                  />
+                ) : (
+                  <div className={styles.barChartWrap}>
+                    <div
+                      className={styles.barsRow}
+                      role="img"
+                      aria-label="Dividend income bar chart"
+                    >
+                      {chartSeries.map((d, idx) => {
+                        const heightPct = d.amount > 0 ? Math.max((d.amount / maxBar) * 100, 4) : 0;
+                        const isHovered = hoverIdx === idx;
+                        return (
+                          <div
+                            key={d.key}
+                            className={styles.barCol}
+                            onMouseEnter={() => setHoverIdx(idx)}
+                            onMouseLeave={() => setHoverIdx(null)}
+                          >
+                            <div className={`${styles.barAmount} tabular-nums`}>
+                              {d.amount > 0 && !hideBalances
+                                ? d.amount >= 1000
+                                  ? `$${(d.amount / 1000).toFixed(1)}k`
+                                  : `$${Math.round(d.amount)}`
+                                : ''}
+                            </div>
+                            <div className={styles.barTrack}>
+                              <div
+                                className={`${styles.barFill} ${
+                                  d.amount === 0 ? styles.barFillZero : ''
+                                } ${isHovered ? styles.barFillActive : ''}`}
+                                style={{ height: `${heightPct}%` }}
+                              />
+                            </div>
+                            <span className={styles.barLabel}>{d.label}</span>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ))}
+            </Card>
+
+            {analytics.yearlyBreakdown.length > 0 && (
+              <Card
+                title="Yearly Summary"
+                subtitle="Annual dividend totals & active monthly averages"
+              >
+                <div className={styles.yearCardsGrid}>
+                  {analytics.yearlyBreakdown.map((yr) => (
+                    <div key={yr.year} className={styles.yearCard}>
+                      <div className={styles.yearCardTop}>
+                        <span className={styles.yearTitle}>{yr.year}</span>
+                        <Badge tone="emerald">{yr.count} payouts</Badge>
+                      </div>
+                      <span className={`${styles.yearTotal} tabular-nums`}>
+                        {maskOrFormat(yr.total)}
+                      </span>
+                      <span className={`${styles.yearMeta} tabular-nums`}>
+                        Avg {maskOrFormat(yr.monthlyAverage)} / active mo ({yr.monthsWithPayouts}{' '}
+                        {yr.monthsWithPayouts === 1 ? 'mo' : 'mos'})
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </Card>
+            )}
+            </div>
+
+            <Card
+              title="Next Upcoming Payouts"
+              subtitle={`${curMonth?.shortMonth || 'Current'}: ${maskOrFormat(
+                curMonth?.totalRemaining || 0
+              )} left · ${nxtMonth?.shortMonth || 'Next'}: ${maskOrFormat(
+                nxtMonth?.totalExpected || 0
+              )}`}
+              actions={
+                <button
+                  type="button"
+                  className={styles.viewAllBtn}
+                  onClick={() => setActiveTab('upcoming')}
+                >
+                  View all ({combinedUpcoming.length}) →
+                </button>
+              }
+            >
+              {upcomingPreview.length === 0 ? (
+                <EmptyState
+                  title="All caught up"
+                  description="No remaining upcoming dividends for this window."
+                />
+              ) : (
+                <div className={styles.wsList}>
+                  {upcomingPreview.map((item) => (
+                    <div key={`prev-${item.monthKey}-${item.symbol}`} className={styles.wsRow}>
+                      <div className={styles.wsRowLeft}>
+                        <InstrumentLogo
+                          symbol={item.rawTicker || item.symbol}
+                          assetType={item.assetType}
+                          size={30}
+                        />
+                        <div>
+                          <div className={styles.symbolLine}>
+                            <span className={styles.symbolText}>{item.symbol}</span>
+                            <Badge tone={statusTone(item.status)} dot>
+                              {item.status}
+                            </Badge>
+                          </div>
+                          <div className={styles.subMeta}>
+                            ~{formatShortDate(item.estimatedDate)} · {item.cadence}
+                          </div>
+                        </div>
+                      </div>
+                      <div className={styles.wsRowRight}>
+                        <span className={`${styles.expectedAmt} tabular-nums`}>
+                          {maskOrFormat(item.estimatedAmount)}
+                        </span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </Card>
           </div>
-        </section>
       )}
 
-      {/* Split Grid: Expected Next Year by Holding | Earned So Far + Recent Payouts */}
-      <div className={styles.twoColGrid}>
+      {/* TAB 2: UPCOMING DIVIDENDS */}
+      {activeTab === 'upcoming' && (
         <Card
-          title={`Expected ${analytics.nextYear} Dividends by Holding`}
-          subtitle="Projected from your currently held shares and observed payout cadence"
+          title="Upcoming Dividends (Current & Next Month)"
+          subtitle={`${curMonth?.shortMonth || 'Current'}: ${maskOrFormat(
+            curMonth?.totalExpected || 0
+          )} (Received ${maskOrFormat(curMonth?.totalReceived || 0)} · Rem. ${maskOrFormat(
+            curMonth?.totalRemaining || 0
+          )}) · ${nxtMonth?.shortMonth || 'Next'}: ${maskOrFormat(nxtMonth?.totalExpected || 0)}`}
           actions={
-            <button
-              type="button"
-              className={styles.collapseIconBtn}
-              aria-expanded={!collapsed.projected}
-              aria-label={`${collapsed.projected ? 'Expand' : 'Collapse'} expected dividends`}
-              title={collapsed.projected ? 'Expand' : 'Collapse'}
-              onClick={() => toggleCard('projected')}
-            >
-              {collapsed.projected ? <ChevronDown size={14} /> : <ChevronUp size={14} />}
-            </button>
+            <FilterPillDropdown
+              prefix="Month:"
+              ariaLabel="Upcoming dividends month filter"
+              value={upcomingScope}
+              options={[
+                { value: 'BOTH', label: 'Current & Next' },
+                { value: 'CURRENT', label: curMonth?.shortMonth || 'Current Month' },
+                { value: 'NEXT', label: nxtMonth?.shortMonth || 'Next Month' },
+              ]}
+              onChange={setUpcomingScope}
+            />
           }
         >
-          {!collapsed.projected && (
-          analytics.projectedBySymbol.length === 0 ? (
-            <EmptyState
-              title="No forward dividend projections yet"
-              description="Projections appear automatically for active holdings that have paid at least one dividend in the past 12 months."
-            />
-          ) : (
-            <div className={styles.wsList}>
-              {analytics.projectedBySymbol.map((item) => (
-                <div key={item.symbol} className={styles.wsRow}>
-                  <div className={styles.wsRowLeft}>
-                    <InstrumentLogo
-                      symbol={item.rawTicker || item.symbol}
-                      assetType={item.assetType}
-                      securityName={item.symbol}
-                      size={38}
-                      className={styles.symbolAvatar}
-                    />
-                    <div>
-                      <div className={styles.symbolLine}>
-                        <span className={styles.symbolText}>{item.symbol}</span>
-                        <Badge tone="neutral">{item.cadence}</Badge>
-                      </div>
-                      <div className={`${styles.subMeta} tabular-nums`}>
-                        Value {maskOrFormat(item.marketValueDisplay)} · Yield{' '}
-                        {formatPercent(item.impliedYieldPct, { decimals: 2 })}
-                      </div>
-                    </div>
-                  </div>
-                  <div className={styles.wsRowRight}>
-                    <span className={`${styles.expectedAmt} tabular-nums`}>
-                      {maskOrFormat(item.expectedAnnual)}/yr
-                    </span>
-                    <span className={`${styles.subMeta} tabular-nums`}>
-                      ~{maskOrFormat(item.expectedMonthlyAvg)}/mo
-                    </span>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )
-          )}
-        </Card>
-
-        <div className={styles.rightColStack}>
-        <Card
-          title="Total Earned by Symbol"
-          subtitle="Cumulative dividends received across all accounts"
-          actions={
-            <button
-              type="button"
-              className={styles.collapseIconBtn}
-              aria-expanded={!collapsed.lifetime}
-              aria-label={`${collapsed.lifetime ? 'Expand' : 'Collapse'} earned by symbol`}
-              title={collapsed.lifetime ? 'Expand' : 'Collapse'}
-              onClick={() => toggleCard('lifetime')}
-            >
-              {collapsed.lifetime ? <ChevronDown size={14} /> : <ChevronUp size={14} />}
-            </button>
-          }
-        >
-          {!collapsed.lifetime && (
-          analytics.topLifetimeSymbols.length === 0 ? (
-            <EmptyState
-              title="No dividend history"
-              description="Dividend history by symbol will appear once payouts are synced."
-            />
-          ) : (
-            <div className={styles.wsList}>
-              {analytics.topLifetimeSymbols.map((item) => (
-                <div key={item.symbol} className={styles.wsRow}>
-                  <div className={styles.wsRowLeft}>
-                    <InstrumentLogo
-                      symbol={item.rawTicker || item.symbol}
-                      assetType={item.assetType}
-                      securityName={item.symbol}
-                      size={38}
-                      className={styles.symbolAvatar}
-                    />
-                    <div>
-                      <div className={styles.symbolLine}>
-                        <span className={styles.symbolText}>{item.symbol}</span>
-                        {!item.currentlyHeld && <Badge tone="amber">Sold</Badge>}
-                      </div>
-                      <div className={styles.subMeta}>
-                        {item.count} {item.count === 1 ? 'payout' : 'payouts'} · Last{' '}
-                        {formatShortDate(item.lastDate)}
-                      </div>
-                    </div>
-                  </div>
-                  <div className={styles.wsRowRight}>
-                    <span className={`${styles.earnedAmt} tabular-nums`}>
-                      +{maskOrFormat(item.total)}
-                    </span>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )
-          )}
-        </Card>
-
-        {/* Recent Dividend Payouts Log */}
-        <Card
-        title="Recent Dividend Payouts"
-        subtitle={`Latest ${Math.min(analytics.payouts.length, 20)} of ${analytics.payouts.length} dividend transactions`}
-        actions={
-          <button
-            type="button"
-            className={styles.collapseIconBtn}
-            aria-expanded={!collapsed.payouts}
-            aria-label={`${collapsed.payouts ? 'Expand' : 'Collapse'} recent payouts`}
-            title={collapsed.payouts ? 'Expand' : 'Collapse'}
-            onClick={() => toggleCard('payouts')}
-          >
-            {collapsed.payouts ? <ChevronDown size={14} /> : <ChevronUp size={14} />}
-          </button>
-        }
-      >
-        {!collapsed.payouts && (
-        analytics.payouts.length === 0 ? (
-          <EmptyState
-            title="No payouts yet"
-            description="Recorded dividend payouts will appear here chronologically."
-          />
-        ) : (
-          <div className={styles.wsList}>
-            {analytics.payouts.slice(0, 20).map((p) => (
-              <div key={p.id} className={styles.wsRow}>
-                <div className={styles.wsRowLeft}>
-                  <InstrumentLogo
-                    symbol={p.rawTicker || p.symbol}
-                    assetType={p.assetType}
-                    securityName={p.symbol}
-                    size={38}
-                    className={styles.symbolAvatar}
-                  />
-                  <div>
-                    <div className={styles.symbolText}>{p.symbol}</div>
-                    <div className={styles.subMeta}>
-                      {formatShortDate(p.date)} · {p.brokerageName} ({p.accountName})
-                    </div>
-                  </div>
-                </div>
-                <div className={styles.wsRowRight}>
-                  <span className={`${styles.expectedAmt} tabular-nums`}>
-                    +{maskOrFormat(p.displayAmount)}
-                  </span>
-                  {p.nativeCurrency !== displayCurrency && !hideBalances && (
-                    <span className={`${styles.subMeta} tabular-nums`}>
-                      {formatCurrency(p.nativeAmount, p.nativeCurrency)} {p.nativeCurrency}
-                    </span>
-                  )}
-                </div>
-              </div>
+          <div className={styles.statusPills} role="group" aria-label="Filter upcoming by status">
+            {[
+              { key: 'ALL', label: 'All' },
+              { key: 'UPCOMING', label: 'Upcoming' },
+              { key: 'PENDING', label: 'Pending' },
+              { key: 'RECEIVED', label: 'Received' },
+            ].map((s) => (
+              <button
+                key={s.key}
+                type="button"
+                className={`${styles.pill} ${
+                  upcomingStatusFilter === s.key ? styles.pillActive : ''
+                }`}
+                onClick={() => setUpcomingStatusFilter(s.key)}
+              >
+                {s.label}
+              </button>
             ))}
           </div>
-        )
-        )}
-      </Card>
-        </div>
-      </div>
+
+          {visibleUpcomingItems.length === 0 ? (
+            <EmptyState
+              title="No matching dividends"
+              description="No payouts match the selected month and status filter."
+            />
+          ) : (
+            <div className={styles.tableWrap}>
+              <table className={styles.table}>
+                <thead>
+                  <tr>
+                    <th>Symbol</th>
+                    {upcomingScope === 'BOTH' && <th>Month</th>}
+                    <th>Cadence</th>
+                    <th>Est. / Payout Date</th>
+                    <th className={styles.numCol}>Amount ({displayCurrency})</th>
+                    <th>Status</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {visibleUpcomingItems.map((item) => (
+                    <tr key={`up-${item.monthKey}-${item.symbol}`}>
+                      <td>
+                        <div className={styles.symbolCell}>
+                          <InstrumentLogo
+                            symbol={item.rawTicker || item.symbol}
+                            assetType={item.assetType}
+                            size={24}
+                          />
+                          <strong>{item.symbol}</strong>
+                        </div>
+                      </td>
+                      {upcomingScope === 'BOTH' && (
+                        <td className="tabular-nums">{item.monthLabel}</td>
+                      )}
+                      <td>
+                        <Badge tone="blue">{item.cadence}</Badge>
+                      </td>
+                      <td className="tabular-nums">
+                        {item.status !== 'Received' ? '~' : ''}
+                        {formatShortDate(item.estimatedDate)}
+                      </td>
+                      <td className={`${styles.numCol} tabular-nums`}>
+                        <strong>{maskOrFormat(item.estimatedAmount)}</strong>
+                      </td>
+                      <td>
+                        <Badge tone={statusTone(item.status)} dot>
+                          {item.status}
+                        </Badge>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </Card>
+      )}
+
+      {/* TAB 3: UNIFIED BY SYMBOL */}
+      {activeTab === 'symbols' && (
+        <Card
+          title="Dividends by Symbol"
+          subtitle={`Combined forward ${analytics.nextYear} estimates and lifetime earned across ${unifiedSymbols.length} symbols`}
+        >
+          {unifiedSymbols.length === 0 ? (
+            <EmptyState
+              title="No dividend symbols yet"
+              description="Sync Wealthsimple or Questrade, or import an activity CSV with dividend transactions."
+            />
+          ) : (
+            <div className={styles.tableWrap}>
+              <table className={styles.table}>
+                <thead>
+                  <tr>
+                    <th>Symbol</th>
+                    <th>Cadence</th>
+                    <th className={styles.numCol}>Position Value</th>
+                    <th className={styles.numCol}>Yield</th>
+                    <th className={styles.numCol}>Est. {analytics.nextYear}</th>
+                    <th className={styles.numCol}>Lifetime Earned</th>
+                    <th className={styles.numCol}>Payouts</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {unifiedSymbols.map((item) => (
+                    <tr key={`sym-${item.symbol}`}>
+                      <td>
+                        <div className={styles.symbolCell}>
+                          <InstrumentLogo
+                            symbol={item.rawTicker || item.symbol}
+                            assetType={item.assetType}
+                            size={24}
+                          />
+                          <strong>{item.symbol}</strong>
+                          {!item.currentlyHeld && <Badge tone="amber">Sold</Badge>}
+                        </div>
+                      </td>
+                      <td>
+                        <Badge tone={item.cadence === '—' ? 'neutral' : 'blue'}>
+                          {item.cadence}
+                        </Badge>
+                      </td>
+                      <td className={`${styles.numCol} tabular-nums`}>
+                        {item.marketValueDisplay > 0 ? maskOrFormat(item.marketValueDisplay) : '—'}
+                      </td>
+                      <td className={`${styles.numCol} tabular-nums`}>
+                        {item.impliedYieldPct > 0
+                          ? formatPercent(item.impliedYieldPct, { decimals: 2 })
+                          : '—'}
+                      </td>
+                      <td className={`${styles.numCol} tabular-nums`}>
+                        {item.expectedAnnual > 0 ? (
+                          <span className={styles.greenText}>
+                            <strong>{maskOrFormat(item.expectedAnnual)}</strong>/yr
+                          </span>
+                        ) : (
+                          '—'
+                        )}
+                      </td>
+                      <td className={`${styles.numCol} tabular-nums`}>
+                        <strong>+{maskOrFormat(item.lifetimeTotal)}</strong>
+                      </td>
+                      <td className={`${styles.numCol} tabular-nums`}>
+                        {item.payoutCount || '—'}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </Card>
+      )}
+
+      {/* TAB 4: PAYOUT HISTORY */}
+      {activeTab === 'history' && (
+        <Card
+          title="Recent Dividend Payouts"
+          subtitle={`Showing ${
+            showAllPayouts ? analytics.payouts.length : Math.min(analytics.payouts.length, 25)
+          } of ${analytics.payouts.length} dividend transactions`}
+          actions={
+            analytics.payouts.length > 25 && (
+              <button
+                type="button"
+                className={styles.viewAllBtn}
+                onClick={() => setShowAllPayouts((p) => !p)}
+              >
+                {showAllPayouts ? 'Show Latest 25' : `Show All (${analytics.payouts.length})`}
+              </button>
+            )
+          }
+        >
+          {analytics.payouts.length === 0 ? (
+            <EmptyState
+              title="No payouts yet"
+              description="Recorded dividend payouts will appear here chronologically."
+            />
+          ) : (
+            <div className={styles.tableWrap}>
+              <table className={styles.table}>
+                <thead>
+                  <tr>
+                    <th>Date</th>
+                    <th>Symbol</th>
+                    <th>Brokerage</th>
+                    <th>Account</th>
+                    <th className={styles.numCol}>Amount ({displayCurrency})</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {(showAllPayouts ? analytics.payouts : analytics.payouts.slice(0, 25)).map(
+                    (p) => (
+                      <tr key={p.id}>
+                        <td className="tabular-nums">{formatShortDate(p.date)}</td>
+                        <td>
+                          <div className={styles.symbolCell}>
+                            <InstrumentLogo
+                              symbol={p.rawTicker || p.symbol}
+                              assetType={p.assetType}
+                              size={24}
+                            />
+                            <strong>{p.symbol}</strong>
+                          </div>
+                        </td>
+                        <td>{p.brokerageName}</td>
+                        <td>{p.accountName}</td>
+                        <td className={`${styles.numCol} tabular-nums`}>
+                          <span className={styles.greenText}>
+                            <strong>+{maskOrFormat(p.displayAmount)}</strong>
+                          </span>
+                          {p.nativeCurrency !== displayCurrency && !hideBalances && (
+                            <span className={styles.subMeta} style={{ marginLeft: 8 }}>
+                              ({formatCurrency(p.nativeAmount, p.nativeCurrency)} {p.nativeCurrency})
+                            </span>
+                          )}
+                        </td>
+                      </tr>
+                    )
+                  )}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </Card>
+      )}
     </div>
   );
 }

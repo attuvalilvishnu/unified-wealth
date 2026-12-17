@@ -14,6 +14,8 @@ async function TransactionsDataLoader() {
   return (
     <TransactionsView
       transactions={data.transactions}
+      accounts={data.accounts}
+      fxRate={data.fxRate}
       isSample={data.isSample}
     />
   );

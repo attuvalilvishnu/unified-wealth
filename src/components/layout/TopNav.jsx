@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import {
@@ -22,6 +22,7 @@ import {
 } from 'lucide-react';
 import { clearStoredActivity } from '@/components/auth/IdleLogoutGuard';
 import { usePreferences } from './PreferencesContext';
+import { SymbolSearchModal } from './SymbolSearchModal';
 import styles from './TopNav.module.css';
 
 const NAV_ITEMS = [
@@ -42,6 +43,18 @@ export function TopNav({ alertCount = 0, onQuickSearch }) {
   const { displayCurrency, setDisplayCurrency, user } = usePreferences();
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
+
+  useEffect(() => {
+    const onKey = (e) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setSearchOpen((prev) => !prev);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
 
   const displayName =
     user?.displayName || user?.email?.split('@')[0] || 'Personal Portfolio';
@@ -124,10 +137,10 @@ export function TopNav({ alertCount = 0, onQuickSearch }) {
               className={`${styles.iconBtn} ${styles.searchTrigger}`}
               onClick={() => {
                 if (onQuickSearch) onQuickSearch();
-                else router.push('/holdings');
+                else setSearchOpen(true);
               }}
-              aria-label="Search holdings"
-              title="Search holdings"
+              aria-label="Search symbols"
+              title="Search symbols (⌘K)"
             >
               <Search size={16} />
             </button>
@@ -260,6 +273,7 @@ export function TopNav({ alertCount = 0, onQuickSearch }) {
           </aside>
         </div>
       )}
+      <SymbolSearchModal open={searchOpen} onClose={() => setSearchOpen(false)} />
     </>
   );
 }

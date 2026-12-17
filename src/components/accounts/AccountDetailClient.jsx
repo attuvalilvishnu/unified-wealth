@@ -2,7 +2,7 @@
 
 import { useMemo, useState, useSyncExternalStore } from 'react';
 import Link from 'next/link';
-import { ChevronLeft, ChevronRight, Eye, EyeOff, Pencil } from 'lucide-react';
+import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Eye, EyeOff, Pencil } from 'lucide-react';
 import { AllocationDonutChart } from '@/components/charts/AllocationDonutChart';
 import { PerformanceAreaChart } from '@/components/charts/PerformanceAreaChart';
 import { Badge } from '@/components/common/Badge';
@@ -29,6 +29,10 @@ import {
   toggleExcludedTransferId,
 } from '@/lib/portfolio/contributions';
 import { computePortfolioSectorBreakdown } from '@/lib/portfolio/sectorBreakdown';
+import {
+  detectRecurringPurchases,
+  evaluateRecurringFunding,
+} from '@/lib/portfolio/recurringPurchases';
 import {
   formatCurrency,
   formatPercent,
@@ -295,6 +299,71 @@ export function AccountDetailClient({
       }),
     [scopedHoldings, scopedAccounts, fxRate, displayCurrency]
   );
+
+  const [showPausedRecurring, setShowPausedRecurring] = useState(false);
+  const [accountsSectionCollapsed, setAccountsSectionCollapsed] = useState(false);
+  const [collapsedRecurringAccounts, setCollapsedRecurringAccounts] = useState({});
+  const [holdingsCollapsed, setHoldingsCollapsed] = useState(false);
+  const [activityCollapsed, setActivityCollapsed] = useState(false);
+  const [activeTab, setActiveTab] = useState('overview');
+
+  const recurringByAccount = useMemo(() => {
+    if (isCashView) {
+      return { groups: [], activeCount: 0, totalCount: 0, fundingByItemId: new Map() };
+    }
+    const detected = detectRecurringPurchases(scopedTransactions);
+    const funding = evaluateRecurringFunding({
+      items: detected.allItems,
+      accounts: scopedAccounts,
+      transactions: scopedTransactions,
+      fxRate,
+    });
+    const accountById = new Map(scopedAccounts.map((a) => [a.id, a]));
+    const map = new Map();
+
+    for (const item of detected.allItems || []) {
+      const acct = accountById.get(item.accountId);
+      const groupKey = item.accountId || `${item.brokerageName}::${item.accountName}`;
+      if (!map.has(groupKey)) {
+        map.set(groupKey, {
+          accountId: acct?.id || null,
+          accountName: acct ? cleanAccountTitle(acct) : item.accountName,
+          brokerageName: acct?.brokerageName || item.brokerageName,
+          funding: item.accountId ? funding.byAccountId.get(item.accountId) || null : null,
+          items: [],
+          activeCount: 0,
+          monthlyTotalsByCurrency: {},
+        });
+      }
+      const g = map.get(groupKey);
+      g.items.push(item);
+      if (item.isActive) {
+        g.activeCount += 1;
+        g.monthlyTotalsByCurrency[item.currency] =
+          (g.monthlyTotalsByCurrency[item.currency] || 0) + item.estimatedMonthly;
+      }
+    }
+
+    const groups = Array.from(map.values()).sort(
+      (a, b) =>
+        b.activeCount - a.activeCount ||
+        a.brokerageName.localeCompare(b.brokerageName) ||
+        a.accountName.localeCompare(b.accountName)
+    );
+    const totalMonthlyByCurrency = {};
+    for (const g of groups) {
+      for (const [ccy, amt] of Object.entries(g.monthlyTotalsByCurrency)) {
+        totalMonthlyByCurrency[ccy] = (totalMonthlyByCurrency[ccy] || 0) + amt;
+      }
+    }
+    return {
+      groups,
+      activeCount: detected.activeCount,
+      totalCount: detected.totalCount,
+      totalMonthlyByCurrency,
+      fundingByItemId: funding.byItemId,
+    };
+  }, [isCashView, scopedTransactions, scopedAccounts, fxRate]);
 
   const sectorAllocation = useMemo(
     () => (isCashView ? [] : computePortfolioSectorBreakdown(summary.holdings)),
@@ -662,13 +731,25 @@ export function AccountDetailClient({
   const activityCard = (
     <Card
       title={isCashView ? 'Recent Cash Activity' : 'Account Activity'}
-      subtitle={`${filteredActivity.length} ${
-        activityFilter === 'ALL'
-          ? 'recorded transactions'
-          : `${ACTIVITY_FILTER_LABELS[activityFilter].toLowerCase()} transactions`
-      }`}
+      subtitle={`${filteredActivity.length} ${activityFilter === 'ALL'
+        ? 'recorded transactions'
+        : `${ACTIVITY_FILTER_LABELS[activityFilter].toLowerCase()} transactions`
+        }`}
+      actions={
+        <button
+          type="button"
+          className={styles.collapseToggleBtn}
+          aria-expanded={!activityCollapsed}
+          aria-label={`${activityCollapsed ? 'Expand' : 'Collapse'} ${isCashView ? 'recent cash activity' : 'account activity'
+            }`}
+          title={activityCollapsed ? 'Expand' : 'Collapse'}
+          onClick={() => setActivityCollapsed((c) => !c)}
+        >
+          {activityCollapsed ? <ChevronDown size={14} /> : <ChevronUp size={14} />}
+        </button>
+      }
     >
-      {scopedTransactions.length === 0 ? (
+      {activityCollapsed ? null : scopedTransactions.length === 0 ? (
         <EmptyState
           title="No recent activity"
           description="No transactions were synced for this account in the recent history window."
@@ -687,9 +768,8 @@ export function AccountDetailClient({
                   <button
                     key={`af-${key}`}
                     type="button"
-                    className={`${styles.activityPill} ${
-                      activityFilter === key ? styles.activityPillActive : ''
-                    }`}
+                    className={`${styles.activityPill} ${activityFilter === key ? styles.activityPillActive : ''
+                      }`}
                     onClick={() => {
                       setActivityFilter(key);
                       setShowAllActivity(false);
@@ -722,9 +802,8 @@ export function AccountDetailClient({
                       </div>
                     </div>
                     <span
-                      className={`${styles.wsRowValue} ${
-                        isPos ? styles.gainPos : ''
-                      } tabular-nums`}
+                      className={`${styles.wsRowValue} ${isPos ? styles.gainPos : ''
+                        } tabular-nums`}
                     >
                       {hideBalances
                         ? '$••••'
@@ -789,9 +868,8 @@ export function AccountDetailClient({
               <button
                 key={curr}
                 type="button"
-                className={`${styles.currencyBtn} ${
-                  displayCurrency === curr ? styles.currencyBtnActive : ''
-                }`}
+                className={`${styles.currencyBtn} ${displayCurrency === curr ? styles.currencyBtnActive : ''
+                  }`}
                 onClick={() => setDisplayCurrency(curr)}
               >
                 {curr}
@@ -808,14 +886,12 @@ export function AccountDetailClient({
             {isCashView
               ? 'Cash & Save'
               : isTypeView
-                ? `Registered Accounts · ${scopedAccounts.length} ${
-                    scopedAccounts.length === 1 ? 'account' : 'accounts'
-                  }`
-                : `${displayTargetAccount.brokerageName} · ${displayTargetAccount.currency}${
-                    displayTargetAccount.maskedAccountNumber
-                      ? ` · ${displayTargetAccount.maskedAccountNumber}`
-                      : ''
-                  }`}
+                ? `Registered Accounts · ${scopedAccounts.length} ${scopedAccounts.length === 1 ? 'account' : 'accounts'
+                }`
+                : `${displayTargetAccount.brokerageName} · ${displayTargetAccount.currency}${displayTargetAccount.maskedAccountNumber
+                  ? ` · ${displayTargetAccount.maskedAccountNumber}`
+                  : ''
+                }`}
           </span>
           {!isCashView && !isTypeView && editingNickname ? (
             <form className={styles.heroRenameForm} onSubmit={handleSaveAccountNickname}>
@@ -890,9 +966,8 @@ export function AccountDetailClient({
           <div className={styles.heroSubStats}>
             {gainVal !== null && !hideBalances && (
               <span
-                className={`${
-                  gainVal >= 0 ? styles.gainPos : styles.gainNeg
-                } tabular-nums`}
+                className={`${gainVal >= 0 ? styles.gainPos : styles.gainNeg
+                  } tabular-nums`}
               >
                 {formatSignedCurrency(gainVal, displayCurrency)}
                 {gainPct !== null
@@ -938,341 +1013,488 @@ export function AccountDetailClient({
         />
       </div>
 
-      {isTypeView && scopedAccounts.length > 0 && (
+      {!isCashView && (
+        <div className={styles.viewTabs} role="tablist" aria-label="Account sections">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'overview'}
+            className={`${styles.viewTab} ${activeTab === 'overview' ? styles.viewTabActive : ''}`}
+            onClick={() => setActiveTab('overview')}
+          >
+            Overview
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'holdings'}
+            className={`${styles.viewTab} ${activeTab === 'holdings' ? styles.viewTabActive : ''}`}
+            onClick={() => setActiveTab('holdings')}
+          >
+            Holdings ({summary.holdings.length})
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'activity'}
+            className={`${styles.viewTab} ${activeTab === 'activity' ? styles.viewTabActive : ''}`}
+            onClick={() => setActiveTab('activity')}
+          >
+            Activity ({scopedTransactions.length})
+          </button>
+          {(recurringByAccount.totalCount > 0 || isTypeView) && (
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'recurring'}
+              className={`${styles.viewTab} ${activeTab === 'recurring' ? styles.viewTabActive : ''}`}
+              onClick={() => setActiveTab('recurring')}
+            >
+              Recurring ({recurringByAccount.activeCount})
+            </button>
+          )}
+        </div>
+      )}
+
+      {(isCashView || activeTab === 'overview') && isTypeView && scopedAccounts.length > 0 && (
         <section aria-label={`${typeViewMatch} accounts`} className={styles.listSection}>
-          <h2 className={styles.sectionHeading}>
-            Accounts ({scopedAccounts.length})
-          </h2>
-          <div className={styles.typeAccountsGrid}>
-            {scopedAccounts.map((acct) => (
-              <Link
-                key={`ta-${acct.id}`}
-                href={`/accounts/${encodeURIComponent(acct.id)}`}
-                className={styles.typeAccountCard}
-              >
-                <div className={styles.typeAccountTop}>
-                  <div>
-                    <div className={styles.wsRowTitle}>{cleanAccountTitle(acct)}</div>
-                    <div className={styles.wsRowSub}>
-                      {acct.brokerageName} · {acct.currency}
-                      {acct.maskedAccountNumber ? ` · ${acct.maskedAccountNumber}` : ''}
-                    </div>
-                  </div>
-                  <ChevronRight size={15} className={styles.chevron} />
-                </div>
-                <div className={styles.typeAccountBottom}>
-                  <span className={`${styles.wsRowValue} tabular-nums`}>
-                    {maskOrFormat(acct.totalBalance, acct.currency)}
-                  </span>
-                  <span className={`${styles.wsRowSub} tabular-nums`}>
-                    Cash: {maskOrFormat(acct.cashBalance, acct.currency)}
-                  </span>
-                </div>
-              </Link>
-            ))}
+          <div className={styles.sectionHeadingRow}>
+            <h2 className={styles.sectionHeading}>
+              Accounts ({scopedAccounts.length})
+            </h2>
+            <button
+              type="button"
+              className={styles.collapseToggleBtn}
+              aria-expanded={!accountsSectionCollapsed}
+              aria-label={`${accountsSectionCollapsed ? 'Expand' : 'Collapse'} accounts list`}
+              title={accountsSectionCollapsed ? 'Expand' : 'Collapse'}
+              onClick={() => setAccountsSectionCollapsed((c) => !c)}
+            >
+              {accountsSectionCollapsed ? <ChevronDown size={14} /> : <ChevronUp size={14} />}
+            </button>
           </div>
+          {!accountsSectionCollapsed && (
+            <div className={styles.typeAccountsGrid}>
+              {scopedAccounts.map((acct) => (
+                <Link
+                  key={`ta-${acct.id}`}
+                  href={`/accounts/${encodeURIComponent(acct.id)}`}
+                  className={styles.typeAccountCard}
+                >
+                  <div className={styles.typeAccountTop}>
+                    <div>
+                      <div className={styles.wsRowTitle}>{cleanAccountTitle(acct)}</div>
+                      <div className={styles.wsRowSub}>
+                        {acct.brokerageName} · {acct.currency}
+                        {acct.maskedAccountNumber ? ` · ${acct.maskedAccountNumber}` : ''}
+                      </div>
+                    </div>
+                    <ChevronRight size={15} className={styles.chevron} />
+                  </div>
+                  <div className={styles.typeAccountBottom}>
+                    <span className={`${styles.wsRowValue} tabular-nums`}>
+                      {maskOrFormat(acct.totalBalance, acct.currency)}
+                    </span>
+                    <span className={`${styles.wsRowSub} tabular-nums`}>
+                      Cash: {maskOrFormat(acct.cashBalance, acct.currency)}
+                    </span>
+                  </div>
+                </Link>
+              ))}
+            </div>
+          )}
         </section>
       )}
 
+      {(isCashView || activeTab === 'overview') && (
       <div
         className={
           hasSideBySideContrib || isCashView ? styles.contribHoldingsGrid : undefined
         }
       >
-      {!isCashView && (
-      <div className={hasSideBySideContrib ? styles.contribLeftCol : undefined}>
-      {/* Registered Account Contributions (TFSA, FHSA, RRSP, RESP) */}
-      {registeredType && accountContribution && (
-        <Card
-          title={`${registeredType} Contributions`}
-          subtitle={
-            registeredType === 'RRSP'
-              ? `CRA RRSP contribution years (first 60 days count toward the prior year · ${displayCurrency})`
-              : `Annual and cumulative contributions until now (${displayCurrency})`
-          }
-          actions={
-            accountCashflows.length > 0 && (
-              <Button
-                variant="secondary"
-                size="sm"
-                onClick={() => setReviewOpen((open) => !open)}
-              >
-                {reviewOpen ? 'Hide Transfers' : `Review Transfers (${accountCashflows.length})`}
-              </Button>
-            )
-          }
-        >
-          <div className={styles.contribKpiRow}>
-            <div className={styles.contribKpi}>
-              <span className={styles.contribKpiLabel}>Total Until Now</span>
-              <span className={`${styles.contribKpiVal} tabular-nums`}>
-                {maskOrFormat(accountContribution.totalContributions, displayCurrency)}
-              </span>
-            </div>
-
-            {(() => {
-              const currYear = String(typeRoom?.year ?? new Date().getFullYear());
-              const currAmt = accountContribution.byYearMap[currYear]?.contributions || 0;
-              return (
-                <div className={styles.contribKpi}>
-                  <span className={styles.contribKpiLabel}>{currYear} Contributions</span>
-                  <span className={`${styles.contribKpiVal} tabular-nums`}>
-                    {maskOrFormat(currAmt, displayCurrency)}
-                  </span>
-                </div>
-              );
-            })()}
-
-            {typeRoom && (
-              <>
-                <div className={styles.contribKpi}>
-                  <span className={styles.contribKpiLabel}>
-                    {registeredType === 'RESP' ? 'Grant Target' : `${typeRoom.year} Room`}
-                  </span>
-                  <span className={`${styles.contribKpiVal} tabular-nums`}>
-                    {maskOrFormat(typeRoom.limit, displayCurrency)}
-                  </span>
-                </div>
-                <div className={styles.contribKpi}>
-                  <span className={styles.contribKpiLabel}>
-                    {registeredType === 'RESP' ? 'Grant Left' : `${typeRoom.year} Available`}
-                  </span>
-                  <span className={`${styles.contribKpiVal} ${styles.gainPos} tabular-nums`}>
-                    {maskOrFormat(typeRoom.remaining, displayCurrency)}
-                  </span>
-                </div>
-              </>
-            )}
-
-            {accountContribution.totalWithdrawals > 0 && (
-              <div className={styles.contribKpi}>
-                <span className={styles.contribKpiLabel}>Net Contributed</span>
-                <span className={`${styles.contribKpiVal} tabular-nums`}>
-                  {maskOrFormat(accountContribution.netContributions, displayCurrency)}
-                </span>
-                <span className={`${styles.wsRowSub} tabular-nums`}>
-                  Withdrawals: {maskOrFormat(accountContribution.totalWithdrawals, displayCurrency)}
-                </span>
-              </div>
-            )}
-
-            {accountContribution.totalTransfers > 0 && (
-              <div className={styles.contribKpi}>
-                <span className={styles.contribKpiLabel}>Excluded Transfers</span>
-                <span className={`${styles.contribKpiVal} tabular-nums`}>
-                  {maskOrFormat(accountContribution.totalTransfers, displayCurrency)}
-                </span>
-                <span className={styles.wsRowSub}>Account-to-account moves</span>
-              </div>
-            )}
-
-            {accountContribution.totalGrants > 0 && (
-              <div className={styles.contribKpi}>
-                <span className={styles.contribKpiLabel}>RESP Grants</span>
-                <span className={`${styles.contribKpiVal} ${styles.gainPos} tabular-nums`}>
-                  +{maskOrFormat(accountContribution.totalGrants, displayCurrency)}
-                </span>
-              </div>
-            )}
-          </div>
-
-          {accountContribution.byYear.length === 0 ? (
-            <p className={styles.wsRowSub}>
-              No deposits or contribution transactions recorded for this {registeredType} account yet.
-            </p>
-          ) : (
-            <div className={styles.contribYearList}>
-              {(() => {
-                const maxYr = accountContribution.byYear.reduce(
-                  (m, r) => (r.contributions > m ? r.contributions : m),
-                  0
-                );
-                return accountContribution.byYear.map((yr) => (
-                  <div key={`acct-cy-${yr.year}`} className={styles.contribYearRow}>
-                    <span className={`${styles.contribYearLabel} tabular-nums`}>{yr.year}</span>
-                    <div className={styles.contribBarTrack}>
-                      <div
-                        className={styles.contribBarFill}
-                        style={{
-                          width: `${
-                            maxYr > 0
-                              ? Math.max(4, Math.min(100, (yr.contributions / maxYr) * 100))
-                              : 0
-                          }%`,
-                        }}
-                      />
-                    </div>
-                    <div className={`${styles.contribYearRight} tabular-nums`}>
-                      <span className={styles.contribYearAmt}>
-                        {maskOrFormat(yr.contributions, displayCurrency)}
-                      </span>
-                      {yr.withdrawals > 0 && (
-                        <span className={styles.wsRowSub}>
-                          · Out {maskOrFormat(yr.withdrawals, displayCurrency)}
-                        </span>
-                      )}
-                      {yr.grants > 0 && (
-                        <span className={styles.gainPos}>
-                          · +{maskOrFormat(yr.grants, displayCurrency)} grant
-                        </span>
-                      )}
-                    </div>
-                  </div>
-                ));
-              })()}
-            </div>
-          )}
-
-          {transferError && <p className={styles.transferErr}>{transferError}</p>}
-
-          {reviewOpen && accountCashflows.length > 0 && (
-            <div className={styles.reviewWrap}>
-              <table className={styles.reviewTable}>
-                <thead>
-                  <tr>
-                    <th>Date</th>
-                    <th>Description</th>
-                    <th className={styles.numCol}>Amount</th>
-                    <th>Status</th>
-                    <th className={styles.numCol}>Action</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {accountCashflows.map((item) => {
-                    const canToggle =
-                      item.rawId &&
-                      item.kind !== 'grant' &&
-                      (!item.isAutoTransfer || item.isManualTransfer);
-                    const badgeTone =
-                      item.kind === 'contribution'
-                        ? 'emerald'
-                        : item.kind === 'grant'
-                          ? 'blue'
-                          : item.kind === 'withdrawal'
-                            ? 'red'
-                            : 'neutral';
-                    const statusLabel =
-                      item.kind === 'contribution'
-                        ? 'Contribution'
-                        : item.kind === 'grant'
-                          ? 'RESP Grant'
-                          : item.kind === 'withdrawal'
-                            ? 'Withdrawal'
-                            : 'Transfer (Excluded)';
-
-                    return (
-                      <tr key={`acct-rev-${item.id}`}>
-                        <td className="tabular-nums">
-                          {formatShortDate(item.transactionDate)}
-                          {item.accountType === 'RRSP' &&
-                            item.year !== item.transactionDate.slice(0, 4) && (
-                              <span className={styles.wsRowSub}> (Tax yr {item.year})</span>
-                            )}
-                        </td>
-                        <td className={styles.reviewDesc} title={item.description}>
-                          {item.description}
-                        </td>
-                        <td className={`${styles.numCol} tabular-nums`}>
-                          {maskOrFormat(item.amount, displayCurrency)}
-                        </td>
-                        <td>
-                          <Badge tone={badgeTone}>{statusLabel}</Badge>
-                        </td>
-                        <td className={styles.numCol}>
-                          {canToggle ? (
-                            <button
-                              type="button"
-                              className={styles.reviewActionBtn}
-                              onClick={() => handleToggleTransferFlag(item)}
-                            >
-                              {item.isManualTransfer ? 'Count as Contribution' : 'Mark as Transfer'}
-                            </button>
-                          ) : (
-                            <span className={styles.wsRowSub}>Auto</span>
-                          )}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </Card>
-      )}
-      {hasSideBySideContrib && activityCard}
-      </div>
-      )}
-
-      {/* Cash View: Cash by Account + Recent Cash Activity side by side */}
-      {isCashView ? (
-        <>
-          <Card
-            title={`Cash by Account (${scopedAccounts.length})`}
-            subtitle="Click any account to inspect holdings & activity"
-          >
-            <div className={styles.holdingsCardList}>
-              {scopedAccounts.length === 0 ? (
-                <div style={{ padding: 20 }}>
-                  <EmptyState
-                    title="No cash balances"
-                    description="None of your connected accounts currently hold uninvested cash."
-                  />
-                </div>
-              ) : (
-                [...scopedAccounts]
-                  .sort((a, b) => Number(b.cashBalance || 0) - Number(a.cashBalance || 0))
-                  .map((acct) => (
-                    <Link
-                      key={acct.id}
-                      href={`/accounts/${encodeURIComponent(acct.id)}`}
-                      className={styles.wsRow}
+        {!isCashView && (
+          <div className={hasSideBySideContrib ? styles.contribLeftCol : undefined}>
+            {/* Registered Account Contributions (TFSA, FHSA, RRSP, RESP) */}
+            {registeredType && accountContribution && (
+              <Card
+                title={`${registeredType} Contributions`}
+                subtitle={
+                  registeredType === 'RRSP'
+                    ? `CRA RRSP contribution years (first 60 days count toward the prior year · ${displayCurrency})`
+                    : `Annual and cumulative contributions until now (${displayCurrency})`
+                }
+                actions={
+                  accountCashflows.length > 0 && (
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      onClick={() => setReviewOpen((open) => !open)}
                     >
-                      <div className={styles.wsRowLeft}>
-                        <span className={styles.wsRowTitle}>{cleanAccountTitle(acct)}</span>
-                        <span className={styles.wsRowSub}>
-                          {acct.brokerageName} · {acct.currency}
+                      {reviewOpen ? 'Hide Transfers' : `Review Transfers (${accountCashflows.length})`}
+                    </Button>
+                  )
+                }
+              >
+                <div className={styles.contribKpiRow}>
+                  <div className={styles.contribKpi}>
+                    <span className={styles.contribKpiLabel}>Total Until Now</span>
+                    <span className={`${styles.contribKpiVal} tabular-nums`}>
+                      {maskOrFormat(accountContribution.totalContributions, displayCurrency)}
+                    </span>
+                  </div>
+
+                  {(() => {
+                    const currYear = String(typeRoom?.year ?? new Date().getFullYear());
+                    const currAmt = accountContribution.byYearMap[currYear]?.contributions || 0;
+                    return (
+                      <div className={styles.contribKpi}>
+                        <span className={styles.contribKpiLabel}>{currYear} Contributions</span>
+                        <span className={`${styles.contribKpiVal} tabular-nums`}>
+                          {maskOrFormat(currAmt, displayCurrency)}
                         </span>
                       </div>
-                      <div className={styles.wsRowRight}>
-                        <span className={`${styles.wsRowValue} tabular-nums`}>
-                          {maskOrFormat(acct.cashBalance, acct.currency)}
+                    );
+                  })()}
+
+                  {typeRoom && (
+                    <>
+                      <div className={styles.contribKpi}>
+                        <span className={styles.contribKpiLabel}>
+                          {registeredType === 'RESP' ? 'Grant Target' : `${typeRoom.year} Room`}
                         </span>
-                        <ChevronRight size={16} className={styles.chevron} />
+                        <span className={`${styles.contribKpiVal} tabular-nums`}>
+                          {maskOrFormat(typeRoom.limit, displayCurrency)}
+                        </span>
+                      </div>
+                      <div className={styles.contribKpi}>
+                        <span className={styles.contribKpiLabel}>
+                          {registeredType === 'RESP' ? 'Grant Left' : `${typeRoom.year} Available`}
+                        </span>
+                        <span className={`${styles.contribKpiVal} ${styles.gainPos} tabular-nums`}>
+                          {maskOrFormat(typeRoom.remaining, displayCurrency)}
+                        </span>
+                      </div>
+                    </>
+                  )}
+
+                  {accountContribution.totalWithdrawals > 0 && (
+                    <div className={styles.contribKpi}>
+                      <span className={styles.contribKpiLabel}>Net Contributed</span>
+                      <span className={`${styles.contribKpiVal} tabular-nums`}>
+                        {maskOrFormat(accountContribution.netContributions, displayCurrency)}
+                      </span>
+                      <span className={`${styles.wsRowSub} tabular-nums`}>
+                        Withdrawals: {maskOrFormat(accountContribution.totalWithdrawals, displayCurrency)}
+                      </span>
+                    </div>
+                  )}
+
+                  {accountContribution.totalTransfers > 0 && (
+                    <div className={styles.contribKpi}>
+                      <span className={styles.contribKpiLabel}>Excluded Transfers</span>
+                      <span className={`${styles.contribKpiVal} tabular-nums`}>
+                        {maskOrFormat(accountContribution.totalTransfers, displayCurrency)}
+                      </span>
+                      <span className={styles.wsRowSub}>Account-to-account moves</span>
+                    </div>
+                  )}
+
+                  {accountContribution.totalGrants > 0 && (
+                    <div className={styles.contribKpi}>
+                      <span className={styles.contribKpiLabel}>RESP Grants</span>
+                      <span className={`${styles.contribKpiVal} ${styles.gainPos} tabular-nums`}>
+                        +{maskOrFormat(accountContribution.totalGrants, displayCurrency)}
+                      </span>
+                    </div>
+                  )}
+                </div>
+
+                {accountContribution.byYear.length === 0 ? (
+                  <p className={styles.wsRowSub}>
+                    No deposits or contribution transactions recorded for this {registeredType} account yet.
+                  </p>
+                ) : (
+                  <div className={styles.contribYearList}>
+                    {(() => {
+                      const maxYr = accountContribution.byYear.reduce(
+                        (m, r) => (r.contributions > m ? r.contributions : m),
+                        0
+                      );
+                      return accountContribution.byYear.map((yr) => (
+                        <div key={`acct-cy-${yr.year}`} className={styles.contribYearRow}>
+                          <span className={`${styles.contribYearLabel} tabular-nums`}>{yr.year}</span>
+                          <div className={styles.contribBarTrack}>
+                            <div
+                              className={styles.contribBarFill}
+                              style={{
+                                width: `${maxYr > 0
+                                  ? Math.max(4, Math.min(100, (yr.contributions / maxYr) * 100))
+                                  : 0
+                                  }%`,
+                              }}
+                            />
+                          </div>
+                          <div className={`${styles.contribYearRight} tabular-nums`}>
+                            <span className={styles.contribYearAmt}>
+                              {maskOrFormat(yr.contributions, displayCurrency)}
+                            </span>
+                            {yr.withdrawals > 0 && (
+                              <span className={styles.wsRowSub}>
+                                · Out {maskOrFormat(yr.withdrawals, displayCurrency)}
+                              </span>
+                            )}
+                            {yr.grants > 0 && (
+                              <span className={styles.gainPos}>
+                                · +{maskOrFormat(yr.grants, displayCurrency)} grant
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      ));
+                    })()}
+                  </div>
+                )}
+
+                {transferError && <p className={styles.transferErr}>{transferError}</p>}
+
+                {reviewOpen && accountCashflows.length > 0 && (
+                  <div className={styles.reviewWrap}>
+                    <table className={styles.reviewTable}>
+                      <thead>
+                        <tr>
+                          <th>Date</th>
+                          <th>Description</th>
+                          <th className={styles.numCol}>Amount</th>
+                          <th>Status</th>
+                          <th className={styles.numCol}>Action</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {accountCashflows.map((item) => {
+                          const canToggle =
+                            item.rawId &&
+                            item.kind !== 'grant' &&
+                            (!item.isAutoTransfer || item.isManualTransfer);
+                          const badgeTone =
+                            item.kind === 'contribution'
+                              ? 'emerald'
+                              : item.kind === 'grant'
+                                ? 'blue'
+                                : item.kind === 'withdrawal'
+                                  ? 'red'
+                                  : 'neutral';
+                          const statusLabel =
+                            item.kind === 'contribution'
+                              ? 'Contribution'
+                              : item.kind === 'grant'
+                                ? 'RESP Grant'
+                                : item.kind === 'withdrawal'
+                                  ? 'Withdrawal'
+                                  : 'Transfer (Excluded)';
+
+                          return (
+                            <tr key={`acct-rev-${item.id}`}>
+                              <td className="tabular-nums">
+                                {formatShortDate(item.transactionDate)}
+                                {item.accountType === 'RRSP' &&
+                                  item.year !== item.transactionDate.slice(0, 4) && (
+                                    <span className={styles.wsRowSub}> (Tax yr {item.year})</span>
+                                  )}
+                              </td>
+                              <td className={styles.reviewDesc} title={item.description}>
+                                {item.description}
+                              </td>
+                              <td className={`${styles.numCol} tabular-nums`}>
+                                {maskOrFormat(item.amount, displayCurrency)}
+                              </td>
+                              <td>
+                                <Badge tone={badgeTone}>{statusLabel}</Badge>
+                              </td>
+                              <td className={styles.numCol}>
+                                {canToggle ? (
+                                  <button
+                                    type="button"
+                                    className={styles.reviewActionBtn}
+                                    onClick={() => handleToggleTransferFlag(item)}
+                                  >
+                                    {item.isManualTransfer ? 'Count as Contribution' : 'Mark as Transfer'}
+                                  </button>
+                                ) : (
+                                  <span className={styles.wsRowSub}>Auto</span>
+                                )}
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </Card>
+            )}
+          </div>
+        )}
+
+        {/* Cash View: Cash by Account + Recent Cash Activity side by side */}
+        {isCashView ? (
+          <>
+            <Card
+              title={`Cash by Account (${scopedAccounts.length})`}
+              subtitle="Click any account to inspect holdings & activity"
+            >
+              <div className={styles.holdingsCardList}>
+                {scopedAccounts.length === 0 ? (
+                  <div style={{ padding: 20 }}>
+                    <EmptyState
+                      title="No cash balances"
+                      description="None of your connected accounts currently hold uninvested cash."
+                    />
+                  </div>
+                ) : (
+                  [...scopedAccounts]
+                    .sort((a, b) => Number(b.cashBalance || 0) - Number(a.cashBalance || 0))
+                    .map((acct) => (
+                      <Link
+                        key={acct.id}
+                        href={`/accounts/${encodeURIComponent(acct.id)}`}
+                        className={styles.wsRow}
+                      >
+                        <div className={styles.wsRowLeft}>
+                          <span className={styles.wsRowTitle}>{cleanAccountTitle(acct)}</span>
+                          <span className={styles.wsRowSub}>
+                            {acct.brokerageName} · {acct.currency}
+                          </span>
+                        </div>
+                        <div className={styles.wsRowRight}>
+                          <span className={`${styles.wsRowValue} tabular-nums`}>
+                            {maskOrFormat(acct.cashBalance, acct.currency)}
+                          </span>
+                          <ChevronRight size={16} className={styles.chevron} />
+                        </div>
+                      </Link>
+                    ))
+                )}
+              </div>
+            </Card>
+            {activityCard}
+          </>
+        ) : (
+          <div className={hasSideBySideContrib ? styles.contribLeftCol : undefined}>
+          {/* Account View: Scoped Holdings List */}
+          <Card
+            title={`Holdings (${summary.holdings.length})`}
+            subtitle={
+              Number(summary.totals.totalCashDisplay || 0) > 0
+                ? `+ ${maskOrFormat(summary.totals.totalCashDisplay, displayCurrency)} uninvested cash`
+                : `${summary.holdings.length} positions across ${scopedAccounts.length} ${scopedAccounts.length === 1 ? 'account' : 'accounts'
+                }`
+            }
+            actions={
+              <button
+                type="button"
+                className={styles.collapseToggleBtn}
+                aria-expanded={!holdingsCollapsed}
+                aria-label={`${holdingsCollapsed ? 'Expand' : 'Collapse'} holdings`}
+                title={holdingsCollapsed ? 'Expand' : 'Collapse'}
+                onClick={() => setHoldingsCollapsed((c) => !c)}
+              >
+                {holdingsCollapsed ? <ChevronDown size={14} /> : <ChevronUp size={14} />}
+              </button>
+            }
+          >
+            {!holdingsCollapsed && (
+              <div className={styles.holdingsCardList}>
+                {summary.holdings.length === 0 ? (
+                  <EmptyState
+                    title="No holdings in this account"
+                    description={
+                      Number(summary.totals.totalCashDisplay || 0) > 0
+                        ? `Holds ${formatCurrency(summary.totals.totalCashDisplay, displayCurrency)} in cash.`
+                        : 'No equity, ETF, or crypto positions are currently held here.'
+                    }
+                  />
+                ) : (
+                  summary.holdings.map((h) => (
+                    <Link
+                      key={h.id}
+                      href={`/holdings/${encodeURIComponent(h.ticker)}`}
+                      className={styles.holdingItem}
+                    >
+                      <div className={styles.holdingLeft}>
+                        <InstrumentLogo
+                          symbol={h.ticker}
+                          assetType={h.assetType}
+                          securityName={h.securityName}
+                          size={38}
+                          className={styles.symbolAvatar}
+                        />
+                        <div>
+                          <div className={styles.holdingSymbol} title={h.securityName || h.ticker}>
+                            <span>{formatSymbol(h.ticker)}</span>
+                            <Badge tone="neutral">{h.currency}</Badge>
+                          </div>
+                          <div className={`${styles.wsRowSub} tabular-nums`}>
+                            {formatQuantity(h.quantity)} shares
+                            {h.costBasisReliable && h.averageCost !== null
+                              ? ` · Avg ${formatCurrency(h.averageCost, h.currency)}`
+                              : ''}
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className={styles.holdingRight}>
+                        <span className={`${styles.wsRowValue} tabular-nums`}>
+                          {maskOrFormat(h.marketValueDisplay, displayCurrency)}
+                        </span>
+                        {h.costBasisReliable && h.unrealizedGainNative !== null && !hideBalances ? (
+                          <span
+                            className={`${h.unrealizedGainNative >= 0 ? styles.gainPos : styles.gainNeg
+                              } tabular-nums`}
+                          >
+                            {formatSignedCurrency(h.unrealizedGainNative, h.currency)}
+                            {h.unrealizedGainPct !== null
+                              ? ` (${formatPercent(h.unrealizedGainPct, { signed: true, decimals: 2 })})`
+                              : ''}
+                          </span>
+                        ) : (
+                          <span className={styles.wsRowSub}>
+                            {h.currentPrice !== null
+                              ? `@ ${formatCurrency(h.currentPrice, h.currency)}`
+                              : ''}
+                          </span>
+                        )}
                       </div>
                     </Link>
                   ))
-              )}
-            </div>
+                )}
+              </div>
+            )}
           </Card>
-          {activityCard}
-        </>
-      ) : (
-        /* Account View: Scoped Holdings List */
+          {hasSideBySideContrib && activityCard}
+        </div>
+        )}
+      </div>
+      )}
+
+      {!isCashView && activeTab === 'holdings' && (
         <Card
           title={`Holdings (${summary.holdings.length})`}
           subtitle={
             Number(summary.totals.totalCashDisplay || 0) > 0
               ? `+ ${maskOrFormat(summary.totals.totalCashDisplay, displayCurrency)} uninvested cash`
-              : `${summary.holdings.length} positions across ${scopedAccounts.length} ${
-                  scopedAccounts.length === 1 ? 'account' : 'accounts'
-                }`
+              : `${summary.holdings.length} positions`
           }
         >
           <div className={styles.holdingsCardList}>
             {summary.holdings.length === 0 ? (
               <EmptyState
                 title="No holdings in this account"
-                description={
-                  Number(summary.totals.totalCashDisplay || 0) > 0
-                    ? `Holds ${formatCurrency(summary.totals.totalCashDisplay, displayCurrency)} in cash.`
-                    : 'No equity, ETF, or crypto positions are currently held here.'
-                }
+                description="No equity, ETF, or crypto positions are currently held here."
               />
             ) : (
               summary.holdings.map((h) => (
                 <Link
-                  key={h.id}
+                  key={`tab-h-${h.id}`}
                   href={`/holdings/${encodeURIComponent(h.ticker)}`}
                   className={styles.holdingItem}
                 >
@@ -1297,29 +1519,10 @@ export function AccountDetailClient({
                       </div>
                     </div>
                   </div>
-
                   <div className={styles.holdingRight}>
                     <span className={`${styles.wsRowValue} tabular-nums`}>
                       {maskOrFormat(h.marketValueDisplay, displayCurrency)}
                     </span>
-                    {h.costBasisReliable && h.unrealizedGainNative !== null && !hideBalances ? (
-                      <span
-                        className={`${
-                          h.unrealizedGainNative >= 0 ? styles.gainPos : styles.gainNeg
-                        } tabular-nums`}
-                      >
-                        {formatSignedCurrency(h.unrealizedGainNative, h.currency)}
-                        {h.unrealizedGainPct !== null
-                          ? ` (${formatPercent(h.unrealizedGainPct, { signed: true, decimals: 2 })})`
-                          : ''}
-                      </span>
-                    ) : (
-                      <span className={styles.wsRowSub}>
-                        {h.currentPrice !== null
-                          ? `@ ${formatCurrency(h.currentPrice, h.currency)}`
-                          : ''}
-                      </span>
-                    )}
                   </div>
                 </Link>
               ))
@@ -1327,9 +1530,246 @@ export function AccountDetailClient({
           </div>
         </Card>
       )}
-      </div>
 
-      {!hasSideBySideContrib && !isCashView && activityCard}
+      {!isCashView && activeTab === 'activity' && activityCard}
+
+      {!isCashView &&
+        (activeTab === 'overview' || activeTab === 'recurring') &&
+        (recurringByAccount.totalCount > 0 || isTypeView) && (
+        <Card
+          title={`Recurring Schedule (${recurringByAccount.activeCount} active)`}
+          subtitle={
+            Object.keys(recurringByAccount.totalMonthlyByCurrency || {}).length > 0
+              ? `Total Est. Monthly: ${Object.entries(recurringByAccount.totalMonthlyByCurrency)
+                .map(([ccy, amt]) => `~${maskOrFormat(amt, ccy)}/mo`)
+                .join(' · ')} · Detected recurring purchases grouped by account`
+              : 'Detected recurring purchases grouped by account'
+          }
+          actions={
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              {recurringByAccount.groups.length > 1 && (
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => {
+                    const keys = recurringByAccount.groups.map(
+                      (g) => g.accountId || g.accountName
+                    );
+                    const allCollapsed = keys.every((k) => collapsedRecurringAccounts[k]);
+                    const next = {};
+                    for (const k of keys) next[k] = !allCollapsed;
+                    setCollapsedRecurringAccounts(next);
+                  }}
+                >
+                  {recurringByAccount.groups.every(
+                    (g) => collapsedRecurringAccounts[g.accountId || g.accountName]
+                  )
+                    ? 'Expand All'
+                    : 'Collapse All'}
+                </Button>
+              )}
+              {recurringByAccount.totalCount > recurringByAccount.activeCount && (
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => setShowPausedRecurring((p) => !p)}
+                >
+                  {showPausedRecurring ? 'Hide Paused' : 'Include Paused'}
+                </Button>
+              )}
+            </div>
+          }
+        >
+          {recurringByAccount.groups.length === 0 ? (
+            <EmptyState
+              title="No recurring purchases detected"
+              description="Repeated BUY orders of the same symbol and amount across 2+ dates in these accounts will appear here automatically."
+            />
+          ) : (
+            <div className={styles.recurringAccountStack}>
+              {recurringByAccount.groups.map((group) => {
+                const visibleItems = showPausedRecurring
+                  ? group.items
+                  : group.items.filter((i) => i.isActive);
+                if (visibleItems.length === 0) return null;
+
+                const groupKey = group.accountId || group.accountName;
+                const isGroupCollapsed = Boolean(collapsedRecurringAccounts[groupKey]);
+
+                const monthlySummary = Object.entries(group.monthlyTotalsByCurrency)
+                  .map(([ccy, amt]) => `~${formatCurrency(amt, ccy)} ${ccy}/mo`)
+                  .join(' · ');
+
+                const acctFunding = group.funding;
+                const lowCash = Boolean(acctFunding?.isInsufficientForAccount);
+
+                return (
+                  <div
+                    key={`rec-acct-${groupKey}`}
+                    className={`${styles.recurringAccountGroup} ${lowCash ? styles.recurringAccountGroupLowCash : ''
+                      }`}
+                  >
+                    <div
+                      className={styles.recurringAccountHeader}
+                      style={isGroupCollapsed ? { borderBottom: 'none' } : undefined}
+                    >
+                      <div>
+                        {group.accountId ? (
+                          <Link
+                            href={`/accounts/${encodeURIComponent(group.accountId)}`}
+                            className={styles.recurringAccountLink}
+                          >
+                            {group.accountName}
+                          </Link>
+                        ) : (
+                          <span className={styles.recurringAccountLink}>{group.accountName}</span>
+                        )}
+                        <div className={styles.wsRowSub}>
+                          {group.brokerageName} · {group.activeCount} active
+                          {monthlySummary ? ` · ${monthlySummary}` : ''}
+                          {acctFunding?.hasAccountAccess ? (
+                            <>
+                              {' · '}
+                              Paid from: <strong>{acctFunding.paidFromLabel}</strong> (
+                              {maskOrFormat(
+                                acctFunding.accountCashNative,
+                                acctFunding.accountCashCurrency
+                              )}
+                              )
+                              {acctFunding.linkedCashAccount
+                                ? ` · Linked: ${acctFunding.linkedCashAccount.name} (${maskOrFormat(
+                                  acctFunding.linkedCashAccount.cashBalance,
+                                  acctFunding.linkedCashAccount.currency
+                                )})`
+                                : acctFunding.linkedSourceLabel
+                                  ? ` · Source: ${acctFunding.linkedSourceLabel}`
+                                  : ''}
+                            </>
+                          ) : null}
+                        </div>
+                      </div>
+                      <div className={styles.recurringHeaderRight}>
+                        {lowCash && (
+                          <Badge tone="red" dot>
+                            Not enough cash · Short{' '}
+                            {maskOrFormat(
+                              acctFunding.shortfallAccountNative,
+                              acctFunding.accountCashCurrency
+                            )}
+                          </Badge>
+                        )}
+                        <button
+                          type="button"
+                          className={styles.collapseToggleBtn}
+                          aria-expanded={!isGroupCollapsed}
+                          aria-label={`${isGroupCollapsed ? 'Expand' : 'Collapse'} ${group.accountName} recurring schedule`}
+                          title={isGroupCollapsed ? 'Expand' : 'Collapse'}
+                          onClick={() =>
+                            setCollapsedRecurringAccounts((prev) => ({
+                              ...prev,
+                              [groupKey]: !prev[groupKey],
+                            }))
+                          }
+                        >
+                          {isGroupCollapsed ? <ChevronDown size={14} /> : <ChevronUp size={14} />}
+                        </button>
+                      </div>
+                    </div>
+
+                    {!isGroupCollapsed && (
+                      <div className={styles.recurringTableWrap}>
+                        <table className={styles.recurringTable}>
+                          <thead>
+                            <tr>
+                              <th>Symbol</th>
+                              <th>Paid From</th>
+                              <th className={styles.recurringNum}>Order Amount</th>
+                              <th>Cadence</th>
+                              <th className={styles.recurringNum}>Est. Monthly</th>
+                              <th className={styles.recurringNum}>Executions</th>
+                              <th>Last Buy</th>
+                              <th>Balance Check</th>
+                              <th>Status</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {visibleItems.map((item) => {
+                              const itemFunding = recurringByAccount.fundingByItemId.get(item.id);
+                              const rowLowCash = itemFunding?.status === 'insufficient';
+                              return (
+                                <tr
+                                  key={item.id}
+                                  className={rowLowCash ? styles.recurringRowLowCash : undefined}
+                                >
+                                  <td>
+                                    <Link
+                                      href={`/holdings/${encodeURIComponent(item.ticker)}`}
+                                      className={styles.recurringSymbolLink}
+                                    >
+                                      <InstrumentLogo
+                                        symbol={item.ticker}
+                                        securityName={item.symbol}
+                                        size={24}
+                                      />
+                                      <strong>{item.symbol}</strong>
+                                    </Link>
+                                  </td>
+                                  <td>
+                                    <div className={styles.wsRowSub}>
+                                      {itemFunding?.paidFromLabel || item.accountName}
+                                    </div>
+                                  </td>
+                                  <td className={`${styles.recurringNum} tabular-nums`}>
+                                    {maskOrFormat(item.typicalAmount, item.currency)}
+                                  </td>
+                                  <td>
+                                    <Badge tone="blue">{item.cadence}</Badge>
+                                  </td>
+                                  <td className={`${styles.recurringNum} tabular-nums`}>
+                                    {maskOrFormat(item.estimatedMonthly, item.currency)}/mo
+                                  </td>
+                                  <td className={`${styles.recurringNum} tabular-nums`}>
+                                    {item.executionCount}
+                                  </td>
+                                  <td className="tabular-nums">{formatShortDate(item.lastDate)}</td>
+                                  <td>
+                                    {!itemFunding?.hasAccountAccess ? (
+                                      <Badge tone="neutral">No account access</Badge>
+                                    ) : itemFunding.status === 'insufficient' ? (
+                                      <Badge tone="red" dot>
+                                        Low cash ({maskOrFormat(itemFunding.accountCashNative, itemFunding.accountCashCurrency)})
+                                      </Badge>
+                                    ) : itemFunding.status === 'batch_shortfall' ? (
+                                      <Badge tone="amber" dot>
+                                        Batch short
+                                      </Badge>
+                                    ) : itemFunding.status === 'paused' ? (
+                                      <Badge tone="neutral">—</Badge>
+                                    ) : (
+                                      <Badge tone="emerald">Covered</Badge>
+                                    )}
+                                  </td>
+                                  <td>
+                                    <Badge tone={item.isActive ? 'emerald' : 'amber'} dot>
+                                      {item.isActive ? 'Active' : 'Paused'}
+                                    </Badge>
+                                  </td>
+                                </tr>
+                              );
+                            })}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </Card>
+      )}
+
+      {!hasSideBySideContrib && !isCashView && activeTab === 'overview' && activityCard}
     </div>
   );
 }

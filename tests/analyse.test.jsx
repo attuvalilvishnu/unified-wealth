@@ -199,7 +199,8 @@ describe('Stock & ETF Analyse', () => {
 
     fireEvent.click(screen.getByRole('button', { name: '5Y' }));
     fireEvent.click(screen.getByRole('button', { name: '10Y' }));
-    fireEvent.click(screen.getByRole('button', { name: 'MAX' }));
+    // When full history is <= 10Y + 60 days, MAX is hidden because 10Y already covers it
+    expect(screen.queryByRole('button', { name: 'MAX' })).not.toBeInTheDocument();
 
     // Add 3rd ticker SCHD via input + submit
     const input = screen.getByLabelText('Add ticker to compare');

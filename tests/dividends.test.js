@@ -51,5 +51,31 @@ describe('Dividend analytics & next-year projection engine', () => {
     expect(res.totals.expectedNextYear).toBe(396);
     expect(res.projectedBySymbol.find((p) => p.symbol === 'SOLD')).toBeUndefined();
     expect(res.topLifetimeSymbols.find((s) => s.symbol === 'SOLD')?.currentlyHeld).toBe(false);
+
+    // Upcoming dividends for Dec 2026 (current month): VDY ($10) + XEQT ($41) + SCHD ($28) = $79
+    expect(res.upcomingThisMonth.monthKey).toBe('2026-12');
+    expect(res.upcomingThisMonth.totalExpected).toBe(79);
+    expect(res.upcomingThisMonth.items.map((i) => i.symbol).sort()).toEqual(['SCHD', 'VDY', 'XEQT']);
+
+    // Upcoming dividends for Jan 2027 (next month): VDY ($10) only
+    expect(res.upcomingNextMonth.monthKey).toBe('2027-01');
+    expect(res.upcomingNextMonth.totalExpected).toBe(10);
+    expect(res.upcomingNextMonth.items.map((i) => i.symbol)).toEqual(['VDY']);
+
+    // Verify Received status & displayAmount when a payout already landed in current month
+    const withDecPayout = buildDividendAnalytics({
+      transactions: [
+        ...transactions,
+        { id: '11', ticker: 'VDY.TO', transactionType: 'DIVIDEND', totalAmount: 10.5, currency: 'CAD', transactionDate: '2026-12-10', brokerageName: 'Wealthsimple', accountName: 'TFSA' },
+      ],
+      holdings,
+      fxRate,
+      displayCurrency: 'CAD',
+      referenceDate: '2026-12-14',
+    });
+    const vdyDec = withDecPayout.upcomingThisMonth.items.find((i) => i.symbol === 'VDY');
+    expect(vdyDec.status).toBe('Received');
+    expect(vdyDec.estimatedAmount).toBe(10.5);
+    expect(withDecPayout.upcomingThisMonth.totalReceived).toBe(10.5);
   });
 });

@@ -2,11 +2,18 @@
 
 import { useId, useMemo, useState } from 'react';
 import { Card } from '@/components/common/Card';
+import { getAvailableChartRanges } from '@/lib/market/analyseMetrics';
 import { computePerformanceMetrics } from '@/lib/portfolio/calculator';
 import { formatCurrency, formatPercent, formatShortDate } from '@/utils/format';
 import styles from './PerformanceAreaChart.module.css';
 
-const TIMEFRAMES = ['1M', '3M', '6M', '1Y', 'ALL'];
+const TIMEFRAME_DEFS = [
+  { value: '1M', label: '1M', days: 30 },
+  { value: '3M', label: '3M', days: 90 },
+  { value: '6M', label: '6M', days: 180 },
+  { value: '1Y', label: '1Y', days: 365 },
+  { value: 'ALL', label: 'ALL', days: null },
+];
 
 function filterByTimeframe(series, timeframe) {
   if (!Array.isArray(series) || series.length === 0) return [];
@@ -34,9 +41,21 @@ export function PerformanceAreaChart({
   const [hoverIndex, setHoverIndex] = useState(null);
   const gradientId = useId();
 
+  const availableTimeframes = useMemo(() => {
+    const avail = getAvailableChartRanges(TIMEFRAME_DEFS, snapshots, {
+      dateField: 'snapshotDate',
+      hasIntraday: false,
+    });
+    return avail.length > 0 ? avail.map((r) => r.value) : ['ALL'];
+  }, [snapshots]);
+
+  const effectiveTimeframe = availableTimeframes.includes(timeframe)
+    ? timeframe
+    : availableTimeframes[availableTimeframes.length - 1] || 'ALL';
+
   const filteredSnapshots = useMemo(
-    () => filterByTimeframe(snapshots, timeframe),
-    [snapshots, timeframe]
+    () => filterByTimeframe(snapshots, effectiveTimeframe),
+    [snapshots, effectiveTimeframe]
   );
 
   const metrics = useMemo(
@@ -141,11 +160,11 @@ export function PerformanceAreaChart({
 
   const timeframeControl = (
     <div className={styles.timeframeGroup} role="group" aria-label="Performance timeframe">
-      {TIMEFRAMES.map((tf) => (
+      {availableTimeframes.map((tf) => (
         <button
           key={tf}
           type="button"
-          className={`${styles.tfBtn} ${timeframe === tf ? styles.tfBtnActive : ''}`}
+          className={`${styles.tfBtn} ${effectiveTimeframe === tf ? styles.tfBtnActive : ''}`}
           onClick={() => {
             setTimeframe(tf);
             setHoverIndex(null);

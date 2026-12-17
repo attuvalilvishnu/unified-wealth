@@ -14,6 +14,7 @@ import {
   buildAlignedComparisonSeries,
   buildSectorComparison,
   computeHoldingsOverlap,
+  getAvailableChartRanges,
 } from '@/lib/market/analyseMetrics';
 import { getCatalogSummaryList, getInstrumentCatalogProfile } from '@/lib/market/etfCatalog';
 import { buildPortfolioSummary } from '@/lib/portfolio/calculator';
@@ -376,9 +377,30 @@ export function StockAnalyseClient({
   }, [selectedTickers, marketBySymbol, positionByTicker]);
 
   // Aligned performance comparison series
+  const visibleAnalyseRanges = useMemo(() => {
+    let longestHistory = [];
+    for (const inst of resolvedInstruments) {
+      if (Array.isArray(inst?.history) && inst.history.length > longestHistory.length) {
+        longestHistory = inst.history;
+      }
+    }
+    const hasIntraday = resolvedInstruments.some(
+      (inst) => Array.isArray(inst?.intradayHistory) && inst.intradayHistory.length >= 2
+    );
+    return getAvailableChartRanges(ANALYSE_RANGES, longestHistory, {
+      dateField: 'date',
+      hasIntraday,
+    });
+  }, [resolvedInstruments]);
+
+  const effectiveChartRange = visibleAnalyseRanges.some((r) => r.value === chartRange)
+    ? chartRange
+    : (visibleAnalyseRanges.find((r) => r.value === '1Y') ||
+        visibleAnalyseRanges[visibleAnalyseRanges.length - 1])?.value || '1Y';
+
   const comparison = useMemo(
-    () => buildAlignedComparisonSeries(resolvedInstruments, chartRange),
-    [resolvedInstruments, chartRange]
+    () => buildAlignedComparisonSeries(resolvedInstruments, effectiveChartRange),
+    [resolvedInstruments, effectiveChartRange]
   );
 
   const seriesBySymbol = useMemo(
@@ -950,12 +972,12 @@ export function StockAnalyseClient({
                 </div>
 
                 <div className={styles.rangePills} role="group" aria-label="Comparison timeframe">
-                  {ANALYSE_RANGES.map((r) => (
+                  {visibleAnalyseRanges.map((r) => (
                     <button
                       key={r.value}
                       type="button"
                       className={`${styles.rangeBtn} ${
-                        chartRange === r.value ? styles.rangeBtnActive : ''
+                        effectiveChartRange === r.value ? styles.rangeBtnActive : ''
                       }`}
                       onClick={() => {
                         setChartRange(r.value);

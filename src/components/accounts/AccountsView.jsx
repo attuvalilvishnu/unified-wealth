@@ -7,6 +7,7 @@ import { Badge } from '@/components/common/Badge';
 import { Button } from '@/components/common/Button';
 import { Card } from '@/components/common/Card';
 import { EmptyState } from '@/components/common/EmptyState';
+import { FilterPillDropdown } from '@/components/common/FilterPillDropdown';
 import { RelativeTime } from '@/components/common/RelativeTime';
 import { usePreferences } from '@/components/layout/PreferencesContext';
 import {
@@ -76,6 +77,7 @@ export function AccountsView({
   const [collapsedContribCards, setCollapsedContribCards] = useState({});
   const [contribTableCollapsed, setContribTableCollapsed] = useState(false);
   const [collapsedCategories, setCollapsedCategories] = useState({});
+  const [activeTab, setActiveTab] = useState('overview');
 
   const effectiveAccounts = useMemo(
     () =>
@@ -458,8 +460,42 @@ export function AccountsView({
         </section>
       )}
 
+      <div className={styles.viewTabs} role="tablist" aria-label="Accounts views">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'overview'}
+          className={`${styles.viewTab} ${activeTab === 'overview' ? styles.viewTabActive : ''}`}
+          onClick={() => setActiveTab('overview')}
+        >
+          Overview
+        </button>
+        {contributions.years.length > 0 && (
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'history'}
+            className={`${styles.viewTab} ${activeTab === 'history' ? styles.viewTabActive : ''}`}
+            onClick={() => setActiveTab('history')}
+          >
+            Contribution History ({contributions.years.length} yrs)
+          </button>
+        )}
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'accounts'}
+          className={`${styles.viewTab} ${activeTab === 'accounts' ? styles.viewTabActive : ''}`}
+          onClick={() => setActiveTab('accounts')}
+        >
+          Accounts ({effectiveAccounts.length})
+        </button>
+      </div>
+
       {(contributions.byType.length > 0 || accounts.length > 0) && (
         <section aria-label="Registered account contributions" className={styles.contribSection}>
+          {activeTab === 'overview' && (
+            <>
           <div className={styles.sectionToolbar}>
             <div>
               <h2 className={styles.sectionHeading}>
@@ -742,8 +778,10 @@ export function AccountsView({
               );
             })}
           </div>
+            </>
+          )}
 
-          {contributions.years.length > 0 && (
+          {activeTab === 'history' && contributions.years.length > 0 && (
             <Card
               title="Contributions by Year & Account"
               subtitle={`Gross deposits & contributions (${displayCurrency})`}
@@ -1045,6 +1083,7 @@ export function AccountsView({
         </section>
       )}
 
+      {activeTab === 'accounts' && (
       <section aria-label="Investment accounts" className={styles.accountsSection}>
         <div className={styles.sectionToolbar}>
           <div>
@@ -1058,27 +1097,40 @@ export function AccountsView({
           </div>
           {accounts.length > 0 && (
             <div className={styles.filtersBar}>
-              <div className={styles.filterGroup} role="group" aria-label="Filter accounts by brokerage">
+              <div className={styles.filterGroup}>
                 {brokerageOptions.length > 1 && (
-                  <>
-                    <button
-                      type="button"
-                      className={`${styles.filterPill} ${brokerageFilter === 'ALL' ? styles.filterPillActive : ''}`}
-                      onClick={() => setBrokerageFilter('ALL')}
-                    >
-                      All ({visibleBaseAccounts.length})
-                    </button>
-                    {brokerageOptions.map(([name, count]) => (
-                      <button
-                        key={name}
-                        type="button"
-                        className={`${styles.filterPill} ${brokerageFilter === name ? styles.filterPillActive : ''}`}
-                        onClick={() => setBrokerageFilter(name)}
-                      >
-                        {name} ({count})
-                      </button>
-                    ))}
-                  </>
+                  <FilterPillDropdown
+                    prefix="Brokerage:"
+                    ariaLabel="Filter accounts by brokerage"
+                    value={brokerageFilter}
+                    options={[
+                      { value: 'ALL', label: 'All Brokerages', count: visibleBaseAccounts.length },
+                      ...brokerageOptions.map(([name, count]) => ({
+                        value: name,
+                        label: name,
+                        count,
+                      })),
+                    ]}
+                    onChange={setBrokerageFilter}
+                    isActive={brokerageFilter !== 'ALL'}
+                  />
+                )}
+                {typeOptions.length > 1 && (
+                  <FilterPillDropdown
+                    prefix="Type:"
+                    ariaLabel="Filter accounts by type"
+                    value={typeFilter}
+                    options={[
+                      { value: 'ALL', label: 'All Types' },
+                      ...typeOptions.map(([cat, count]) => ({
+                        value: cat,
+                        label: cat,
+                        count,
+                      })),
+                    ]}
+                    onChange={setTypeFilter}
+                    isActive={typeFilter !== 'ALL'}
+                  />
                 )}
                 {zeroBalanceCount > 0 && (
                   <button
@@ -1090,27 +1142,6 @@ export function AccountsView({
                   </button>
                 )}
               </div>
-              {typeOptions.length > 1 && (
-                <div className={styles.filterGroup} role="group" aria-label="Filter accounts by type">
-                  <button
-                    type="button"
-                    className={`${styles.filterPill} ${typeFilter === 'ALL' ? styles.filterPillActive : ''}`}
-                    onClick={() => setTypeFilter('ALL')}
-                  >
-                    All Types
-                  </button>
-                  {typeOptions.map(([cat, count]) => (
-                    <button
-                      key={cat}
-                      type="button"
-                      className={`${styles.filterPill} ${typeFilter === cat ? styles.filterPillActive : ''}`}
-                      onClick={() => setTypeFilter(cat)}
-                    >
-                      {cat} ({count})
-                    </button>
-                  ))}
-                </div>
-              )}
             </div>
           )}
         </div>
@@ -1271,6 +1302,7 @@ export function AccountsView({
           </div>
         )}
       </section>
+      )}
 
       <ContributionUploadModal
         open={contribModalOpen}

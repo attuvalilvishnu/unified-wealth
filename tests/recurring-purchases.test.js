@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   detectRecurringPurchases,
+  evaluateRecurringFunding,
   roundRecurringBucket,
 } from '@/lib/portfolio/recurringPurchases';
 
@@ -135,5 +136,74 @@ describe('Recurring purchase detection', () => {
       cadence: 'Weekly',
       isActive: false,
     });
+  });
+
+  it('checks account cash sufficiency and identifies funding source & low-cash shortfall', () => {
+    const items = [
+      {
+        id: 'rec-1',
+        brokerageName: 'Wealthsimple',
+        accountId: 'ws-tfsa',
+        accountName: 'TFSA',
+        ticker: 'VFV.TO',
+        symbol: 'VFV',
+        currency: 'CAD',
+        typicalAmount: 15,
+        isActive: true,
+      },
+      {
+        id: 'rec-2',
+        brokerageName: 'Wealthsimple',
+        accountId: 'ws-tfsa',
+        accountName: 'TFSA',
+        ticker: 'VDY.TO',
+        symbol: 'VDY',
+        currency: 'CAD',
+        typicalAmount: 10,
+        isActive: true,
+      },
+    ];
+
+    const accounts = [
+      {
+        id: 'ws-tfsa',
+        brokerageName: 'Wealthsimple',
+        accountName: 'Wealthsimple Trade TFSA',
+        nickname: 'TFSA Main',
+        accountType: 'TFSA',
+        currency: 'CAD',
+        cashBalance: 12, // covers $10 VDY individually, short for $15 VFV and $25 batch
+      },
+      {
+        id: 'ws-cash',
+        brokerageName: 'Wealthsimple',
+        accountName: 'Wealthsimple Cash',
+        accountType: 'MSB',
+        currency: 'CAD',
+        cashBalance: 500,
+      },
+    ];
+
+    const transactions = [
+      {
+        accountId: 'ws-tfsa',
+        transactionType: 'INTERNAL_CASH_TRANSFER_IN',
+        description: 'Transfer from Cash',
+      },
+    ];
+
+    const { byItemId, byAccountId } = evaluateRecurringFunding({
+      items,
+      accounts,
+      transactions,
+    });
+
+    expect(byAccountId.get('ws-tfsa').isInsufficientForAccount).toBe(true);
+    expect(byAccountId.get('ws-tfsa').shortfallAccountNative).toBe(13);
+    expect(byAccountId.get('ws-tfsa').paidFromLabel).toBe('TFSA Main Cash');
+    expect(byAccountId.get('ws-tfsa').linkedCashAccount.id).toBe('ws-cash');
+
+    expect(byItemId.get('rec-1').status).toBe('insufficient');
+    expect(byItemId.get('rec-2').status).toBe('batch_shortfall');
   });
 });

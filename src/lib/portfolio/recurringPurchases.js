@@ -1,3 +1,4 @@
+import { convertCurrency } from '@/lib/portfolio/calculator';
 import { formatSymbol } from '@/utils/format';
 
 export function roundRecurringBucket(amount) {
@@ -172,4 +173,167 @@ export function detectRecurringPurchases(transactions = [], { now = new Date() }
     activeCount: allItems.filter((i) => i.isActive).length,
     totalCount: allItems.length,
   };
+}
+
+function isInternalCashAccount(acct) {
+  const t = String(acct?.accountType || '').toUpperCase();
+  const n = String(acct?.nickname || acct?.accountName || '').toUpperCase();
+  return (
+    t === 'MSB' ||
+    t === 'PERSONAL' ||
+    t === 'CHEQUING' ||
+    t === 'CHECKING' ||
+    t === 'SAVINGS' ||
+    t === 'CASH' ||
+    n.includes('CASH') ||
+    n.includes('CHEQUING')
+  );
+}
+
+/**
+ * Evaluates which account funds each recurring purchase and whether the account
+ * has enough uninvested cash for the next payment (per-item and per-account batch).
+ */
+export function evaluateRecurringFunding({
+  items = [],
+  accounts = [],
+  transactions = [],
+  fxRate = null,
+} = {}) {
+  const rate = fxRate?.rate ?? (typeof fxRate === 'number' ? fxRate : null);
+  const accountById = new Map((accounts || []).map((a) => [a.id, a]));
+
+  // Find potential internal funding cash accounts per brokerage (e.g., Wealthsimple Cash / Chequing)
+  const cashAccountByBroker = new Map();
+  for (const acct of accounts || []) {
+    if (!isInternalCashAccount(acct)) continue;
+    const key = String(acct.brokerageName || '').toLowerCase();
+    const existing = cashAccountByBroker.get(key);
+    if (!existing || Number(acct.cashBalance || 0) > Number(existing.cashBalance || 0)) {
+      cashAccountByBroker.set(key, acct);
+    }
+  }
+
+  // Inspect recent funding/transfer transactions per account to see funding source hints
+  const fundingHintByAccountId = new Map();
+  for (const tx of transactions || []) {
+    if (!tx?.accountId || fundingHintByAccountId.has(tx.accountId)) continue;
+    const type = String(tx.transactionType || '').toUpperCase();
+    if (
+      type === 'INTERNAL_CASH_TRANSFER_IN' ||
+      type === 'CONTRIBUTION' ||
+      type === 'DEPOSIT'
+    ) {
+      const desc = String(tx.description || '').trim();
+      fundingHintByAccountId.set(tx.accountId, {
+        type,
+        description: desc,
+      });
+    }
+  }
+
+  // Sum active recurring payment batch per account (converted to account's currency when needed)
+  const activeBatchByAccount = new Map();
+  for (const item of items || []) {
+    if (!item?.isActive) continue;
+    const acct = accountById.get(item.accountId);
+    const targetCcy = (acct?.currency || item.currency || 'CAD').toUpperCase();
+    const amt =
+      convertCurrency(item.typicalAmount, item.currency || 'CAD', targetCcy, rate) ??
+      Number(item.typicalAmount || 0);
+    activeBatchByAccount.set(
+      item.accountId,
+      (activeBatchByAccount.get(item.accountId) || 0) + amt
+    );
+  }
+
+  const byItemId = new Map();
+  const byAccountId = new Map();
+
+  for (const item of items || []) {
+    const acct = accountById.get(item.accountId) || null;
+    const acctCcy = (acct?.currency || item.currency || 'CAD').toUpperCase();
+    const itemCcy = (item.currency || acctCcy).toUpperCase();
+    const hasAccountAccess = Boolean(acct);
+
+    const accountCashNative = acct ? Number(acct.cashBalance || 0) : null;
+    const accountCashInItemCcy =
+      accountCashNative != null
+        ? convertCurrency(accountCashNative, acctCcy, itemCcy, rate)
+        : null;
+
+    const activeBatchNative = activeBatchByAccount.get(item.accountId) || 0;
+    const shortfallAccountNative =
+      accountCashNative != null ? Math.max(0, activeBatchNative - accountCashNative) : 0;
+
+    const isInsufficientForItem =
+      item.isActive &&
+      accountCashInItemCcy != null &&
+      accountCashInItemCcy + 0.005 < Number(item.typicalAmount || 0);
+
+    const isInsufficientForAccount =
+      item.isActive &&
+      accountCashNative != null &&
+      accountCashNative + 0.005 < activeBatchNative;
+
+    const brokerKey = String(acct?.brokerageName || item.brokerageName || '').toLowerCase();
+    const linkedCashAcct =
+      cashAccountByBroker.get(brokerKey) &&
+      cashAccountByBroker.get(brokerKey).id !== acct?.id
+        ? cashAccountByBroker.get(brokerKey)
+        : null;
+
+    const hint = fundingHintByAccountId.get(item.accountId) || null;
+    const paidFromLabel = acct
+      ? `${acct.nickname || acct.accountName || acct.accountType} Cash`
+      : item.accountName;
+
+    let linkedSourceLabel = null;
+    if (hint?.type === 'INTERNAL_CASH_TRANSFER_IN' && linkedCashAcct) {
+      linkedSourceLabel = `${
+        linkedCashAcct.nickname || linkedCashAcct.accountName
+      } (${linkedCashAcct.currency})`;
+    } else if (hint?.description && /chequing|checking|cash|bank|eft/i.test(hint.description)) {
+      linkedSourceLabel = hint.description.slice(0, 42);
+    }
+
+    const status = !hasAccountAccess
+      ? 'unknown'
+      : !item.isActive
+      ? 'paused'
+      : isInsufficientForItem
+      ? 'insufficient'
+      : isInsufficientForAccount
+      ? 'batch_shortfall'
+      : 'covered';
+
+    const info = {
+      hasAccountAccess,
+      paidFromLabel,
+      linkedSourceLabel,
+      linkedCashAccount: linkedCashAcct
+        ? {
+            id: linkedCashAcct.id,
+            name: linkedCashAcct.nickname || linkedCashAcct.accountName,
+            cashBalance: Number(linkedCashAcct.cashBalance || 0),
+            currency: linkedCashAcct.currency || 'CAD',
+          }
+        : null,
+      accountCashNative,
+      accountCashCurrency: acctCcy,
+      accountCashInItemCcy,
+      activeBatchNative: Number(activeBatchNative.toFixed(2)),
+      shortfallAccountNative: Number(shortfallAccountNative.toFixed(2)),
+      isInsufficientForItem,
+      isInsufficientForAccount,
+      status,
+    };
+
+    byItemId.set(item.id, info);
+    if (item.accountId && !byAccountId.has(item.accountId)) {
+      byAccountId.set(item.accountId, info);
+    }
+  }
+
+  return { byItemId, byAccountId };
 }

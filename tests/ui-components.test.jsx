@@ -71,6 +71,12 @@ describe('Responsive UI & financial component rendering', () => {
       </PreferencesProvider>
     );
 
+    // KPI strip & By Symbol view toggle
+    expect(screen.getByLabelText('Filtered holdings summary')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'By Symbol' }));
+    expect(screen.getByText(/8 of 8 positions \(/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'All Positions' }));
+
     // Search for XEQT.TO
     const searchInput = screen.getByRole('searchbox', { name: 'Search holdings' });
     fireEvent.change(searchInput, { target: { value: 'XEQT' } });
@@ -100,7 +106,8 @@ describe('Responsive UI & financial component rendering', () => {
     expect(screen.getByText(/Registered Contributions & \d{4} Room/i)).toBeInTheDocument();
     expect(screen.getAllByText('Total Until Now').length).toBeGreaterThanOrEqual(1);
 
-    // Inline account nickname editing works without leaving the page
+    // Inline account nickname editing works without leaving the page (inside Accounts tab)
+    fireEvent.click(screen.getByRole('tab', { name: /^Accounts \(/ }));
     const firstRenameBtn = screen.getAllByRole('button', { name: /^Rename / })[0];
     fireEvent.click(firstRenameBtn);
     const renameInput = screen.getByRole('textbox', { name: /^Nickname for / });

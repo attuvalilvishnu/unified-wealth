@@ -11,6 +11,51 @@ export const ANALYSE_RANGES = [
   { value: 'MAX', label: 'MAX', days: null },
 ];
 
+/**
+ * Filters chart range buttons to only those for which the history has actual data.
+ * Fixed ranges (1M..10Y) require at least ~95% of their span; MAX/ALL only appears
+ * when full history extends at least 60 days beyond the longest shown fixed range.
+ */
+export function getAvailableChartRanges(
+  ranges = ANALYSE_RANGES,
+  history = [],
+  { dateField = 'date', hasIntraday = true } = {}
+) {
+  if (!Array.isArray(history) || history.length < 2) {
+    return hasIntraday ? ranges.filter((r) => r.days === 1) : [];
+  }
+
+  const firstRaw = String(history[0]?.[dateField] || '').slice(0, 10);
+  const lastRaw = String(history[history.length - 1]?.[dateField] || '').slice(0, 10);
+  const firstMs = Date.parse(`${firstRaw}T00:00:00Z`);
+  const lastMs = Date.parse(`${lastRaw}T00:00:00Z`);
+  const spanDays =
+    Number.isFinite(firstMs) && Number.isFinite(lastMs)
+      ? Math.max(0, (lastMs - firstMs) / (1000 * 60 * 60 * 24))
+      : 0;
+
+  const fixedEligible = ranges.filter((r) => {
+    if (r.days == null) return false;
+    if (r.days === 1) return hasIntraday || history.length >= 2;
+    const minRequired = r.days - Math.min(90, Math.round(r.days * 0.05));
+    return spanDays >= minRequired;
+  });
+
+  const maxFixedDays = fixedEligible.reduce(
+    (max, r) => (r.days > 1 && r.days > max ? r.days : max),
+    0
+  );
+
+  const includeFullRange =
+    history.length >= 2 &&
+    (maxFixedDays === 0 ? spanDays > 1 : spanDays >= maxFixedDays + 60);
+
+  return ranges.filter((r) => {
+    if (r.days == null) return includeFullRange;
+    return fixedEligible.some((f) => f.value === r.value);
+  });
+}
+
 export const SERIES_COLORS = [
   '#2dd4bf',
   '#b197fc',
