@@ -536,10 +536,16 @@ export function TopNav({ alertCount = 0, onQuickSearch }) {
 
       <nav className={styles.mobileBottomNav} aria-label="Mobile quick navigation">
         {NAV_ITEMS.filter((i) =>
-          ['/dashboard', '/portfolio', '/holdings', '/dividends', '/accounts'].includes(i.href)
+          ['/dashboard', '/holdings', '/transactions', '/dividends', '/accounts'].includes(i.href)
         ).map((item) => {
           const Icon = item.icon;
           const active = pathname === item.href || pathname?.startsWith(`${item.href}/`);
+          const mobileLabel =
+            item.href === '/dashboard'
+              ? 'Home'
+              : item.href === '/transactions'
+                ? 'Activity'
+                : item.label;
           return (
             <Link
               key={item.href}
@@ -549,7 +555,7 @@ export function TopNav({ alertCount = 0, onQuickSearch }) {
               }`}
             >
               <Icon size={18} />
-              <span>{item.label}</span>
+              <span>{mobileLabel}</span>
             </Link>
           );
         })}

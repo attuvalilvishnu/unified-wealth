@@ -21,6 +21,7 @@ import { Card } from '@/components/common/Card';
 import { EmptyState } from '@/components/common/EmptyState';
 import { RelativeTime } from '@/components/common/RelativeTime';
 import { usePreferences } from '@/components/layout/PreferencesContext';
+import { useCompactViewport } from '@/lib/hooks/useCompactViewport';
 import { buildPortfolioSummary } from '@/lib/portfolio/calculator';
 import { buildDividendAnalytics } from '@/lib/portfolio/dividends';
 import { computePortfolioSectorBreakdown } from '@/lib/portfolio/sectorBreakdown';
@@ -124,6 +125,8 @@ export function DashboardClient({
   const [accountBrokerFilter, setAccountBrokerFilter] = useState('ALL');
   const [showAllAccounts, setShowAllAccounts] = useState(false);
   const [accountsCollapsed, setAccountsCollapsed] = useState(false);
+  const isCompact = useCompactViewport(768);
+  const [showMobileAnalytics, setShowMobileAnalytics] = useState(false);
 
   const summary = useMemo(
     () =>
@@ -271,12 +274,14 @@ export function DashboardClient({
             ))}
           </div>
 
-          <Link href="/accounts?action=csv">
-            <Button variant="secondary" size="sm">
-              <Upload size={14} />
-              <span>Import CSV</span>
-            </Button>
-          </Link>
+          {!isCompact && (
+            <Link href="/accounts?action=csv">
+              <Button variant="secondary" size="sm">
+                <Upload size={14} />
+                <span>Import CSV</span>
+              </Button>
+            </Link>
+          )}
 
           {onSyncAll ? (
             <Button variant="primary" size="sm" onClick={onSyncAll} disabled={syncing}>
@@ -440,8 +445,6 @@ export function DashboardClient({
       )}
 
       {/* Detailed KPIs & Interactive Charts */}
-      <KpiGrid summary={summary} />
-
       <div className={styles.chartsRow}>
         <PerformanceAreaChart
           snapshots={snapshots}
@@ -450,14 +453,30 @@ export function DashboardClient({
           currency={displayCurrency}
           isSample={isSample}
         />
-        <AllocationDonutChart
-          byAssetClass={summary.allocations.byAssetClass}
-          byBrokerage={summary.allocations.byBrokerage}
-          byCurrency={summary.allocations.byCurrency}
-          bySector={sectorAllocation}
-          currency={displayCurrency}
-        />
+        {(!isCompact || showMobileAnalytics) && (
+          <AllocationDonutChart
+            byAssetClass={summary.allocations.byAssetClass}
+            byBrokerage={summary.allocations.byBrokerage}
+            byCurrency={summary.allocations.byCurrency}
+            bySector={sectorAllocation}
+            currency={displayCurrency}
+          />
+        )}
       </div>
+
+      {isCompact && (
+        <button
+          type="button"
+          className={styles.mobileAnalyticsToggle}
+          onClick={() => setShowMobileAnalytics((v) => !v)}
+          aria-expanded={showMobileAnalytics}
+        >
+          <span>{showMobileAnalytics ? 'Hide Portfolio Metrics & Allocation' : 'Show Portfolio Metrics & Allocation'}</span>
+          {showMobileAnalytics ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
+        </button>
+      )}
+
+      {(!isCompact || showMobileAnalytics) && <KpiGrid summary={summary} />}
 
       {/* Compact Collapsible Accounts Grid */}
       <section className={styles.wsAccountsSection} aria-label="All accounts">
