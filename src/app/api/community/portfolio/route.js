@@ -38,60 +38,65 @@ export async function GET(request) {
     return NextResponse.json({ error: 'Admin client unavailable.' }, { status: 503 });
   }
 
-  const { data: targetProfile } = await admin
-    .from('profiles')
-    .select('id, display_name, email, share_portfolio_pct')
-    .eq('id', targetUserId)
-    .maybeSingle();
+  try {
+    const { data: targetProfile, error: profileError } = await admin
+      .from('profiles')
+      .select('id, display_name, email, share_portfolio_pct')
+      .eq('id', targetUserId)
+      .maybeSingle();
 
-  if (!targetProfile) {
-    return NextResponse.json({ error: 'User not found.' }, { status: 404 });
-  }
+    if (profileError) {
+      throw profileError;
+    }
 
-  if (targetProfile.share_portfolio_pct === false) {
+    if (!targetProfile) {
+      return NextResponse.json({ error: 'User not found.' }, { status: 404 });
+    }
+
+    if (targetProfile.share_portfolio_pct === false) {
+      return NextResponse.json({
+        userId: targetProfile.id,
+        displayName:
+          targetProfile.display_name || targetProfile.email?.split('@')[0] || 'Investor',
+        shareEnabled: false,
+        portfolio: null,
+      });
+    }
+
+    const [acctRes, holdRes, manualRes, fxRate] = await Promise.all([
+      admin.from('investment_accounts').select('*').eq('user_id', targetUserId),
+      admin.from('holdings').select('*').eq('user_id', targetUserId),
+      admin.from('manual_holdings').select('*').eq('user_id', targetUserId),
+      getLatestUsdToCadRate({ supabase: admin }).catch(() => null),
+    ]);
+
+    if (acctRes.error) throw acctRes.error;
+    if (holdRes.error) throw holdRes.error;
+
+    const accounts = (acctRes.data || []).map(mapAccountRow);
+    const holdings = [
+      ...(holdRes.data || []).map(mapHoldingRow),
+      ...((manualRes?.data || [])).map(mapManualHoldingRow),
+    ];
+
+    const portfolio = buildPercentageOnlyPortfolio({
+      holdings,
+      accounts,
+      fxRate,
+    });
+
     return NextResponse.json({
       userId: targetProfile.id,
       displayName:
         targetProfile.display_name || targetProfile.email?.split('@')[0] || 'Investor',
-      shareEnabled: false,
-      portfolio: null,
+      shareEnabled: true,
+      portfolio,
     });
+  } catch (err) {
+    console.error('[api/community/portfolio] GET error:', err);
+    return NextResponse.json(
+      { error: err?.message || 'Could not load portfolio allocation.' },
+      { status: 500 }
+    );
   }
-
-  const [{ data: rawAccounts }, { data: rawHoldings }, { data: rawManual }, fxRate] =
-    await Promise.all([
-      admin
-        .from('investment_accounts')
-        .select('*')
-        .eq('user_id', targetUserId),
-      admin
-        .from('holdings')
-        .select('*')
-        .eq('user_id', targetUserId),
-      admin
-        .from('manual_holdings')
-        .select('*')
-        .eq('user_id', targetUserId),
-      getLatestUsdToCadRate({ supabase: admin }),
-    ]);
-
-  const accounts = (rawAccounts || []).map(mapAccountRow);
-  const holdings = [
-    ...(rawHoldings || []).map(mapHoldingRow),
-    ...(rawManual || []).map(mapManualHoldingRow),
-  ];
-
-  const portfolio = buildPercentageOnlyPortfolio({
-    holdings,
-    accounts,
-    fxRate,
-  });
-
-  return NextResponse.json({
-    userId: targetProfile.id,
-    displayName:
-      targetProfile.display_name || targetProfile.email?.split('@')[0] || 'Investor',
-    shareEnabled: true,
-    portfolio,
-  });
 }

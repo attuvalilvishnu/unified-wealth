@@ -666,6 +666,14 @@
   gap: 8px;
 }
 
+.moversDivider {
+  width: 1px;
+  height: 18px;
+  background-color: var(--border-subtle);
+  flex-shrink: 0;
+  margin: 0 2px;
+}
+
 .moverChip {
   display: inline-flex;
   align-items: center;

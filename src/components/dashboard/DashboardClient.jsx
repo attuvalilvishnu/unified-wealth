@@ -204,9 +204,17 @@ export function DashboardClient({
         });
       }
     }
-    return Array.from(bySym.values())
-      .sort((a, b) => Math.abs(b.pct) - Math.abs(a.pct))
-      .slice(0, 5);
+    const all = Array.from(bySym.values());
+    return {
+      gainers: all
+        .filter((m) => m.pct >= 0)
+        .sort((a, b) => b.pct - a.pct)
+        .slice(0, 3),
+      losers: all
+        .filter((m) => m.pct < 0)
+        .sort((a, b) => a.pct - b.pct)
+        .slice(0, 3),
+    };
   }, [summary.holdings]);
 
   const activeAccountsWithReturn = useMemo(() => {
@@ -420,26 +428,34 @@ export function DashboardClient({
         <ChevronRight size={18} className={styles.wsChevron} />
       </Link>
 
-      {topMovers.length > 0 && (
-        <section className={styles.moversStrip} aria-label="Top performing holdings since purchase">
+      {(topMovers.gainers.length > 0 || topMovers.losers.length > 0) && (
+        <section className={styles.moversStrip} aria-label="Top positive and negative holdings since purchase">
           <span className={styles.moversLabel}>Top Movers (Since Buy)</span>
           <div className={styles.moversList}>
-            {topMovers.map((m) => (
-              <Link
-                key={m.symbol}
-                href={`/holdings/${encodeURIComponent(m.symbol)}`}
-                className={styles.moverChip}
-              >
-                <span className={styles.moverSym}>{m.symbol}</span>
-                <span
-                  className={`${
-                    m.pct >= 0 ? styles.wsPositiveText : styles.wsNegativeText
-                  } tabular-nums`}
+            {[
+              ...topMovers.gainers,
+              ...(topMovers.gainers.length > 0 && topMovers.losers.length > 0 ? [{ isDivider: true }] : []),
+              ...topMovers.losers,
+            ].map((m, idx) =>
+              m.isDivider ? (
+                <span key={`div-${idx}`} className={styles.moversDivider} aria-hidden="true" />
+              ) : (
+                <Link
+                  key={m.symbol}
+                  href={`/holdings/${encodeURIComponent(m.symbol)}`}
+                  className={styles.moverChip}
                 >
-                  {formatPercent(m.pct, { signed: true, decimals: 1 })}
-                </span>
-              </Link>
-            ))}
+                  <span className={styles.moverSym}>{m.symbol}</span>
+                  <span
+                    className={`${
+                      m.pct >= 0 ? styles.wsPositiveText : styles.wsNegativeText
+                    } tabular-nums`}
+                  >
+                    {formatPercent(m.pct, { signed: true, decimals: 1 })}
+                  </span>
+                </Link>
+              )
+            )}
           </div>
         </section>
       )}

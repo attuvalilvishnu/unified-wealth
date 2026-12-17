@@ -5,6 +5,7 @@ import { Lock, MessageSquare, PieChart, Search, Send } from 'lucide-react';
 import { Badge } from '@/components/common/Badge';
 import { Button } from '@/components/common/Button';
 import { InstrumentLogo } from '@/components/common/InstrumentLogo';
+import { SectorPieChart } from '@/components/charts/SectorPieChart';
 import styles from './MessagesClient.module.css';
 
 function formatMsgTime(iso) {
@@ -40,6 +41,7 @@ export function MessagesClient() {
   const [isSample, setIsSample] = useState(false);
 
   const [portfolioByUser, setPortfolioByUser] = useState({});
+  const [pieView, setPieView] = useState('holdings'); // 'holdings' | 'sector' | 'asset'
   const [mobilePane, setMobilePane] = useState('chat'); // 'people' | 'chat' | 'portfolio'
   const chatEndRef = useRef(null);
 
@@ -130,6 +132,18 @@ export function MessagesClient() {
 
   const peerPortfolio = activePeerId ? portfolioByUser[activePeerId] || null : null;
   const portfolioLoading = Boolean(activePeerId && !portfolioByUser[activePeerId]);
+
+  const pieChartData = useMemo(() => {
+    const p = peerPortfolio?.portfolio;
+    if (!p) return [];
+    if (pieView === 'sector' && p.bySector?.length > 0) {
+      return p.bySector.map((s) => ({ name: s.label, weightPct: s.pct }));
+    }
+    if (pieView === 'asset' && p.byAssetClass?.length > 0) {
+      return p.byAssetClass.map((a) => ({ name: a.label, weightPct: a.pct }));
+    }
+    return (p.holdings || []).map((h) => ({ name: h.ticker, weightPct: h.weightPct }));
+  }, [peerPortfolio, pieView]);
 
   useEffect(() => {
     chatEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
@@ -411,7 +425,23 @@ export function MessagesClient() {
             ) : portfolioLoading ? (
               <div className={styles.emptyState}>Loading allocation…</div>
             ) : peerPortfolio?.error ? (
-              <div className={styles.emptyState}>{peerPortfolio.error}</div>
+              <div className={styles.emptyState}>
+                <p style={{ margin: '0 0 10px' }}>{peerPortfolio.error}</p>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  onClick={() =>
+                    setPortfolioByUser((prev) => {
+                      const next = { ...prev };
+                      delete next[activePeerId];
+                      return next;
+                    })
+                  }
+                >
+                  Retry
+                </Button>
+              </div>
             ) : !peerPortfolio?.shareEnabled ? (
               <div className={styles.emptyState}>
                 {activePeer.displayName} has disabled portfolio allocation sharing in Settings.
@@ -420,6 +450,58 @@ export function MessagesClient() {
               <div className={styles.emptyState}>No holdings recorded yet.</div>
             ) : (
               <>
+                {pieChartData.length > 0 && (
+                  <div className={styles.pieCard}>
+                    <div className={styles.pieHeader}>
+                      <span className={styles.allocHeading}>Allocation Chart</span>
+                      <div className={styles.pieTabs} role="tablist" aria-label="Pie chart breakdown">
+                        <button
+                          type="button"
+                          role="tab"
+                          aria-selected={pieView === 'holdings'}
+                          className={`${styles.pieTab} ${
+                            pieView === 'holdings' ? styles.pieTabActive : ''
+                          }`}
+                          onClick={() => setPieView('holdings')}
+                        >
+                          Holdings
+                        </button>
+                        {peerPortfolio.portfolio.bySector.length > 0 && (
+                          <button
+                            type="button"
+                            role="tab"
+                            aria-selected={pieView === 'sector'}
+                            className={`${styles.pieTab} ${
+                              pieView === 'sector' ? styles.pieTabActive : ''
+                            }`}
+                            onClick={() => setPieView('sector')}
+                          >
+                            Sectors
+                          </button>
+                        )}
+                        {peerPortfolio.portfolio.byAssetClass.length > 0 && (
+                          <button
+                            type="button"
+                            role="tab"
+                            aria-selected={pieView === 'asset'}
+                            className={`${styles.pieTab} ${
+                              pieView === 'asset' ? styles.pieTabActive : ''
+                            }`}
+                            onClick={() => setPieView('asset')}
+                          >
+                            Asset Mix
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                    <SectorPieChart
+                      sectors={pieChartData}
+                      compact
+                      ariaLabel={`${activePeer.displayName} ${pieView} allocation pie chart`}
+                    />
+                  </div>
+                )}
+
                 {peerPortfolio.portfolio.byAssetClass.length > 0 && (
                   <div className={styles.allocGroup}>
                     <span className={styles.allocHeading}>Asset Mix</span>

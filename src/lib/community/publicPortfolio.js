@@ -63,13 +63,19 @@ export function buildPercentageOnlyPortfolio({
       }))
       .filter((item) => item.pct > 0);
 
-  const sectorRows = computePortfolioSectorBreakdown(summary.holdings);
+  const sectorRows = computePortfolioSectorBreakdown(summary.holdings).map((item) => ({
+    label: item.label,
+    pct:
+      totalHoldingsValue > 0
+        ? Number(((Number(item.value || 0) / totalHoldingsValue) * 100).toFixed(1))
+        : 0,
+  }));
 
   return {
     totalSymbols: holdingsPct.length,
     holdings: holdingsPct,
     byAssetClass: normalizeAlloc(summary.allocations?.byAssetClass),
     byCurrency: normalizeAlloc(summary.allocations?.byCurrency),
-    bySector: normalizeAlloc(sectorRows),
+    bySector: sectorRows.filter((item) => item.pct > 0),
   };
 }
