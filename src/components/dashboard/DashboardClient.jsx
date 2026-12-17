@@ -421,8 +421,8 @@ export function DashboardClient({
       </Link>
 
       {topMovers.length > 0 && (
-        <section className={styles.moversStrip} aria-label="Top performing holdings">
-          <span className={styles.moversLabel}>Top Movers</span>
+        <section className={styles.moversStrip} aria-label="Top performing holdings since purchase">
+          <span className={styles.moversLabel}>Top Movers (Since Buy)</span>
           <div className={styles.moversList}>
             {topMovers.map((m) => (
               <Link
