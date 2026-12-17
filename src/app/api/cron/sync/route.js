@@ -4,7 +4,7 @@ import { getSnapTradeConfig } from '@/lib/snaptrade/client';
 import { syncSnapTradePortfolio } from '@/lib/snaptrade/sync';
 import { recordPortfolioSnapshot } from '@/lib/portfolio/snapshots';
 
-const MIN_INTERVAL_MS = 90 * 60 * 1000; // 90-minute cooldown between cron runs
+const MIN_INTERVAL_MS = 25 * 60 * 1000; // 25-minute cooldown between cron runs
 
 async function handleCronSync(request) {
   const cronSecret = process.env.CRON_SECRET?.trim();
