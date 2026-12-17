@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 import styles from './Modal.module.css';
 
@@ -16,7 +17,7 @@ export function Modal({ open, onClose, title, wide = false, children }) {
 
   if (!open) return null;
 
-  return (
+  const modalNode = (
     <div
       className={styles.backdrop}
       role="dialog"
@@ -42,4 +43,9 @@ export function Modal({ open, onClose, title, wide = false, children }) {
       </div>
     </div>
   );
+
+  if (typeof document !== 'undefined') {
+    return createPortal(modalNode, document.body);
+  }
+  return modalNode;
 }
