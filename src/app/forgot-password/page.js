@@ -1,16 +1,31 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useSyncExternalStore } from 'react';
 import Link from 'next/link';
 import { Button } from '@/components/common/Button';
 import { createClient } from '@/lib/supabase/client';
 import styles from '@/components/auth/AuthForm.module.css';
+
+const noopSubscribe = () => () => {};
+const getLinkInvalidSnapshot = () =>
+  typeof window !== 'undefined' &&
+  new URLSearchParams(window.location.search).get('error') === 'link_invalid';
+const getLinkInvalidServerSnapshot = () => false;
 
 export default function ForgotPasswordPage() {
   const [email, setEmail] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
+  const isLinkInvalid = useSyncExternalStore(
+    noopSubscribe,
+    getLinkInvalidSnapshot,
+    getLinkInvalidServerSnapshot
+  );
+  const linkInvalidNotice =
+    !error && isLinkInvalid
+      ? 'That reset link expired or was opened in a different browser. Request a new link here and open it in this same browser.'
+      : '';
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -58,7 +73,9 @@ export default function ForgotPasswordPage() {
             />
           </label>
 
-          {error && <div className={styles.error}>{error}</div>}
+          {(error || linkInvalidNotice) && (
+            <div className={styles.error}>{error || linkInvalidNotice}</div>
+          )}
           {message && <div className={styles.success}>{message}</div>}
 
           <Button type="submit" variant="solid" disabled={loading}>
