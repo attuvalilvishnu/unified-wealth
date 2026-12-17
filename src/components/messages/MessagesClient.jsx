@@ -218,7 +218,7 @@ export function MessagesClient() {
     <div className={styles.page}>
       <header className={styles.header}>
         <div>
-          <h1 className={styles.h1}>Community &amp; Messages</h1>
+          <h1 className={styles.h1}>Community</h1>
           <p className={styles.subtitle}>
             Message other UnifiedWealth investors and compare portfolio allocations (% only — dollar
             amounts are never shared).

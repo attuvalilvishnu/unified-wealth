@@ -24,6 +24,7 @@ import {
   Settings,
   Sparkles,
   Upload,
+  Users,
   Wallet,
   X,
 } from 'lucide-react';
@@ -41,7 +42,7 @@ const NAV_ITEMS = [
   { href: '/accounts', label: 'Accounts', icon: Wallet },
   { href: '/transactions', label: 'Transactions', icon: ArrowLeftRight },
   { href: '/calculator', label: 'Calculator', icon: Calculator },
-  { href: '/messages', label: 'Messages', icon: MessageSquare },
+  { href: '/messages', label: 'Community', icon: Users },
   { href: '/settings', label: 'Settings', icon: Settings },
 ];
 

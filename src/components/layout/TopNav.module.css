@@ -73,9 +73,13 @@
   font-size: 13px;
   font-weight: 500;
   color: var(--text-secondary);
-  transition: color 0.16s ease, background-color 0.16s ease;
+  transition: color 0.16s ease, background-color 0.16s ease, transform 0.12s cubic-bezier(0.22, 1, 0.36, 1);
   white-space: nowrap;
   flex-shrink: 0;
+}
+
+.navLink:active {
+  transform: scale(0.95);
 }
 
 .navLink:hover {
@@ -445,6 +449,12 @@
   font-size: 15px;
   font-weight: 500;
   color: var(--text-secondary);
+  transition: background-color 0.15s ease, color 0.15s ease, transform 0.12s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.drawerLink:active {
+  transform: scale(0.97);
+  background-color: var(--bg-surface-subtle);
 }
 
 .drawerLinkActive {
@@ -564,8 +574,13 @@
     color: var(--text-muted);
     text-decoration: none;
     border-radius: var(--radius-sm);
-    transition: color 0.15s ease;
+    transition: color 0.15s ease, background-color 0.15s ease, transform 0.12s cubic-bezier(0.22, 1, 0.36, 1);
     -webkit-tap-highlight-color: transparent;
+  }
+
+  .mobileBottomLink:active {
+    transform: scale(0.93);
+    background-color: var(--bg-surface-subtle);
   }
 
   .mobileBottomLinkActive {

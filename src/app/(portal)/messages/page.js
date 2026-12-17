@@ -1,7 +1,7 @@
 import { MessagesClient } from '@/components/messages/MessagesClient';
 
 export const metadata = {
-  title: 'Messages — UnifiedWealth',
+  title: 'Community — UnifiedWealth',
 };
 
 export default function MessagesPage() {

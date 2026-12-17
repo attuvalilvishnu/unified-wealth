@@ -1,6 +1,7 @@
 'use client';
 
 import { Suspense } from 'react';
+import { usePathname } from 'next/navigation';
 import { AutoSyncGuard } from '@/components/auth/AutoSyncGuard';
 import { BiometricLockGuard } from '@/components/auth/BiometricLockGuard';
 import { IdleLogoutGuard } from '@/components/auth/IdleLogoutGuard';
@@ -8,6 +9,15 @@ import { AssistantDrawer } from '@/components/assistant/AssistantDrawer';
 import { TopNav } from './TopNav';
 import { PushPromptBanner } from './PushPromptBanner';
 import styles from './AppShell.module.css';
+
+function PageTransition({ children }) {
+  const pathname = usePathname();
+  return (
+    <div key={pathname} className={styles.pageTransition}>
+      {children}
+    </div>
+  );
+}
 
 export function AppShell({
   alertCount = 0,
@@ -27,7 +37,9 @@ export function AppShell({
       </Suspense>
       <main className={styles.main}>
         <PushPromptBanner />
-        {children}
+        <Suspense fallback={children}>
+          <PageTransition>{children}</PageTransition>
+        </Suspense>
       </main>
       <Suspense fallback={null}>
         <AssistantDrawer />
