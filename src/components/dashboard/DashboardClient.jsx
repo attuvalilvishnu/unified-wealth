@@ -431,31 +431,33 @@ export function DashboardClient({
       {(topMovers.gainers.length > 0 || topMovers.losers.length > 0) && (
         <section className={styles.moversStrip} aria-label="Top positive and negative holdings since purchase">
           <span className={styles.moversLabel}>Top Movers (Since Buy)</span>
-          <div className={styles.moversList}>
+          <div className={styles.moversRows}>
             {[
-              ...topMovers.gainers,
-              ...(topMovers.gainers.length > 0 && topMovers.losers.length > 0 ? [{ isDivider: true }] : []),
-              ...topMovers.losers,
-            ].map((m, idx) =>
-              m.isDivider ? (
-                <span key={`div-${idx}`} className={styles.moversDivider} aria-hidden="true" />
-              ) : (
-                <Link
-                  key={m.symbol}
-                  href={`/holdings/${encodeURIComponent(m.symbol)}`}
-                  className={styles.moverChip}
-                >
-                  <span className={styles.moverSym}>{m.symbol}</span>
-                  <span
-                    className={`${
-                      m.pct >= 0 ? styles.wsPositiveText : styles.wsNegativeText
-                    } tabular-nums`}
-                  >
-                    {formatPercent(m.pct, { signed: true, decimals: 1 })}
-                  </span>
-                </Link>
-              )
-            )}
+              { key: 'gainers', label: 'Top +ve', items: topMovers.gainers },
+              { key: 'losers', label: 'Top -ve', items: topMovers.losers },
+            ]
+              .filter((group) => group.items.length > 0)
+              .map((group) => (
+                <div key={group.key} className={styles.moversRow}>
+                  <span className={styles.moversRowLabel}>{group.label}</span>
+                  {group.items.map((m) => (
+                    <Link
+                      key={m.symbol}
+                      href={`/holdings/${encodeURIComponent(m.symbol)}`}
+                      className={styles.moverChip}
+                    >
+                      <span className={styles.moverSym}>{m.symbol}</span>
+                      <span
+                        className={`${
+                          m.pct >= 0 ? styles.wsPositiveText : styles.wsNegativeText
+                        } tabular-nums`}
+                      >
+                        {formatPercent(m.pct, { signed: true, decimals: 1 })}
+                      </span>
+                    </Link>
+                  ))}
+                </div>
+              ))}
           </div>
         </section>
       )}

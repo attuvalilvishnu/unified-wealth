@@ -79,7 +79,8 @@
 }
 
 .navLink:active {
-  transform: scale(0.95);
+  transform: scale(0.92);
+  opacity: 0.8;
 }
 
 .navLink:hover {
@@ -453,7 +454,8 @@
 }
 
 .drawerLink:active {
-  transform: scale(0.97);
+  transform: scale(0.95);
+  opacity: 0.85;
   background-color: var(--bg-surface-subtle);
 }
 
@@ -579,7 +581,8 @@
   }
 
   .mobileBottomLink:active {
-    transform: scale(0.93);
+    transform: scale(0.9);
+    opacity: 0.8;
     background-color: var(--bg-surface-subtle);
   }
 

@@ -73,6 +73,12 @@ function NotifCategoryIcon({ category }) {
   return <ArrowLeftRight size={14} />;
 }
 
+function triggerNavTap() {
+  if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+    navigator.vibrate(10);
+  }
+}
+
 export function TopNav({ alertCount = 0, onQuickSearch }) {
   const pathname = usePathname();
   const router = useRouter();
@@ -261,6 +267,7 @@ export function TopNav({ alertCount = 0, onQuickSearch }) {
                       <Link
                         href={item.href}
                         className={`${styles.navLink} ${active ? styles.navLinkActive : ''}`}
+                        onClick={triggerNavTap}
                       >
                         {item.label}
                       </Link>
@@ -501,7 +508,10 @@ export function TopNav({ alertCount = 0, onQuickSearch }) {
                         className={`${styles.drawerLink} ${
                           active ? styles.drawerLinkActive : ''
                         }`}
-                        onClick={() => setDrawerOpen(false)}
+                        onClick={() => {
+                          triggerNavTap();
+                          setDrawerOpen(false);
+                        }}
                       >
                         <Icon size={18} />
                         <span>{item.label}</span>
@@ -554,6 +564,7 @@ export function TopNav({ alertCount = 0, onQuickSearch }) {
               className={`${styles.mobileBottomLink} ${
                 active ? styles.mobileBottomLinkActive : ''
               }`}
+              onClick={triggerNavTap}
             >
               <Icon size={18} />
               <span>{mobileLabel}</span>

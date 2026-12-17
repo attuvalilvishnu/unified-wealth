@@ -73,10 +73,11 @@ export async function GET(request) {
     if (acctRes.error) throw acctRes.error;
     if (holdRes.error) throw holdRes.error;
 
-    const accounts = (acctRes.data || []).map(mapAccountRow);
+    const accounts = (acctRes.data || []).map((row) => mapAccountRow(row));
+    const accountMap = new Map(accounts.map((a) => [a.id, a]));
     const holdings = [
-      ...(holdRes.data || []).map(mapHoldingRow),
-      ...((manualRes?.data || [])).map(mapManualHoldingRow),
+      ...(holdRes.data || []).map((row) => mapHoldingRow(row, accountMap)),
+      ...(manualRes?.data || []).map((row) => mapManualHoldingRow(row)),
     ];
 
     const portfolio = buildPercentageOnlyPortfolio({

@@ -6,6 +6,7 @@ import {
 } from './calculator';
 
 export function mapAccountRow(row, connectionStatusMap = new Map()) {
+  const statusMap = connectionStatusMap instanceof Map ? connectionStatusMap : new Map();
   const nickname = row.nickname ? String(row.nickname).trim() : null;
   const rawAccountName = row.account_name || 'Investment Account';
   return {
@@ -23,14 +24,14 @@ export function mapAccountRow(row, connectionStatusMap = new Map()) {
     totalBalance: Number(row.total_balance || 0),
     syncSource: row.sync_source || 'snaptrade',
     connectionStatus: row.brokerage_connection_id
-      ? connectionStatusMap.get(row.brokerage_connection_id) || row.sync_source || 'connected'
+      ? statusMap.get(row.brokerage_connection_id) || row.sync_source || 'connected'
       : row.sync_source || 'manual',
     lastSyncedAt: row.last_synced_at || row.updated_at || null,
   };
 }
 
 export function mapHoldingRow(row, accountMap = new Map()) {
-  const acct = accountMap.get(row.account_id);
+  const acct = accountMap instanceof Map ? accountMap.get(row.account_id) : null;
   const qty = Number(row.quantity || 0);
   const price =
     row.current_price !== null && row.current_price !== undefined
@@ -97,7 +98,7 @@ export function mapManualHoldingRow(row) {
 }
 
 export function mapTransactionRow(row, accountMap = new Map()) {
-  const acct = accountMap.get(row.account_id);
+  const acct = accountMap instanceof Map ? accountMap.get(row.account_id) : null;
   return {
     id: row.id,
     accountId: row.account_id,

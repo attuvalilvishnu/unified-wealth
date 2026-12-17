@@ -63,21 +63,30 @@ a {
   }
 }
 
-button {
-  cursor: pointer;
-  transition: transform 0.12s cubic-bezier(0.22, 1, 0.36, 1);
+button,
+a[href] {
+  transition: transform 0.1s ease, opacity 0.1s ease;
 }
 
-button:active:not(:disabled) {
-  transform: scale(0.97);
+button {
+  cursor: pointer;
+}
+
+button:active:not(:disabled),
+a[href]:active {
+  transform: scale(0.96);
+  opacity: 0.85;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  button {
+  button,
+  a[href] {
     transition: none;
   }
-  button:active:not(:disabled) {
+  button:active:not(:disabled),
+  a[href]:active {
     transform: none;
+    opacity: 1;
   }
 }
 
