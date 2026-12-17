@@ -12,6 +12,7 @@ import {
   TrendingDown,
   TrendingUp,
 } from 'lucide-react';
+import { ActivityFeed } from '@/components/common/ActivityFeed';
 import { Badge } from '@/components/common/Badge';
 import { EmptyState } from '@/components/common/EmptyState';
 import { InstrumentLogo } from '@/components/common/InstrumentLogo';
@@ -1474,60 +1475,14 @@ export function HoldingDetailClient({
               No dividend payouts synced for {displaySymbol} yet.
             </p>
           ) : (
-            <div className={styles.txList}>
-              {symbolDividends.map((tx) => (
-                <div key={tx.id} className={styles.txRow}>
-                  <div className={styles.txLeft}>
-                    <span className={styles.txDate}>{formatShortDate(tx.transactionDate)}</span>
-                    <span className={styles.txDesc}>
-                      {tx.accountName}
-                      {tx.brokerageName ? ` · ${tx.brokerageName}` : ''}
-                    </span>
-                  </div>
-                  <span className={`${styles.txAmount} ${styles.gainGreen} tabular-nums`}>
-                    +{formatCurrency(tx.amountDisplay, displayCurrency)}
-                  </span>
-                </div>
-              ))}
-            </div>
+            <ActivityFeed transactions={symbolDividends} showAccount />
           )
         ) : symbolTrades.length === 0 ? (
           <p className={styles.emptyActivity}>
             No buy or sell transactions synced for {displaySymbol} yet.
           </p>
         ) : (
-          <div className={styles.txList}>
-            {symbolTrades.map((tx) => (
-              <div key={tx.id} className={styles.txRow}>
-                <div className={styles.txLeft}>
-                  <div className={styles.txTypeRow}>
-                    <Badge
-                      tone={
-                        String(tx.transactionType || '').toUpperCase().includes('BUY')
-                          ? 'green'
-                          : 'neutral'
-                      }
-                    >
-                      {tx.transactionType}
-                    </Badge>
-                    <span className={styles.txDate}>{formatShortDate(tx.transactionDate)}</span>
-                  </div>
-                  <span className={`${styles.txDesc} tabular-nums`}>
-                    {tx.accountName}
-                    {Number(tx.quantity || 0) > 0
-                      ? ` · ${formatQuantity(tx.quantity)} shares @ ${formatCurrency(
-                          tx.price || 0,
-                          tx.currency || nativeCurrency
-                        )}`
-                      : ''}
-                  </span>
-                </div>
-                <span className={`${styles.txAmount} tabular-nums`}>
-                  {formatCurrency(Math.abs(Number(tx.totalAmount || 0)), tx.currency || nativeCurrency)}
-                </span>
-              </div>
-            ))}
-          </div>
+          <ActivityFeed transactions={symbolTrades} showAccount />
         )}
       </section>
       )}

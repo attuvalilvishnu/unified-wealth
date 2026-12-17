@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { AllocationDonutChart } from '@/components/charts/AllocationDonutChart';
 import { PerformanceAreaChart } from '@/components/charts/PerformanceAreaChart';
+import { ActivityFeed } from '@/components/common/ActivityFeed';
 import { Badge } from '@/components/common/Badge';
 import { Button } from '@/components/common/Button';
 import { Card } from '@/components/common/Card';
@@ -608,39 +609,11 @@ export function DashboardClient({
               description="Sync a connected brokerage or import a Questrade/Wealthsimple activity CSV."
             />
           ) : (
-            <div className={styles.listStack}>
-              {transactions.slice(0, 4).map((tx) => {
-                const isInflow = Number(tx.totalAmount) > 0;
-                return (
-                  <div key={tx.id} className={styles.txRow}>
-                    <div className={styles.txLeft}>
-                      <span className={styles.txIcon}>
-                        {formatSymbol(tx.ticker || tx.transactionType || 'TX').slice(0, 4)}
-                      </span>
-                      <div style={{ minWidth: 0 }}>
-                        <div className={styles.txTitle}>
-                          {tx.ticker
-                            ? `${tx.transactionType} ${formatSymbol(tx.ticker)}`
-                            : tx.description || tx.transactionType}
-                        </div>
-                        <div className={styles.txMeta}>
-                          {tx.brokerageName} · {formatShortDate(tx.transactionDate)}
-                        </div>
-                      </div>
-                    </div>
-                    <span
-                      className={`${styles.txAmount} ${
-                        isInflow ? styles.txAmountPositive : ''
-                      } tabular-nums`}
-                    >
-                      {hideBalances
-                        ? '$••••'
-                        : formatSignedCurrency(tx.totalAmount, tx.currency)}
-                    </span>
-                  </div>
-                );
-              })}
-            </div>
+            <ActivityFeed
+              transactions={transactions.slice(0, 5)}
+              hideBalances={hideBalances}
+              showAccount
+            />
           )}
         </Card>
 

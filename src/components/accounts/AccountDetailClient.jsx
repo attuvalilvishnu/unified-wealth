@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Eye, EyeOff, Pencil } from 'lucide-react';
 import { AllocationDonutChart } from '@/components/charts/AllocationDonutChart';
 import { PerformanceAreaChart } from '@/components/charts/PerformanceAreaChart';
+import { ActivityFeed } from '@/components/common/ActivityFeed';
 import { Badge } from '@/components/common/Badge';
 import { Button } from '@/components/common/Button';
 import { Card } from '@/components/common/Card';
@@ -785,34 +786,11 @@ export function AccountDetailClient({
           {filteredActivity.length === 0 ? (
             <p className={styles.mutedMeta}>No transactions match this filter.</p>
           ) : (
-            <div className={styles.txList}>
-              {visibleActivity.map((tx) => {
-                const isPos = Number(tx.totalAmount) > 0;
-                return (
-                  <div key={tx.id} className={styles.txRow}>
-                    <div>
-                      <div className={styles.txTitle}>
-                        {tx.ticker
-                          ? `${tx.transactionType} ${formatSymbol(tx.ticker)}`
-                          : tx.description || tx.transactionType}
-                      </div>
-                      <div className={styles.wsRowSub}>
-                        {formatShortDate(tx.transactionDate)}
-                        {isCashView || isTypeView ? ` · ${tx.brokerageName} (${tx.accountName})` : ''}
-                      </div>
-                    </div>
-                    <span
-                      className={`${styles.wsRowValue} ${isPos ? styles.gainPos : ''
-                        } tabular-nums`}
-                    >
-                      {hideBalances
-                        ? '$••••'
-                        : `${formatSignedCurrency(tx.totalAmount, tx.currency)} ${tx.currency}`}
-                    </span>
-                  </div>
-                );
-              })}
-            </div>
+            <ActivityFeed
+              transactions={visibleActivity}
+              hideBalances={hideBalances}
+              showAccount={isCashView || isTypeView}
+            />
           )}
 
           {filteredActivity.length > 12 && (

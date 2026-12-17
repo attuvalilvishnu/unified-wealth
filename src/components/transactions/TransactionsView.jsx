@@ -3,6 +3,7 @@
 import { useMemo, useState } from 'react';
 import Link from 'next/link';
 import { ArrowUpDown, Download, Repeat, Search, Upload } from 'lucide-react';
+import { ActivityFeed } from '@/components/common/ActivityFeed';
 import { Badge } from '@/components/common/Badge';
 import { Button } from '@/components/common/Button';
 import { Card } from '@/components/common/Card';
@@ -577,30 +578,7 @@ export function TransactionsView({
             </div>
 
             <div className={styles.mobileList}>
-              {filtered.map((tx) => {
-                const isPositive = Number(tx.totalAmount) > 0;
-                return (
-                  <article key={tx.id} className={styles.mobileCard}>
-                    <div className={styles.mobileTop}>
-                      <div>
-                        <strong>
-                          {tx.ticker ? formatSymbol(tx.ticker) : tx.description || tx.transactionType}
-                        </strong>
-                        <div className={styles.muted}>
-                          {tx.brokerageName} · {tx.accountName}
-                        </div>
-                      </div>
-                      <Badge tone={typeTone(tx.transactionType)}>{tx.transactionType}</Badge>
-                    </div>
-                    <div className={styles.mobileMeta}>
-                      <span>{formatShortDate(tx.transactionDate)}</span>
-                      <strong className={`tabular-nums ${isPositive ? styles.positive : ''}`}>
-                        {formatSignedCurrency(tx.totalAmount, tx.currency)} {tx.currency}
-                      </strong>
-                    </div>
-                  </article>
-                );
-              })}
+              <ActivityFeed transactions={filtered} />
             </div>
           </>
         )}
