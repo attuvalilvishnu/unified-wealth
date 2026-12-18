@@ -25,6 +25,9 @@ export function PreferencesProvider({
   const [displayCurrency, setDisplayCurrencyState] = useState(
     initialCurrency === 'USD' ? 'USD' : 'CAD'
   );
+  const [favoriteAccounts, setFavoriteAccountsState] = useState(
+    Array.isArray(initialUser?.favoriteAccounts) ? initialUser.favoriteAccounts : []
+  );
   const [theme, setThemeState] = useState(initialTheme === 'light' ? 'light' : 'dark');
   const [hideBalances, setHideBalancesState] = useState(false);
 
@@ -77,6 +80,20 @@ export function PreferencesProvider({
     setDisplayCurrencyState(normalized);
   };
 
+  const setFavoriteAccounts = (nextIds) => {
+    if (!Array.isArray(nextIds)) return;
+    setFavoriteAccountsState(nextIds);
+    
+    // Sync to DB
+    if (initialUser?.id && typeof fetch === 'function') {
+      fetch('/api/profile', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ favoriteAccounts: nextIds }),
+      }).catch(() => {});
+    }
+  };
+
   const setTheme = (nextTheme) => {
     const normalized = nextTheme === 'light' ? 'light' : 'dark';
     setThemeState(normalized);
@@ -116,6 +133,8 @@ export function PreferencesProvider({
       value={{
         displayCurrency,
         setDisplayCurrency,
+        favoriteAccounts,
+        setFavoriteAccounts,
         theme,
         setTheme,
         hideBalances,

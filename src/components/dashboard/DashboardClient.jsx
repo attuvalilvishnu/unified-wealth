@@ -10,6 +10,7 @@ import {
   EyeOff,
   Plus,
   RefreshCw,
+  Settings2,
   Upload,
 } from 'lucide-react';
 import { HoldingsIllustration, TransactionsIllustration } from '@/components/common/EmptyIllustrations';
@@ -34,6 +35,7 @@ import {
   formatSymbol,
 } from '@/utils/format';
 import { KpiGrid } from './KpiGrid';
+import { EditFavoritesModal } from './modals/EditFavoritesModal';
 import styles from './DashboardClient.module.css';
 
 function statusTone(status) {
@@ -121,11 +123,15 @@ export function DashboardClient({
   syncing = false,
   syncMessage = '',
 }) {
-  const { displayCurrency, setDisplayCurrency, hideBalances, toggleHideBalances } =
-    usePreferences();
-  const [accountBrokerFilter, setAccountBrokerFilter] = useState('ALL');
-  const [showAllAccounts, setShowAllAccounts] = useState(false);
-  const [accountsCollapsed, setAccountsCollapsed] = useState(false);
+  const { 
+    displayCurrency, 
+    setDisplayCurrency, 
+    hideBalances, 
+    toggleHideBalances,
+    favoriteAccounts,
+    setFavoriteAccounts
+  } = usePreferences();
+  const [isEditModalOpen, setIsEditModalOpen] = useState(false);
   const isCompact = useCompactViewport(768);
   const [showMobileAnalytics, setShowMobileAnalytics] = useState(false);
 
@@ -228,24 +234,26 @@ export function DashboardClient({
       gainByAccount.set(h.accountId, prev);
     }
 
-    const nonZero = accounts.filter(
-      (a) => Number(a.totalBalance || 0) > 0 || Number(a.cashBalance || 0) > 0
-    );
-    const source = nonZero.length > 0 ? nonZero : accounts;
+    const allProcessed = accounts.map((acct) => {
+      const perf = gainByAccount.get(acct.id);
+      const returnPct = perf && perf.cost > 0 ? (perf.gain / perf.cost) * 100 : null;
+      return {
+        ...acct,
+        shortLabel: cleanAccountLabel(acct),
+        returnPct,
+      };
+    });
 
-    return [...source]
+    if (favoriteAccounts && favoriteAccounts.length > 0) {
+      return favoriteAccounts
+        .map(id => allProcessed.find(a => a.id === id))
+        .filter(Boolean);
+    }
+
+    return allProcessed
       .sort((a, b) => Number(b.totalBalance || 0) - Number(a.totalBalance || 0))
-      .slice(0, 8)
-      .map((acct) => {
-        const perf = gainByAccount.get(acct.id);
-        const returnPct = perf && perf.cost > 0 ? (perf.gain / perf.cost) * 100 : null;
-        return {
-          ...acct,
-          shortLabel: cleanAccountLabel(acct),
-          returnPct,
-        };
-      });
-  }, [accounts, summary.holdings]);
+      .slice(0, 8);
+  }, [accounts, summary.holdings, favoriteAccounts]);
 
   const sectorAllocation = useMemo(
     () => computePortfolioSectorBreakdown(summary.holdings),
@@ -256,7 +264,6 @@ export function DashboardClient({
 
   return (
     <div className={styles.page}>
-      {/* Top compact utility bar */}
       <header className={styles.topUtilityBar}>
         <div className={styles.titleRow}>
           <h1 className={styles.eyebrowTitle}>Dashboard Overview</h1>
@@ -308,7 +315,6 @@ export function DashboardClient({
         </div>
       </header>
 
-      {/* Wealthsimple-style Centered Net Worth Hero */}
       <section className={styles.wsHero} aria-label="Net worth summary">
         <div className={styles.wsHeroValueRow}>
           <span className={`${styles.wsHeroAmount} tabular-nums`}>
@@ -323,7 +329,6 @@ export function DashboardClient({
 
       {syncMessage && <div className={styles.syncNotice}>{syncMessage}</div>}
 
-      {/* Wealthsimple 2-up Split Cards: Cash & Save | Invest */}
       <section className={styles.wsSplitGrid} aria-label="Cash and investment overview">
         <Link href="/accounts/cash" className={styles.wsTile}>
           <div className={styles.wsTileTop}>
@@ -377,7 +382,6 @@ export function DashboardClient({
         </Link>
       </section>
 
-      {/* Wealthsimple "N holdings >" Pill Bar */}
       <Link href="/portfolio" className={styles.wsHoldingsBar}>
         <div className={styles.wsHoldingsLeft}>
           <div className={styles.wsBadgeStack} aria-hidden="true">
@@ -405,7 +409,6 @@ export function DashboardClient({
         <ChevronRight size={18} className={styles.wsChevron} />
       </Link>
 
-      {/* Wealthsimple "Dividends >" Quick Summary Bar */}
       <Link href="/dividends" className={styles.wsHoldingsBar}>
         <div className={styles.wsHoldingsLeft}>
           <span className={`${styles.wsStackChip} ${styles.wsPositiveText}`} style={{ marginLeft: 0, borderColor: 'var(--accent-emerald-border)' }}>
@@ -460,7 +463,6 @@ export function DashboardClient({
         </section>
       )}
 
-      {/* Detailed KPIs & Interactive Charts */}
       <div className={styles.chartsRow}>
         <PerformanceAreaChart
           snapshots={snapshots}
@@ -494,138 +496,73 @@ export function DashboardClient({
 
       {(!isCompact || showMobileAnalytics) && <KpiGrid summary={summary} />}
 
-      {/* Compact Collapsible Accounts Grid */}
       <section className={styles.wsAccountsSection} aria-label="All accounts">
         <div className={styles.wsSectionHeader}>
           <Link href="/accounts" className={styles.wsSectionTitleLink}>
-            <span>All accounts ({activeAccountsWithReturn.length})</span>
+            <span>All accounts</span>
             <ChevronRight size={17} />
           </Link>
 
           <div className={styles.wsAccountControls}>
-            {Array.from(
-              new Set(activeAccountsWithReturn.map((a) => a.brokerageName).filter(Boolean))
-            ).length > 1 && (
-              <>
-                <button
-                  type="button"
-                  className={`${styles.wsAccountFilterPill} ${
-                    accountBrokerFilter === 'ALL' ? styles.wsAccountFilterPillActive : ''
-                  }`}
-                  onClick={() => setAccountBrokerFilter('ALL')}
-                >
-                  All
-                </button>
-                {Array.from(
-                  new Set(activeAccountsWithReturn.map((a) => a.brokerageName).filter(Boolean))
-                ).map((b) => (
-                  <button
-                    key={b}
-                    type="button"
-                    className={`${styles.wsAccountFilterPill} ${
-                      accountBrokerFilter === b ? styles.wsAccountFilterPillActive : ''
-                    }`}
-                    onClick={() => setAccountBrokerFilter(b)}
-                  >
-                    {b}
-                  </button>
-                ))}
-              </>
-            )}
-
-            <button
-              type="button"
+            <button 
               className={styles.wsAccountFilterPill}
-              onClick={() => setAccountsCollapsed((prev) => !prev)}
-              aria-expanded={!accountsCollapsed}
+              onClick={() => setIsEditModalOpen(true)}
+              aria-label="Edit favorites"
             >
-              {accountsCollapsed ? (
-                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                  Expand <ChevronDown size={13} />
-                </span>
-              ) : (
-                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                  Collapse <ChevronUp size={13} />
-                </span>
-              )}
+              <Settings2 size={16} />
             </button>
           </div>
         </div>
 
-        {!accountsCollapsed && (
-          <>
-            {activeAccountsWithReturn.length === 0 ? (
-              <div style={{ padding: '20px' }}>
-                <EmptyState
-                  title="No accounts connected yet"
-                  description="Connect Wealthsimple or Questrade on Accounts to view balances."
-                />
-              </div>
-            ) : (
-              (() => {
-                const scoped =
-                  accountBrokerFilter === 'ALL'
-                    ? activeAccountsWithReturn
-                    : activeAccountsWithReturn.filter(
-                        (a) => a.brokerageName === accountBrokerFilter
-                      );
-                const visible = showAllAccounts ? scoped : scoped.slice(0, 6);
-                return (
-                  <>
-                    <div className={styles.wsAccountListCard}>
-                      {visible.map((acct) => (
-                        <Link
-                          key={acct.id}
-                          href={`/accounts/${encodeURIComponent(acct.id)}`}
-                          className={styles.wsAccountRow}
-                        >
-                          <div className={styles.wsAccountLeft}>
-                            <span className={styles.wsAccountTitle}>{acct.shortLabel}</span>
-                            <span className={styles.wsAccountSub}>
-                              {acct.brokerageName} · {acct.currency}
-                              {acct.maskedAccountNumber ? ` · ${acct.maskedAccountNumber}` : ''}
-                            </span>
-                          </div>
-                          <div className={styles.wsAccountRight}>
-                            <span className={`${styles.wsAccountBal} tabular-nums`}>
-                              {maskOrFormat(acct.totalBalance, acct.currency)}
-                            </span>
-                            {acct.returnPct !== null && !hideBalances && (
-                              <span
-                                className={`${
-                                  acct.returnPct >= 0
-                                    ? styles.wsAccountGainPos
-                                    : styles.wsAccountGainNeg
-                                } tabular-nums`}
-                              >
-                                {acct.returnPct >= 0 ? '+ ' : '- '}
-                                {Math.abs(acct.returnPct).toFixed(2)}% all time
-                              </span>
-                            )}
-                          </div>
-                        </Link>
-                      ))}
-                    </div>
-                    {scoped.length > 6 && (
-                      <div style={{ display: 'flex', justifyContent: 'center', marginTop: 4 }}>
-                        <button
-                          type="button"
-                          className={styles.wsAccountFilterPill}
-                          onClick={() => setShowAllAccounts((prev) => !prev)}
-                        >
-                          {showAllAccounts
-                            ? 'Show fewer accounts'
-                            : `Show all ${scoped.length} accounts`}
-                        </button>
-                      </div>
-                    )}
-                  </>
-                );
-              })()
-            )}
-          </>
-        )}
+        <div className={styles.wsAccountListCard}>
+          {activeAccountsWithReturn.length === 0 ? (
+            <EmptyState
+              title="No favorite accounts"
+              description="Use the settings icon to pick accounts to show on your dashboard."
+            />
+          ) : (
+            activeAccountsWithReturn.map((acct) => (
+              <Link
+                key={acct.id}
+                href={`/accounts/${encodeURIComponent(acct.id)}`}
+                className={styles.wsAccountRow}
+              >
+                <div className={styles.wsAccountLeft}>
+                  <span className={styles.wsAccountTitle}>{acct.shortLabel}</span>
+                  <span className={styles.wsAccountSub}>
+                    {acct.accountType || acct.brokerageName}
+                  </span>
+                </div>
+                <div className={styles.wsAccountRight}>
+                  <span className={`${styles.wsAccountBal} tabular-nums`}>
+                    {maskOrFormat(acct.totalBalance, acct.currency)}
+                  </span>
+                  {acct.returnPct !== null && !hideBalances && (
+                    <span
+                      className={`${
+                        acct.returnPct >= 0
+                          ? styles.wsAccountGainPos
+                          : styles.wsAccountGainNeg
+                      } tabular-nums`}
+                    >
+                      {acct.returnPct >= 0 ? '+ ' : '- '}
+                      {Math.abs(acct.returnPct).toFixed(2)}% all time
+                    </span>
+                  )}
+                </div>
+              </Link>
+            ))
+          )}
+        </div>
       </section>
+
+      <EditFavoritesModal
+        isOpen={isEditModalOpen}
+        onClose={() => setIsEditModalOpen(false)}
+        accounts={accounts}
+        favoriteAccountIds={favoriteAccounts}
+        onSave={setFavoriteAccounts}
+      />
 
       <div className={styles.bottomRow}>
         <Card

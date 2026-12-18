@@ -47,7 +47,7 @@ export async function getAuthenticatedContext() {
 
   const { data: profile } = await supabase
     .from('profiles')
-    .select('id, email, display_name, preferred_currency, theme_preference, cra_room_overrides')
+    .select('id, email, display_name, preferred_currency, theme_preference, cra_room_overrides, favorite_accounts')
     .eq('id', user.id)
     .maybeSingle();
 

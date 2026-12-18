@@ -42,6 +42,10 @@ export async function PATCH(request) {
   if (typeof body.sharePortfolioPct === 'boolean') {
     updates.share_portfolio_pct = body.sharePortfolioPct;
   }
+  if (Array.isArray(body.favoriteAccounts)) {
+    // Validate it's an array of strings (account IDs)
+    updates.favorite_accounts = body.favoriteAccounts.filter(id => typeof id === 'string');
+  }
   if (body.craRoomOverrides && typeof body.craRoomOverrides === 'object' && !Array.isArray(body.craRoomOverrides)) {
     const cleaned = {};
     for (const [yr, map] of Object.entries(body.craRoomOverrides)) {
@@ -69,7 +73,7 @@ export async function PATCH(request) {
     .from('profiles')
     .update(updates)
     .eq('id', ctx.user.id)
-    .select('id, email, display_name, preferred_currency, theme_preference, cra_room_overrides')
+    .select('id, email, display_name, preferred_currency, theme_preference, cra_room_overrides, favorite_accounts')
     .single();
 
   if (error) {
