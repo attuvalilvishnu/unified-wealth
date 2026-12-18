@@ -12,6 +12,7 @@ import {
   RefreshCw,
   Upload,
 } from 'lucide-react';
+import { HoldingsIllustration, TransactionsIllustration } from '@/components/common/EmptyIllustrations';
 import { AllocationDonutChart } from '@/components/charts/AllocationDonutChart';
 import { PerformanceAreaChart } from '@/components/charts/PerformanceAreaChart';
 import { ActivityFeed } from '@/components/common/ActivityFeed';
@@ -640,6 +641,7 @@ export function DashboardClient({
           {transactions.length === 0 ? (
             <EmptyState
               title="No transactions yet"
+              illustration={<TransactionsIllustration />}
               description="Sync a connected brokerage or import a Questrade/Wealthsimple activity CSV."
             />
           ) : (
@@ -664,6 +666,7 @@ export function DashboardClient({
           {summary.topHoldings.length === 0 ? (
             <EmptyState
               title="No holdings yet"
+              illustration={<HoldingsIllustration />}
               description="Connect Questrade or Wealthsimple, upload a CSV, or add a manual holding."
             />
           ) : (

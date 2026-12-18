@@ -3,6 +3,7 @@
 import { useMemo, useState, useSyncExternalStore } from 'react';
 import Link from 'next/link';
 import { ChevronDown, ChevronUp, Link2, Pencil, RefreshCw, Settings2, Unlink, Upload } from 'lucide-react';
+import { BrokerageIllustration, CsvIllustration } from '@/components/common/EmptyIllustrations';
 import { Badge } from '@/components/common/Badge';
 import { Button } from '@/components/common/Button';
 import { Card } from '@/components/common/Card';
@@ -455,7 +456,7 @@ export function AccountsView({
         <section aria-label="Brokerage connections">
           <Card>
             <EmptyState
-              icon={<Link2 size={20} />}
+              illustration={<BrokerageIllustration />}
               title="No brokerages connected yet"
               description="Link Questrade or Wealthsimple via SnapTrade read-only portal, or import a CSV export."
               actions={

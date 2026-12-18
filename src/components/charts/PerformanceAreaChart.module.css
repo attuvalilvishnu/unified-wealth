@@ -69,41 +69,54 @@
   position: absolute;
   top: 10px;
   right: 12px;
-  background-color: rgba(16, 19, 22, 0.94);
-  border: 1px solid var(--border-default);
+  background-color: var(--bg-nav);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid var(--border-subtle);
   border-radius: var(--radius-md);
-  padding: 10px 12px;
+  padding: 12px 14px;
   pointer-events: none;
   box-shadow: var(--shadow-popover);
-  min-width: 164px;
+  min-width: 180px;
+  animation: tooltipIn 140ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 [data-theme="light"] .tooltip {
-  background-color: rgba(255, 255, 255, 0.96);
+  background-color: var(--bg-nav);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
 }
 
 .tooltipDate {
   font-size: 11px;
   color: var(--text-muted);
-  margin-bottom: 3px;
+  margin-bottom: 4px;
+  font-weight: 500;
 }
 
 .tooltipValue {
-  font-size: 16px;
+  font-size: 17px;
   font-weight: 700;
   color: var(--text-primary);
+  letter-spacing: -0.02em;
 }
 
 .tooltipDelta {
   font-size: 12px;
   font-weight: 600;
-  margin-top: 2px;
+  margin-top: 4px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
 }
 
 .tooltipMeta {
   font-size: 11px;
   color: var(--text-secondary);
-  margin-top: 4px;
+  margin-top: 6px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
 }
 
 .positive {
@@ -112,6 +125,23 @@
 
 .negative {
   color: var(--accent-red);
+}
+
+@keyframes tooltipIn {
+  from {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tooltip {
+    animation: none;
+  }
 }
 
 .insufficient {
@@ -131,6 +161,7 @@
 .footnote {
   font-size: 11px;
   color: var(--text-muted);
+  line-height: 1.5;
 }
 
 @media (max-width: 640px) {

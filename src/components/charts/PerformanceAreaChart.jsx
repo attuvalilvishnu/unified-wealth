@@ -365,12 +365,12 @@ export function PerformanceAreaChart({
                 setHoverIndex(null);
               }}
             >
-              <defs>
-                <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stopColor="var(--chart-stroke)" stopOpacity="0.34" />
-                  <stop offset="100%" stopColor="var(--chart-stroke)" stopOpacity="0.0" />
-                </linearGradient>
-              </defs>
+               <defs>
+                 <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
+                   <stop offset="0%" stopColor="var(--chart-fill-start)" />
+                   <stop offset="100%" stopColor="var(--chart-fill-end)" />
+                 </linearGradient>
+               </defs>
 
               {chartGeometry.yTicks.map((tick) => (
                 <g key={tick.y}>
