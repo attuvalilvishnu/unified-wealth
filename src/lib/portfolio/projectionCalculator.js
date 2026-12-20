@@ -2,7 +2,8 @@ export const PROJECTION_MILESTONES = [5, 10, 20, 30, 40];
 
 /**
  * Computes future value schedule year-by-year from year 0 to maxYears (1..50, default 40).
- * Supports monthly or annual compounding, expected dividend yield (with DRIP toggle),
+ * Money goes in monthly and grows at exactly the yearly return (or, with `compounding: 'annual'`,
+ * once a year); also expected dividend yield (with DRIP toggle),
  * annual contribution step-up, and optional inflation adjustment (real terms).
  */
 export function buildReturnProjection({
@@ -15,6 +16,10 @@ export function buildReturnProjection({
   adjustForInflation = false,
   contributionGrowthPct = 0,
   compounding = 'monthly',
+  // 'monthly': spread through the year; 'yearStart': all of it at the start of each year
+  contributionTiming = 'monthly',
+  // Optional amount for each year (index 0 = year 1), in place of the steady amount
+  contributionsByYear = null,
   maxYears = 40,
 } = {}) {
   const years = Math.max(1, Math.min(50, Math.round(Number(maxYears) || 40)));
@@ -53,7 +58,9 @@ export function buildReturnProjection({
 
   for (let yr = 1; yr <= years; yr += 1) {
     const yearStart = balance;
-    const yearlyContrib = baseAnnualContrib * Math.pow(1 + contribStep, yr - 1);
+    const yearlyContrib = Array.isArray(contributionsByYear)
+      ? Math.max(0, Number(contributionsByYear[yr - 1]) || 0)
+      : baseAnnualContrib * Math.pow(1 + contribStep, yr - 1);
 
     if (compounding === 'annual') {
       const growth = (balance + yearlyContrib) * effectiveAnnualRate;
@@ -61,8 +68,11 @@ export function buildReturnProjection({
       cumulativeContribs += yearlyContrib;
       cumulativeGrowth += growth;
     } else {
-      const monthlyRate = effectiveAnnualRate / 12;
-      const monthlyContrib = yearlyContrib / 12;
+      // The monthly rate that compounds to exactly the yearly return: 7% a year is 7%, not 7.23%
+      const monthlyRate = Math.pow(1 + effectiveAnnualRate, 1 / 12) - 1;
+      const atStart = contributionTiming === 'yearStart';
+      const monthlyContrib = atStart ? 0 : yearlyContrib / 12;
+      if (atStart) balance += yearlyContrib;
       for (let m = 0; m < 12; m += 1) {
         balance = (balance + monthlyContrib) * (1 + monthlyRate);
       }
@@ -214,11 +224,17 @@ export function yearGoalReached(schedule = [], goal = 0) {
  * What to add each month, with the other assumptions unchanged, to reach `goal` in `years`.
  * 0 when it is reached without adding anything; null when out of reach.
  */
-export function monthlyNeededForGoal({ goal = 0, years = 1, ...assumptions } = {}) {
+export function monthlyNeededForGoal({ goal = 0, years = 1, every = 'month', ...assumptions } = {}) {
   if (!(goal > 0)) return null;
-  const valueWith = (monthly) =>
-    buildReturnProjection({ ...assumptions, annualContribution: monthly * 12, maxYears: years })
-      .schedule.at(-1).endingBalance;
+  // `every: 'year'` gives the amount to add at the start of each year instead
+  const yearly = every === 'year';
+  const valueWith = (amount) =>
+    buildReturnProjection({
+      ...assumptions,
+      annualContribution: yearly ? amount : amount * 12,
+      contributionTiming: yearly ? 'yearStart' : 'monthly',
+      maxYears: years,
+    }).schedule.at(-1).endingBalance;
   if (valueWith(0) >= goal) return 0;
   let low = 0;
   let high = 1000;
@@ -232,4 +248,104 @@ export function monthlyNeededForGoal({ goal = 0, years = 1, ...assumptions } = {
     else low = mid;
   }
   return Math.ceil(high);
+}
+
+export const SPLIT_ACCOUNTS = ['TFSA', 'RRSP', 'FHSA', 'Other'];
+const TFSA_YEARLY_ROOM = 7000;
+const FHSA_YEARLY_ROOM = 8000;
+const FHSA_CARRY_MAX = 8000;
+
+/**
+ * Splits each year's money across accounts: FHSA first (up to its room and the lifetime
+ * limit), then RRSP (up to its room), the rest to TFSA (up to its room), and anything over
+ * the limits to a regular account ("Other").
+ * `room` is this year's room left: { tfsa, rrsp, fhsa, fhsaLifetime }; null means not known.
+ * After this year TFSA gets $7,000 a year plus what was not used, FHSA $8,000 a year plus up
+ * to $8,000 not used, and RRSP is assumed to have room for the plan (it depends on income).
+ * `withNextYear`: the first 12 months reach mostly into next year, so they also get next
+ * year's new room (and RRSP is not held to this year's room alone).
+ */
+export function allocateByAccount({ totals = [], fhsaPlan = 0, rrspPlan = 0, room = {}, withNextYear = false } = {}) {
+  const out = { TFSA: [], RRSP: [], FHSA: [], Other: [] };
+  const amount = (value) => Math.max(0, Number(value) || 0);
+  let fhsaLifetimeLeft = room.fhsaLifetime == null ? 40000 : amount(room.fhsaLifetime);
+  let fhsaCarry = 0;
+  let tfsaCarry = 0;
+  totals.forEach((rawTotal, index) => {
+    const total = amount(rawTotal);
+    const first = index === 0;
+
+    const fhsaRoom = Math.min(
+      fhsaLifetimeLeft,
+      first
+        ? (room.fhsa == null ? FHSA_YEARLY_ROOM : amount(room.fhsa)) + (withNextYear ? FHSA_YEARLY_ROOM : 0)
+        : FHSA_YEARLY_ROOM + fhsaCarry
+    );
+    const fhsa = Math.min(amount(fhsaPlan), fhsaRoom, total);
+    fhsaCarry = Math.min(FHSA_CARRY_MAX, Math.max(0, fhsaRoom - fhsa));
+    fhsaLifetimeLeft -= fhsa;
+
+    const rrspRoom = first && room.rrsp != null && !withNextYear ? amount(room.rrsp) : Infinity;
+    const rrsp = Math.min(amount(rrspPlan), rrspRoom, total - fhsa);
+
+    const tfsaRoom = first
+      ? (room.tfsa == null ? TFSA_YEARLY_ROOM : amount(room.tfsa)) + (withNextYear ? TFSA_YEARLY_ROOM : 0)
+      : TFSA_YEARLY_ROOM + tfsaCarry;
+    const tfsa = Math.min(total - fhsa - rrsp, tfsaRoom);
+    tfsaCarry = tfsaRoom - tfsa;
+
+    out.FHSA.push(fhsa);
+    out.RRSP.push(rrsp);
+    out.TFSA.push(tfsa);
+    out.Other.push(Math.max(0, total - fhsa - rrsp - tfsa));
+  });
+  return out;
+}
+
+/** The yearly amounts a plan adds, the same way buildReturnProjection steps them up. */
+export function yearlyAmounts({ annualContribution = 0, contributionGrowthPct = 0, years = 1 } = {}) {
+  const step = (Number(contributionGrowthPct) || 0) / 100;
+  return Array.from({ length: years }, (_, i) => Math.max(0, Number(annualContribution) || 0) * Math.pow(1 + step, i));
+}
+
+/**
+ * The projection for each account, and their sum. `starts` is today's value in each account;
+ * `perAccount` can give an account its own return and dividend yield, since each holds
+ * different investments.
+ */
+export function buildSplitProjection({
+  starts = {},
+  fhsaPlan = 0,
+  rrspPlan = 0,
+  room = {},
+  withNextYear = false,
+  perAccount = {},
+  maxYears = 20,
+  ...assumptions
+} = {}) {
+  const years = Math.max(1, Math.min(50, Math.round(Number(maxYears) || 20)));
+  const totals = yearlyAmounts({ ...assumptions, years });
+  const amounts = allocateByAccount({ totals, fhsaPlan, rrspPlan, room, withNextYear });
+  const byAccount = {};
+  for (const name of SPLIT_ACCOUNTS) {
+    byAccount[name] = buildReturnProjection({
+      ...assumptions,
+      ...(perAccount[name] || {}),
+      startingBalance: Number(starts[name]) || 0,
+      contributionsByYear: amounts[name],
+      maxYears: years,
+    }).schedule;
+  }
+  const schedule = byAccount.TFSA.map((row, i) => {
+    const sum = (field) => SPLIT_ACCOUNTS.reduce((acc, name) => acc + byAccount[name][i][field], 0);
+    return {
+      year: row.year,
+      yearlyContribution: sum('yearlyContribution'),
+      yearlyDividend: sum('yearlyDividend'),
+      endingBalance: sum('endingBalance'),
+      cumulativeContributions: sum('cumulativeContributions'),
+      cumulativeDividends: sum('cumulativeDividends'),
+    };
+  });
+  return { schedule, byAccount, amounts };
 }

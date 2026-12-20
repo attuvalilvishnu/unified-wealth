@@ -1,22 +1,33 @@
 'use client';
 
-import { useMemo, useState } from 'react';
-import { ChevronDown } from 'lucide-react';
+import { useCallback, useMemo, useState, useSyncExternalStore } from 'react';
+import { ChevronDown, SlidersHorizontal } from 'lucide-react';
 import { BrokerageTabs } from '@/components/common/BrokerageTabs';
 import { FilterPillDropdown } from '@/components/common/FilterPillDropdown';
 import { usePreferences } from '@/components/layout/PreferencesContext';
 import { listBrokerages } from '@/lib/portfolio/brokerages';
 import { buildPortfolioSummary, computeInvestmentReturn } from '@/lib/portfolio/calculator';
-import { buildRegisteredContributions } from '@/lib/portfolio/contributions';
+import {
+  buildContributionRoom,
+  getRrspDollarLimit,
+  getRoomOverridesServerSnapshot,
+  getRoomOverridesSnapshot,
+  subscribeRoomOverrides,
+} from '@/lib/portfolio/contributionLimits';
+import { buildRegisteredContributions, normalizeRegisteredType } from '@/lib/portfolio/contributions';
 import { buildDividendAnalytics } from '@/lib/portfolio/dividends';
 import { detectRecurringPurchases } from '@/lib/portfolio/recurringPurchases';
 import {
+  SPLIT_ACCOUNTS,
   buildReturnProjection,
+  buildSplitProjection,
   deriveCalculatorDefaults,
   monthlyNeededForGoal,
   yearGoalReached,
 } from '@/lib/portfolio/projectionCalculator';
-import { formatCurrency, HIDDEN_AMOUNT } from '@/utils/format';
+import { formatCurrency, formatEstimate, HIDDEN_AMOUNT } from '@/utils/format';
+import { PlanSheet } from './PlanSheet';
+import { SAVED_PLAN_FIELDS, cleanCalculatorPlan } from '@/lib/portfolio/calculatorPlan';
 import { ProjectionChart } from './ProjectionChart';
 import styles from './CalculatorView.module.css';
 
@@ -26,11 +37,31 @@ const RETURN_PRESETS = [
   { value: 9, label: 'Growth' },
 ];
 const YEAR_PRESETS = [5, 10, 20, 30, 40];
+const GOAL_PRESETS = [
+  { value: 500_000, label: '500K' },
+  { value: 1_000_000, label: '1M' },
+  { value: 2_000_000, label: '2M' },
+  { value: 5_000_000, label: '5M' },
+];
 const MILESTONES = [5, 10, 20, 30, 40, 50];
 const BALANCED = 7;
+const SPLIT_TYPES = ['TFSA', 'RRSP', 'FHSA'];
+const ACCOUNT_NAMES = { TFSA: 'TFSA', RRSP: 'RRSP', FHSA: 'FHSA', Other: 'Regular' };
+
+/** TFSA, RRSP, FHSA, or Other for everything else. */
+function splitTypeOf(account) {
+  const type = normalizeRegisteredType(account.accountType);
+  return SPLIT_TYPES.includes(type) ? type : 'Other';
+}
 
 function isAccountOfType(account, type) {
   return String(account.accountType || '').toUpperCase().includes(type);
+}
+
+/** How much bigger the value is than what went in: +165% */
+function percentChange(value, putIn) {
+  const pct = Math.round(((value - putIn) / putIn) * 100);
+  return `${pct >= 0 ? '+' : ''}${pct.toLocaleString('en-CA')}%`;
 }
 
 /** A number typed in a box: empty while being typed, never below `min`. */
@@ -46,12 +77,15 @@ export function CalculatorView({
   transactions = [],
   contributionEntries = [],
   fxRate = null,
+  savedPlans = {},
 }) {
   const { displayCurrency, hideBalances } = usePreferences();
   const [broker, setBroker] = useState('ALL');
   const [accountType, setAccountType] = useState('ALL');
   const [showEveryYear, setShowEveryYear] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
+  const [planOpen, setPlanOpen] = useState(false);
+  const closePlan = useCallback(() => setPlanOpen(false), []);
   const scope = broker === 'ALL' && accountType === 'ALL' ? 'ALL' : `${broker}:${accountType}`;
 
   const money = (value, options) =>
@@ -132,31 +166,199 @@ export function CalculatorView({
     };
   }, [scoped, scope, contributionEntries, fxRate, displayCurrency]);
 
+  // Today's value, dividend yield and return so far in each account, for splitting the plan
+  const accountLive = useMemo(() => {
+    const result = {};
+    // What has gone into each registered account so far (the same figures as the room limits)
+    const contributed = buildRegisteredContributions({
+      accounts: scoped.accounts,
+      transactions: scoped.transactions,
+      manualEntries: scope === 'ALL' ? contributionEntries : [],
+      fxRate,
+      targetCurrency: displayCurrency,
+    });
+    for (const name of SPLIT_ACCOUNTS) {
+      const chosen = scoped.accounts.filter((a) => splitTypeOf(a) === name);
+      const ids = new Set(chosen.map((a) => a.id));
+      const inType = (item) => ids.has(item.accountId);
+      const holdingsIn = scoped.holdings.filter(inType);
+      const transactionsIn = scoped.transactions.filter(inType);
+      const summary = buildPortfolioSummary({ holdings: holdingsIn, accounts: chosen, fxRate, displayCurrency });
+      const { defaultDividendYieldPct } = deriveCalculatorDefaults({
+        summary,
+        dividends: buildDividendAnalytics({ transactions: transactionsIn, holdings: holdingsIn, fxRate, displayCurrency }),
+      });
+      const { estimate, yearlyPct } = computeInvestmentReturn({
+        accounts: chosen,
+        holdings: holdingsIn,
+        transactions: transactionsIn,
+        fxRate,
+        displayCurrency,
+      });
+      const balance = Math.max(0, Number(summary?.totals?.totalPortfolioDisplay) || 0);
+      const group = contributed.byType?.find((g) => g.accountType === name);
+      const deposits = Number(estimate?.netExternalFlows);
+      const registeredIn = group
+        ? Math.max(0, (Number(group.totalContributions) || 0) + (Number(group.totalTransfers) || 0))
+        : 0;
+      result[name] = {
+        has: chosen.length > 0,
+        balance,
+        // Registered: contributions and transfers in; otherwise net deposits; today's value
+        // when nothing is on record
+        putIn:
+          registeredIn > 0
+            ? registeredIn
+            : Number.isFinite(deposits) && deposits > 0
+              ? deposits
+              : balance,
+        dividendYieldPct: defaultDividendYieldPct,
+        yearlyReturnPct: estimate && Number.isFinite(yearlyPct) ? Number(yearlyPct.toFixed(1)) : null,
+      };
+    }
+    return result;
+  }, [scoped, scope, contributionEntries, fxRate, displayCurrency]);
+
+  // From July on, most of the next 12 months fall in next year, which brings new room
+  const [withNextYear] = useState(() => new Date().getMonth() >= 6);
+
+  // Room left this year, from CRA documents (or an estimate); it is the person's, across brokerages
+  const roomOverrides = useSyncExternalStore(
+    subscribeRoomOverrides,
+    getRoomOverridesSnapshot,
+    getRoomOverridesServerSnapshot
+  );
+  const room = useMemo(() => {
+    const contributions = buildRegisteredContributions({
+      accounts,
+      transactions,
+      manualEntries: contributionEntries,
+      fxRate,
+      targetCurrency: displayCurrency,
+    });
+    const list = buildContributionRoom({
+      contributions,
+      overrides: roomOverrides,
+      fxRate,
+      targetCurrency: displayCurrency,
+    });
+    const of = (type) => list.find((item) => item.accountType === type) || {};
+    const thisYear = (type) => (of(type).remaining == null ? null : Math.round(of(type).remaining));
+    return {
+      tfsa: thisYear('TFSA'),
+      rrsp: thisYear('RRSP'),
+      fhsa: thisYear('FHSA'),
+      fhsaLifetime: of('FHSA').lifetimeRemaining == null ? null : Math.round(of('FHSA').lifetimeRemaining),
+      rrspContributed: Math.round(Number(of('RRSP').contributed) || 0),
+    };
+  }, [accounts, transactions, contributionEntries, fxRate, displayCurrency, roomOverrides]);
+
   // What the user changed, kept per accounts shown and currency
   const [changes, setChanges] = useState({});
   const key = `${scope}:${displayCurrency}`;
   const changed = changes[key] || {};
-  const pick = (field, fallback) => (changed[field] !== undefined ? changed[field] : fallback);
-  const set = (field, value) =>
+  // Saved choices for these accounts; never today's value or dividend yield, which come from the portfolio
+  const [saved, setSaved] = useState(savedPlans || {});
+  const savedPlan = saved[key] || null;
+  const [saveState, setSaveState] = useState('idle');
+  const pick = (field, fallback) => {
+    if (changed[field] !== undefined) return changed[field];
+    if (savedPlan && savedPlan[field] !== undefined) return savedPlan[field];
+    return fallback;
+  };
+  const set = (field, value) => {
+    setSaveState('idle');
     setChanges((prev) => ({ ...prev, [key]: { ...(prev[key] || {}), [field]: value } }));
-  const resetPlan = () =>
+  };
+  const unsaved = Object.keys(changed).length > 0;
+  const savable = SAVED_PLAN_FIELDS.some((field) => changed[field] !== undefined);
+  // Back to the portfolio's numbers, with the saved plan (or the defaults) for the rest
+  const resetPlan = () => {
+    setSaveState('idle');
     setChanges((prev) => {
       const next = { ...prev };
       delete next[key];
       return next;
     });
+  };
+  const storePlan = async (plan, { closeAfter = false } = {}) => {
+    setSaveState('saving');
+    try {
+      const res = await fetch('/api/profile', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ calculatorPlan: { key, plan } }),
+      });
+      if (!res.ok) throw new Error('save failed');
+      const { calculatorPlan } = await res.json();
+      setSaved((prev) => {
+        const next = { ...prev };
+        if (calculatorPlan) next[key] = calculatorPlan;
+        else delete next[key];
+        return next;
+      });
+      // What was saved is no longer a change; today's value and yield stay as tried
+      setChanges((prev) => {
+        const left = { ...(prev[key] || {}) };
+        SAVED_PLAN_FIELDS.forEach((field) => delete left[field]);
+        return { ...prev, [key]: left };
+      });
+      setSaveState(calculatorPlan ? 'saved' : 'cleared');
+      if (closeAfter) setPlanOpen(false);
+    } catch {
+      setSaveState('failed');
+    }
+  };
+  const savePlan = () => {
+    const chosen = {};
+    SAVED_PLAN_FIELDS.forEach((field) => {
+      if (changed[field] !== undefined) chosen[field] = changed[field];
+    });
+    // An emptied goal box means no goal
+    const plan = { ...(savedPlan || {}), ...chosen };
+    if (changed.goal === '') delete plan.goal;
+    storePlan(cleanCalculatorPlan(plan), { closeAfter: true });
+  };
+  const clearSavedPlan = () => storePlan(null);
 
   const startingBalance = pick('startingBalance', live.balance);
+  const addEvery = pick('addEvery', 'year');
+  const byYear = addEvery === 'year';
   const monthly = pick('monthly', live.monthly);
+  const yearly = pick('yearly', live.monthly * 12);
+  const amount = byYear ? yearly : monthly;
+  const yearlyAdded = byYear ? Number(yearly) || 0 : (Number(monthly) || 0) * 12;
+  // Switching carries the amount over: $500 a month becomes $6,000 a year
+  const chooseAddEvery = (every) => {
+    if (every === addEvery) return;
+    set('addEvery', every);
+    if (every === 'year') set('yearly', Math.round((Number(monthly) || 0) * 12));
+    else set('monthly', Math.round((Number(yearly) || 0) / 12));
+  };
   const returnPct = pick('returnPct', BALANCED);
   const years = pick('years', 20);
   const goal = pick('goal', '');
   const dividendYieldPct = pick('dividendYieldPct', live.dividendYieldPct);
   const reinvestDividends = pick('reinvestDividends', true);
   const raisePct = pick('raisePct', 0);
+  const exact = pick('exactAmounts', false);
+  // Amounts years from now are estimates, so they read rounded unless exact ones are asked for
+  const est = (value) =>
+    hideBalances ? HIDDEN_AMOUNT : exact ? whole(value) : formatEstimate(value, displayCurrency);
+  const canSplit = accountType === 'ALL';
+  const split = canSplit && pick('splitByAccount', false);
+  const fhsaYearly = pick(
+    'fhsaYearly',
+    accountLive.FHSA.has && (room.fhsaLifetime == null || room.fhsaLifetime > 0) ? 8000 : 0
+  );
+  const rrspYearly = pick('rrspYearly', accountLive.RRSP.has ? room.rrspContributed : 0);
+  const accountReturn = {
+    TFSA: pick('tfsaReturnPct', null),
+    RRSP: pick('rrspReturnPct', null),
+    FHSA: pick('fhsaReturnPct', null),
+  };
   const todaysDollars = pick('todaysDollars', false);
   const inflationPct = pick('inflationPct', 2);
-  const compounding = pick('compounding', 'monthly');
 
   // Dividends are part of the expected return, so the price grows by the rest.
   const assumptions = {
@@ -167,26 +369,101 @@ export function CalculatorView({
     contributionGrowthPct: Number(raisePct) || 0,
     adjustForInflation: todaysDollars,
     inflationPct: Number(inflationPct) || 0,
-    compounding,
+    contributionTiming: byYear ? 'yearStart' : 'monthly',
   };
   const yearsShown = Math.max(1, Math.min(50, Math.round(Number(years) || 1)));
-  const projection = buildReturnProjection({
-    ...assumptions,
-    annualContribution: (Number(monthly) || 0) * 12,
-    maxYears: yearsShown,
-  });
+  // Split: each account gets its share of the money and grows at its own return
+  const splitInputs = () => {
+    const total = Number(startingBalance) || 0;
+    const scale = live.balance > 0 ? total / live.balance : 0;
+    const yieldScale = live.dividendYieldPct > 0 ? (Number(dividendYieldPct) || 0) / live.dividendYieldPct : 1;
+    // Some dividend records name no account, so scale the accounts' yields to add up to the
+    // portfolio's dividends
+    const weighted = SPLIT_ACCOUNTS.reduce(
+      (sum, name) => sum + accountLive[name].dividendYieldPct * accountLive[name].balance,
+      0
+    );
+    const wholeDividends = live.dividendYieldPct * live.balance;
+    // Dividends tied to no account are spread across the accounts by their value
+    const untiedYield = live.balance > 0 ? Math.max(0, wholeDividends - weighted) / live.balance : 0;
+    // Never more than the portfolio's own dividends
+    const cap = weighted > wholeDividends && weighted > 0 ? wholeDividends / weighted : 1;
+    const starts = {};
+    const perAccount = {};
+    for (const name of SPLIT_ACCOUNTS) {
+      starts[name] = live.balance > 0 ? accountLive[name].balance * scale : name === 'Other' ? total : 0;
+      const yieldPct =
+        live.dividendYieldPct > 0
+          ? (accountLive[name].dividendYieldPct * cap + untiedYield) * yieldScale
+          : Number(dividendYieldPct) || 0;
+      const own = accountReturn[name];
+      const totalPct = own === null || own === undefined || own === '' ? Number(returnPct) || 0 : Number(own) || 0;
+      perAccount[name] = {
+        annualReturnPct: totalPct - (reinvestDividends ? yieldPct : 0),
+        dividendYieldPct: yieldPct,
+      };
+    }
+    return {
+      starts,
+      perAccount,
+      fhsaPlan: Number(fhsaYearly) || 0,
+      rrspPlan: Number(rrspYearly) || 0,
+      room,
+      withNextYear,
+    };
+  };
+  const project = (maxYears) =>
+    split
+      ? buildSplitProjection({ ...assumptions, ...splitInputs(), annualContribution: yearlyAdded, maxYears })
+      : buildReturnProjection({ ...assumptions, annualContribution: yearlyAdded, maxYears });
+  const projection = project(yearsShown);
+  const splitAmounts = split ? projection.amounts : null;
+  // The most each account can take in the next 12 months
+  const nextYear = new Date().getFullYear() + 1;
+  const limitFor = {
+    FHSA:
+      room.fhsa === null
+        ? null
+        : Math.min(
+            room.fhsa + (withNextYear ? 8000 : 0),
+            room.fhsaLifetime === null ? Infinity : room.fhsaLifetime
+          ),
+    RRSP: room.rrsp === null ? null : room.rrsp + (withNextYear ? getRrspDollarLimit(nextYear) : 0),
+  };
+  const overLimit = (name) => {
+    const planned = Number(name === 'FHSA' ? fhsaYearly : rrspYearly) || 0;
+    return split && limitFor[name] !== null && planned > limitFor[name] + 0.5;
+  };
+  const limitErrors = ['FHSA', 'RRSP'].filter(overLimit);
+  const overRegistered = splitAmounts ? splitAmounts.Other[0] : 0;
+  const firstPeriod = 'in the next 12 months';
+  const nextYearNote = withNextYear ? ' + next year’s new room' : '';
+  const roomNote = (name, firstYear) => {
+    const left = { TFSA: room.tfsa, RRSP: room.rrsp, FHSA: room.fhsa }[name];
+    const roomText = left === null ? null : `${whole(left)} room left this year${name === 'RRSP' ? '' : nextYearNote}`;
+    if (name === 'FHSA') {
+      const lifetime = room.fhsaLifetime === null ? '' : ` · ${whole(room.fhsaLifetime)} left of the $40,000 lifetime limit`;
+      return `${roomText || 'Up to $8,000 a year'}${lifetime}. Stops when it’s full.`;
+    }
+    if (name === 'RRSP') {
+      if (!roomText) return 'Add your Notice of Assessment to use your real room.';
+      return withNextYear
+        ? `${roomText}, plus next year’s room. Assumes your room covers your plan.`
+        : `${roomText}. Later years assume your room covers it.`;
+    }
+    return `${roomText || 'Up to $7,000 a year'}.`;
+  };
   const end = projection.schedule[yearsShown];
   const putIn = end.cumulativeContributions;
   const growth = end.endingBalance - putIn;
   const goalAmount = Number(goal) || 0;
   const goalYear = yearGoalReached(
-    buildReturnProjection({ ...assumptions, annualContribution: (Number(monthly) || 0) * 12, maxYears: 50 })
-      .schedule,
+    project(50).schedule,
     goalAmount
   );
   const goalMonthly =
     goalAmount > 0 && (goalYear === null || goalYear > yearsShown)
-      ? monthlyNeededForGoal({ ...assumptions, goal: goalAmount, years: yearsShown })
+      ? monthlyNeededForGoal({ ...assumptions, goal: goalAmount, years: yearsShown, every: addEvery })
       : null;
 
   const milestoneRows = showEveryYear
@@ -227,17 +504,268 @@ export function CalculatorView({
 
       <BrokerageTabs brokerages={brokerages} value={broker} onChange={handleBrokerChange} />
 
-      <div className={styles.layout}>
-        <section className={styles.plan} aria-label="Your plan">
-          <div className={styles.sectionHead}>
-            <h2 className={styles.sectionTitle}>Your plan</h2>
-            {Object.keys(changed).length > 0 && (
-              <button type="button" className={styles.linkBtn} onClick={resetPlan}>
-                Use my numbers
-              </button>
-            )}
+    <section className={styles.result} aria-label="Where it could be">
+        <div className={styles.hero}>
+          <div className={styles.heroTop}>
+            <span className={styles.heroLabel}>
+              In {yearsShown} {yearsShown === 1 ? 'year' : 'years'}
+              {todaysDollars && ', in today’s dollars'}
+            </span>
+            <button
+              type="button"
+              className={styles.exactBtn}
+              aria-pressed={exact}
+              onClick={() => set('exactAmounts', !exact)}
+            >
+              {exact ? 'Rounded' : 'Exact amounts'}
+            </button>
           </div>
+          <span className={`${styles.heroValue} tabular-nums`}>{est(end.endingBalance)}</span>
+          <span className={styles.heroSub}>
+            {est(putIn)} put in · {growth >= 0 ? '+' : ''}
+            {est(growth)} growth
+            {putIn > 0.5 && ` (${percentChange(end.endingBalance, putIn)})`}
+          </span>
+        </div>
 
+        <button type="button" className={styles.summary} onClick={() => setPlanOpen(true)}>
+          <span className={styles.summaryItems}>
+            {[
+              `${hideBalances ? HIDDEN_AMOUNT : whole(startingBalance)} today`,
+              `${hideBalances ? HIDDEN_AMOUNT : whole(amount)} a ${addEvery}`,
+              `${Number(returnPct) || 0}%`,
+              `${yearsShown} ${yearsShown === 1 ? 'year' : 'years'}`,
+              ...(goalAmount > 0 ? [`Goal ${est(goalAmount)}`] : []),
+            ].map((item, index) => (
+              <span key={item}>
+                {index > 0 && <span className={styles.dot} aria-hidden="true">·</span>}
+                {item}
+              </span>
+            ))}
+            {unsaved ? (
+              <span className={styles.stateTemp}>Not saved</span>
+            ) : (
+              savedPlan && <span className={styles.stateSaved}>Saved</span>
+            )}
+          </span>
+          <span className={styles.summaryEdit}>
+            <SlidersHorizontal size={14} aria-hidden="true" />
+            Edit plan
+          </span>
+        </button>
+
+        <dl className={styles.stats} data-count={goalAmount > 0 ? 2 : 1}>
+          <div>
+            <dt>Dividends a year then</dt>
+            <dd className="tabular-nums">{est(end.yearlyDividend)}</dd>
+            <span className={styles.hint}>{est(end.yearlyDividend / 12)} a month</span>
+          </div>
+          {goalAmount > 0 && (
+            <div className={styles.goalStat}>
+              <dt>Goal of {est(goalAmount)}</dt>
+              <dd>
+                {goalYear === null
+                  ? 'Not within 50 years'
+                  : goalYear === 0
+                    ? 'Reached'
+                    : `In year ${goalYear}`}
+              </dd>
+              <span className={styles.hint}>
+                {goalMonthly === null
+                  ? goalYear !== null && goalYear <= yearsShown
+                    ? 'With this plan'
+                    : 'Out of reach in these years'
+                  : `Add ${est(goalMonthly)} a ${addEvery} to reach it in ${yearsShown} years`}
+              </span>
+            </div>
+          )}
+        </dl>
+
+        <ProjectionChart
+          schedule={projection.schedule}
+          goal={goalAmount}
+          formatAmount={est}
+          hidden={hideBalances}
+        />
+
+        {split && (
+          <section className={styles.byAccount} aria-label="By account">
+            <h2 className={styles.sectionTitle}>
+              By account in {yearsShown} {yearsShown === 1 ? 'year' : 'years'}
+            </h2>
+            {(() => {
+              const rows = SPLIT_ACCOUNTS.map((name, index) => {
+                const row = projection.byAccount[name][yearsShown];
+                return {
+                  name,
+                  colour: `var(--slice-${index + 1})`,
+                  value: row.endingBalance,
+                  dividend: row.yearlyDividend,
+                  putIn:
+                    accountLive[name].putIn +
+                    row.cumulativeContributions -
+                    projection.byAccount[name][0].endingBalance,
+                };
+              }).filter((row) => row.value >= 0.5 || row.putIn >= 0.5);
+              const total = rows.reduce((sum, row) => sum + Math.max(0, row.value), 0);
+              return (
+                <>
+                  {total > 0 && (
+                    <div className={styles.shareBar} aria-hidden="true">
+                      {rows.map((row) => (
+                        <span
+                          key={row.name}
+                          style={{ flexGrow: Math.max(0, row.value) / total, background: row.colour }}
+                        />
+                      ))}
+                    </div>
+                  )}
+                  <ul
+                    className={styles.accountList}
+                    data-count={rows.length}
+                    style={{ '--columns': rows.length }}
+                  >
+                    {rows.map((row) => (
+                      <li key={row.name} className={styles.accountRow}>
+                        <span className={styles.accountName}>
+                          <span className={styles.swatch} style={{ background: row.colour }} />
+                          {ACCOUNT_NAMES[row.name]}
+                        </span>
+                        <span className={styles.accountFigures}>
+                          <strong className="tabular-nums">{est(row.value)}</strong>
+                          <span className={`${styles.hint} tabular-nums`}>{est(row.putIn)} put in</span>
+                          {row.putIn > 0.5 && (
+                            <span
+                              className={`${styles.increase} ${row.value < row.putIn ? styles.decrease : ''} tabular-nums`}
+                            >
+                              {percentChange(row.value, row.putIn)}
+                            </span>
+                          )}
+                        </span>
+                        <span className={styles.accountDividends}>
+                          <span>Dividends</span>
+                          <strong className="tabular-nums">{est(row.dividend)} a year</strong>
+                          <span className="tabular-nums">{est(row.dividend / 12)} a month</span>
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                </>
+              );
+            })()}
+            <p className={styles.note}>
+              RRSP and FHSA money goes in before tax. RRSP withdrawals are taxed; FHSA withdrawals
+              for a first home are not.
+            </p>
+          </section>
+        )}
+
+        <div className={styles.sectionHead}>
+          <h2 className={styles.sectionTitle}>Year by year</h2>
+        </div>
+        <div className={styles.tableWrap}>
+          <table className={`${styles.table} tabular-nums`}>
+            <thead>
+              <tr>
+                <th scope="col">Year</th>
+                <th scope="col">Value</th>
+                <th scope="col">Put in</th>
+                <th scope="col">Dividends a year</th>
+              </tr>
+            </thead>
+            <tbody>
+              {milestoneRows.map((row) => (
+                <tr key={row.year}>
+                  <th scope="row">{row.year}</th>
+                  <td>{est(row.endingBalance)}</td>
+                  <td>{est(row.cumulativeContributions)}</td>
+                  <td>{est(row.yearlyDividend)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        {yearsShown > 1 && (
+          <button
+            type="button"
+            className={styles.showAll}
+            aria-expanded={showEveryYear}
+            onClick={() => setShowEveryYear((open) => !open)}
+          >
+            {showEveryYear ? 'Show milestones only' : `Show every year (${yearsShown})`}
+          </button>
+        )}
+        <p className={styles.note}>
+          An estimate with a steady return; real markets go up and down. Not advice.
+        </p>
+      </section>
+
+      <PlanSheet
+        open={planOpen}
+        onClose={closePlan}
+        title="Your plan"
+        action={
+          unsaved ? (
+            <em className={styles.tagTemp}>Not saved</em>
+          ) : (
+            savedPlan && <em className={styles.tagSaved}>Saved plan</em>
+          )
+        }
+        footer={
+          <>
+            <p className={styles.saveNote} role="status">
+              {saveState === 'saving' && 'Saving…'}
+              {saveState === 'saved' && 'Saved. It’s used on all your devices.'}
+              {saveState === 'cleared' && 'Saved plan cleared.'}
+              {saveState === 'failed' && 'Could not save. Try again.'}
+              {saveState === 'idle' && limitErrors.length > 0 && (
+                <span className={styles.errorText}>
+                  {limitErrors.join(' and ')} {limitErrors.length > 1 ? 'are' : 'is'} over the
+                  room. Lower it to save.
+                </span>
+              )}
+              {saveState === 'idle' &&
+                limitErrors.length === 0 &&
+                (unsaved
+                  ? 'Changes are only for now until you save.'
+                  : 'Change anything to try it out.')}
+            </p>
+            <div className={styles.footButtons}>
+              <button
+                type="button"
+                className={styles.resetBtn}
+                onClick={() => {
+                  resetPlan();
+                  setPlanOpen(false);
+                }}
+                disabled={!unsaved}
+              >
+                Reset
+              </button>
+              <button
+                type="button"
+                className={styles.saveBtn}
+                onClick={savePlan}
+                disabled={!savable || saveState === 'saving' || limitErrors.length > 0}
+              >
+                Save
+              </button>
+            </div>
+          </>
+        }
+        live={
+          <div className={styles.liveAnswer}>
+            <span className={styles.heroLabel}>
+              In {yearsShown} {yearsShown === 1 ? 'year' : 'years'}
+            </span>
+            <span className={`${styles.liveValue} tabular-nums`}>{est(end.endingBalance)}</span>
+            <span className={styles.hint}>
+              {est(end.yearlyDividend)} dividends a year then
+            </span>
+          </div>
+        }
+      >
+        <div className={styles.plan}>
           <label className={styles.field}>
             <span className={styles.label}>Start with</span>
             <span className={styles.inputWrap}>
@@ -253,30 +781,159 @@ export function CalculatorView({
                 onChange={(e) => set('startingBalance', readNumber(e.target.value))}
               />
             </span>
-            <span className={styles.hint}>Your portfolio today is {whole(live.balance)}</span>
+            <span className={styles.hint}>
+                Your portfolio today is {whole(live.balance)}. From your portfolio, so it’s only for now.
+              </span>
           </label>
 
-          <label className={styles.field}>
-            <span className={styles.label}>Add each month</span>
-            <span className={styles.inputWrap}>
-              <span className={styles.affix}>$</span>
-              <input
-                aria-label="Add each month"
-                className={styles.input}
-                type="number"
-                inputMode="decimal"
-                min="0"
-                step="50"
-                value={monthly}
-                onChange={(e) => set('monthly', readNumber(e.target.value))}
-              />
+          <div className={styles.field}>
+            <span className={styles.label} id="add-label">
+              Add
             </span>
+            <div className={styles.addRow}>
+              <span className={styles.inputWrap}>
+                <span className={styles.affix}>$</span>
+                <input
+                  aria-label={byYear ? 'Add each year' : 'Add each month'}
+                  className={styles.input}
+                  type="number"
+                  inputMode="decimal"
+                  min="0"
+                  step={byYear ? 500 : 50}
+                  value={amount}
+                  onChange={(e) => set(byYear ? 'yearly' : 'monthly', readNumber(e.target.value))}
+                />
+              </span>
+              <div className={styles.segments} role="group" aria-label="How often">
+                {[
+                  ['month', 'Each month'],
+                  ['year', 'Each year'],
+                ].map(([value, label]) => (
+                  <button
+                    key={value}
+                    type="button"
+                    aria-pressed={addEvery === value}
+                    className={`${styles.segment} ${addEvery === value ? styles.segmentActive : ''}`}
+                    onClick={() => chooseAddEvery(value)}
+                  >
+                    <strong>{label}</strong>
+                  </button>
+                ))}
+              </div>
+            </div>
             <span className={styles.hint}>
-              {live.monthlySource
-                ? `About ${whole(live.monthly)} from ${live.monthlySource}`
-                : 'A starting guess, change it to what you plan to add'}
+              {byYear
+                ? `${
+                    live.monthlySource ? `About ${whole(live.monthly * 12)} a year from ${live.monthlySource}. ` : ''
+                  }Goes in at the start of each year.`
+                : live.monthlySource
+                  ? `About ${whole(live.monthly)} a month from ${live.monthlySource}`
+                  : 'A starting guess, change it to what you plan to add'}
             </span>
-          </label>
+          </div>
+
+          {canSplit && (
+            <div className={styles.field}>
+              <label className={styles.check}>
+                <input
+                  type="checkbox"
+                  checked={split}
+                  onChange={(e) => set('splitByAccount', e.target.checked)}
+                />
+                Split by account
+              </label>
+              {split && (
+                <div className={styles.split}>
+                  {SPLIT_TYPES.map((name) => {
+                    const isRest = name === 'TFSA';
+                    const field = name === 'FHSA' ? 'fhsaYearly' : 'rrspYearly';
+                    const value = name === 'FHSA' ? fhsaYearly : rrspYearly;
+                    const firstYear = splitAmounts ? splitAmounts[name][0] : 0;
+                    const returnField = `${name.toLowerCase()}ReturnPct`;
+                    const own = accountReturn[name];
+                    const madeSoFar = accountLive[name].yearlyReturnPct;
+                    return (
+                      <div key={name} className={styles.splitRow}>
+                        <div className={styles.splitHead}>
+                          <strong>{name}</strong>
+                          {madeSoFar !== null && (
+                            <span className={styles.hint}>Made {madeSoFar}% a year so far</span>
+                          )}
+                        </div>
+                        <div className={styles.splitInputs}>
+                          {isRest ? (
+                            <span className={styles.splitRest}>
+                              The rest: <strong>{whole(firstYear)}</strong> {firstPeriod}
+                              {splitAmounts && splitAmounts.Other[0] > 0 && (
+                                <em className={styles.tagTemp}>Full</em>
+                              )}
+                            </span>
+                          ) : (
+                            <span
+                              className={`${styles.inputWrap} ${overLimit(name) ? styles.inputError : ''}`}
+                            >
+                              <span className={styles.affix}>$</span>
+                              <input
+                                aria-label={`${name} each year`}
+                                aria-invalid={overLimit(name)}
+                                aria-describedby={overLimit(name) ? `${name}-limit` : undefined}
+                                className={styles.input}
+                                type="number"
+                                inputMode="decimal"
+                                min="0"
+                                step="500"
+                                value={value}
+                                onChange={(e) => set(field, readNumber(e.target.value))}
+                              />
+                              <span className={styles.affix}>a year</span>
+                            </span>
+                          )}
+                          <span className={`${styles.inputWrap} ${styles.splitReturn}`}>
+                            <input
+                              aria-label={`${name} expected return a year`}
+                              className={styles.input}
+                              type="number"
+                              inputMode="decimal"
+                              min="-20"
+                              max="40"
+                              step="0.5"
+                              placeholder={String(Number(returnPct) || 0)}
+                              value={own === null || own === undefined ? '' : own}
+                              onChange={(e) => set(returnField, readNumber(e.target.value, -20))}
+                            />
+                            <span className={styles.affix}>%</span>
+                          </span>
+                        </div>
+                        {overLimit(name) && (
+                          <span className={styles.errorText} id={`${name}-limit`} role="alert">
+                            Over your {name} room: up to {whole(limitFor[name])} in the next 12
+                            months.
+                          </span>
+                        )}
+                        <span className={styles.hint}>{roomNote(name, firstYear)}</span>
+                      </div>
+                    );
+                  })}
+                  <div className={`${styles.splitOver} ${overRegistered > 0 ? styles.splitWarn : ''}`}>
+                    <span>Over the limits, to a regular account</span>
+                    <strong className="tabular-nums">
+                      {whole(overRegistered)} {firstPeriod}
+                    </strong>
+                    {overRegistered > 0 && (
+                      <span className={styles.warnText}>
+                        More than your TFSA, RRSP and FHSA can take. You can still save; this part
+                        grows in a regular (taxable) account.
+                      </span>
+                    )}
+                  </div>
+                  <p className={styles.hint}>
+                    {whole(yearlyAdded)} in total over the next 12 months. An empty return uses your
+                    plan&rsquo;s {Number(returnPct) || 0}%.
+                  </p>
+                </div>
+              )}
+            </div>
+          )}
 
           <div className={styles.field}>
             <span className={styles.label} id="return-label">
@@ -347,10 +1004,28 @@ export function CalculatorView({
             />
           </div>
 
-          <label className={styles.field}>
-            <span className={styles.label}>
+          <div className={styles.field}>
+            <span className={styles.label} id="goal-label">
               Goal <span className={styles.optional}>optional</span>
             </span>
+            <div className={styles.segments} role="group" aria-labelledby="goal-label">
+              {GOAL_PRESETS.map((choice) => {
+                const chosen = Number(goal) === choice.value;
+                return (
+                  <button
+                    key={choice.value}
+                    type="button"
+                    aria-pressed={chosen}
+                    aria-label={`Goal ${choice.label}`}
+                    className={`${styles.segment} ${chosen ? styles.segmentActive : ''}`}
+                    // Tapping the chosen one again takes the goal away
+                    onClick={() => set('goal', chosen ? '' : choice.value)}
+                  >
+                    <strong>${choice.label}</strong>
+                  </button>
+                );
+              })}
+            </div>
             <span className={styles.inputWrap}>
               <span className={styles.affix}>$</span>
               <input
@@ -360,12 +1035,12 @@ export function CalculatorView({
                 inputMode="decimal"
                 min="0"
                 step="10000"
-                placeholder="e.g. 1000000"
+                placeholder="Or type any amount"
                 value={goal}
                 onChange={(e) => set('goal', readNumber(e.target.value))}
               />
             </span>
-          </label>
+          </div>
 
           <button
             type="button"
@@ -395,7 +1070,7 @@ export function CalculatorView({
                   <span className={styles.affix}>%</span>
                 </span>
                 <span className={styles.hint}>
-                  Yours today is {live.dividendYieldPct.toFixed(2)}%
+                  Yours today is {live.dividendYieldPct.toFixed(2)}%. From your portfolio, so it’s only for now.
                 </span>
               </label>
               <label className={styles.check}>
@@ -431,127 +1106,15 @@ export function CalculatorView({
                 />
                 Show in today’s dollars ({inflationPct}% inflation a year)
               </label>
-              <div className={styles.field}>
-                <span className={styles.label} id="compound-label">
-                  Growth added
-                </span>
-                <div className={styles.segments} role="group" aria-labelledby="compound-label">
-                  {[
-                    ['monthly', 'Monthly'],
-                    ['annual', 'Yearly'],
-                  ].map(([value, label]) => (
-                    <button
-                      key={value}
-                      type="button"
-                      aria-pressed={compounding === value}
-                      className={`${styles.segment} ${
-                        compounding === value ? styles.segmentActive : ''
-                      }`}
-                      onClick={() => set('compounding', value)}
-                    >
-                      <strong>{label}</strong>
-                    </button>
-                  ))}
-                </div>
-              </div>
             </div>
           )}
-        </section>
-
-        <section className={styles.result} aria-label="Where it could be">
-          <div className={styles.hero}>
-            <span className={styles.heroLabel}>
-              In {yearsShown} {yearsShown === 1 ? 'year' : 'years'}
-              {todaysDollars && ', in today’s dollars'}
-            </span>
-            <span className={`${styles.heroValue} tabular-nums`}>{whole(end.endingBalance)}</span>
-            <span className={styles.heroSub}>
-              {whole(putIn)} put in · {growth >= 0 ? '+' : ''}
-              {whole(growth)} growth
-            </span>
-          </div>
-
-          <dl className={styles.stats}>
-            <div>
-              <dt>Dividends a year then</dt>
-              <dd className="tabular-nums">{whole(end.yearlyDividend)}</dd>
-              <span className={styles.hint}>{whole(end.yearlyDividend / 12)} a month</span>
-            </div>
-            <div>
-              <dt>Growth share</dt>
-              <dd className="tabular-nums">
-                {end.endingBalance > 0 ? Math.max(0, Math.round((growth / end.endingBalance) * 100)) : 0}%
-              </dd>
-              <span className={styles.hint}>of the value</span>
-            </div>
-            {goalAmount > 0 && (
-              <div className={styles.goalStat}>
-                <dt>Goal of {whole(goalAmount)}</dt>
-                <dd>
-                  {goalYear === null
-                    ? 'Not within 50 years'
-                    : goalYear === 0
-                      ? 'Reached'
-                      : `In year ${goalYear}`}
-                </dd>
-                <span className={styles.hint}>
-                  {goalMonthly === null
-                    ? goalYear !== null && goalYear <= yearsShown
-                      ? 'At this plan'
-                      : 'Out of reach in these years'
-                    : `Add ${whole(goalMonthly)} a month to reach it in ${yearsShown} years`}
-                </span>
-              </div>
-            )}
-          </dl>
-
-          <ProjectionChart
-            schedule={projection.schedule}
-            goal={goalAmount}
-            formatAmount={whole}
-            hidden={hideBalances}
-          />
-
-          <div className={styles.sectionHead}>
-            <h2 className={styles.sectionTitle}>Year by year</h2>
-          </div>
-          <div className={styles.tableWrap}>
-            <table className={`${styles.table} tabular-nums`}>
-              <thead>
-                <tr>
-                  <th scope="col">Year</th>
-                  <th scope="col">Value</th>
-                  <th scope="col">Put in</th>
-                  <th scope="col">Dividends a year</th>
-                </tr>
-              </thead>
-              <tbody>
-                {milestoneRows.map((row) => (
-                  <tr key={row.year}>
-                    <th scope="row">{row.year}</th>
-                    <td>{whole(row.endingBalance)}</td>
-                    <td>{whole(row.cumulativeContributions)}</td>
-                    <td>{whole(row.yearlyDividend)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          {yearsShown > 1 && (
-            <button
-              type="button"
-              className={styles.showAll}
-              aria-expanded={showEveryYear}
-              onClick={() => setShowEveryYear((open) => !open)}
-            >
-              {showEveryYear ? 'Show milestones only' : `Show every year (${yearsShown})`}
+          {savedPlan && (
+            <button type="button" className={styles.clearSaved} onClick={clearSavedPlan}>
+              Clear saved plan
             </button>
           )}
-          <p className={styles.note}>
-            An estimate with a steady return; real markets go up and down. Not advice.
-          </p>
-        </section>
-      </div>
+        </div>
+      </PlanSheet>
     </div>
   );
 }

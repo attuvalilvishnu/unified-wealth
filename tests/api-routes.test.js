@@ -153,6 +153,39 @@ describe('Protected API routes & error handling', () => {
     expect(updateUser).toHaveBeenCalledWith({ data: { show_ai_button: false } });
   });
 
+  it('saves a Calculator plan with the login, never the portfolio value, and removes it', async () => {
+    const updateUser = vi.fn().mockResolvedValue({ error: null });
+    getAuthenticatedContext.mockResolvedValue({
+      configured: true,
+      user: { id: 'user-1', user_metadata: { calculator_plans: { 'ALL:USD': { years: 10 } } } },
+      supabase: { auth: { updateUser } },
+    });
+    const save = (calculatorPlan) =>
+      profilePatch(
+        new Request('http://localhost/api/profile', {
+          method: 'PATCH',
+          body: JSON.stringify({ calculatorPlan }),
+        })
+      );
+    expect((await save({ plan: { years: 5 } })).status).toBe(400);
+    expect(updateUser).not.toHaveBeenCalled();
+
+    const res = await save({
+      key: 'ALL:CAD',
+      plan: { monthly: 1500, returnPct: 9, years: 25, startingBalance: 1, dividendYieldPct: 3, goal: '', addEvery: 'week' },
+    });
+    expect(await res.json()).toEqual({ calculatorPlan: { monthly: 1500, returnPct: 9, years: 25 } });
+    expect(updateUser).toHaveBeenCalledWith({
+      data: { calculator_plans: { 'ALL:USD': { years: 10 }, 'ALL:CAD': { monthly: 1500, returnPct: 9, years: 25 } } },
+    });
+
+    expect(await (await save({ key: 'ALL:USD', plan: null })).json()).toEqual({ calculatorPlan: null });
+    expect(updateUser).toHaveBeenLastCalledWith({ data: { calculator_plans: {} } });
+
+    updateUser.mockResolvedValue({ error: { message: 'nope' } });
+    expect((await save({ key: 'ALL:CAD', plan: { years: 5 } })).status).toBe(500);
+  });
+
   it('saves the choice to share dollar totals with the login', async () => {
     const updateUser = vi.fn().mockResolvedValue({ error: null });
     getAuthenticatedContext.mockResolvedValue({

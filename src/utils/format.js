@@ -65,6 +65,24 @@ export function formatCurrency(value, currency = 'CAD', options = {}) {
   return showCode ? `${formatted} ${currency}` : formatted;
 }
 
+/** An estimate, rounded to read at a glance: $1.36M, $709K. Under $10,000 it stays exact. */
+export function formatEstimate(value, currency = 'CAD') {
+  if (value === null || value === undefined || Number.isNaN(Number(value))) {
+    return '—';
+  }
+  const num = Number(value);
+  if (Math.abs(num) < 10000) return formatCurrency(num, currency, { decimals: 0 });
+  return new Intl.NumberFormat('en-CA', {
+    style: 'currency',
+    currency,
+    currencyDisplay: 'narrowSymbol',
+    notation: 'compact',
+    maximumSignificantDigits: 3,
+  })
+    .format(num)
+    .replace(/^(-?)(?:US|CA)\$/, '$1$');
+}
+
 export function formatSignedCurrency(value, currency = 'CAD', options = {}) {
   if (value === null || value === undefined || Number.isNaN(Number(value))) {
     return '—';

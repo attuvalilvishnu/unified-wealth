@@ -20,6 +20,7 @@ async function CalculatorDataLoader() {
       snapshots={data.snapshots}
       contributionEntries={data.contributionEntries}
       fxRate={data.fxRate}
+      savedPlans={ctx.user?.user_metadata?.calculator_plans || {}}
     />
   );
 }

@@ -188,7 +188,12 @@ describe('brokerage tabs', () => {
       holdings: [],
       transactions: [],
     });
-    const start = () => Number(screen.getByLabelText('Start with').value);
+    const start = () => {
+      fireEvent.click(screen.getByRole('button', { name: /Edit plan/ }));
+      const value = Number(screen.getByLabelText('Start with').value);
+      fireEvent.click(screen.getByRole('button', { name: 'Close plan' }));
+      return value;
+    };
     const typeOptions = () => {
       fireEvent.click(screen.getByRole('button', { name: 'Accounts in the plan' }));
       const names = screen.getAllByRole('option').map((option) => option.textContent);

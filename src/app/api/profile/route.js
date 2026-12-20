@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { loadWealthsimpleRates } from '@/lib/market/wealthsimpleRates';
 import { normalizePlan, ratesKeyOf } from '@/lib/portfolio/wealthsimplePlan';
 import { getAuthenticatedContext } from '@/lib/supabase/server';
+import { isPlanKey, withCalculatorPlan } from '@/lib/portfolio/calculatorPlan';
 
 export async function GET() {
   const ctx = await getAuthenticatedContext();
@@ -46,6 +47,21 @@ export async function PATCH(request) {
       return NextResponse.json({ error: 'Failed to save your plan' }, { status: 500 });
     }
     return NextResponse.json({ wealthsimplePlan: plan });
+  }
+
+  // A Calculator plan, kept with the login so it is the same on every device.
+  // `plan: null` removes it.
+  if (body.calculatorPlan !== undefined) {
+    const { key, plan } = body.calculatorPlan || {};
+    if (!isPlanKey(key)) {
+      return NextResponse.json({ error: 'Unknown plan' }, { status: 400 });
+    }
+    const plans = withCalculatorPlan(ctx.user.user_metadata?.calculator_plans, key, plan);
+    const { error } = await ctx.supabase.auth.updateUser({ data: { calculator_plans: plans } });
+    if (error) {
+      return NextResponse.json({ error: 'Failed to save your plan' }, { status: 500 });
+    }
+    return NextResponse.json({ calculatorPlan: plans[key] || null });
   }
 
   // Also kept with the login and saved on its own.
