@@ -195,7 +195,7 @@ export function TransactionDetailModal({
             <div className={styles.detailRow}>
               <span className={styles.detailKey}>Quantity</span>
               <span className={`${styles.detailVal} tabular-nums`}>
-                {formatQuantity(tx.quantity)}
+                {hideBalances ? '••••' : formatQuantity(tx.quantity)}
               </span>
             </div>
           )}
@@ -337,7 +337,7 @@ export function ActivityFeed({
               if (!showAccount && tx.transactionType) subParts.push(tx.transactionType);
 
               const rightSub =
-                tx.quantity && tx.price
+                tx.quantity && tx.price && !hideBalances
                   ? `${formatQuantity(tx.quantity)} @ ${formatCurrency(tx.price, tx.currency)}`
                   : tx.currency || '';
 

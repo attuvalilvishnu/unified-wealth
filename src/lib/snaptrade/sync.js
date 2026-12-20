@@ -13,6 +13,51 @@ import {
   mapSnapTradePosition,
 } from './mapper';
 
+const tradeKey = (row) =>
+  [
+    row.transaction_date,
+    row.ticker || '',
+    row.transaction_type,
+    Math.abs(Number(row.quantity || 0)).toFixed(4),
+  ].join('|');
+
+/**
+ * A filled order is stored straight away, and the brokerage reports the same trade again
+ * once it settles. Returns the ids of stored orders that a settled trade has replaced.
+ */
+export function findSettledOrderIds(orderRows = [], settledRows = []) {
+  const settledCounts = new Map();
+  for (const row of settledRows) {
+    const key = tradeKey(row);
+    settledCounts.set(key, (settledCounts.get(key) || 0) + 1);
+  }
+  const ids = [];
+  for (const row of orderRows) {
+    const key = tradeKey(row);
+    const left = settledCounts.get(key) || 0;
+    if (left > 0) {
+      settledCounts.set(key, left - 1);
+      ids.push(row.id);
+    }
+  }
+  return ids;
+}
+
+async function removeSettledOrders({ supabase, userId, accountId, settledRows }) {
+  const { data: orderRows, error } = await supabase
+    .from('transactions')
+    .select('id, transaction_date, ticker, transaction_type, quantity')
+    .eq('user_id', userId)
+    .eq('account_id', accountId)
+    .eq('source', 'snaptrade')
+    .like('external_transaction_id', 'order:%');
+  if (error) return;
+  const ids = findSettledOrderIds(orderRows || [], settledRows);
+  if (ids.length > 0) {
+    await supabase.from('transactions').delete().eq('user_id', userId).in('id', ids);
+  }
+}
+
 export async function resolveSnapTradeAuthParams({ userId, snaptrade } = {}) {
   if (!userId) {
     throw new Error('User ID is required for SnapTrade.');
@@ -475,6 +520,7 @@ export async function syncSnapTradePortfolio({
           }
 
           const TX_BATCH_SIZE = 500;
+          let allSaved = true;
           for (let i = 0; i < mappedTx.length; i += TX_BATCH_SIZE) {
             const batch = mappedTx.slice(i, i + TX_BATCH_SIZE);
             const { error: txErr } = await supabase
@@ -482,6 +528,7 @@ export async function syncSnapTradePortfolio({
               .upsert(batch, { onConflict: 'user_id,dedup_hash', ignoreDuplicates: true });
 
             if (txErr) {
+              allSaved = false;
               warnings.push(`Transactions error for ${accountPayload.account_name}: ${txErr.message}`);
             } else {
               transactionsSynced += batch.length;
@@ -496,6 +543,19 @@ export async function syncSnapTradePortfolio({
                   }
                 }
               }
+            }
+          }
+
+          if (allSaved) {
+            try {
+              await removeSettledOrders({
+                supabase,
+                userId,
+                accountId: dbAccount.id,
+                settledRows: mappedTx,
+              });
+            } catch {
+              // Cleanup is retried on the next sync
             }
           }
         }

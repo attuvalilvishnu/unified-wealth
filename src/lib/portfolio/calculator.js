@@ -146,6 +146,46 @@ export function computeEstimatedTotalReturn({
   };
 }
 
+// Money put to work (cost of holdings plus cash) normally comes from deposits. When the
+// known deposits cover less than this share of it, older deposits are missing.
+const MIN_DEPOSIT_COVERAGE = 0.5;
+const MIN_ACCOUNT_SHARE = 0.01;
+
+/**
+ * Whether the synced deposits are complete enough to base an all-time return on.
+ * Brokerages often return only recent activity, which would inflate the return.
+ */
+export function hasCompleteDepositHistory({ summary, estimate, accounts = [], transactions = [] }) {
+  if (!estimate || !summary) return false;
+  const { totals, fxRate, displayCurrency } = summary;
+  const deployed = Number(totals.investedDisplay || 0) + Number(totals.totalCashDisplay || 0);
+  if (estimate.netExternalFlows < deployed * MIN_DEPOSIT_COVERAGE) return false;
+
+  const fundedAccountIds = new Set(
+    transactions
+      .filter(
+        (tx) =>
+          computeEstimatedTotalReturn({
+            transactions: [tx],
+            currentValue: 0,
+            currency: displayCurrency,
+            usdToCadRate: fxRate.rate,
+          }) !== null
+      )
+      .map((tx) => tx.accountId)
+  );
+  return accounts.every((account) => {
+    const value = convertCurrency(
+      account.totalBalance,
+      account.currency || 'CAD',
+      displayCurrency,
+      fxRate.rate
+    );
+    const isSmall = Number(value || 0) <= Number(totals.totalPortfolioDisplay || 0) * MIN_ACCOUNT_SHARE;
+    return isSmall || fundedAccountIds.has(account.id);
+  });
+}
+
 export function computeEstimatedAccountReturns({
   accounts = [],
   holdings = [],
@@ -174,15 +214,23 @@ export function computeEstimatedAccountReturns({
       fxRate,
       displayCurrency,
     });
+    const accountTransactions = transactionsByAccount.get(account.id) || [];
     const returnEstimate = computeEstimatedTotalReturn({
-      transactions: transactionsByAccount.get(account.id) || [],
+      transactions: accountTransactions,
       currentValue: accountSummary.totals.totalPortfolioDisplay,
       currency: displayCurrency,
       usdToCadRate: fxRate?.rate || null,
     });
     return {
       ...account,
-      returnPct: returnEstimate?.totalReturnPct ?? null,
+      returnPct: hasCompleteDepositHistory({
+        summary: accountSummary,
+        estimate: returnEstimate,
+        accounts: [account],
+        transactions: accountTransactions,
+      })
+        ? returnEstimate.totalReturnPct
+        : null,
     };
   });
 }

@@ -96,6 +96,22 @@ describe('Account detail page', () => {
     expect(isBefore(cards[0], screen.getByRole('heading', { name: 'Holdings' }))).toBe(true);
   });
 
+  it('keeps the empty holdings box out of the edge-to-edge list', () => {
+    render(
+      <PreferencesProvider initialCurrency="CAD" initialTheme="dark">
+        <AccountDetailClient
+          accountId="acct-qt-tfsa"
+          accounts={SAMPLE_ACCOUNTS}
+          holdings={[]}
+          transactions={[]}
+          fxRate={SAMPLE_FX_RATE}
+        />
+      </PreferencesProvider>
+    );
+    const box = screen.getByText('No holdings in this account');
+    expect(box.closest('[class*="holdingsCardList"]')).toBeNull();
+  });
+
   it('keeps returns separate when two accounts hold the same stock', () => {
     const account = (id, brokerageName) => ({
       id, brokerageName, accountName: id, accountType: 'TFSA',
@@ -126,6 +142,49 @@ describe('Account detail page', () => {
     const row = (broker) => rows.find((el) => el.textContent.includes(broker));
     expect(row('Questrade')).toHaveTextContent('+$50.00 (+50.00%)');
     expect(row('Wealthsimple')).toHaveTextContent('+$30.00 (+25.00%)');
+  });
+
+  it("labels today's and all-time returns and adds them up", () => {
+    const holding = (id, ticker, values) => ({
+      id, accountId: 'a', brokerageName: 'Questrade', ticker, assetType: 'ETF',
+      currency: 'CAD', quantity: 10, ...values,
+    });
+    render(
+      <PreferencesProvider initialCurrency="CAD" initialTheme="dark">
+        <AccountDetailClient
+          accountId="a"
+          accounts={[{
+            id: 'a', brokerageName: 'Questrade', accountName: 'TFSA', accountType: 'TFSA',
+            currency: 'CAD', cashBalance: 0, totalBalance: 2110,
+          }]}
+          holdings={[
+            holding('h1', 'XEQT.TO', {
+              currentPrice: 110, averageCost: 100, costBasisReliable: true, dayChangePct: 10,
+            }),
+            holding('h2', 'VFV.TO', {
+              currentPrice: 101, averageCost: null, costBasisReliable: false, dayChangePct: 1,
+            }),
+          ]}
+          transactions={[{
+            id: 'd1', accountId: 'a', transactionType: 'CONTRIBUTION', totalAmount: 2000,
+            currency: 'CAD', transactionDate: '2026-01-05',
+          }]}
+          fxRate={SAMPLE_FX_RATE}
+          isSample
+        />
+      </PreferencesProvider>
+    );
+    expect(screen.getByText('all time').parentElement).toHaveTextContent(
+      '+$110.00 (+5.50%) all time'
+    );
+    const section = screen.getByRole('region', { name: 'Holdings' });
+    const xeqt = within(section).getAllByRole('link').find((el) => /XEQT/.test(el.textContent));
+    expect(xeqt).toHaveTextContent('Today +$100.00 (+10.00%)');
+    expect(xeqt).toHaveTextContent('All time +$100.00 (+10.00%)');
+
+    const totals = within(section).getByRole('group', { name: 'Holdings returns' });
+    expect(totals).toHaveTextContent('Today +$110.00 (+5.50%)');
+    expect(totals).toHaveTextContent('All time +$100.00 (+10.00%) on 1 of 2');
   });
 
   it('renders the combined cash page', () => {

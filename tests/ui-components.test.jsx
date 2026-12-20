@@ -61,7 +61,8 @@ describe('Responsive UI & financial component rendering', () => {
     );
     expect(screen.queryByText('Unrealized Gains')).not.toBeInTheDocument();
     expect(screen.getByText(/1 USD = 1\.4320 CAD/)).toBeInTheDocument();
-    expect(screen.getByText(/All-time return:/)).toBeInTheDocument();
+    expect(screen.queryByText(/All-time return:/)).not.toBeInTheDocument();
+    expect(screen.getByText('Some older deposits are missing')).toBeInTheDocument();
     const performanceChart = screen.getByRole('img', {
       name: 'Portfolio performance area chart',
     });
@@ -73,7 +74,6 @@ describe('Responsive UI & financial component rendering', () => {
 
     const timeframeGroup = screen.getByRole('group', { name: 'Performance timeframe' });
     fireEvent.click(within(timeframeGroup).getByRole('button', { name: 'ALL' }));
-    expect(screen.getByText(/All-time return:/)).toBeInTheDocument();
 
     const allocBtn = screen.getByRole('button', { name: 'Allocation breakdown dimension' });
     fireEvent.click(allocBtn);
@@ -140,7 +140,7 @@ describe('Responsive UI & financial component rendering', () => {
 
     expect(screen.getByText('Total Return')).toBeInTheDocument();
     expect(screen.getByText('+$10.00')).toBeInTheDocument();
-    expect(screen.getByText('+10.00% all time')).toBeInTheDocument();
+    expect(screen.getByText('+10.00% on current holdings')).toBeInTheDocument();
     expect(screen.getByText('+ 10.00% all time')).toBeInTheDocument();
     expect(screen.getByText('Top Movers (Holding Return)')).toBeInTheDocument();
     expect(screen.getByText('+10.0%')).toBeInTheDocument();
@@ -226,11 +226,11 @@ describe('Responsive UI & financial component rendering', () => {
       </PreferencesProvider>
     );
 
-    // KPI strip & By Symbol view toggle
-    expect(screen.getByLabelText('Filtered holdings summary')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'By Symbol' }));
-    expect(screen.getByText(/8 of 8 positions \(/)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'All Positions' }));
+    // Summary and grouping by symbol
+    expect(screen.getByLabelText('Holdings summary')).toHaveTextContent('8 positions across 3');
+    fireEvent.click(screen.getByRole('button', { name: 'By symbol' }));
+    expect(screen.getByRole('heading', { name: 'Symbols (8)' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'All positions' }));
 
     // Search for XEQT.TO
     const searchInput = screen.getByRole('searchbox', { name: 'Search holdings' });

@@ -1,11 +1,13 @@
 'use client';
 
 import { DollarSign, Layers, TrendingDown, TrendingUp, Wallet } from 'lucide-react';
-import { formatPercent, formatSignedCurrency, formatSymbol } from '@/utils/format';
+import { usePreferences } from '@/components/layout/PreferencesContext';
+import { formatPercent, formatSignedCurrency, formatSymbol, HIDDEN_AMOUNT } from '@/utils/format';
 import { CurrencyValue } from '@/components/common/CurrencyValue';
 import styles from './KpiGrid.module.css';
 
-export function KpiGrid({ summary, estimatedTotalReturn = null }) {
+export function KpiGrid({ summary, estimatedTotalReturn = null, depositHistoryIncomplete = false }) {
+  const { hideBalances } = usePreferences();
   const { totals, displayCurrency, holdings = [] } = summary;
   const uniqueHoldingsCount = new Set(
     holdings.map((h) => formatSymbol(h.ticker)).filter((s) => s && s !== '—')
@@ -32,14 +34,8 @@ export function KpiGrid({ summary, estimatedTotalReturn = null }) {
             )}`
           : null,
       deltaPositive: totals.snapshotChangePct !== null ? totals.snapshotChangePct >= 0 : true,
-      meta:
-        secondaryTotal !== null
-          ? secondaryTotal
-          : null,
-      metaCurrency: secondaryTotal !== null ? secondaryCurrency : 'CAD',
-      metaCurrency2: secondaryTotal === null ? 'USD' : null,
-      holdingsCadNative: totals.holdingsCadNative ?? 0,
-      holdingsUsdNative: totals.holdingsUsdNative ?? 0,
+      metaAmounts:
+        secondaryTotal !== null ? [{ value: secondaryTotal, currency: secondaryCurrency }] : [],
     },
     {
       id: 'total-return',
@@ -58,7 +54,9 @@ export function KpiGrid({ summary, estimatedTotalReturn = null }) {
       deltaPositive: (estimatedTotalReturn?.totalReturnValue ?? 0) >= 0,
       meta: estimatedTotalReturn
         ? 'Based on synced net cash flows'
-        : 'Transaction history unavailable',
+        : depositHistoryIncomplete
+          ? 'Some older deposits are missing'
+          : 'Transaction history unavailable',
     },
     {
       id: 'invested-capital',
@@ -91,9 +89,10 @@ export function KpiGrid({ summary, estimatedTotalReturn = null }) {
       icon: DollarSign,
       delta: null,
       deltaPositive: true,
-      meta: null,
-      cashCadNative: totals.cashCadNative,
-      cashUsdNative: totals.cashUsdNative,
+      metaAmounts: [
+        { value: totals.cashCadNative, currency: 'CAD' },
+        { value: totals.cashUsdNative, currency: 'USD' },
+      ],
     },
   ];
 
@@ -112,7 +111,7 @@ export function KpiGrid({ summary, estimatedTotalReturn = null }) {
             <div className={`${styles.primaryValue} tabular-nums`}>
               {card.value !== null && card.value !== undefined ? (
                 card.signedValue ? (
-                  formatSignedCurrency(card.value, card.valueCurrency)
+                  hideBalances ? HIDDEN_AMOUNT : formatSignedCurrency(card.value, card.valueCurrency)
                 ) : (
                   <CurrencyValue value={card.value} currency={card.valueCurrency} animate />
                 )
@@ -126,43 +125,16 @@ export function KpiGrid({ summary, estimatedTotalReturn = null }) {
                   {card.delta}
                 </span>
               )}
-              <span className="tabular-nums">
-                {card.meta ? (
-                  card.meta
-                ) : card.cashCadNative !== undefined && card.cashUsdNative !== undefined ? (
-                  <>
-                    <CurrencyValue
-                      value={card.cashCadNative}
-                      currency="CAD"
-                      options={{ showCode: true }}
-                      className="mr-1"
-                    />
-                    <CurrencyValue
-                      value={card.cashUsdNative}
-                      currency="USD"
-                      options={{ showCode: true }}
-                    />
-                  </>
-                ) : card.metaCurrency ? (
-                  <>
-                    <CurrencyValue
-                      value={card.metaCurrency === 'CAD' ? card.holdingsCadNative : card.holdingsUsdNative}
-                      currency={card.metaCurrency}
-                      options={{ showCode: true }}
-                      className="mr-1"
-                    />
-                    {card.metaCurrency2 && (
-                      <CurrencyValue
-                        value={card.metaCurrency2 === 'CAD' ? card.holdingsCadNative : card.holdingsUsdNative}
-                        currency={card.metaCurrency2}
-                        options={{ showCode: true }}
-                      />
-                    )}
-                  </>
-                ) : (
-                  ''
-                )}
-              </span>
+              {card.meta && <span>{card.meta}</span>}
+              {card.metaAmounts?.map(({ value, currency }) => (
+                <CurrencyValue
+                  key={currency}
+                  value={value}
+                  currency={currency}
+                  options={{ showCode: true }}
+                  className={styles.metaAmount}
+                />
+              ))}
             </div>
           </article>
         );

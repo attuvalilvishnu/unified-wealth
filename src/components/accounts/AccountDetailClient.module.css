@@ -544,8 +544,9 @@
   color: var(--text-primary);
 }
 
-.stockHoldingsList {
-  margin: 0;
+/* Rows run edge to edge, but the list must not pull the next card up over itself. */
+.stockHoldingsSection .stockHoldingsList {
+  margin-bottom: 0;
   overflow: hidden;
 }
 
@@ -567,24 +568,38 @@
 }
 
 .stockHoldingItem .holdingRight {
-  max-width: 48%;
+  max-width: 65%;
 }
 
 .stockHoldingItem .wsRowValue {
   font-size: 14px;
 }
 
-.stockHoldingAllTime {
-  display: flex;
-  align-items: baseline;
-  gap: 4px;
+.returnLine {
+  color: var(--text-muted);
+  font-size: 12px;
   white-space: nowrap;
-  font-size: 11px;
 }
 
-.stockHoldingAllTime > strong {
-  font-size: 11px;
-  font-weight: 600;
+.returnNote {
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.heroReturnLabel {
+  color: var(--text-muted);
+  font-weight: 500;
+}
+
+.holdingTotals {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+}
+
+.holdingTotals .returnLine,
+.holdingTotals .returnLine > span {
+  font-size: 13px;
 }
 
 .stockContributionCard {

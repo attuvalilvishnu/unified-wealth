@@ -40,9 +40,21 @@ function buildTransactionNotification(tx) {
   }
 
   if (type === 'BUY' || type === 'SELL') {
+    // A trade is re-recorded under a new row id when it settles, so identify it by its details.
+    // That way one that was already cleared stays cleared.
+    const tradeId = tx.account_id
+      ? [
+          'trade',
+          tx.account_id,
+          type,
+          tx.ticker || '',
+          String(tx.transaction_date || '').slice(0, 10),
+          Math.abs(Number(tx.quantity || 0)).toFixed(4),
+        ].join('-')
+      : `tx-${tx.id}`;
     const verb = type === 'BUY' ? 'Bought' : 'Sold';
     return {
-      id: `tx-${tx.id}`,
+      id: tradeId,
       category: 'trade',
       title: ticker ? `${verb} ${ticker}` : `${verb} position`,
       detail: [formattedAmt, tx.accountName].filter(Boolean).join(' · '),
@@ -100,11 +112,11 @@ export async function GET() {
           .limit(10),
         supabase
           .from('transactions')
-          .select('id, account_id, transaction_type, ticker, total_amount, currency, transaction_date, description, created_at')
+          .select('id, account_id, transaction_type, ticker, quantity, total_amount, currency, transaction_date, description, created_at')
           .eq('user_id', user.id)
           .order('transaction_date', { ascending: false })
           .order('created_at', { ascending: false })
-          .limit(10),
+          .limit(20),
         supabase
           .from('csv_imports')
           .select('id, filename, brokerage, imported_rows, created_at')
@@ -186,11 +198,16 @@ export async function GET() {
     const accountNames = new Map(
       (accountRows || []).map(mapNotificationAccount)
     );
+    const activityById = new Map();
     for (const tx of transactions || []) {
-      items.push(
-        buildTransactionNotification({ ...tx, accountName: accountNames.get(tx.account_id) })
-      );
+      const item = buildTransactionNotification({
+        ...tx,
+        accountName: accountNames.get(tx.account_id),
+      });
+      // Rows are newest first: the last one seen keeps the time the trade first appeared.
+      activityById.set(item.id, item);
     }
+    items.push(...Array.from(activityById.values()).slice(0, 10));
 
     // Sort high-priority alerts first, then newest timestamp
     items.sort((a, b) => {

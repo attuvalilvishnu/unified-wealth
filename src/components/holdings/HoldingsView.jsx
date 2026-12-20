@@ -1,21 +1,10 @@
 'use client';
 
-import { Fragment, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import Link from 'next/link';
-import {
-  ArrowDown,
-  ArrowUp,
-  ArrowUpDown,
-  ChevronDown,
-  ChevronRight,
-  Download,
-  Plus,
-  Search,
-  Trash2,
-} from 'lucide-react';
+import { Download, Plus, Search, SlidersHorizontal, Trash2 } from 'lucide-react';
 import { Badge } from '@/components/common/Badge';
 import { Button } from '@/components/common/Button';
-import { Card } from '@/components/common/Card';
 import { EmptyState } from '@/components/common/EmptyState';
 import { FilterPillDropdown } from '@/components/common/FilterPillDropdown';
 import { InstrumentLogo } from '@/components/common/InstrumentLogo';
@@ -30,10 +19,11 @@ import {
   formatQuantity,
   formatSignedCurrency,
   formatSymbol,
-  maskAmount,
+  HIDDEN_AMOUNT,
 } from '@/utils/format';
 import styles from './HoldingsView.module.css';
 
+const ACCOUNT_TYPES = ['TFSA', 'RRSP', 'FHSA', 'RESP', 'PERSONAL'];
 const ASSET_TYPES = ['Equity', 'ETF', 'Bond', 'Cash', 'Real Estate', 'Crypto', 'Other'];
 
 function getHoldingAccountKey(holding) {
@@ -46,17 +36,97 @@ function matchesAccountType(holding, accountTypeById, type) {
   return `${accountType} ${holding.accountName || ''}`.toUpperCase().includes(type);
 }
 
-const SORT_LABELS = {
-  marketValue: 'Market Value',
-  gain: 'Unrealized P/L',
-  ticker: 'Symbol',
-  quantity: 'Quantity',
-  price: 'Price',
+// Positions without a known gain always go last, whichever way the list is sorted.
+function compareGain(a, b, dir) {
+  const aGain = a.unrealizedGainDisplay ?? null;
+  const bGain = b.unrealizedGainDisplay ?? null;
+  if (aGain === null || bGain === null) return (aGain === null) - (bGain === null);
+  return (aGain - bGain) * dir;
+}
+
+const compareValue = (a, b) => (a.marketValueDisplay ?? 0) - (b.marketValueDisplay ?? 0);
+
+const SORTS = {
+  'value-desc': { label: 'Highest value', compare: (a, b) => compareValue(b, a) },
+  'value-asc': { label: 'Lowest value', compare: compareValue },
+  'gain-desc': { label: 'Highest gain', compare: (a, b) => compareGain(a, b, -1) },
+  'gain-asc': { label: 'Lowest gain', compare: (a, b) => compareGain(a, b, 1) },
+  symbol: {
+    label: 'Symbol',
+    compare: (a, b) => (a.ticker || '').localeCompare(b.ticker || ''),
+  },
 };
 
-function SortIcon({ active, dir }) {
-  if (!active) return <ArrowUpDown size={12} />;
-  return dir === 'asc' ? <ArrowUp size={12} /> : <ArrowDown size={12} />;
+function HoldingRow({
+  item,
+  accountText,
+  displayCurrency,
+  hideBalances,
+  weightPct,
+  isManual,
+  onDelete,
+}) {
+  const symbol = formatSymbol(item.ticker);
+  const gain = item.unrealizedGainDisplay ?? null;
+  const gainPct = item.unrealizedGainPct ?? null;
+  const tone = !gain ? '' : gain > 0 ? styles.gainPos : styles.gainNeg;
+  const gainText = [
+    gain !== null && !hideBalances ? formatSignedCurrency(gain, displayCurrency) : null,
+    gainPct !== null ? formatPercent(gainPct, { signed: true, decimals: 1 }) : null,
+  ].filter(Boolean);
+  const positionText =
+    item.currentPrice !== null && item.currentPrice !== undefined
+      ? `${formatQuantity(item.quantity)} @ ${formatCurrency(item.currentPrice, item.currency, {
+          showCode: true,
+        })}`
+      : formatQuantity(item.quantity);
+
+  return (
+    <li className={styles.item}>
+      <Link href={`/holdings/${encodeURIComponent(item.ticker)}`} className={styles.row}>
+        <div className={styles.rowLeft}>
+          <InstrumentLogo
+            symbol={item.ticker}
+            assetType={item.assetType}
+            securityName={item.securityName}
+            size={36}
+          />
+          <div className={styles.rowText}>
+            <div className={styles.rowTitle}>
+              <span>{symbol}</span>
+              {isManual && <Badge tone="neutral">Manual</Badge>}
+              {item.securityName && item.securityName !== item.ticker && (
+                <span className={styles.securityName}>{item.securityName}</span>
+              )}
+            </div>
+            <div className={`${styles.rowSub} tabular-nums`}>
+              {[accountText, hideBalances ? null : positionText].filter(Boolean).join(' · ')}
+            </div>
+          </div>
+        </div>
+        <div className={`${styles.rowRight} tabular-nums`}>
+          <span className={styles.rowValue}>
+            {hideBalances ? HIDDEN_AMOUNT : formatCurrency(item.marketValueDisplay, displayCurrency)}
+          </span>
+          <span className={styles.rowSub}>
+            {gainText.length > 0 ? (
+              <span className={tone}>
+                {gainText.length === 2 ? `${gainText[0]} (${gainText[1]})` : gainText[0]}
+              </span>
+            ) : (
+              'No cost data'
+            )}
+            <span className={styles.weight}> · {weightPct.toFixed(1)}% of list</span>
+          </span>
+        </div>
+      </Link>
+      {onDelete && (
+        <Button variant="ghost" size="sm" aria-label={`Delete ${symbol}`} onClick={onDelete}>
+          <Trash2 size={14} aria-hidden="true" />
+        </Button>
+      )}
+    </li>
+  );
 }
 
 export function HoldingsView({
@@ -68,17 +138,16 @@ export function HoldingsView({
   onAddManualHolding,
   onDeleteManualHolding,
 }) {
-  const { displayCurrency, hideBalances } = usePreferences();
+  const { displayCurrency, setDisplayCurrency, hideBalances } = usePreferences();
   const [viewMode, setViewMode] = useState('positions'); // 'positions' | 'consolidated'
-  const [expandedSymbols, setExpandedSymbols] = useState(() => new Set());
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const [search, setSearch] = useState('');
   const [brokerageFilter, setBrokerageFilter] = useState('ALL');
   const [accountFilter, setAccountFilter] = useState('ALL');
   const [accountTypeFilter, setAccountTypeFilter] = useState('ALL');
   const [currencyFilter, setCurrencyFilter] = useState('ALL');
   const [assetFilter, setAssetFilter] = useState('ALL');
-  const [sortBy, setSortBy] = useState('marketValue');
-  const [sortDir, setSortDir] = useState('desc');
+  const [sortBy, setSortBy] = useState('value-desc');
 
   const [modalOpen, setModalOpen] = useState(Boolean(initialOpenAdd));
   const [submitting, setSubmitting] = useState(false);
@@ -151,17 +220,20 @@ export function HoldingsView({
     }
   };
 
-  const hasActiveFilters =
-    search.trim() !== '' ||
-    brokerageFilter !== 'ALL' ||
-    accountFilter !== 'ALL' ||
-    currencyFilter !== 'ALL' ||
-    assetFilter !== 'ALL';
+  const activeFilterCount = [
+    brokerageFilter,
+    accountFilter,
+    accountTypeFilter,
+    currencyFilter,
+    assetFilter,
+  ].filter((value) => value !== 'ALL').length;
+  const hasActiveFilters = search.trim() !== '' || activeFilterCount > 0;
 
   const resetFilters = () => {
     setSearch('');
     setBrokerageFilter('ALL');
     setAccountFilter('ALL');
+    setAccountTypeFilter('ALL');
     setCurrencyFilter('ALL');
     setAssetFilter('ALL');
   };
@@ -189,16 +261,7 @@ export function HoldingsView({
       return true;
     });
 
-    const dir = sortDir === 'asc' ? 1 : -1;
-    return [...list].sort((a, b) => {
-      if (sortBy === 'ticker') return (a.ticker || '').localeCompare(b.ticker || '') * dir;
-      if (sortBy === 'quantity') return (a.quantity - b.quantity) * dir;
-      if (sortBy === 'price') return ((a.currentPrice ?? -Infinity) - (b.currentPrice ?? -Infinity)) * dir;
-      if (sortBy === 'gain') {
-        return ((a.unrealizedGainDisplay ?? -Infinity) - (b.unrealizedGainDisplay ?? -Infinity)) * dir;
-      }
-      return ((a.marketValueDisplay ?? 0) - (b.marketValueDisplay ?? 0)) * dir;
-    });
+    return list.sort(SORTS[sortBy].compare);
   }, [
     summary.holdings,
     search,
@@ -209,7 +272,6 @@ export function HoldingsView({
     currencyFilter,
     assetFilter,
     sortBy,
-    sortDir,
   ]);
 
   // Consolidated by symbol (maintains currency when uniform)
@@ -226,10 +288,8 @@ export function HoldingsView({
           assetType: h.assetType || 'Other',
           quantity: 0,
           marketValueDisplay: 0,
-          marketValueNative: 0,
           currentPrice: h.currentPrice,
           costTotalNative: 0,
-          reliableQty: 0,
           unrealizedGainNative: 0,
           unrealizedGainDisplay: 0,
           hasReliableGain: false,
@@ -240,7 +300,6 @@ export function HoldingsView({
       g.rows.push(h);
       g.quantity += Number(h.quantity || 0);
       g.marketValueDisplay += Number(h.marketValueDisplay || 0);
-      g.marketValueNative += Number(h.marketValueNative || 0);
       if (g.currentPrice === null && h.currentPrice !== null) {
         g.currentPrice = h.currentPrice;
       }
@@ -249,7 +308,6 @@ export function HoldingsView({
       }
       if (h.costBasisReliable && h.costTotalNative !== null && h.unrealizedGainNative !== null) {
         g.hasReliableGain = true;
-        g.reliableQty += Number(h.quantity || 0);
         g.costTotalNative += Number(h.costTotalNative || 0);
         g.unrealizedGainNative += Number(h.unrealizedGainNative || 0);
         g.unrealizedGainDisplay += Number(h.unrealizedGainDisplay || 0);
@@ -257,34 +315,22 @@ export function HoldingsView({
     }
 
     const groups = Array.from(map.values()).map((g) => {
-      const averageCost = g.reliableQty > 0 ? g.costTotalNative / g.reliableQty : null;
       const unrealizedGainPct =
         g.hasReliableGain && g.costTotalNative > 0
           ? (g.unrealizedGainNative / g.costTotalNative) * 100
           : null;
       return {
         ...g,
-        averageCost,
+        unrealizedGainDisplay: g.hasReliableGain ? g.unrealizedGainDisplay : null,
         unrealizedGainPct,
       };
     });
 
-    const dir = sortDir === 'asc' ? 1 : -1;
-    return groups.sort((a, b) => {
-      if (sortBy === 'ticker') return (a.ticker || '').localeCompare(b.ticker || '') * dir;
-      if (sortBy === 'quantity') return (a.quantity - b.quantity) * dir;
-      if (sortBy === 'price') return ((a.currentPrice ?? -Infinity) - (b.currentPrice ?? -Infinity)) * dir;
-      if (sortBy === 'gain') {
-        const aGain = a.hasReliableGain ? a.unrealizedGainDisplay : -Infinity;
-        const bGain = b.hasReliableGain ? b.unrealizedGainDisplay : -Infinity;
-        return (aGain - bGain) * dir;
-      }
-      return (a.marketValueDisplay - b.marketValueDisplay) * dir;
-    });
-  }, [filtered, sortBy, sortDir]);
+    return groups.sort(SORTS[sortBy].compare);
+  }, [filtered, sortBy]);
 
-  // Totals & KPI metrics
-  const kpis = useMemo(() => {
+  // Totals for the positions currently shown
+  const totals = useMemo(() => {
     const allHoldingsValue = summary.holdings.reduce(
       (acc, h) => acc + Number(h.marketValueDisplay || 0),
       0
@@ -294,13 +340,11 @@ export function HoldingsView({
     let filteredGainDisplay = 0;
     let reliableValueForGain = 0;
     let reliableCount = 0;
-    const uniqueSymbols = new Set();
     const uniqueBrokerages = new Set();
 
     for (const h of filtered) {
       const val = Number(h.marketValueDisplay || 0);
       filteredValue += val;
-      if (h.ticker) uniqueSymbols.add(h.ticker.toUpperCase());
       if (h.brokerageName) uniqueBrokerages.add(h.brokerageName);
       if (h.costBasisReliable && h.unrealizedGainDisplay !== null) {
         reliableCount += 1;
@@ -318,46 +362,15 @@ export function HoldingsView({
     const shareOfAllHoldings =
       allHoldingsValue > 0 ? (filteredValue / allHoldingsValue) * 100 : null;
 
-    let topHolding = null;
-    for (const g of consolidated) {
-      if (!topHolding || g.marketValueDisplay > topHolding.marketValueDisplay) {
-        topHolding = g;
-      }
-    }
-    const topHoldingWeight =
-      topHolding && filteredValue > 0 ? (topHolding.marketValueDisplay / filteredValue) * 100 : null;
-
     return {
       filteredValue,
-      allHoldingsValue,
       shareOfAllHoldings,
       filteredGainDisplay,
       filteredGainPct,
       reliableCount,
-      uniqueSymbolCount: uniqueSymbols.size,
       uniqueBrokerageCount: uniqueBrokerages.size,
-      topHolding,
-      topHoldingWeight,
     };
-  }, [summary.holdings, filtered, consolidated]);
-
-  const toggleSort = (col) => {
-    if (sortBy === col) {
-      setSortDir((prev) => (prev === 'asc' ? 'desc' : 'asc'));
-    } else {
-      setSortBy(col);
-      setSortDir(col === 'ticker' ? 'asc' : 'desc');
-    }
-  };
-
-  const toggleExpandSymbol = (key) => {
-    setExpandedSymbols((prev) => {
-      const next = new Set(prev);
-      if (next.has(key)) next.delete(key);
-      else next.add(key);
-      return next;
-    });
-  };
+  }, [summary.holdings, filtered]);
 
   const handleCreateManual = async (e) => {
     e.preventDefault();
@@ -409,7 +422,7 @@ export function HoldingsView({
   };
 
   const getWeightPct = (val) =>
-    kpis.filteredValue > 0 && val ? (Number(val) / kpis.filteredValue) * 100 : 0;
+    totals.filteredValue > 0 && val ? (Number(val) / totals.filteredValue) * 100 : 0;
 
   const handleExportCsv = () => {
     downloadCsv(
@@ -431,850 +444,263 @@ export function HoldingsView({
     );
   };
 
+  const isGrouped = viewMode === 'consolidated';
+  const rows = isGrouped ? consolidated : filtered;
+  const accountTypes = ACCOUNT_TYPES.filter((type) =>
+    summary.holdings.some((h) => matchesAccountType(h, accountTypeById, type))
+  );
+  const gainTone =
+    totals.filteredGainDisplay > 0
+      ? styles.gainPos
+      : totals.filteredGainDisplay < 0
+        ? styles.gainNeg
+        : styles.muted;
+
   return (
     <div className={styles.page}>
-      <header className={styles.header}>
-        <div>
-          <h1 className={styles.h1}>Holdings</h1>
-          <p className={styles.subtitle}>
-            {filtered.length} of {summary.holdings.length} positions
-            {viewMode === 'consolidated' ? ` (${consolidated.length} symbols)` : ''} · Valued in{' '}
-            {displayCurrency}
-            {isSample ? ' (Sample Data)' : ''}
-          </p>
+      <header className={styles.topBar}>
+        <div className={styles.titleGroup}>
+          <h1 className={styles.eyebrow}>Holdings</h1>
+          {isSample && <Badge tone="amber">Sample Preview</Badge>}
         </div>
-
-        <div className={styles.headerActions}>
-          <div className={styles.viewToggle} role="group" aria-label="Holdings view mode">
-            <button
-              type="button"
-              className={`${styles.viewToggleBtn} ${
-                viewMode === 'positions' ? styles.viewToggleBtnActive : ''
-              }`}
-              onClick={() => setViewMode('positions')}
-            >
-              All Positions
-            </button>
-            <button
-              type="button"
-              className={`${styles.viewToggleBtn} ${
-                viewMode === 'consolidated' ? styles.viewToggleBtnActive : ''
-              }`}
-              onClick={() => setViewMode('consolidated')}
-            >
-              By Symbol
-            </button>
-          </div>
-
-          {filtered.length > 0 && (
-            <Button variant="secondary" onClick={handleExportCsv}>
-              <Download size={15} />
-              <span>Export CSV</span>
-            </Button>
-          )}
-
-          <Button variant="primary" onClick={() => setModalOpen(true)}>
-            <Plus size={15} />
-            <span>Add Manual Holding</span>
-          </Button>
-        </div>
+        <Button variant="primary" size="sm" pill onClick={() => setModalOpen(true)}>
+          <Plus size={14} aria-hidden="true" />
+          <span>Add holding</span>
+        </Button>
       </header>
 
-      {/* Filtered Summary KPI Strip */}
-      <section className={styles.kpiStrip} aria-label="Filtered holdings summary">
-        <div className={styles.kpiCard}>
-          <span className={styles.kpiLabel}>
-            {hasActiveFilters ? 'Filtered Value' : 'Holdings Value'}
-          </span>
-          <strong className={`${styles.kpiValue} tabular-nums`}>
-            {maskAmount(formatCurrency(kpis.filteredValue, displayCurrency), hideBalances)}
-          </strong>
-          <span className={styles.kpiSub}>
-            {hasActiveFilters && kpis.shareOfAllHoldings !== null
-              ? `${kpis.shareOfAllHoldings.toFixed(1)}% of all holdings`
-              : `Across ${kpis.uniqueBrokerageCount} brokerage${
-                  kpis.uniqueBrokerageCount === 1 ? '' : 's'
+      <section className={styles.hero} aria-label="Holdings summary">
+        <div className={styles.heroRow}>
+          <div className={styles.heroAmountRow}>
+            <span className={`${styles.heroAmount} tabular-nums`}>
+              {hideBalances
+                ? HIDDEN_AMOUNT
+                : formatCurrency(totals.filteredValue, displayCurrency)}
+            </span>
+            <span className={styles.heroCurrency}>{displayCurrency}</span>
+          </div>
+          <div className={styles.currencySwitch} role="group" aria-label="Display currency">
+            {['CAD', 'USD'].map((curr) => (
+              <button
+                key={curr}
+                type="button"
+                className={`${styles.currencyBtn} ${
+                  displayCurrency === curr ? styles.currencyBtnActive : ''
                 }`}
-          </span>
-        </div>
-
-        <div className={styles.kpiCard}>
-          <span className={styles.kpiLabel}>Unrealized P/L</span>
-          {kpis.reliableCount > 0 ? (
-            <>
-              <strong
-                className={`${styles.kpiValue} tabular-nums ${
-                  kpis.filteredGainDisplay >= 0 ? styles.gainPos : styles.gainNeg
-                }`}
+                aria-pressed={displayCurrency === curr}
+                onClick={() => setDisplayCurrency(curr)}
               >
-                {maskAmount(
-                  formatSignedCurrency(kpis.filteredGainDisplay, displayCurrency),
-                  hideBalances
-                )}
-              </strong>
-              <span className={styles.kpiSub}>
-                {kpis.filteredGainPct !== null
-                  ? `${formatPercent(kpis.filteredGainPct, { signed: true, decimals: 2 })} return`
-                  : 'Cost basis tracked'}
-                {kpis.reliableCount < filtered.length
-                  ? ` · ${kpis.reliableCount}/${filtered.length} with cost`
-                  : ''}
-              </span>
-            </>
-          ) : (
-            <>
-              <strong className={`${styles.kpiValue} ${styles.muted}`}>—</strong>
-              <span className={styles.kpiSub}>Cost basis unavailable</span>
-            </>
-          )}
+                {curr}
+              </button>
+            ))}
+          </div>
         </div>
-
-        <div className={styles.kpiCard}>
-          <span className={styles.kpiLabel}>Positions & Symbols</span>
-          <strong className={`${styles.kpiValue} tabular-nums`}>{filtered.length}</strong>
-          <span className={styles.kpiSub}>
-            {kpis.uniqueSymbolCount} unique symbol{kpis.uniqueSymbolCount === 1 ? '' : 's'}
-          </span>
-        </div>
-
-        <div className={styles.kpiCard}>
-          <span className={styles.kpiLabel}>Top Holding</span>
-          {kpis.topHolding ? (
-            <>
-              <strong className={styles.kpiValue}>
-                {formatSymbol(kpis.topHolding.ticker)}
-              </strong>
-              <span className={`${styles.kpiSub} tabular-nums`}>
-                {kpis.topHoldingWeight !== null ? `${kpis.topHoldingWeight.toFixed(1)}% weight` : ''}{' '}
-                · {formatCurrency(kpis.topHolding.marketValueDisplay, displayCurrency)}
-              </span>
-            </>
-          ) : (
-            <>
-              <strong className={`${styles.kpiValue} ${styles.muted}`}>—</strong>
-              <span className={styles.kpiSub}>No matching positions</span>
-            </>
-          )}
-        </div>
+        {totals.reliableCount > 0 && (
+          <div className={`${styles.heroReturn} tabular-nums`}>
+            <span className={gainTone}>
+              {hideBalances
+                ? HIDDEN_AMOUNT
+                : formatSignedCurrency(totals.filteredGainDisplay, displayCurrency)}
+              {totals.filteredGainPct !== null &&
+                ` (${formatPercent(totals.filteredGainPct, { signed: true, decimals: 2 })})`}
+            </span>
+            <span className={styles.heroNote}>
+              {' '}
+              unrealized gain
+              {totals.reliableCount < filtered.length &&
+                ` on ${totals.reliableCount} of ${filtered.length} positions`}
+            </span>
+          </div>
+        )}
+        <p className={`${styles.heroNote} ${styles.heroMeta} tabular-nums`}>
+          {hasActiveFilters
+            ? `${filtered.length} of ${summary.holdings.length} positions${
+                totals.shareOfAllHoldings !== null
+                  ? ` · ${totals.shareOfAllHoldings.toFixed(1)}% of all holdings`
+                  : ''
+              }`
+            : `${filtered.length} ${filtered.length === 1 ? 'position' : 'positions'} across ${
+                totals.uniqueBrokerageCount
+              } ${totals.uniqueBrokerageCount === 1 ? 'brokerage' : 'brokerages'}`}
+        </p>
       </section>
 
-      <Card compact>
-        <div className={styles.quickTypeChips} role="group" aria-label="Quick account type filter">
-          {['ALL', 'TFSA', 'RRSP', 'FHSA', 'RESP', 'PERSONAL'].filter((t) => {
-            if (t === 'ALL') return true;
-            return summary.holdings.some((h) => matchesAccountType(h, accountTypeById, t));
-          }).map((t) => (
-            <button
-              key={t}
-              type="button"
-              className={`${styles.quickChip} ${
-                accountTypeFilter === t ? styles.quickChipActive : ''
-              }`}
-              onClick={() => setAccountTypeFilter(t)}
-            >
-              {t === 'ALL' ? 'All Accounts' : t === 'PERSONAL' ? 'Personal' : t}
-            </button>
-          ))}
+      <section className={styles.listSection} aria-labelledby="holdings-list">
+        <div className={styles.sectionHeading}>
+          <h2 id="holdings-list">
+            {isGrouped ? 'Symbols' : 'Positions'} ({rows.length})
+          </h2>
+          <div className={styles.viewToggle} role="group" aria-label="Holdings view mode">
+            {[
+              ['positions', 'All positions'],
+              ['consolidated', 'By symbol'],
+            ].map(([mode, label]) => (
+              <button
+                key={mode}
+                type="button"
+                className={`${styles.viewToggleBtn} ${
+                  viewMode === mode ? styles.viewToggleBtnActive : ''
+                }`}
+                aria-pressed={viewMode === mode}
+                onClick={() => setViewMode(mode)}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
         </div>
-        <div className={styles.filtersCard}>
+
+        <div className={styles.toolbar}>
           <div className={styles.searchWrap}>
-            <Search size={15} className={styles.searchIcon} />
+            <Search size={15} className={styles.searchIcon} aria-hidden="true" />
             <input
               type="search"
               aria-label="Search holdings"
-              placeholder="Search ticker, name, account..."
-              className={`${styles.input} ${styles.searchInput}`}
+              placeholder="Search symbol, name or account"
+              className={styles.searchInput}
               value={search}
               onChange={(e) => setSearch(e.target.value)}
             />
           </div>
-
+          <button
+            type="button"
+            className={styles.pillBtn}
+            aria-expanded={filtersOpen}
+            aria-controls="holdings-filters"
+            onClick={() => setFiltersOpen((open) => !open)}
+          >
+            <SlidersHorizontal size={13} aria-hidden="true" />
+            Filters{activeFilterCount > 0 ? ` (${activeFilterCount})` : ''}
+          </button>
           <FilterPillDropdown
-            prefix="Brokerage:"
-            ariaLabel="Filter by brokerage"
-            align="left"
-            value={brokerageFilter}
-            options={[
-              { value: 'ALL', label: 'All Brokerages' },
-              ...brokerages.map((b) => ({ value: b, label: b })),
-            ]}
-            onChange={handleBrokerageChange}
+            prefix="Sort:"
+            ariaLabel="Sort holdings"
+            value={sortBy}
+            options={Object.entries(SORTS).map(([value, { label }]) => ({ value, label }))}
+            onChange={setSortBy}
+            isActive={sortBy !== 'value-desc'}
           />
-
-          <FilterPillDropdown
-            prefix="Account:"
-            ariaLabel="Filter by account"
-            align="left"
-            value={accountFilter}
-            options={[
-              { value: 'ALL', label: 'All Accounts' },
-              ...accountOptions,
-            ]}
-            onChange={setAccountFilter}
-          />
-
-          <FilterPillDropdown
-            prefix="Currency:"
-            ariaLabel="Filter by currency"
-            align="left"
-            value={currencyFilter}
-            options={[
-              { value: 'ALL', label: 'CAD & USD' },
-              { value: 'CAD', label: 'CAD Only' },
-              { value: 'USD', label: 'USD Only' },
-            ]}
-            onChange={setCurrencyFilter}
-          />
-
-          <FilterPillDropdown
-            prefix="Asset:"
-            ariaLabel="Filter by asset type"
-            align="left"
-            value={assetFilter}
-            options={[
-              { value: 'ALL', label: 'All Asset Types' },
-              ...availableAssetTypes.map((t) => ({ value: t, label: t })),
-            ]}
-            onChange={setAssetFilter}
-          />
-
-          <div className={styles.mobileSortOnly}>
-            <FilterPillDropdown
-              prefix="Sort:"
-              ariaLabel="Sort holdings"
-              align="left"
-              value={sortBy}
-              options={Object.entries(SORT_LABELS).map(([val, label]) => ({
-                value: val,
-                label,
-              }))}
-              onChange={(val) => toggleSort(val)}
-            />
-          </div>
-
-          {hasActiveFilters && (
-            <Button variant="ghost" size="sm" onClick={resetFilters}>
-              Reset
-            </Button>
+          {filtered.length > 0 && (
+            <button
+              type="button"
+              className={styles.pillBtn}
+              aria-label="Export CSV"
+              title="Export CSV"
+              onClick={handleExportCsv}
+            >
+              <Download size={13} aria-hidden="true" />
+              <span className={styles.exportLabel}>Export CSV</span>
+            </button>
           )}
         </div>
-      </Card>
 
-      <Card>
-        {filtered.length === 0 ? (
+        {filtersOpen && (
+          <div id="holdings-filters" className={styles.filters} role="group" aria-label="Filters">
+            <FilterPillDropdown
+              prefix="Brokerage:"
+              ariaLabel="Filter by brokerage"
+              align="left"
+              value={brokerageFilter}
+              options={[
+                { value: 'ALL', label: 'All' },
+                ...brokerages.map((b) => ({ value: b, label: b })),
+              ]}
+              onChange={handleBrokerageChange}
+            />
+            {accountTypes.length > 1 && (
+              <FilterPillDropdown
+                prefix="Account type:"
+                ariaLabel="Filter by type of account"
+                align="left"
+                value={accountTypeFilter}
+                options={[
+                  { value: 'ALL', label: 'All' },
+                  ...accountTypes.map((type) => ({
+                    value: type,
+                    label: type === 'PERSONAL' ? 'Personal' : type,
+                  })),
+                ]}
+                onChange={setAccountTypeFilter}
+              />
+            )}
+            <FilterPillDropdown
+              prefix="Account:"
+              ariaLabel="Filter by account"
+              align="left"
+              value={accountFilter}
+              options={[{ value: 'ALL', label: 'All' }, ...accountOptions]}
+              onChange={setAccountFilter}
+            />
+            <FilterPillDropdown
+              prefix="Currency:"
+              ariaLabel="Filter by currency"
+              align="left"
+              value={currencyFilter}
+              options={[
+                { value: 'ALL', label: 'All' },
+                { value: 'CAD', label: 'CAD' },
+                { value: 'USD', label: 'USD' },
+              ]}
+              onChange={setCurrencyFilter}
+            />
+            <FilterPillDropdown
+              prefix="Asset:"
+              ariaLabel="Filter by asset type"
+              align="left"
+              value={assetFilter}
+              options={[
+                { value: 'ALL', label: 'All' },
+                ...availableAssetTypes.map((t) => ({ value: t, label: t })),
+              ]}
+              onChange={setAssetFilter}
+            />
+          </div>
+        )}
+        {hasActiveFilters && (
+          <button type="button" className={styles.resetBtn} onClick={resetFilters}>
+            Clear search and filters
+          </button>
+        )}
+
+        {rows.length === 0 ? (
           <EmptyState
-            title="No matching holdings"
-            description="Adjust your search filters, connect a brokerage, or add a manual holding."
+            title={hasActiveFilters ? 'No matching holdings' : 'No holdings yet'}
+            description={
+              hasActiveFilters
+                ? 'Try a different search or clear the filters.'
+                : 'Connect a brokerage or add a holding yourself.'
+            }
           />
         ) : (
-          <>
-            <div className={styles.tableWrap}>
-              <table className={styles.table}>
-                <thead>
-                  <tr>
-                    <th>
-                      <button
-                        type="button"
-                        className={`${styles.sortBtn} ${
-                          sortBy === 'ticker' ? styles.sortBtnActive : ''
-                        }`}
-                        onClick={() => toggleSort('ticker')}
-                      >
-                        Symbol <SortIcon active={sortBy === 'ticker'} dir={sortDir} />
-                      </button>
-                    </th>
-                    <th>{viewMode === 'consolidated' ? 'Accounts' : 'Brokerage / Account'}</th>
-                    <th>Type</th>
-                    <th className={styles.num}>
-                      <button
-                        type="button"
-                        className={`${styles.sortBtn} ${
-                          sortBy === 'quantity' ? styles.sortBtnActive : ''
-                        }`}
-                        onClick={() => toggleSort('quantity')}
-                      >
-                        Qty <SortIcon active={sortBy === 'quantity'} dir={sortDir} />
-                      </button>
-                    </th>
-                    <th className={styles.num}>Avg Cost</th>
-                    <th className={styles.num}>
-                      <button
-                        type="button"
-                        className={`${styles.sortBtn} ${
-                          sortBy === 'price' ? styles.sortBtnActive : ''
-                        }`}
-                        onClick={() => toggleSort('price')}
-                      >
-                        Price <SortIcon active={sortBy === 'price'} dir={sortDir} />
-                      </button>
-                    </th>
-                    <th className={styles.num}>
-                      <button
-                        type="button"
-                        className={`${styles.sortBtn} ${
-                          sortBy === 'marketValue' ? styles.sortBtnActive : ''
-                        }`}
-                        onClick={() => toggleSort('marketValue')}
-                      >
-                        Market Value ({displayCurrency}){' '}
-                        <SortIcon active={sortBy === 'marketValue'} dir={sortDir} />
-                      </button>
-                    </th>
-                    <th className={styles.num}>Weight</th>
-                    <th className={styles.num}>
-                      <button
-                        type="button"
-                        className={`${styles.sortBtn} ${
-                          sortBy === 'gain' ? styles.sortBtnActive : ''
-                        }`}
-                        onClick={() => toggleSort('gain')}
-                      >
-                        Unrealized P/L <SortIcon active={sortBy === 'gain'} dir={sortDir} />
-                      </button>
-                    </th>
-                    <th className={styles.num} aria-label="Details" />
-                  </tr>
-                </thead>
-                <tbody>
-                  {viewMode === 'positions'
-                    ? filtered.map((h) => {
-                        const weightPct = getWeightPct(h.marketValueDisplay);
-                        return (
-                          <tr key={h.id}>
-                            <td>
-                              <Link
-                                href={`/holdings/${encodeURIComponent(h.ticker)}`}
-                                className={`${styles.symbolCell} ${styles.symbolCellWithLogo}`}
-                                title={h.securityName || h.ticker}
-                              >
-                                <InstrumentLogo
-                                  symbol={h.ticker}
-                                  assetType={h.assetType}
-                                  securityName={h.securityName}
-                                  size={30}
-                                />
-                                <div className={styles.symbolTextWrap}>
-                                  <span className={styles.tickerRow}>
-                                    <span className={styles.ticker}>{formatSymbol(h.ticker)}</span>
-                                    <Badge tone="neutral">{h.currency}</Badge>
-                                  </span>
-                                  {h.securityName && (
-                                    <span className={styles.secName}>{h.securityName}</span>
-                                  )}
-                                </div>
-                              </Link>
-                            </td>
-                            <td>
-                              <div className={styles.symbolCell}>
-                                <span className={styles.tickerRow}>
-                                  <span>{h.brokerageName}</span>
-                                  {h.source === 'manual' && <Badge tone="neutral">Manual</Badge>}
-                                </span>
-                                <span className={styles.secName}>{h.accountName}</span>
-                              </div>
-                            </td>
-                            <td>
-                              <Badge tone="blue">{h.assetType || 'Other'}</Badge>
-                            </td>
-                            <td className={`${styles.num} tabular-nums`}>
-                              {formatQuantity(h.quantity)}
-                            </td>
-                            <td className={`${styles.num} tabular-nums`}>
-                              {h.costBasisReliable ? (
-                                formatCurrency(h.averageCost, h.currency, { showCode: true })
-                              ) : (
-                                <span className={styles.muted}>Unavailable</span>
-                              )}
-                            </td>
-                            <td className={`${styles.num} tabular-nums`}>
-                              {h.currentPrice !== null
-                                ? formatCurrency(h.currentPrice, h.currency, { showCode: true })
-                                : '—'}
-                            </td>
-                            <td className={`${styles.num} tabular-nums`}>
-                              <div>{formatCurrency(h.marketValueDisplay, displayCurrency)}</div>
-                              {h.currency !== displayCurrency && (
-                                <div className={styles.secName}>
-                                  {formatCurrency(h.marketValueNative, h.currency, {
-                                    showCode: true,
-                                  })}
-                                </div>
-                              )}
-                            </td>
-                            <td className={`${styles.num} tabular-nums`}>
-                              <div className={styles.weightCell}>
-                                <span>{weightPct.toFixed(1)}%</span>
-                                <div className={styles.weightBarTrack}>
-                                  <div
-                                    className={styles.weightBarFill}
-                                    style={{ width: `${Math.min(100, Math.max(2, weightPct))}%` }}
-                                  />
-                                </div>
-                              </div>
-                            </td>
-                            <td className={`${styles.num} tabular-nums`}>
-                              {h.costBasisReliable && h.unrealizedGainNative !== null ? (
-                                <span
-                                  className={
-                                    h.unrealizedGainNative >= 0 ? styles.gainPos : styles.gainNeg
-                                  }
-                                >
-                                  {formatSignedCurrency(h.unrealizedGainNative, h.currency)}{' '}
-                                  {h.unrealizedGainPct !== null
-                                    ? `(${formatPercent(h.unrealizedGainPct, {
-                                        signed: true,
-                                        decimals: 1,
-                                      })})`
-                                    : ''}
-                                </span>
-                              ) : (
-                                <span className={styles.muted}>Cost basis missing</span>
-                              )}
-                            </td>
-                            <td className={styles.num}>
-                              {h.source === 'manual' && onDeleteManualHolding ? (
-                                <Button
-                                  variant="ghost"
-                                  size="sm"
-                                  aria-label={`Delete ${h.ticker}`}
-                                  onClick={() => onDeleteManualHolding(h.id)}
-                                >
-                                  <Trash2 size={14} />
-                                </Button>
-                              ) : (
-                                <Link
-                                  href={`/holdings/${encodeURIComponent(h.ticker)}`}
-                                  className={styles.rowLinkIcon}
-                                  aria-label={`View ${formatSymbol(h.ticker)} details`}
-                                >
-                                  <ChevronRight size={15} />
-                                </Link>
-                              )}
-                            </td>
-                          </tr>
-                        );
-                      })
-                    : consolidated.map((g) => {
-                        const isExpanded = expandedSymbols.has(g.key);
-                        const weightPct = getWeightPct(g.marketValueDisplay);
-                        const hasMultipleAccounts = g.rows.length > 1;
-                        return (
-                          <Fragment key={g.key}>
-                            <tr>
-                              <td>
-                                <Link
-                                  href={`/holdings/${encodeURIComponent(g.ticker)}`}
-                                  className={`${styles.symbolCell} ${styles.symbolCellWithLogo}`}
-                                  title={g.securityName || g.ticker}
-                                >
-                                  <InstrumentLogo
-                                    symbol={g.ticker}
-                                    assetType={g.assetType}
-                                    securityName={g.securityName}
-                                    size={30}
-                                  />
-                                  <div className={styles.symbolTextWrap}>
-                                    <span className={styles.tickerRow}>
-                                      <span className={styles.ticker}>
-                                        {formatSymbol(g.ticker)}
-                                      </span>
-                                      <Badge tone="neutral">{g.currency}</Badge>
-                                    </span>
-                                    {g.securityName && (
-                                      <span className={styles.secName}>{g.securityName}</span>
-                                    )}
-                                  </div>
-                                </Link>
-                              </td>
-                              <td>
-                                {hasMultipleAccounts ? (
-                                  <button
-                                    type="button"
-                                    className={styles.accountChipBtn}
-                                    onClick={() => toggleExpandSymbol(g.key)}
-                                    aria-expanded={isExpanded}
-                                  >
-                                    {isExpanded ? (
-                                      <ChevronDown size={13} />
-                                    ) : (
-                                      <ChevronRight size={13} />
-                                    )}
-                                    <span>{g.rows.length} accounts</span>
-                                  </button>
-                                ) : (
-                                  <div className={styles.symbolCell}>
-                                    <span>{g.rows[0].brokerageName}</span>
-                                    <span className={styles.secName}>{g.rows[0].accountName}</span>
-                                  </div>
-                                )}
-                              </td>
-                              <td>
-                                <Badge tone="blue">{g.assetType}</Badge>
-                              </td>
-                              <td className={`${styles.num} tabular-nums`}>
-                                {formatQuantity(g.quantity)}
-                              </td>
-                              <td className={`${styles.num} tabular-nums`}>
-                                {g.averageCost !== null ? (
-                                  formatCurrency(g.averageCost, g.currency, { showCode: true })
-                                ) : (
-                                  <span className={styles.muted}>Unavailable</span>
-                                )}
-                              </td>
-                              <td className={`${styles.num} tabular-nums`}>
-                                {g.currentPrice !== null
-                                  ? formatCurrency(g.currentPrice, g.currency, { showCode: true })
-                                  : '—'}
-                              </td>
-                              <td className={`${styles.num} tabular-nums`}>
-                                <div>{formatCurrency(g.marketValueDisplay, displayCurrency)}</div>
-                                {g.currency !== displayCurrency && (
-                                  <div className={styles.secName}>
-                                    {formatCurrency(g.marketValueNative, g.currency, {
-                                      showCode: true,
-                                    })}
-                                  </div>
-                                )}
-                              </td>
-                              <td className={`${styles.num} tabular-nums`}>
-                                <div className={styles.weightCell}>
-                                  <span>{weightPct.toFixed(1)}%</span>
-                                  <div className={styles.weightBarTrack}>
-                                    <div
-                                      className={styles.weightBarFill}
-                                      style={{
-                                        width: `${Math.min(100, Math.max(2, weightPct))}%`,
-                                      }}
-                                    />
-                                  </div>
-                                </div>
-                              </td>
-                              <td className={`${styles.num} tabular-nums`}>
-                                {g.hasReliableGain ? (
-                                  <span
-                                    className={
-                                      g.unrealizedGainNative >= 0 ? styles.gainPos : styles.gainNeg
-                                    }
-                                  >
-                                    {formatSignedCurrency(g.unrealizedGainNative, g.currency)}{' '}
-                                    {g.unrealizedGainPct !== null
-                                      ? `(${formatPercent(g.unrealizedGainPct, {
-                                          signed: true,
-                                          decimals: 1,
-                                        })})`
-                                      : ''}
-                                  </span>
-                                ) : (
-                                  <span className={styles.muted}>Cost basis missing</span>
-                                )}
-                              </td>
-                              <td className={styles.num}>
-                                <Link
-                                  href={`/holdings/${encodeURIComponent(g.ticker)}`}
-                                  className={styles.rowLinkIcon}
-                                  aria-label={`View ${formatSymbol(g.ticker)} details`}
-                                >
-                                  <ChevronRight size={15} />
-                                </Link>
-                              </td>
-                            </tr>
-                            {hasMultipleAccounts &&
-                              isExpanded &&
-                              g.rows.map((r) => (
-                                <tr key={r.id} className={styles.subRow}>
-                                  <td>
-                                    <div className={styles.subRowIndent}>
-                                      <span className={styles.muted}>{r.brokerageName}</span>
-                                    </div>
-                                  </td>
-                                  <td>
-                                    <span className={styles.tickerRow}>
-                                      <span>{r.accountName}</span>
-                                      {r.source === 'manual' && <Badge tone="neutral">Manual</Badge>}
-                                    </span>
-                                  </td>
-                                  <td />
-                                  <td className={`${styles.num} tabular-nums`}>
-                                    {formatQuantity(r.quantity)}
-                                  </td>
-                                  <td className={`${styles.num} tabular-nums`}>
-                                    {r.costBasisReliable
-                                      ? formatCurrency(r.averageCost, r.currency)
-                                      : '—'}
-                                  </td>
-                                  <td />
-                                  <td className={`${styles.num} tabular-nums`}>
-                                    {formatCurrency(r.marketValueDisplay, displayCurrency)}
-                                  </td>
-                                  <td className={`${styles.num} tabular-nums`}>
-                                    {getWeightPct(r.marketValueDisplay).toFixed(1)}%
-                                  </td>
-                                  <td className={`${styles.num} tabular-nums`}>
-                                    {r.costBasisReliable && r.unrealizedGainNative !== null ? (
-                                      <span
-                                        className={
-                                          r.unrealizedGainNative >= 0
-                                            ? styles.gainPos
-                                            : styles.gainNeg
-                                        }
-                                      >
-                                        {formatSignedCurrency(r.unrealizedGainNative, r.currency)}
-                                      </span>
-                                    ) : (
-                                      <span className={styles.muted}>—</span>
-                                    )}
-                                  </td>
-                                  <td className={styles.num}>
-                                    {r.source === 'manual' && onDeleteManualHolding && (
-                                      <Button
-                                        variant="ghost"
-                                        size="sm"
-                                        aria-label={`Delete ${r.ticker}`}
-                                        onClick={() => onDeleteManualHolding(r.id)}
-                                      >
-                                        <Trash2 size={13} />
-                                      </Button>
-                                    )}
-                                  </td>
-                                </tr>
-                              ))}
-                          </Fragment>
-                        );
-                      })}
-                </tbody>
-                <tfoot>
-                  <tr>
-                    <td colSpan={6}>
-                      Total ({filtered.length} position{filtered.length === 1 ? '' : 's'} ·{' '}
-                      {kpis.uniqueSymbolCount} symbol{kpis.uniqueSymbolCount === 1 ? '' : 's'})
-                    </td>
-                    <td className={`${styles.num} tabular-nums`}>
-                      {formatCurrency(kpis.filteredValue, displayCurrency)}
-                    </td>
-                    <td className={`${styles.num} tabular-nums`}>100.0%</td>
-                    <td className={`${styles.num} tabular-nums`}>
-                      {kpis.reliableCount > 0 ? (
-                        <span
-                          className={
-                            kpis.filteredGainDisplay >= 0 ? styles.gainPos : styles.gainNeg
-                          }
-                        >
-                          {formatSignedCurrency(kpis.filteredGainDisplay, displayCurrency)}
-                          {kpis.filteredGainPct !== null
-                            ? ` (${formatPercent(kpis.filteredGainPct, {
-                                signed: true,
-                                decimals: 1,
-                              })})`
-                            : ''}
-                        </span>
-                      ) : (
-                        <span className={styles.muted}>—</span>
-                      )}
-                    </td>
-                    <td />
-                  </tr>
-                </tfoot>
-              </table>
-            </div>
-
-            <div className={styles.mobileList}>
-              {viewMode === 'positions'
-                ? filtered.map((h) => (
-                    <article key={h.id} className={styles.mobileItem}>
-                      <div className={styles.mobileTop}>
-                        <Link
-                          href={`/holdings/${encodeURIComponent(h.ticker)}`}
-                          className={styles.mobileSymbolWrap}
-                        >
-                          <InstrumentLogo
-                            symbol={h.ticker}
-                            assetType={h.assetType}
-                            securityName={h.securityName}
-                            size={30}
-                          />
-                          <div>
-                            <div className={styles.ticker} title={h.securityName || h.ticker}>
-                              {formatSymbol(h.ticker)} · <Badge tone="neutral">{h.currency}</Badge>
-                            </div>
-                            <div className={styles.secName}>
-                              {h.brokerageName} ({h.accountName})
-                            </div>
-                          </div>
-                        </Link>
-                        <div className={styles.mobileTopRight}>
-                          <Badge tone="blue">{h.assetType || 'Other'}</Badge>
-                          {h.source === 'manual' && onDeleteManualHolding && (
-                            <Button
-                              variant="ghost"
-                              size="sm"
-                              aria-label={`Delete ${h.ticker}`}
-                              onClick={() => onDeleteManualHolding(h.id)}
-                            >
-                              <Trash2 size={14} />
-                            </Button>
-                          )}
-                        </div>
-                      </div>
-
-                      <div className={styles.mobileGrid}>
-                        <div>
-                          <span className={styles.mobileLabel}>
-                            Market Value ({displayCurrency}) · {getWeightPct(h.marketValueDisplay).toFixed(1)}%
-                          </span>
-                          <strong className="tabular-nums">
-                            {formatCurrency(h.marketValueDisplay, displayCurrency)}
-                          </strong>
-                        </div>
-                        <div>
-                          <span className={styles.mobileLabel}>Unrealized P/L</span>
-                          {h.costBasisReliable && h.unrealizedGainNative !== null ? (
-                            <strong
-                              className={`tabular-nums ${
-                                h.unrealizedGainNative >= 0 ? styles.gainPos : styles.gainNeg
-                              }`}
-                            >
-                              {formatSignedCurrency(h.unrealizedGainNative, h.currency)}{' '}
-                              {h.unrealizedGainPct !== null
-                                ? `(${formatPercent(h.unrealizedGainPct, {
-                                    signed: true,
-                                    decimals: 1,
-                                  })})`
-                                : ''}
-                            </strong>
-                          ) : (
-                            <span className={styles.muted}>Cost basis missing</span>
-                          )}
-                        </div>
-                        <div>
-                          <span className={styles.mobileLabel}>Quantity</span>
-                          <span className="tabular-nums">{formatQuantity(h.quantity)}</span>
-                        </div>
-                        <div>
-                          <span className={styles.mobileLabel}>Avg Cost / Price</span>
-                          <span className="tabular-nums">
-                            {h.costBasisReliable ? formatCurrency(h.averageCost, h.currency) : '—'}{' '}
-                            /{' '}
-                            {h.currentPrice !== null
-                              ? formatCurrency(h.currentPrice, h.currency)
-                              : '—'}
-                          </span>
-                        </div>
-                      </div>
-                    </article>
-                  ))
-                : consolidated.map((g) => {
-                    const isExpanded = expandedSymbols.has(g.key);
-                    const hasMultiple = g.rows.length > 1;
-                    return (
-                      <article key={g.key} className={styles.mobileItem}>
-                        <div className={styles.mobileTop}>
-                          <Link
-                            href={`/holdings/${encodeURIComponent(g.ticker)}`}
-                            className={styles.mobileSymbolWrap}
-                          >
-                            <InstrumentLogo
-                              symbol={g.ticker}
-                              assetType={g.assetType}
-                              securityName={g.securityName}
-                              size={30}
-                            />
-                            <div>
-                              <div className={styles.ticker} title={g.securityName || g.ticker}>
-                                {formatSymbol(g.ticker)} · <Badge tone="neutral">{g.currency}</Badge>
-                              </div>
-                              <div className={styles.secName}>
-                                {g.securityName ||
-                                  (hasMultiple
-                                    ? `${g.rows.length} accounts`
-                                    : `${g.rows[0].brokerageName} (${g.rows[0].accountName})`)}
-                              </div>
-                            </div>
-                          </Link>
-                          <div className={styles.mobileTopRight}>
-                            <Badge tone="blue">{g.assetType}</Badge>
-                            {hasMultiple && (
-                              <button
-                                type="button"
-                                className={styles.accountChipBtn}
-                                onClick={() => toggleExpandSymbol(g.key)}
-                              >
-                                {g.rows.length} accts
-                                {isExpanded ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
-                              </button>
-                            )}
-                          </div>
-                        </div>
-
-                        <div className={styles.mobileGrid}>
-                          <div>
-                            <span className={styles.mobileLabel}>
-                              Market Value ({displayCurrency}) ·{' '}
-                              {getWeightPct(g.marketValueDisplay).toFixed(1)}%
-                            </span>
-                            <strong className="tabular-nums">
-                              {formatCurrency(g.marketValueDisplay, displayCurrency)}
-                            </strong>
-                          </div>
-                          <div>
-                            <span className={styles.mobileLabel}>Unrealized P/L</span>
-                            {g.hasReliableGain ? (
-                              <strong
-                                className={`tabular-nums ${
-                                  g.unrealizedGainNative >= 0 ? styles.gainPos : styles.gainNeg
-                                }`}
-                              >
-                                {formatSignedCurrency(g.unrealizedGainNative, g.currency)}{' '}
-                                {g.unrealizedGainPct !== null
-                                  ? `(${formatPercent(g.unrealizedGainPct, {
-                                      signed: true,
-                                      decimals: 1,
-                                    })})`
-                                  : ''}
-                              </strong>
-                            ) : (
-                              <span className={styles.muted}>Cost basis missing</span>
-                            )}
-                          </div>
-                          <div>
-                            <span className={styles.mobileLabel}>Total Quantity</span>
-                            <span className="tabular-nums">{formatQuantity(g.quantity)}</span>
-                          </div>
-                          <div>
-                            <span className={styles.mobileLabel}>Avg Cost / Price</span>
-                            <span className="tabular-nums">
-                              {g.averageCost !== null
-                                ? formatCurrency(g.averageCost, g.currency)
-                                : '—'}{' '}
-                              /{' '}
-                              {g.currentPrice !== null
-                                ? formatCurrency(g.currentPrice, g.currency)
-                                : '—'}
-                            </span>
-                          </div>
-                        </div>
-
-                        {hasMultiple && isExpanded && (
-                          <div className={styles.mobileAccountsBox}>
-                            {g.rows.map((r) => (
-                              <div key={r.id} className={styles.mobileAccountRow}>
-                                <span>
-                                  {r.brokerageName} · {r.accountName}
-                                </span>
-                                <span className="tabular-nums">
-                                  {formatQuantity(r.quantity)} ·{' '}
-                                  {formatCurrency(r.marketValueDisplay, displayCurrency)}
-                                </span>
-                              </div>
-                            ))}
-                          </div>
-                        )}
-                      </article>
-                    );
-                  })}
-            </div>
-          </>
+          <ul className={styles.list}>
+            {rows.map((item) => {
+              const single = isGrouped ? item.rows[0] : item;
+              return (
+                <HoldingRow
+                  key={isGrouped ? item.key : item.id}
+                  item={item}
+                  accountText={
+                    isGrouped && item.rows.length > 1
+                      ? `${item.rows.length} accounts`
+                      : [...new Set([single.accountName, single.brokerageName])]
+                          .filter(Boolean)
+                          .join(' · ')
+                  }
+                  displayCurrency={displayCurrency}
+                  hideBalances={hideBalances}
+                  weightPct={getWeightPct(item.marketValueDisplay)}
+                  isManual={!isGrouped && item.source === 'manual' && item.brokerageName !== 'Manual'}
+                  onDelete={
+                    !isGrouped && item.source === 'manual' && onDeleteManualHolding
+                      ? () => onDeleteManualHolding(item.id)
+                      : undefined
+                  }
+                />
+              );
+            })}
+          </ul>
         )}
-      </Card>
+      </section>
 
       <Modal open={modalOpen} onClose={() => setModalOpen(false)} title="Add Manual Holding">
         <form onSubmit={handleCreateManual}>

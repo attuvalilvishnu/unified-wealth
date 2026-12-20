@@ -80,7 +80,7 @@ export default function PortalLayout({ children }) {
   return (
     <Suspense
       fallback={
-        <PreferencesProvider initialCurrency="CAD" initialTheme="dark">
+        <PreferencesProvider initialCurrency="CAD" initialTheme="dark" userLoading>
           <AppShell>
             <PageSkeleton />
           </AppShell>

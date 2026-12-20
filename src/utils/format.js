@@ -122,6 +122,8 @@ export function formatRelativeTime(dateValue, nowMs = null) {
   return `${diffDays}d ago`;
 }
 
+export const HIDDEN_AMOUNT = '$••••••';
+
 export function maskAmount(formattedValue, hideBalances = false) {
   if (!hideBalances) return formattedValue;
   return '••••';

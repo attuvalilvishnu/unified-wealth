@@ -3,7 +3,8 @@
 import { useState } from 'react';
 import { Card } from '@/components/common/Card';
 import { FilterPillDropdown } from '@/components/common/FilterPillDropdown';
-import { formatCurrency, formatPercent } from '@/utils/format';
+import { usePreferences } from '@/components/layout/PreferencesContext';
+import { formatCurrency, formatPercent, HIDDEN_AMOUNT } from '@/utils/format';
 import styles from './AllocationDonutChart.module.css';
 
 const PALETTE = [
@@ -29,6 +30,9 @@ export function AllocationDonutChart({
   // Set when the surrounding dialog already supplies the title and frame.
   embedded = false,
 }) {
+  const { hideBalances } = usePreferences();
+  const formatAmount = (value, options) =>
+    hideBalances ? HIDDEN_AMOUNT : formatCurrency(value, currency, options);
   const [dimension, setDimension] = useState('asset');
   const [activeIndex, setActiveIndex] = useState(null);
 
@@ -127,11 +131,10 @@ export function AllocationDonutChart({
             </svg>
             <div className={styles.centerLabel}>
               <span className={`${styles.centerAmount} tabular-nums`}>
-                {formatCurrency(
+                {formatAmount(
                   activeIndex !== null && segments[activeIndex]
                     ? segments[activeIndex].value
                     : total,
-                  currency,
                   { compact: total >= 1000000 }
                 )}
               </span>
@@ -163,7 +166,7 @@ export function AllocationDonutChart({
                   {formatPercent(seg.sharePct, { decimals: 1 })}
                 </span>
                 <span className={`${styles.val} tabular-nums`}>
-                  {formatCurrency(seg.value, currency)}
+                  {formatAmount(seg.value)}
                 </span>
               </div>
             ))}

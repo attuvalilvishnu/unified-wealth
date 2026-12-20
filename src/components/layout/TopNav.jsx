@@ -95,8 +95,14 @@ function triggerNavTap() {
 export function TopNav({ alertCount = 0, unreadMessageCount = 0, onQuickSearch }) {
   const pathname = usePathname();
   const router = useRouter();
-  const { displayCurrency, setDisplayCurrency, hideBalances, toggleHideBalances, user } =
-    usePreferences();
+  const {
+    displayCurrency,
+    setDisplayCurrency,
+    hideBalances,
+    toggleHideBalances,
+    user,
+    userLoading,
+  } = usePreferences();
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [moreMenuOpen, setMoreMenuOpen] = useState(false);
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
@@ -278,7 +284,7 @@ export function TopNav({ alertCount = 0, unreadMessageCount = 0, onQuickSearch }
               <Menu size={18} />
             </button>
 
-            <Link href="/dashboard" className={styles.logoLink}>
+            <Link href="/dashboard" className={styles.logoLink} aria-label="UnifiedWealth">
               <span className={styles.logoMark} aria-hidden="true">
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none">
                   <path
@@ -297,7 +303,7 @@ export function TopNav({ alertCount = 0, unreadMessageCount = 0, onQuickSearch }
                   />
                 </svg>
               </span>
-              <span>UnifiedWealth</span>
+              <span className={styles.logoText}>UnifiedWealth</span>
             </Link>
 
             <nav aria-label="Primary">
@@ -532,14 +538,16 @@ export function TopNav({ alertCount = 0, unreadMessageCount = 0, onQuickSearch }
               <button
                 type="button"
                 className={styles.profileBtn}
+                aria-label={userLoading ? 'Loading profile' : undefined}
                 onClick={() => setProfileMenuOpen((open) => !open)}
                 aria-expanded={profileMenuOpen}
                 aria-haspopup="menu"
               >
-                <span className={styles.avatar}>{initials}</span>
+                {/* The name is unknown until the session loads, so show no initials yet. */}
+                <span className={styles.avatar}>{userLoading ? '' : initials}</span>
                 <span className={styles.profileMeta}>
-                  <span className={styles.profileName}>{displayName}</span>
-                  <span className={styles.profileSub}>{displayCurrency} View</span>
+                  <span className={styles.profileName}>{userLoading ? '\u00a0' : displayName}</span>
+                  <span className={styles.profileSub}>{userLoading ? '\u00a0' : `${displayCurrency} View`}</span>
                 </span>
                 <ChevronDown size={14} className={styles.profileMeta} />
               </button>

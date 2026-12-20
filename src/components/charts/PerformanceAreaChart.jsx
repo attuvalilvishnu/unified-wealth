@@ -7,7 +7,8 @@ import { FilterPillDropdown } from '@/components/common/FilterPillDropdown';
 import { getAvailableChartRanges } from '@/lib/market/analyseMetrics';
 import { useCompactViewport } from '@/lib/hooks/useCompactViewport';
 import { computePerformanceMetrics } from '@/lib/portfolio/calculator';
-import { formatCurrency, formatPercent, formatShortDate } from '@/utils/format';
+import { usePreferences } from '@/components/layout/PreferencesContext';
+import { formatCurrency, formatPercent, formatShortDate, HIDDEN_AMOUNT } from '@/utils/format';
 import styles from './PerformanceAreaChart.module.css';
 
 const BENCHMARKS = [
@@ -70,6 +71,9 @@ export function PerformanceAreaChart({
   chartStyle = 'default',
   onOpenAllocation,
 }) {
+  const { hideBalances } = usePreferences();
+  const formatAmount = (value, options) =>
+    hideBalances ? HIDDEN_AMOUNT : formatCurrency(value, currency, options);
   const isAccountVariant = variant === 'account';
   const usesAccountGraphStyle = isAccountVariant || chartStyle === 'account';
   const [timeframe, setTimeframe] = useState(() => (isAccountVariant ? 'ALL' : '1Y'));
@@ -484,7 +488,7 @@ export function PerformanceAreaChart({
                     className={styles.axisLabel}
                     suppressHydrationWarning
                   >
-                    {formatCurrency(tick.value, currency, { compact: true })}
+                    {formatAmount(tick.value, { compact: true })}
                   </text>
                 </g>
                 ))}
@@ -568,7 +572,7 @@ export function PerformanceAreaChart({
               >
                 <div className={styles.tooltipDate}>{formatShortDate(activePoint.date)}</div>
                 <div className={`${styles.tooltipValue} tabular-nums`}>
-                  {formatCurrency(activePoint.value, currency)}
+                  {formatAmount(activePoint.value)}
                 </div>
                 {changePct !== null && (
                   <div
@@ -582,7 +586,7 @@ export function PerformanceAreaChart({
                 )}
                 {activePoint.invested !== null && (
                   <div className={`${styles.tooltipMeta} tabular-nums`}>
-                    Invested: {formatCurrency(activePoint.invested, currency)}
+                    Invested: {formatAmount(activePoint.invested)}
                   </div>
                 )}
                 {activePoint.benchmarkValue !== null && firstPoint?.value > 0 && (

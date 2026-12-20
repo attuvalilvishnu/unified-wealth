@@ -1,9 +1,8 @@
+/* Follows the Holdings page: plain price and chart, then cards and edge-to-edge rows. */
 .page {
-  max-width: 1080px;
-  margin: 0 auto;
   display: flex;
   flex-direction: column;
-  gap: 20px;
+  gap: var(--space-5);
 }
 
 .topRow {
@@ -14,43 +13,17 @@
   flex-wrap: wrap;
 }
 
-.navLinks {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-
 .backLink {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  font-size: 13px;
-  font-weight: 600;
+  min-height: 32px;
   color: var(--text-secondary);
-  padding: 6px 12px;
-  border-radius: var(--radius-pill);
-  background-color: var(--bg-surface);
-  border: 1px solid var(--border-subtle);
-  transition: color 0.15s ease, border-color 0.15s ease;
+  font-size: 14px;
+  font-weight: 600;
 }
 
 .backLink:hover {
-  color: var(--text-primary);
-  border-color: var(--border-default);
-}
-
-.navDivider {
-  color: var(--text-muted);
-  font-size: 13px;
-}
-
-.secondaryLink {
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--text-muted);
-}
-
-.secondaryLink:hover {
   color: var(--text-primary);
 }
 
@@ -83,119 +56,71 @@
   color: var(--cta-fg);
 }
 
-/* Hero Card */
-.heroCard {
-  background-color: var(--bg-surface);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-lg);
-  padding: 24px;
+/* Price */
+.hero {
   display: flex;
   flex-direction: column;
-  gap: 20px;
-}
-
-.heroTop {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 20px;
-  flex-wrap: wrap;
+  gap: 8px;
 }
 
 .identityBlock {
   display: flex;
   align-items: center;
-  gap: 16px;
+  gap: 12px;
   min-width: 0;
-  flex: 1 1 340px;
-}
-
-.heroLogo {
-  flex-shrink: 0;
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+  margin-bottom: 6px;
 }
 
 .identityMeta {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
   min-width: 0;
 }
 
-.symbolTitleRow {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-
 .heroSymbol {
-  font-size: 28px;
-  font-weight: 700;
-  letter-spacing: -0.025em;
   color: var(--text-primary);
-  line-height: 1.1;
+  font-size: 18px;
+  font-weight: 700;
 }
 
 .heroName {
-  font-size: 14px;
-  color: var(--text-secondary);
-}
-
-.priceBlock {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 4px;
-  flex-shrink: 0;
+  color: var(--text-muted);
+  font-size: 13px;
 }
 
 .priceValue {
-  font-size: 30px;
-  font-weight: 700;
-  letter-spacing: -0.025em;
   color: var(--text-primary);
+  font-size: clamp(30px, 7.5vw, 38px);
+  font-weight: 700;
+  letter-spacing: -0.035em;
   line-height: 1.1;
 }
 
 .priceCcy {
-  font-size: 14px;
-  font-weight: 600;
   color: var(--text-muted);
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: 0;
 }
 
-.priceChangeBadge {
+.priceChange {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  font-size: 13px;
-  font-weight: 600;
+  font-size: 14px;
+  font-weight: 700;
 }
 
-.priceSub {
-  font-size: 12px;
+.priceSub,
+.note {
   color: var(--text-muted);
+  font-size: 12px;
 }
 
-/* Price Chart */
-.chartSection {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.chartControls {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  flex-wrap: wrap;
-}
-
+/* Chart */
 .chartPeriodMeta {
   display: flex;
   align-items: center;
   gap: 8px;
+  margin-bottom: 8px;
 }
 
 .chartReturnText {
@@ -208,290 +133,285 @@
   color: var(--text-muted);
 }
 
-.rangePills {
-  display: inline-flex;
-  gap: 3px;
-  padding: 3px;
-  border-radius: var(--radius-pill);
-  background-color: var(--bg-surface-elevated);
-  border: 1px solid var(--border-subtle);
-  max-width: 100%;
-  overflow-x: auto;
-  scrollbar-width: none;
-}
-
-.rangePills::-webkit-scrollbar {
-  display: none;
-}
-
-.rangeBtn {
-  padding: 4px 11px;
-  border: none;
-  border-radius: var(--radius-pill);
-  background: transparent;
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--text-muted);
-  white-space: nowrap;
-  flex-shrink: 0;
-  transition: background-color 0.15s ease, color 0.15s ease;
-}
-
-.rangeBtnActive {
-  background-color: var(--cta-bg);
-  color: var(--cta-fg);
-}
-
-.chartBox {
-  width: 100%;
-  height: 224px;
-}
-
 .chartSvg {
-  width: 100%;
-  height: 100%;
   display: block;
+  width: 100%;
+  height: auto;
   overflow: visible;
   cursor: crosshair;
 }
 
-.liveNotice {
-  font-size: 12px;
+.chartNotice {
+  padding: 32px 16px;
+  border: 1px dashed var(--border-subtle);
+  border-radius: var(--radius-lg);
   color: var(--text-muted);
-  padding: 10px 14px;
-  border-radius: 10px;
-  background-color: var(--bg-surface-elevated);
-  border: 1px solid var(--border-subtle);
-}
-
-/* Compact Key-Price Strip */
-.keyPriceStrip {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px 20px;
-  padding-top: 12px;
-  border-top: 1px solid var(--border-subtle);
-}
-
-.keyPriceItem {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.keyPriceLabel {
-  font-size: 11px;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-  color: var(--text-muted);
-}
-
-.keyPriceValue {
   font-size: 13px;
+  text-align: center;
+}
+
+.rangeRow {
+  display: flex;
+  gap: 4px;
+  margin-top: 8px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.rangeBtn {
+  flex: 0 0 auto;
+  min-height: 32px;
+  padding: 5px 12px;
+  border: 0;
+  border-radius: var(--radius-pill);
+  color: var(--text-muted);
+  background: transparent;
+  font-size: 12px;
   font-weight: 600;
+  cursor: pointer;
+}
+
+.rangeBtn:hover {
   color: var(--text-primary);
 }
 
-/* Position Bento */
-.positionGrid {
+.rangeBtnActive {
+  color: var(--text-primary);
+  background: var(--bg-surface-elevated);
+}
+
+/* Label and value pairs */
+.stats,
+.metricsGrid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 14px;
+  gap: 16px;
+  margin: 16px 0;
 }
 
-.kpiCard {
-  background-color: var(--bg-surface);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-lg);
-  padding: 18px 20px;
+.priceStats {
+  margin-bottom: 0;
+}
+
+.stats dt,
+.metricLabel {
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
+.stats dd,
+.metricValue {
+  margin: 4px 0 0;
+  color: var(--text-primary);
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.stats dd.gainGreen,
+.gainGreen {
+  color: var(--accent-emerald-bright);
+}
+
+.stats dd.gainRed,
+.gainRed {
+  color: var(--accent-red);
+}
+
+.stats dd.statNote,
+.metricNote {
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 400;
+}
+
+.metricTile {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  min-width: 0;
 }
 
-.kpiLabel {
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--text-muted);
+.metricNote {
+  margin-top: 2px;
 }
 
-.kpiValue {
-  font-size: 22px;
+/* Your position */
+.positionValue {
+  display: flex;
+  align-items: baseline;
+  gap: 7px;
+  margin-bottom: 4px;
+}
+
+.positionAmount {
+  color: var(--text-primary);
+  font-size: clamp(24px, 3vw, 32px);
   font-weight: 700;
   letter-spacing: -0.02em;
-  color: var(--text-primary);
-  line-height: 1.2;
 }
 
-.kpiSub {
-  font-size: 12px;
-  color: var(--text-secondary);
-}
-
-/* Section Card */
-.sectionCard {
-  background-color: var(--bg-surface);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-lg);
-  padding: 22px 24px;
+/* Lists */
+.listSection {
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 10px;
+  min-width: 0;
 }
 
 .sectionHeader {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
   flex-wrap: wrap;
-}
-
-.sectionTitleGroup {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.sectionIcon {
-  color: #2dd4bf;
+  gap: 10px;
 }
 
 .sectionTitle {
+  color: var(--text-primary);
   font-size: 18px;
   font-weight: 700;
-  letter-spacing: -0.015em;
-  color: var(--text-primary);
 }
 
-.sourceTag {
-  font-size: 11px;
-  font-weight: 600;
-  padding: 4px 10px;
-  border-radius: var(--radius-pill);
-  background-color: var(--bg-surface-elevated);
-  border: 1px solid var(--border-subtle);
-  color: var(--text-muted);
-}
-
-/* Key Details Grid */
-.metricsGrid {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 12px;
-}
-
-.metricTile {
-  padding: 14px 16px;
-  border-radius: 12px;
-  background-color: var(--bg-surface-elevated);
-  border: 1px solid var(--border-subtle);
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.metricLabel {
-  font-size: 11px;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-  color: var(--text-muted);
-}
-
-.metricValue {
-  font-size: 18px;
-  font-weight: 700;
-  color: var(--text-primary);
-}
-
-.metricNote {
-  font-size: 12px;
-  color: var(--text-secondary);
-}
-
-.descriptionBlock {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  padding-top: 6px;
-}
-
-.benchmarkPill {
-  font-size: 13px;
-  color: var(--text-secondary);
-}
-
-.descriptionText {
-  font-size: 14px;
-  line-height: 1.6;
-  color: var(--text-secondary);
-}
-
-.highlightsList {
-  padding-left: 18px;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  font-size: 13px;
-  color: var(--text-secondary);
-}
-
-/* Segmented Tabs */
 .segmentGroup {
   display: inline-flex;
+  gap: 2px;
+  max-width: 100%;
   padding: 3px;
-  border-radius: var(--radius-pill);
-  background-color: var(--bg-surface-elevated);
   border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-pill);
+  background: var(--bg-surface);
 }
 
 .segmentBtn {
-  padding: 6px 14px;
-  border: none;
+  padding: 5px 11px;
+  border: 0;
   border-radius: var(--radius-pill);
+  color: var(--text-muted);
   background: transparent;
   font-size: 12px;
   font-weight: 600;
-  color: var(--text-muted);
-  transition: background-color 0.15s ease, color 0.15s ease;
+  white-space: nowrap;
+  cursor: pointer;
 }
 
 .segmentBtnActive {
-  background-color: var(--cta-bg);
-  color: var(--cta-fg);
+  color: var(--text-primary);
+  background: var(--bg-surface-elevated);
 }
 
-/* Underlying Stocks & ETFs List */
-.underlyingList {
-  display: flex;
-  flex-direction: column;
+.list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.list > li + li,
+.underlyingRow + .underlyingRow {
   border-top: 1px solid var(--border-subtle);
 }
 
+.row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: 64px;
+  padding: 12px 0;
+  color: inherit;
+}
+
+a.row:hover .rowTitle,
+.underlyingRow:hover .underlyingSymbol {
+  text-decoration: underline;
+}
+
+/* Full-width rows should not shrink away from the pointer when pressed. */
+a.row[href]:active,
+.underlyingRow[href]:active {
+  transform: none;
+}
+
+.rowText {
+  min-width: 0;
+}
+
+.rowTitle {
+  color: var(--text-primary);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.rowSub {
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.returnTotals {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  color: var(--text-muted);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.rowRight {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  flex-shrink: 0;
+  gap: 2px;
+  text-align: right;
+}
+
+.rowValue {
+  color: var(--text-primary);
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.showAll {
+  align-self: center;
+  min-height: 34px;
+  padding: 6px 12px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-pill);
+  color: var(--text-secondary);
+  background: var(--bg-surface);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.showAll:hover {
+  border-color: var(--border-default);
+  color: var(--text-primary);
+}
+
+/* About */
+.descriptionBlock {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  color: var(--text-secondary);
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.highlightsList {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-left: 18px;
+}
+
+/* What's inside */
 .underlyingRow {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 14px;
-  padding: 12px 4px;
-  border-bottom: 1px solid var(--border-subtle);
-  transition: background-color 0.12s ease;
-}
-
-.underlyingRow:last-child {
-  border-bottom: none;
-}
-
-.underlyingRow:hover {
-  background-color: rgba(255, 255, 255, 0.03);
-}
-
-[data-theme="light"] .underlyingRow:hover {
-  background-color: rgba(0, 0, 0, 0.025);
+  min-height: 60px;
+  padding: 10px 0;
 }
 
 .underlyingLeft {
@@ -531,12 +451,8 @@
 }
 
 .underlyingTag {
-  font-size: 11px;
   color: var(--text-muted);
-  padding: 1px 7px;
-  border-radius: var(--radius-pill);
-  background-color: var(--bg-surface-elevated);
-  border: 1px solid var(--border-subtle);
+  font-size: 11px;
 }
 
 .underlyingName {
@@ -579,7 +495,6 @@
   color: var(--text-muted);
 }
 
-/* Sector & Geo Grid */
 .allocGrid {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -628,138 +543,8 @@
   border-radius: var(--radius-pill);
 }
 
-/* Held Across Accounts */
-.accountsList {
-  display: flex;
-  flex-direction: column;
-  border-top: 1px solid var(--border-subtle);
-}
-
-.accountRow {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 14px;
-  padding: 14px 4px;
-  border-bottom: 1px solid var(--border-subtle);
-  transition: background-color 0.12s ease;
-}
-
-.accountRow:last-child {
-  border-bottom: none;
-}
-
-.accountRow:hover {
-  background-color: rgba(255, 255, 255, 0.025);
-}
-
-.accountLeft {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-}
-
-.accountName {
-  font-size: 14px;
-  font-weight: 700;
-  color: var(--text-primary);
-}
-
-.accountSub {
-  font-size: 12px;
-  color: var(--text-secondary);
-}
-
-.accountRight {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 2px;
-}
-
-.accountValue {
-  font-size: 15px;
-  font-weight: 700;
-  color: var(--text-primary);
-}
-
-.accountPnl {
-  font-size: 13px;
-  font-weight: 600;
-}
-
-/* Transactions */
-.txList {
-  display: flex;
-  flex-direction: column;
-  border-top: 1px solid var(--border-subtle);
-}
-
-.txRow {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 12px 4px;
-  border-bottom: 1px solid var(--border-subtle);
-}
-
-.txRow:last-child {
-  border-bottom: none;
-}
-
-.txLeft {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-}
-
-.txTypeRow {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.txDate {
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--text-primary);
-}
-
-.txDesc {
-  font-size: 12px;
-  color: var(--text-secondary);
-}
-
-.txAmount {
-  font-size: 14px;
-  font-weight: 700;
-  color: var(--text-primary);
-}
-
-.emptyActivity {
-  font-size: 13px;
-  color: var(--text-muted);
-}
-
-.gainGreen {
-  color: #4cd964;
-}
-
-.gainRed {
-  color: #f43f5e;
-}
-
-[data-theme="light"] .gainGreen {
-  color: var(--accent-emerald);
-}
-
-[data-theme="light"] .gainRed {
-  color: var(--accent-red-text);
-}
-
-@media (max-width: 920px) {
-  .positionGrid,
+@media (max-width: 780px) {
+  .stats,
   .metricsGrid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -770,61 +555,17 @@
 }
 
 @media (max-width: 600px) {
+  .rangeRow {
+    justify-content: space-between;
+    gap: 0;
+  }
+
   .rangeBtn {
-    padding: 5px 8px;
-    font-size: 11.5px;
+    padding: 5px 9px;
   }
 
-  .heroCard,
-  .sectionCard {
-    padding: 18px 16px;
-  }
-
-  .priceBlock {
-    align-items: flex-start;
-  }
-
-  .weightBarTrack {
+  .weightBarTrack,
+  .underlyingTag {
     display: none;
   }
-
-  .positionGrid {
-    grid-template-columns: 1fr 1fr;
-  }
-}
-
-.viewTabs {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 4px;
-  border-radius: 999px;
-  background: var(--bg-surface);
-  border: 1px solid var(--border-subtle);
-  align-self: flex-start;
-  flex-wrap: wrap;
-}
-
-.viewTab {
-  appearance: none;
-  border: none;
-  background: transparent;
-  color: var(--text-secondary);
-  font-size: 13px;
-  font-weight: 500;
-  padding: 7px 14px;
-  border-radius: 999px;
-  cursor: pointer;
-  transition: color 140ms ease, background-color 140ms ease;
-}
-
-.viewTab:hover {
-  color: var(--text-primary);
-}
-
-.viewTabActive,
-.viewTabActive:hover {
-  background: var(--cta-bg);
-  color: var(--cta-fg);
-  font-weight: 600;
 }

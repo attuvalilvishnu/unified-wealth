@@ -92,7 +92,8 @@ describe('Account names', () => {
       </PreferencesProvider>
     );
     expect(screen.getAllByText('VFV').length).toBeGreaterThan(0);
-    fireEvent.click(screen.getByRole('button', { name: /filter by account/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'Filters' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Filter by account' }));
     fireEvent.click(screen.getAllByText('TFSA · Wealthsimple')[0]);
     expect(screen.getAllByText('XEQT').length).toBeGreaterThan(0);
     expect(screen.queryByText('VFV')).not.toBeInTheDocument();

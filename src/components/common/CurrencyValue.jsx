@@ -2,7 +2,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { formatCurrency } from '@/utils/format';
+import { formatCurrency, HIDDEN_AMOUNT } from '@/utils/format';
 import { usePreferences } from '@/components/layout/PreferencesContext';
 
 export function CurrencyValue({
@@ -14,7 +14,7 @@ export function CurrencyValue({
   children,
   animate = true,
 }) {
-  const { displayCurrency } = usePreferences();
+  const { displayCurrency, hideBalances } = usePreferences();
   const effectiveCurrency = currency || displayCurrency;
   const [isUpdating, setIsUpdating] = useState(false);
   const prevCurrencyRef = useRef(effectiveCurrency);
@@ -44,7 +44,9 @@ export function CurrencyValue({
     );
   }
 
-  const formatted = formatCurrency(value, effectiveCurrency, options);
+  const formatted = hideBalances
+    ? HIDDEN_AMOUNT
+    : formatCurrency(value, effectiveCurrency, options);
 
   // Determine if positive/negative for semantic coloring
   const num = Number(value);

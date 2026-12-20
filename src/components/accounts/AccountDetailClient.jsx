@@ -228,6 +228,33 @@ function buildScopedSnapshots({ currentTotalCad, transactions = [], fxRateValue 
   return series;
 }
 
+/** Adds up the holdings that have a known return; the percentage is based on their starting value. */
+function sumReturns(holdings, getReturn) {
+  const known = holdings.filter((holding) => getReturn(holding) !== null);
+  if (known.length === 0) return null;
+  const value = known.reduce((sum, holding) => sum + getReturn(holding), 0);
+  const base =
+    known.reduce((sum, holding) => sum + Number(holding.marketValueDisplay || 0), 0) - value;
+  return { value, pct: base > 0 ? (value / base) * 100 : null, count: known.length };
+}
+
+/** "Today +$12.00 (+0.50%)", or only the percentage when balances are hidden. */
+function ReturnLine({ label, value, pct, currency, hideBalances, note = '' }) {
+  const amount = hideBalances ? null : formatSignedCurrency(value, currency);
+  const percent =
+    pct !== null && pct !== undefined ? formatPercent(pct, { signed: true, decimals: 2 }) : null;
+  const tone = value > 0 ? styles.gainPos : value < 0 ? styles.gainNeg : '';
+  return (
+    <span className={`${styles.returnLine} tabular-nums`}>
+      {label}{' '}
+      <span className={tone}>
+        {amount && percent ? `${amount} (${percent})` : amount || percent || '$••••••'}
+      </span>
+      {note}
+    </span>
+  );
+}
+
 export function AccountDetailClient({
   accountId,
   accounts = [],
@@ -1227,26 +1254,36 @@ export function AccountDetailClient({
   const stockSortLabels = {
     today: 'Today',
     marketValue: 'Market value',
-    return: 'Total return',
+    return: 'All time',
   };
   const nextStockSort = {
     today: 'marketValue',
     marketValue: 'return',
     return: 'today',
   };
-  const holdingsListContent = !holdingsCollapsed && (
+  const holdingTotals = [
+    ['Today', sumReturns(sortedStockHoldings, (holding) => holding.dayChangeDisplay)],
+    [
+      'All time',
+      sumReturns(
+        sortedStockHoldings,
+        (holding) => holding.estimatedTotalReturn?.totalReturnValue ?? null
+      ),
+    ],
+  ].filter(([, total]) => total !== null);
+  const emptyHoldings = (
+    <EmptyState
+      title={isTypeView ? 'No holdings in these accounts' : 'No holdings in this account'}
+      description={
+        Number(summary.totals.totalCashDisplay || 0) > 0
+          ? `Holds ${maskOrFormat(summary.totals.totalCashDisplay, displayCurrency)} in cash.`
+          : 'No equity, ETF, or crypto positions are currently held here.'
+      }
+    />
+  );
+  const holdingsList = (
     <div className={`${styles.holdingsCardList} ${isStockAccountView ? styles.stockHoldingsList : ''}`}>
-      {summary.holdings.length === 0 ? (
-        <EmptyState
-          title="No holdings in this account"
-          description={
-            Number(summary.totals.totalCashDisplay || 0) > 0
-              ? `Holds ${formatCurrency(summary.totals.totalCashDisplay, displayCurrency)} in cash.`
-              : 'No equity, ETF, or crypto positions are currently held here.'
-          }
-        />
-      ) : (
-        (isStockAccountView ? sortedStockHoldings : summary.holdings).map((holding) => (
+      {(isStockAccountView ? sortedStockHoldings : summary.holdings).map((holding) => (
           <Link
             key={holding.id}
             href={`/holdings/${encodeURIComponent(holding.ticker)}`}
@@ -1289,39 +1326,23 @@ export function AccountDetailClient({
               {isStockAccountView ? (
                 <>
                   {holding.dayChangeDisplay !== null && (
-                    <span
-                      className={`${holding.dayChangeDisplay >= 0 ? styles.gainPos : styles.gainNeg} tabular-nums`}
-                    >
-                      {hideBalances
-                        ? maskOrFormat(holding.dayChangeDisplay, displayCurrency)
-                        : formatSignedCurrency(holding.dayChangeDisplay, displayCurrency)}
-                      {!hideBalances && holding.dayChangePct !== null
-                        ? ` (${formatPercent(holding.dayChangePct, {
-                            signed: true,
-                            decimals: 2,
-                          })})`
-                        : ''}{' '}
-                      today
-                    </span>
+                    <ReturnLine
+                      label="Today"
+                      value={holding.dayChangeDisplay}
+                      pct={holding.dayChangePct}
+                      currency={displayCurrency}
+                      hideBalances={hideBalances}
+                    />
                   )}
-                  {holding.estimatedTotalReturn !== null && !hideBalances && (
-                      <span className={styles.stockHoldingAllTime}>
-                        <strong
-                          className={`${holding.estimatedTotalReturn.totalReturnValue >= 0 ? styles.gainPos : styles.gainNeg} tabular-nums`}
-                        >
-                          {formatSignedCurrency(
-                            holding.estimatedTotalReturn.totalReturnValue,
-                            displayCurrency
-                          )}
-                          {holding.estimatedTotalReturn.totalReturnPct !== null
-                            ? ` (${formatPercent(holding.estimatedTotalReturn.totalReturnPct, {
-                                signed: true,
-                                decimals: 2,
-                              })})`
-                            : ''}
-                        </strong>
-                      </span>
-                    )}
+                  {holding.estimatedTotalReturn !== null && (
+                    <ReturnLine
+                      label="All time"
+                      value={holding.estimatedTotalReturn.totalReturnValue}
+                      pct={holding.estimatedTotalReturn.totalReturnPct}
+                      currency={displayCurrency}
+                      hideBalances={hideBalances}
+                    />
+                  )}
                 </>
               ) : holding.costBasisReliable && holding.unrealizedGainNative !== null && !hideBalances ? (
                 <span
@@ -1344,10 +1365,11 @@ export function AccountDetailClient({
               )}
             </div>
           </Link>
-        ))
-      )}
+        ))}
     </div>
   );
+  const holdingsListContent =
+    !holdingsCollapsed && (summary.holdings.length === 0 ? emptyHoldings : holdingsList);
 
   return (
     <div
@@ -1630,7 +1652,7 @@ export function AccountDetailClient({
                     signed: true,
                     decimals: 2,
                   })}
-                  )
+                  ) <span className={styles.heroReturnLabel}>all time</span>
                 </div>
               )}
           </div>
@@ -2177,6 +2199,30 @@ export function AccountDetailClient({
                     <ArrowUpDown size={15} aria-hidden="true" />
                   </button>
                 </div>
+                {sortedStockHoldings.length > 1 && holdingTotals.length > 0 && (
+                  <div className={styles.holdingTotals} role="group" aria-label="Holdings returns">
+                    {holdingTotals.map(([label, total]) => (
+                      <ReturnLine
+                        key={label}
+                        label={label}
+                        value={total.value}
+                        pct={total.pct}
+                        currency={displayCurrency}
+                        hideBalances={hideBalances}
+                        note={
+                          total.count < sortedStockHoldings.length
+                            ? ` on ${total.count} of ${sortedStockHoldings.length}`
+                            : ''
+                        }
+                      />
+                    ))}
+                  </div>
+                )}
+                {holdingTotals.some(([label]) => label === 'All time') && (
+                  <p className={styles.returnNote}>
+                    All time here covers the shares you hold now, without dividends or past sales.
+                  </p>
+                )}
                 {quoteError && (
                   <p className={styles.stockQuoteNotice} role="status">
                     {quoteError}

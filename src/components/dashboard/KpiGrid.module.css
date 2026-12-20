@@ -76,6 +76,11 @@
   flex-wrap: wrap;
 }
 
+.metaAmount + .metaAmount::before {
+  content: '·';
+  margin-right: 6px;
+}
+
 .pos {
   color: var(--accent-emerald-bright);
   font-weight: 600;

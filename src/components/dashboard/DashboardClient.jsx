@@ -33,6 +33,7 @@ import {
   computeEstimatedAccountReturns,
   computeEstimatedTotalReturn,
   convertCurrency,
+  hasCompleteDepositHistory,
 } from '@/lib/portfolio/calculator';
 import { buildDividendAnalytics } from '@/lib/portfolio/dividends';
 import { computeEstimatedHoldingReturn } from '@/lib/portfolio/holdingReturns';
@@ -43,6 +44,7 @@ import {
   formatShortDate,
   formatSignedCurrency,
   formatSymbol,
+  HIDDEN_AMOUNT,
 } from '@/utils/format';
 import { KpiGrid } from './KpiGrid';
 import { EditFavoritesModal } from './modals/EditFavoritesModal';
@@ -55,10 +57,29 @@ function statusTone(status) {
   return 'neutral';
 }
 
+// Cash and investments per day, only for days where the cash amount was recorded.
+function buildSplitHistory(snapshots, currency) {
+  const history = { cash: [], invest: [] };
+  for (const s of snapshots || []) {
+    if (s.totalCashCad === null || s.totalCashCad === undefined) continue;
+    const inUsd = currency === 'USD';
+    if (inUsd && !(Number(s.fxRateUsed) > 0)) continue;
+    const cash = inUsd ? Number(s.totalCashCad) / Number(s.fxRateUsed) : Number(s.totalCashCad);
+    const total = Number(inUsd ? s.totalValueUsd : s.totalValueCad);
+    if (!Number.isFinite(cash) || !Number.isFinite(total)) continue;
+    history.cash.push(cash);
+    history.invest.push(Math.max(0, total - cash));
+  }
+  return { cash: history.cash.slice(-30), invest: history.invest.slice(-30) };
+}
+
 function MiniAreaSvg({ values = [], stroke = '#4cd964', fillColor = '#4cd964', idSuffix = 'a' }) {
   const gid = useId();
   const gradId = `${gid}-${idSuffix}`;
-  const pts = values.length >= 2 ? values : [10, 10.4, 10.2, 10.8, 11.1, 11.0, 11.4];
+  if (values.length < 2) {
+    return <div className={styles.miniChartEmpty}>Chart appears once there is enough history</div>;
+  }
+  const pts = values;
   const w = 220;
   const h = 68;
   const min = Math.min(...pts);
@@ -160,8 +181,20 @@ export function DashboardClient({
     [transactions, summary.totals.totalPortfolioDisplay, displayCurrency, fxRate]
   );
 
+  const depositHistoryComplete = useMemo(
+    () =>
+      hasCompleteDepositHistory({
+        summary,
+        estimate: estimatedPortfolioReturn,
+        accounts,
+        transactions,
+      }),
+    [summary, estimatedPortfolioReturn, accounts, transactions]
+  );
+  const reliablePortfolioReturn = depositHistoryComplete ? estimatedPortfolioReturn : null;
+
   const maskOrFormat = (val, curr = displayCurrency) => {
-    if (hideBalances) return '$••••••';
+    if (hideBalances) return HIDDEN_AMOUNT;
     return formatCurrency(val, curr);
   };
 
@@ -172,18 +205,10 @@ export function DashboardClient({
     return Math.max(0, total - cash);
   }, [summary.totals.totalPortfolioDisplay, summary.totals.totalCashDisplay]);
 
-  const snapshotSeries = useMemo(() => {
-    if (!Array.isArray(snapshots) || snapshots.length < 2) return [];
-    return snapshots.slice(-30).map((s) =>
-      Number(displayCurrency === 'USD' ? s.totalValueUsd : s.totalValueCad)
-    );
-  }, [snapshots, displayCurrency]);
-
-  const cashSeries = useMemo(() => {
-    const base = Number(summary.totals.totalCashDisplay || 0);
-    if (base <= 0) return [0, 0, 0, 0];
-    return [base * 0.45, base * 0.45, base * 0.92, base * 0.92, base, base];
-  }, [summary.totals.totalCashDisplay]);
+  const splitHistory = useMemo(
+    () => buildSplitHistory(snapshots, displayCurrency),
+    [snapshots, displayCurrency]
+  );
 
   const distinctSymbols = useMemo(() => {
     const seen = new Set();
@@ -281,7 +306,19 @@ export function DashboardClient({
     [summary.holdings]
   );
 
-  const investReturnPct = estimatedPortfolioReturn?.totalReturnPct ?? null;
+  // Gain on what is held today, so it matches the tile's value, which leaves out cash.
+  const investReturnPct = summary.totals.unrealizedGainPct;
+  const investReturnScope = summary.totals.hasIncompleteCostBasis
+    ? `on ${summary.totals.reliableCostBasisCount} of ${summary.totals.totalHoldingsCount} positions`
+    : 'on current holdings';
+  const accountsWithCash = accounts.filter((a) => Number(a.cashBalance || 0) > 0).length;
+  const hasFavorites = favoriteAccounts?.length > 0 && activeAccountsWithReturn.length > 0;
+  const accountsHeading =
+    activeAccountsWithReturn.length === accounts.length
+      ? 'All accounts'
+      : hasFavorites
+        ? 'Favorite accounts'
+        : 'Largest accounts';
 
   return (
     <div className={styles.page}>
@@ -360,15 +397,14 @@ export function DashboardClient({
           </div>
           <div className={styles.wsTileChart}>
             <MiniAreaSvg
-              values={cashSeries}
+              values={splitHistory.cash}
               stroke="#5b9cf6"
               fillColor="#5b9cf6"
               idSuffix="cash"
             />
           </div>
           <div className={styles.wsTileFoot}>
-            {activeAccountsWithReturn.length}{' '}
-            {activeAccountsWithReturn.length === 1 ? 'active account' : 'active accounts'}
+            {accountsWithCash} {accountsWithCash === 1 ? 'account' : 'accounts'} with cash
           </div>
         </Link>
 
@@ -381,7 +417,7 @@ export function DashboardClient({
           </div>
           <div className={styles.wsTileChart}>
             <MiniAreaSvg
-              values={snapshotSeries}
+              values={splitHistory.invest}
               stroke={investReturnPct !== null && investReturnPct < 0 ? '#f87171' : '#4cd964'}
               fillColor={investReturnPct !== null && investReturnPct < 0 ? '#f87171' : '#4cd964'}
               idSuffix="invest"
@@ -397,7 +433,7 @@ export function DashboardClient({
             } tabular-nums`}
           >
             {investReturnPct !== null
-              ? `${formatPercent(investReturnPct, { signed: true, decimals: 2 })} all time`
+              ? `${formatPercent(investReturnPct, { signed: true, decimals: 2 })} ${investReturnScope}`
               : `${summary.holdings.length} active positions`}
           </div>
         </Link>
@@ -493,7 +529,7 @@ export function DashboardClient({
           transactions={transactions}
           fxRate={fxRate}
           currency={displayCurrency}
-          allTimeReturnPct={estimatedPortfolioReturn?.totalReturnPct ?? null}
+          allTimeReturnPct={reliablePortfolioReturn?.totalReturnPct ?? null}
           isSample={isSample}
           chartStyle="account"
         />
@@ -521,13 +557,22 @@ export function DashboardClient({
       )}
 
       {(!isCompact || showMobileAnalytics) && (
-        <KpiGrid summary={summary} estimatedTotalReturn={estimatedPortfolioReturn} />
+        <KpiGrid
+          summary={summary}
+          estimatedTotalReturn={reliablePortfolioReturn}
+          depositHistoryIncomplete={estimatedPortfolioReturn !== null && !depositHistoryComplete}
+        />
       )}
 
-      <section className={styles.wsAccountsSection} aria-label="All accounts">
+      <section className={styles.wsAccountsSection} aria-label={accountsHeading}>
         <div className={styles.wsSectionHeader}>
           <Link href="/accounts?tab=accounts" className={styles.wsSectionTitleLink}>
-            <span>All accounts</span>
+            <span>{accountsHeading}</span>
+            {activeAccountsWithReturn.length < accounts.length && (
+              <span className={styles.wsSectionCount}>
+                {activeAccountsWithReturn.length} of {accounts.length}
+              </span>
+            )}
             <ChevronRight size={17} />
           </Link>
 
@@ -641,7 +686,11 @@ export function DashboardClient({
           ) : (
             <div className={styles.listStack}>
               {summary.topHoldings.map((item) => (
-                <div key={item.id} className={styles.holdingRow}>
+                <Link
+                  key={item.id}
+                  href={`/holdings/${encodeURIComponent(item.ticker)}`}
+                  className={styles.holdingRow}
+                >
                   <div style={{ minWidth: 0 }}>
                     <div
                       className={styles.holdingName}
@@ -667,7 +716,7 @@ export function DashboardClient({
                   <span className={`${styles.holdingVal} tabular-nums`}>
                     {maskOrFormat(item.marketValueDisplay, displayCurrency)}
                   </span>
-                </div>
+                </Link>
               ))}
             </div>
           )}

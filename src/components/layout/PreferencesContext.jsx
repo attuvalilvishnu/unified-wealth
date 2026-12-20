@@ -14,12 +14,14 @@ const PreferencesContext = createContext({
   setHideBalances: () => {},
   toggleHideBalances: () => {},
   user: null,
+  userLoading: false,
 });
 
 export function PreferencesProvider({
   initialCurrency = 'CAD',
   initialTheme = 'dark',
   initialUser = null,
+  userLoading = false,
   children,
 }) {
   const [displayCurrency, setDisplayCurrencyState] = useState(
@@ -160,6 +162,7 @@ export function PreferencesProvider({
         setHideBalances,
         toggleHideBalances,
         user: initialUser,
+        userLoading,
       }}
     >
       {children}

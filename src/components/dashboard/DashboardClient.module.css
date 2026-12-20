@@ -195,6 +195,14 @@
   overflow: visible;
 }
 
+.miniChartEmpty {
+  display: flex;
+  align-items: center;
+  height: 100%;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
 .wsTileFoot {
   font-size: 12px;
   font-weight: 500;
@@ -304,6 +312,13 @@
   font-weight: 600;
   letter-spacing: -0.015em;
   color: var(--text-primary);
+}
+
+.wsSectionCount {
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0;
 }
 
 .wsFilterIconBtn {
@@ -517,6 +532,11 @@
   align-items: center;
   gap: 10px;
   padding: 6px 0;
+  color: inherit;
+}
+
+.holdingRow:hover .holdingName {
+  text-decoration: underline;
 }
 
 .holdingName {

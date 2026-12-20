@@ -1,5 +1,5 @@
 import React from 'react';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('next/navigation', () => ({
@@ -9,7 +9,7 @@ vi.mock('next/navigation', () => ({
   }),
 }));
 
-import { PreferencesProvider } from '@/components/layout/PreferencesContext';
+import { PreferencesProvider, usePreferences } from '@/components/layout/PreferencesContext';
 import { HoldingDetailClient } from '@/components/holdings/HoldingDetailClient';
 import { PortfolioBreakdownView } from '@/components/portfolio/PortfolioBreakdownView';
 import { getInstrumentCatalogProfile } from '@/lib/market/etfCatalog';
@@ -31,6 +31,8 @@ describe('Holding Detail & ETF Catalog', () => {
   const originalFetch = global.fetch;
 
   beforeEach(() => {
+    // Hidden balances are remembered between visits, so start each test fresh.
+    window.localStorage.clear();
     global.fetch = vi.fn().mockResolvedValue({
       ok: true,
       json: async () => ({
@@ -116,33 +118,110 @@ describe('Holding Detail & ETF Catalog', () => {
     );
 
     expect(screen.getByRole('heading', { name: 'XEQT' })).toBeInTheDocument();
-    expect(screen.getByText('Current Holding Return')).toBeInTheDocument();
+    expect(screen.getByText('Gain on shares you hold')).toBeInTheDocument();
+    expect(screen.queryByText(/incl. dividends/)).not.toBeInTheDocument();
     expect(screen.queryByText('All-Time Unrealized P&L')).not.toBeInTheDocument();
     expect(screen.getByText('0.20%')).toBeInTheDocument();
     expect(screen.getByText('1.92%')).toBeInTheDocument();
-    expect(screen.getByRole('tab', { name: 'Sector & Geography' })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Sectors & regions' })).toBeInTheDocument();
+
+    expect(screen.getByText('Approximate saved figures, not live data.')).toBeInTheDocument();
 
     // Underlying stocks shown initially; toggling Underlying ETFs shows ITOT / XEC
     expect(screen.getByText('NVIDIA Corp.')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('tab', { name: 'Underlying ETFs' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'ETFs' }));
     expect(screen.getAllByText('ITOT').length).toBeGreaterThan(0);
     expect(screen.getAllByText('XEC').length).toBeGreaterThan(0);
 
-    fireEvent.click(screen.getByRole('tab', { name: 'Sector & Geography' }));
-    expect(screen.getByText('Sector Breakdown')).toBeInTheDocument();
-    expect(screen.getByText('Geographic Exposure')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('tab', { name: 'Sectors & regions' }));
+    expect(screen.getByRole('heading', { name: 'Sectors' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Regions' })).toBeInTheDocument();
     expect(
       screen.getByRole('img', { name: 'Sector breakdown pie chart' })
     ).toBeInTheDocument();
 
     // Held across accounts & personal dividends
-    expect(screen.getByText(/Held Across Your Accounts/)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('tab', { name: /Dividends & Orders/ }));
+    expect(screen.getByRole('heading', { name: 'Your accounts (1)' })).toBeInTheDocument();
     expect(screen.getAllByText(/\$145\.25/).length).toBeGreaterThanOrEqual(2);
 
     await waitFor(() => {
-      expect(screen.getByText(/52W Low:/)).toBeInTheDocument();
+      expect(screen.getByText('52-week range')).toBeInTheDocument();
     });
+  });
+
+  it('hides the position but keeps market data when balances are hidden', async () => {
+    function HideButton() {
+      const { toggleHideBalances } = usePreferences();
+      return <button onClick={toggleHideBalances}>toggle hidden</button>;
+    }
+    const dividend = {
+      id: 'div-1',
+      accountId: SAMPLE_ACCOUNTS[0].id,
+      ticker: 'XEQT.TO',
+      transactionType: 'DIVIDEND',
+      totalAmount: 145.25,
+      currency: 'CAD',
+      transactionDate: '2026-10-01',
+    };
+    render(
+      <PreferencesProvider initialCurrency="CAD" initialTheme="dark">
+        <HideButton />
+        <main>
+          <HoldingDetailClient
+            symbol="XEQT.TO"
+            accounts={SAMPLE_ACCOUNTS}
+            holdings={SAMPLE_HOLDINGS}
+            transactions={[dividend, ...SAMPLE_TRANSACTIONS]}
+            fxRate={SAMPLE_FX_RATE}
+          />
+        </main>
+      </PreferencesProvider>
+    );
+    const main = screen.getByRole('main');
+    await screen.findByText('52-week range');
+    expect(screen.getByText('Price vs. your average cost')).toBeInTheDocument();
+    expect(main).toHaveTextContent('$25,345.00');
+    expect(main).toHaveTextContent('+$3,293.00 (+14.93%)');
+
+    fireEvent.click(screen.getByText('toggle hidden'));
+    for (const text of ['25,345', '3,293', '29.80', '145.25', '740 shares']) {
+      expect(main).not.toHaveTextContent(text);
+    }
+    expect(main).toHaveTextContent('+14.93%');
+    expect(screen.getByText('52-week range')).toBeInTheDocument();
+  });
+
+  it("shows today's and all-time returns for each account and in total", async () => {
+    global.fetch = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        quote: { price: 34.75, dayChange: 0.5, dayChangePct: 1.46, currency: 'CAD' },
+        history: [],
+      }),
+    });
+    const xeqt = SAMPLE_HOLDINGS.find((h) => h.ticker === 'XEQT.TO');
+    render(
+      <PreferencesProvider initialCurrency="CAD" initialTheme="dark">
+        <HoldingDetailClient
+          symbol="XEQT.TO"
+          accounts={SAMPLE_ACCOUNTS}
+          holdings={[xeqt, { ...xeqt, id: 'second', quantity: 100 }]}
+          transactions={[]}
+          fxRate={SAMPLE_FX_RATE}
+        />
+      </PreferencesProvider>
+    );
+    const accounts = screen.getByRole('region', { name: 'Your accounts (2)' });
+    expect(await within(accounts).findByText('+$420.00 (+1.46%)')).toBeInTheDocument();
+    const rows = within(accounts).getAllByRole('listitem');
+    // 840 shares at $34.25, bought at $29.80
+    expect(within(accounts).getByText('+$3,738.00 (+14.93%)')).toBeInTheDocument();
+    expect(rows[0]).toHaveTextContent('All time +$3,293.00 (+14.93%)');
+    expect(rows[0]).toHaveTextContent('Today +$370.00 (+1.46%)');
+    expect(rows[1]).toHaveTextContent('Today +$50.00 (+1.46%)');
+
+    fireEvent.click(screen.getByRole('button', { name: 'USD' }));
+    expect(rows[0]).toHaveTextContent('Today +$258.38 (+1.46%)');
   });
 
   it('links PortfolioBreakdownView donut chart pills and holding rows to /holdings/[symbol]', () => {
@@ -500,7 +579,8 @@ describe('Holding Detail & ETF Catalog', () => {
     expect(screen.queryByRole('button', { name: '10Y' })).not.toBeInTheDocument();
 
     fireEvent.click(btn1d);
-    expect(screen.getByText('Today')).toBeInTheDocument();
+    const chart = screen.getByRole('region', { name: 'Price history' });
+    expect(within(chart).getByText('Today')).toBeInTheDocument();
 
     fireEvent.click(btn5y);
     expect(screen.getByText('Past 5Y')).toBeInTheDocument();
