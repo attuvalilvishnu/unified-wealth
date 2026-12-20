@@ -243,22 +243,9 @@ describe('Protected API routes & error handling', () => {
     expect(data.error).toContain('already synced via SnapTrade');
   });
 
-  it('enforces SnapTrade owner email and rate limits on connect/sync', async () => {
-    process.env.SNAPTRADE_MODE = 'personal';
+  it('lets any signed-in user connect and rate limits sync', async () => {
     process.env.SNAPTRADE_CLIENT_ID = 'mock-id';
     process.env.SNAPTRADE_CONSUMER_KEY = 'mock-secret';
-    process.env.SNAPTRADE_OWNER_EMAIL = 'owner@example.com';
-
-    getAuthenticatedContext.mockResolvedValue({
-      configured: true,
-      user: { id: 'user-2', email: 'stranger@example.com' },
-      supabase: {},
-    });
-
-    const forbidden = await snaptradeConnectPost(
-      new Request('http://localhost/api/snaptrade/connect', { method: 'POST', body: '{}' })
-    );
-    expect(forbidden.status).toBe(403);
 
     getAuthenticatedContext.mockResolvedValue({
       configured: true,

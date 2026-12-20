@@ -3,7 +3,7 @@ import { convertCurrency } from '../portfolio/calculator';
 import { sendPushToUser } from '../push/sendPush';
 import { createAdminClient } from '../supabase/admin';
 import { formatCurrency } from '@/utils/format';
-import { createSnapTradeClient, getSnapTradeConfig } from './client';
+import { createSnapTradeClient } from './client';
 import {
   mapAuthorizationToConnection,
   mapSnapTradeAccount,
@@ -13,17 +13,13 @@ import {
 } from './mapper';
 
 export async function resolveSnapTradeAuthParams({ userId, snaptrade } = {}) {
-  const { mode } = getSnapTradeConfig();
-  if (mode !== 'commercial') {
-    return {};
-  }
   if (!userId) {
-    throw new Error('User ID is required for SnapTrade commercial mode.');
+    throw new Error('User ID is required for SnapTrade.');
   }
 
   const admin = createAdminClient();
   if (!admin) {
-    throw new Error('SUPABASE_SERVICE_ROLE_KEY is required for SnapTrade commercial mode.');
+    throw new Error('SUPABASE_SERVICE_ROLE_KEY is required for SnapTrade.');
   }
 
   const { data: existing } = await admin

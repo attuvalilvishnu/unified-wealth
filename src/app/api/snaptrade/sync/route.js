@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { getAuthenticatedContext } from '@/lib/supabase/server';
-import { getSnapTradeConfig, isAuthorizedForSnapTrade } from '@/lib/snaptrade/client';
+import { getSnapTradeConfig } from '@/lib/snaptrade/client';
 import { syncSnapTradePortfolio } from '@/lib/snaptrade/sync';
 import { recordPortfolioSnapshot } from '@/lib/portfolio/snapshots';
 import { checkRateLimit } from '@/lib/validation/rateLimit';
@@ -18,12 +18,6 @@ export async function POST() {
     return NextResponse.json(
       { error: 'Sync rate limit exceeded. Please wait before syncing again.' },
       { status: 429, headers: { 'Retry-After': String(rl.retryAfterSec) } }
-    );
-  }
-  if (!isAuthorizedForSnapTrade(ctx.user)) {
-    return NextResponse.json(
-      { error: 'Personal SnapTrade integration is restricted to the configured owner.' },
-      { status: 403 }
     );
   }
   if (!getSnapTradeConfig().configured) {

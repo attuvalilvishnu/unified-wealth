@@ -1,5 +1,4 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { getSnapTradeConfig, isAuthorizedForSnapTrade } from '@/lib/snaptrade/client';
 import {
   mapAuthorizationToConnection,
   mapSnapTradeAccount,
@@ -8,6 +7,26 @@ import {
 } from '@/lib/snaptrade/mapper';
 import { mapAccountRow } from '@/lib/portfolio/snapshots';
 import { createBrokeragePortalUrl, syncSnapTradePortfolio } from '@/lib/snaptrade/sync';
+
+vi.mock('@/lib/supabase/admin', () => ({
+  createAdminClient: () => ({
+    from: (table) => {
+      if (table !== 'snaptrade_users') throw new Error(`Unexpected admin table: ${table}`);
+      return {
+        select: () => ({
+          eq: (_column, userId) => ({
+            maybeSingle: async () => ({
+              data: {
+                snaptrade_user_id: `snap-${userId}`,
+                snaptrade_user_secret: `secret-${userId}`,
+              },
+            }),
+          }),
+        }),
+      };
+    },
+  }),
+}));
 
 describe('SnapTrade client, mapper, and sync service', () => {
   const originalEnv = { ...process.env };
@@ -50,16 +69,10 @@ describe('SnapTrade client, mapper, and sync service', () => {
     );
   });
 
-  it('enforces personal owner restriction when SNAPTRADE_OWNER_EMAIL is set', () => {
-    process.env.SNAPTRADE_MODE = 'personal';
-    process.env.SNAPTRADE_CLIENT_ID = 'mock-client-id';
-    process.env.SNAPTRADE_CONSUMER_KEY = 'mock-consumer-key';
-    process.env.SNAPTRADE_OWNER_EMAIL = 'owner@example.com';
-
-    expect(getSnapTradeConfig().configured).toBe(true);
-    expect(isAuthorizedForSnapTrade({ email: 'OWNER@example.com' })).toBe(true);
-    expect(isAuthorizedForSnapTrade({ email: 'other@example.com' })).toBe(false);
-    expect(isAuthorizedForSnapTrade(null)).toBe(false);
+  it('refuses to call SnapTrade without a user to scope the request to', async () => {
+    const snaptrade = { authentication: { loginSnapTradeUser: vi.fn() } };
+    await expect(createBrokeragePortalUrl({ snaptrade })).rejects.toThrow('User ID is required');
+    expect(snaptrade.authentication.loginSnapTradeUser).not.toHaveBeenCalled();
   });
 
   it('maps authorizations, accounts, positions, and activities safely', () => {
@@ -141,10 +154,13 @@ describe('SnapTrade client, mapper, and sync service', () => {
 
     const url = await createBrokeragePortalUrl({
       snaptrade: mockSnaptrade,
+      userId: 'user-1',
       customRedirect: 'http://localhost:3000/accounts?connected=1',
     });
     expect(url).toBe('https://app.snaptrade.com/connect/abc');
     expect(mockSnaptrade.authentication.loginSnapTradeUser).toHaveBeenCalledWith({
+      userId: 'snap-user-1',
+      userSecret: 'secret-user-1',
       connectionType: 'read',
       customRedirect: 'http://localhost:3000/accounts?connected=1',
     });
@@ -252,6 +268,8 @@ describe('SnapTrade client, mapper, and sync service', () => {
     expect(result.holdingsSynced).toBe(1); // filtered out cash_equivalent
     expect(result.warnings[0]).toContain('Rate limit reached');
     expect(getUserAccountReturnRates).toHaveBeenCalledWith({
+      userId: 'snap-user-1',
+      userSecret: 'secret-user-1',
       accountId: 'acct-1',
       timeframes: 'ALL',
     });

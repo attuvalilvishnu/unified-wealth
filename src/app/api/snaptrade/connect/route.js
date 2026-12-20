@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { getAuthenticatedContext } from '@/lib/supabase/server';
-import { getSnapTradeConfig, isAuthorizedForSnapTrade } from '@/lib/snaptrade/client';
+import { getSnapTradeConfig } from '@/lib/snaptrade/client';
 import { createBrokeragePortalUrl } from '@/lib/snaptrade/sync';
 import { checkRateLimit } from '@/lib/validation/rateLimit';
 
@@ -17,12 +17,6 @@ export async function POST(request) {
     return NextResponse.json(
       { error: 'Too many connection requests. Please wait a moment.' },
       { status: 429, headers: { 'Retry-After': String(rl.retryAfterSec) } }
-    );
-  }
-  if (!isAuthorizedForSnapTrade(ctx.user)) {
-    return NextResponse.json(
-      { error: 'Personal SnapTrade integration is restricted to the configured owner.' },
-      { status: 403 }
     );
   }
   if (!getSnapTradeConfig().configured) {
