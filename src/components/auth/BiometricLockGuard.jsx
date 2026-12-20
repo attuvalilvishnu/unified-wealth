@@ -11,7 +11,7 @@ import {
   wasRecentlyUnlocked,
 } from '@/lib/auth/biometric';
 import { usePreferences } from '@/components/layout/PreferencesContext';
-import { clearStoredActivity } from './IdleLogoutGuard';
+import { BIOMETRIC_LOCK_EVENT, clearStoredActivity } from './IdleLogoutGuard';
 
 const PROMPT_KEY = 'uw_prompt_biometric';
 const DISMISSED_KEY = 'uw_biometric_prompt_dismissed';
@@ -64,8 +64,17 @@ export function BiometricLockGuard() {
       }
     };
 
+    // Idle for too long: lock (the idle guard sends this instead of signing out)
+    const onIdleLock = () => {
+      if (isBiometricEnabled()) setLocked(true);
+    };
+
     document.addEventListener('visibilitychange', onVisibility);
-    return () => document.removeEventListener('visibilitychange', onVisibility);
+    window.addEventListener(BIOMETRIC_LOCK_EVENT, onIdleLock);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener(BIOMETRIC_LOCK_EVENT, onIdleLock);
+    };
   }, []);
 
   const handleUnlock = async () => {

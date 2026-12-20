@@ -3,10 +3,15 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { usePathname } from 'next/navigation';
 import { usePreferences } from '@/components/layout/PreferencesContext';
+import { isBiometricEnabled } from '@/lib/auth/biometric';
 import { clearLocalReadState } from '@/lib/notifications/readState';
 import { createClient } from '@/lib/supabase/client';
 
 export const ACTIVITY_STORAGE_KEY = 'uw_last_activity_at';
+/** Sent when idle on a device with Face ID / Touch ID on: lock instead of signing out. */
+export const BIOMETRIC_LOCK_EVENT = 'uw:biometric-lock';
+// With Face ID / Touch ID on, the app locks when idle and only signs out after this long unused
+export const BIOMETRIC_SIGN_OUT_MS = 30 * 24 * 60 * 60_000;
 
 const DEFAULT_IDLE_MINUTES = 15;
 const WARNING_WINDOW_MS = 60_000;
@@ -60,6 +65,8 @@ export function IdleLogoutGuard({ onRedirect } = {}) {
   const lastActivityRef = useRef(0);
   const lastStorageWriteRef = useRef(0);
   const signingOutRef = useRef(false);
+  // Set when a Face ID device comes back after 30 days: this visit must not count as activity
+  const expiredRef = useRef(false);
   const idleTimeoutMs = getIdleTimeoutMs();
 
   const getLatestActivity = useCallback(
@@ -78,10 +85,17 @@ export function IdleLogoutGuard({ onRedirect } = {}) {
     setSecondsLeft((prev) => (prev !== null ? null : prev));
   }, []);
 
-  const performLogout = useCallback(async () => {
+  const performLogout = useCallback(async ({ force = false } = {}) => {
     if (signingOutRef.current) return;
     // Double-check across tabs before signing out
-    if (Date.now() - getLatestActivity() < idleTimeoutMs) {
+    const idleFor = force ? Infinity : Date.now() - getLatestActivity();
+    if (idleFor < idleTimeoutMs) {
+      setSecondsLeft(null);
+      return;
+    }
+    // With Face ID / Touch ID on this device, lock instead, until it has gone unused for 30 days
+    if (isBiometricEnabled() && idleFor < BIOMETRIC_SIGN_OUT_MS) {
+      window.dispatchEvent(new Event(BIOMETRIC_LOCK_EVENT));
       setSecondsLeft(null);
       return;
     }
@@ -107,6 +121,14 @@ export function IdleLogoutGuard({ onRedirect } = {}) {
     if (!userId) return undefined;
 
     signingOutRef.current = false;
+    // Opened again on a Face ID / Touch ID device after 30 days unused: sign out, before this
+    // visit counts as activity
+    const stored = readStoredActivity();
+    if (isBiometricEnabled() && stored > 0 && Date.now() - stored >= BIOMETRIC_SIGN_OUT_MS) {
+      expiredRef.current = true;
+      const timer = window.setTimeout(() => performLogout({ force: true }), 0);
+      return () => window.clearTimeout(timer);
+    }
     recordActivity(true);
 
     const windowEvents = [
@@ -131,7 +153,7 @@ export function IdleLogoutGuard({ onRedirect } = {}) {
       const remaining = idleTimeoutMs - (Date.now() - latest);
       if (remaining <= 0) {
         performLogout();
-      } else if (remaining <= WARNING_WINDOW_MS) {
+      } else if (remaining <= WARNING_WINDOW_MS && !isBiometricEnabled()) {
         setSecondsLeft(Math.ceil(remaining / 1000));
       } else {
         setSecondsLeft((prev) => (prev !== null ? null : prev));
@@ -172,7 +194,7 @@ export function IdleLogoutGuard({ onRedirect } = {}) {
 
   // Navigating to a new page counts as explicit activity
   useEffect(() => {
-    if (!userId) return;
+    if (!userId || expiredRef.current) return;
     recordActivity(true);
   }, [pathname, userId, recordActivity]);
 

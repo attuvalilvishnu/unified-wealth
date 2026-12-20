@@ -1,7 +1,11 @@
 import React from 'react';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ACTIVITY_STORAGE_KEY, IdleLogoutGuard } from '@/components/auth/IdleLogoutGuard';
+import {
+  ACTIVITY_STORAGE_KEY,
+  BIOMETRIC_LOCK_EVENT,
+  IdleLogoutGuard,
+} from '@/components/auth/IdleLogoutGuard';
 import { PreferencesProvider } from '@/components/layout/PreferencesContext';
 
 const mockSignOut = vi.fn().mockResolvedValue({ error: null });
@@ -16,6 +20,11 @@ vi.mock('@/lib/supabase/client', () => ({
       refreshSession: mockRefreshSession,
     },
   }),
+}));
+
+const biometric = vi.hoisted(() => ({ enabled: false }));
+vi.mock('@/lib/auth/biometric', () => ({
+  isBiometricEnabled: () => biometric.enabled,
 }));
 
 vi.mock('next/navigation', () => ({
@@ -47,6 +56,7 @@ describe('IdleLogoutGuard', () => {
   });
 
   afterEach(() => {
+    biometric.enabled = false;
     vi.useRealTimers();
     window.localStorage.clear();
     global.fetch = originalFetch;
@@ -174,5 +184,61 @@ describe('IdleLogoutGuard', () => {
     expect(mockSignOut).toHaveBeenCalledTimes(1);
     expect(global.fetch).toHaveBeenCalledWith('/api/auth/logout', { method: 'POST' });
     expect(onRedirect).toHaveBeenCalledWith('/login?reason=idle');
+  });
+
+  it('locks with Face ID instead of signing out when idle, on a device that has it on', async () => {
+    biometric.enabled = true;
+    const onRedirect = vi.fn();
+    const onLock = vi.fn();
+    window.addEventListener(BIOMETRIC_LOCK_EVENT, onLock);
+    render(
+      <PreferencesProvider initialUser={{ id: 'user-1', email: 'test@example.com' }}>
+        <IdleLogoutGuard onRedirect={onRedirect} />
+      </PreferencesProvider>
+    );
+    // No sign-out warning either
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(14.5 * 60_000);
+    });
+    expect(screen.queryByRole('alert')).toBeNull();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(60 * 60_000);
+    });
+    expect(onLock).toHaveBeenCalled();
+    expect(mockSignOut).not.toHaveBeenCalled();
+    expect(onRedirect).not.toHaveBeenCalled();
+    window.removeEventListener(BIOMETRIC_LOCK_EVENT, onLock);
+  });
+
+  it('signs out a Face ID device that was not used for 30 days', async () => {
+    biometric.enabled = true;
+    window.localStorage.setItem(ACTIVITY_STORAGE_KEY, String(Date.now() - 31 * 24 * 60 * 60_000));
+    const onRedirect = vi.fn();
+    render(
+      <PreferencesProvider initialUser={{ id: 'user-1', email: 'test@example.com' }}>
+        <IdleLogoutGuard onRedirect={onRedirect} />
+      </PreferencesProvider>
+    );
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(10);
+    });
+    expect(mockSignOut).toHaveBeenCalled();
+    expect(onRedirect).toHaveBeenCalledWith('/login?reason=idle');
+  });
+
+  it('keeps a Face ID device signed in when it comes back within 30 days', async () => {
+    biometric.enabled = true;
+    window.localStorage.setItem(ACTIVITY_STORAGE_KEY, String(Date.now() - 3 * 24 * 60 * 60_000));
+    const onRedirect = vi.fn();
+    render(
+      <PreferencesProvider initialUser={{ id: 'user-1', email: 'test@example.com' }}>
+        <IdleLogoutGuard onRedirect={onRedirect} />
+      </PreferencesProvider>
+    );
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5_000);
+    });
+    expect(mockSignOut).not.toHaveBeenCalled();
+    expect(onRedirect).not.toHaveBeenCalled();
   });
 });
