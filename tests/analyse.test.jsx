@@ -182,20 +182,20 @@ describe('Stock & ETF Analyse', () => {
       </PreferencesProvider>
     );
 
-    expect(screen.getByRole('heading', { name: /Stock & ETF Analysis/i })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Analyse' })).toBeInTheDocument();
 
     await waitFor(() => {
       expect(
-        screen.getByRole('img', { name: 'Multi-stock normalized comparison line chart' })
+        screen.getByRole('img', { name: 'Price comparison chart' })
       ).toBeInTheDocument();
     });
 
     // Switch to $10k Growth and 1D / 5Y / 10Y ranges
     fireEvent.click(screen.getByRole('button', { name: '$10k Growth' }));
-    expect(screen.getByText(/normalized \$10,000 growth/i)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '$10k Growth' })).toHaveAttribute('aria-pressed', 'true');
 
     fireEvent.click(screen.getByRole('button', { name: '1D' }));
-    expect(screen.getByText(/Intraday window:/i)).toBeInTheDocument();
+    expect(screen.getByText('Return (1D)')).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: '5Y' }));
     // XEQT.TO only has ~7 years of common history, so 10Y is hidden and MAX covers the full ~7Y overlap
@@ -211,20 +211,21 @@ describe('Stock & ETF Analyse', () => {
       expect(screen.getByLabelText('Remove SCHD')).toBeInTheDocument();
     });
     expect(screen.getByText('3.62%')).toBeInTheDocument();
-    expect(screen.getByText(/Underlying Holdings Overlap/)).toBeInTheDocument();
-    expect(
-      screen.getByRole('img', { name: 'Underlying holdings overlap bar chart' })
-    ).toBeInTheDocument();
-    expect(screen.getByText('Sector Convergence')).toBeInTheDocument();
-    expect(
-      screen.getByRole('img', { name: 'Sector exposure comparison chart' })
-    ).toBeInTheDocument();
-    expect(
-      screen.getByRole('img', { name: 'Sector breakdown pie chart for XEQT' })
-    ).toBeInTheDocument();
-    expect(
-      screen.getByRole('img', { name: 'Sector breakdown pie chart for VOO' })
-    ).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /Stocks they share/ })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Sectors' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Each one' }));
+    for (const symbol of ['XEQT', 'VOO']) {
+      expect(
+        screen.getByRole('img', { name: `Sector breakdown pie chart for ${symbol}` })
+      ).toBeInTheDocument();
+    }
+
+    // Removing the first security leaves the colours of the others alone
+    const lineColors = () =>
+      [...document.querySelectorAll('path[stroke^="var(--slice"]')].map((p) => p.getAttribute('stroke'));
+    const before = lineColors();
+    fireEvent.click(screen.getByRole('button', { name: 'Remove VOO' }));
+    expect(lineColors()).toEqual(before.slice(1));
 
     // Remove SCHD
     fireEvent.click(screen.getByLabelText('Remove SCHD'));
@@ -326,6 +327,8 @@ describe('Stock & ETF Analyse', () => {
       </React.StrictMode>
     );
 
+    const tileOf = (symbol) => screen.getByRole('button', { name: `Remove ${symbol}` }).closest('li');
+
     // Add 3rd ticker while initial XEQT & VOO fetches are still in-flight
     const input = screen.getByLabelText('Add ticker to compare');
     fireEvent.change(input, { target: { value: 'SCHD' } });
@@ -337,9 +340,9 @@ describe('Stock & ETF Analyse', () => {
     resolvers.SCHD?.();
 
     await waitFor(() => {
-      expect(screen.getByText(/XEQT:/)).toBeInTheDocument();
-      expect(screen.getByText(/VOO:/)).toBeInTheDocument();
-      expect(screen.getByText(/SCHD:/)).toBeInTheDocument();
+      expect(tileOf('XEQT')).toHaveTextContent('$10k →');
+      expect(tileOf('VOO')).toHaveTextContent('$10k →');
+      expect(tileOf('SCHD')).toHaveTextContent('$10k →');
     });
   });
 });

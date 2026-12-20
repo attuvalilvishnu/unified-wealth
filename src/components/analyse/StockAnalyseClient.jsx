@@ -2,8 +2,9 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
-import { Layers, PieChart, Plus, Scale, Search, X } from 'lucide-react';
+import { Plus, Search, X } from 'lucide-react';
 import { Badge } from '@/components/common/Badge';
+import { Card } from '@/components/common/Card';
 import { EmptyState } from '@/components/common/EmptyState';
 import { InstrumentLogo } from '@/components/common/InstrumentLogo';
 import { SectorPieChart } from '@/components/charts/SectorPieChart';
@@ -25,6 +26,7 @@ import {
   formatQuantity,
   formatShortDate,
   formatSymbol,
+  HIDDEN_AMOUNT,
 } from '@/utils/format';
 import styles from './StockAnalyseClient.module.css';
 
@@ -38,30 +40,9 @@ const QUICK_PRESETS = [
 
 const MAX_COMPARE = 5;
 
-const SECTOR_SHORT_LABELS = {
-  'Information Technology': 'Tech',
-  Technology: 'Tech',
-  'Consumer Discretionary': 'Cons. Disc.',
-  'Consumer Cyclical': 'Cons. Disc.',
-  'Consumer Staples': 'Staples',
-  'Consumer Defensive': 'Staples',
-  'Communication Services': 'Comm.',
-  'Health Care': 'Health Care',
-  Healthcare: 'Health Care',
-  'Financial Services': 'Financials',
-  Financials: 'Financials',
-  'Basic Materials': 'Materials',
-  Materials: 'Materials',
-  Industrials: 'Industrials',
-  Energy: 'Energy',
-  'Real Estate': 'Real Estate',
-  Utilities: 'Utilities',
-};
-
-function shortSectorLabel(name) {
-  if (!name) return '';
-  if (SECTOR_SHORT_LABELS[name]) return SECTOR_SHORT_LABELS[name];
-  return name.length > 14 ? `${name.slice(0, 13)}…` : name;
+/** Each security keeps its colour while others are added or removed. */
+function toPicks(tickers) {
+  return tickers.map((ticker, slot) => ({ ticker, slot }));
 }
 
 function formatIntradayStamp(isoStr) {
@@ -102,13 +83,36 @@ function formatXAxisTick(dateStr, rangeKey, isIntraday) {
   }).format(dt);
 }
 
+/** One bar per security, so the same stock or sector can be compared at a glance. */
+function WeightBars({ instruments, weights, scale }) {
+  return (
+    <div className={styles.bars}>
+      {instruments.map((inst) => {
+        const weight = Number(weights[inst.symbol] || 0);
+        return (
+          <div key={inst.symbol} className={styles.barLine}>
+            <span className={styles.barTag}>{inst.displaySymbol}</span>
+            <span className={styles.barTrack}>
+              <span
+                className={styles.barFill}
+                style={{ width: `${(weight / scale) * 100}%`, backgroundColor: inst.color }}
+              />
+            </span>
+            <span className={`${styles.barValue} tabular-nums`}>{weight.toFixed(1)}%</span>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 export function StockAnalyseClient({
   holdings = [],
   accounts = [],
   fxRate = null,
   isSample = false,
 }) {
-  const { displayCurrency, setDisplayCurrency } = usePreferences();
+  const { displayCurrency, setDisplayCurrency, hideBalances } = usePreferences();
 
   // Summarize user holdings aggregated by bare symbol
   const { defaultTickers, userHoldingOptions, positionByTicker } = useMemo(() => {
@@ -161,13 +165,15 @@ export function StockAnalyseClient({
     };
   }, [holdings, accounts, fxRate, displayCurrency]);
 
-  const [selectedTickers, setSelectedTickers] = useState(defaultTickers);
+  const [picks, setPicks] = useState(() => toPicks(defaultTickers));
+  const selectedTickers = useMemo(() => picks.map((pick) => pick.ticker), [picks]);
+  const [sectorView, setSectorView] = useState('compare'); // 'compare' | 'rings'
   const [chartRange, setChartRange] = useState('1Y');
   const [chartMode, setChartMode] = useState('pct'); // 'pct' | 'growth'
   const [hoverIndex, setHoverIndex] = useState(null);
   const isCompact = useCompactViewport(640);
+  const isMedium = useCompactViewport(1000);
   const chartTouchRef = useRef({ x: 0, y: 0, scrubbing: false, lastTouchAt: 0 });
-  const [hoveredSector, setHoveredSector] = useState(null);
   const [searchInput, setSearchInput] = useState('');
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const [marketBySymbol, setMarketBySymbol] = useState({});
@@ -231,14 +237,16 @@ export function StockAnalyseClient({
   const addTicker = (rawTicker) => {
     const cleaned = String(rawTicker || '').trim().toUpperCase();
     if (!cleaned) return;
-    setSelectedTickers((prev) => {
+    setPicks((prev) => {
       if (prev.length >= MAX_COMPARE) return prev;
       const bare = formatSymbol(cleaned);
       const alreadyExists = prev.some(
-        (t) => t.toUpperCase() === cleaned || formatSymbol(t) === bare
+        ({ ticker }) => ticker.toUpperCase() === cleaned || formatSymbol(ticker) === bare
       );
       if (alreadyExists) return prev;
-      return [...prev, cleaned];
+      const used = new Set(prev.map((pick) => pick.slot));
+      const slot = SERIES_COLORS.findIndex((_, index) => !used.has(index));
+      return [...prev, { ticker: cleaned, slot }];
     });
     setSearchInput('');
     setDropdownOpen(false);
@@ -246,7 +254,7 @@ export function StockAnalyseClient({
   };
 
   const removeTicker = (tickerToRemove) => {
-    setSelectedTickers((prev) => prev.filter((t) => t !== tickerToRemove));
+    setPicks((prev) => prev.filter(({ ticker }) => ticker.toUpperCase() !== tickerToRemove));
     setHoverIndex(null);
   };
 
@@ -285,7 +293,7 @@ export function StockAnalyseClient({
 
   // Merge catalog + live Yahoo + user position metadata for each selected ticker
   const resolvedInstruments = useMemo(() => {
-    return selectedTickers.map((rawSym, index) => {
+    return picks.map(({ ticker: rawSym, slot }) => {
       const upper = rawSym.toUpperCase();
       const bare = formatSymbol(upper);
       const catalog = getInstrumentCatalogProfile(upper) || {};
@@ -350,7 +358,7 @@ export function StockAnalyseClient({
       return {
         symbol: upper,
         displaySymbol: bare !== '—' ? bare : upper,
-        color: SERIES_COLORS[index % SERIES_COLORS.length],
+        color: SERIES_COLORS[slot],
         isLoading,
         liveAvailable: Boolean(liveData?.liveAvailable),
         fundamentalsLive: Boolean(liveData?.fundamentalsLive),
@@ -377,7 +385,7 @@ export function StockAnalyseClient({
         sectorAllocation,
       };
     });
-  }, [selectedTickers, marketBySymbol, positionByTicker]);
+  }, [picks, marketBySymbol, positionByTicker]);
 
   // Aligned performance comparison series — use shortest common history so 10Y/MAX only show if all compared tickers have data
   const visibleAnalyseRanges = useMemo(() => {
@@ -417,8 +425,8 @@ export function StockAnalyseClient({
   const chartGeometry = useMemo(() => {
     if (!comparison.series.length || comparison.dates.length < 2) return null;
 
-    const width = isCompact ? 390 : 820;
-    const height = isCompact ? 240 : 270;
+    const width = isCompact ? 390 : isMedium ? 820 : 1280;
+    const height = isCompact ? 240 : isMedium ? 270 : 340;
     const padLeft = isCompact ? 48 : 58;
     const padRight = isCompact ? 12 : 18;
     const padTop = 18;
@@ -493,7 +501,7 @@ export function StockAnalyseClient({
         x: toX(idx),
         label: formatXAxisTick(
           comparison.dates[idx],
-          chartRange,
+          effectiveChartRange,
           Boolean(comparison.isIntraday)
         ),
         anchor: i === 0 ? 'start' : i === tickCount - 1 ? 'end' : 'middle',
@@ -513,45 +521,29 @@ export function StockAnalyseClient({
       xTicks,
       plottedSeries,
     };
-  }, [comparison, chartMode, chartRange, isCompact]);
+  }, [comparison, chartMode, effectiveChartRange, isCompact, isMedium]);
 
   const activeHoverDate =
     hoverIndex !== null && comparison.dates[hoverIndex]
       ? comparison.dates[hoverIndex]
       : null;
 
-  // Winners / Best-in-class badges for the metrics table
-  const metricHighlights = useMemo(() => {
-    let bestReturnSym = null;
-    let bestReturnVal = -Infinity;
-    let lowestDrawdownSym = null;
-    let lowestDrawdownVal = -Infinity; // least negative
-    let lowestMerSym = null;
-    let lowestMerVal = Infinity;
-    let highestYieldSym = null;
-    let highestYieldVal = -Infinity;
-
-    for (const inst of resolvedInstruments) {
-      const s = seriesBySymbol.get(inst.symbol);
-      if (s && s.returnPct > bestReturnVal) {
-        bestReturnVal = s.returnPct;
-        bestReturnSym = inst.symbol;
-      }
-      if (s && s.maxDrawdownPct > lowestDrawdownVal) {
-        lowestDrawdownVal = s.maxDrawdownPct;
-        lowestDrawdownSym = inst.symbol;
-      }
-      if (inst.assetType === 'ETF' && inst.merPct !== null && inst.merPct < lowestMerVal) {
-        lowestMerVal = inst.merPct;
-        lowestMerSym = inst.symbol;
-      }
-      if (inst.dividendYieldPct !== null && inst.dividendYieldPct > highestYieldVal && inst.dividendYieldPct > 0) {
-        highestYieldVal = inst.dividendYieldPct;
-        highestYieldSym = inst.symbol;
-      }
-    }
-
-    return { bestReturnSym, lowestDrawdownSym, lowestMerSym, highestYieldSym };
+  // Which security wins each row, only when there is something to compare it with
+  const best = useMemo(() => {
+    const winner = (valueOf, direction = 1) => {
+      const values = resolvedInstruments
+        .map((inst) => ({ symbol: inst.symbol, value: valueOf(inst) }))
+        .filter(({ value }) => value !== null && value !== undefined && Number.isFinite(value));
+      if (values.length < 2) return null;
+      values.sort((a, b) => direction * (b.value - a.value));
+      return values[0].value === values[1].value ? null : values[0].symbol;
+    };
+    return {
+      period: winner((inst) => seriesBySymbol.get(inst.symbol)?.returnPct),
+      drop: winner((inst) => seriesBySymbol.get(inst.symbol)?.maxDrawdownPct),
+      fee: winner((inst) => (inst.assetType === 'ETF' ? inst.merPct : null), -1),
+      dividend: winner((inst) => inst.dividendYieldPct || null),
+    };
   }, [resolvedInstruments, seriesBySymbol]);
 
   const { etfCount, overlaps } = useMemo(
@@ -564,77 +556,22 @@ export function StockAnalyseClient({
     [resolvedInstruments]
   );
 
-  const overlapChartGeometry = useMemo(() => {
-    if (overlaps.length === 0 || overlapEtfs.length < 2) return null;
-
-    let maxRaw = 0;
-    let sharedWeightPct = 0;
-    for (const ov of overlaps) {
-      const presentWeights = [];
-      for (const etf of overlapEtfs) {
-        const w = Number(ov.weightsByInstrument[etf.symbol] || 0);
-        if (w > maxRaw) maxRaw = w;
-        if (w > 0) presentWeights.push(w);
-      }
-      if (presentWeights.length >= 2) {
-        sharedWeightPct += Math.min(...presentWeights);
-      }
-    }
-
-    const maxWeight = Math.max(2, Math.ceil(maxRaw * 1.15));
-    const width = 460;
-    const padLeft = 56;
-    const padRight = 48;
-    const padTop = 10;
-    const padBottom = 26;
-    const plotW = width - padLeft - padRight;
-    const barH = 9;
-    const barGap = 3;
-    const groupGap = 14;
-    const groupH = overlapEtfs.length * barH + (overlapEtfs.length - 1) * barGap;
-    const rowPitch = groupH + groupGap;
-    const height = padTop + overlaps.length * rowPitch - groupGap + padBottom;
-
-    const rows = overlaps.map((ov, rIdx) => {
-      const yTop = padTop + rIdx * rowPitch;
-      const bars = overlapEtfs.map((etf, eIdx) => {
-        const w = Number(ov.weightsByInstrument[etf.symbol] || 0);
-        return {
-          symbol: etf.symbol,
-          displaySymbol: etf.displaySymbol,
-          color: etf.color,
-          weight: w,
-          barY: yTop + eIdx * (barH + barGap),
-          barW: w > 0 ? Math.max(2, (w / maxWeight) * plotW) : 0,
-        };
-      });
-
-      return {
-        symbol: ov.symbol,
-        yTop,
-        labelY: yTop + groupH / 2 + 4,
-        bars,
-      };
-    });
-
-    const xTicks = [0, 0.5, 1].map((t) => ({
-      x: padLeft + t * plotW,
-      label: `${(t * maxWeight).toFixed(t === 0 ? 0 : 1)}%`,
-      anchor: t === 0 ? 'start' : t === 1 ? 'end' : 'middle',
-    }));
-
-    return {
-      width,
-      height,
-      padLeft,
-      padTop,
-      padBottom,
-      barH,
-      sharedWeightPct,
-      rows,
-      xTicks,
-    };
-  }, [overlaps, overlapEtfs]);
+  const overlapScale = Math.max(
+    1,
+    ...overlaps.flatMap((ov) =>
+      overlapEtfs.map((etf) => Number(ov.weightsByInstrument[etf.symbol] || 0))
+    )
+  );
+  // With more than two funds a stock can be in only some of them, so one shared figure would mislead.
+  const sharedWeightPct =
+    overlapEtfs.length === 2
+      ? overlaps.reduce(
+          (sum, ov) =>
+            sum +
+            Math.min(...overlapEtfs.map((etf) => Number(ov.weightsByInstrument[etf.symbol] || 0))),
+          0
+        )
+      : null;
 
   const sectorRows = useMemo(
     () => buildSectorComparison(resolvedInstruments),
@@ -646,118 +583,139 @@ export function StockAnalyseClient({
     [resolvedInstruments]
   );
 
-  const sectorChartGeometry = useMemo(() => {
-    if (sectorRows.length === 0 || sectorEtfs.length < 2) return null;
-
-    let maxRaw = 0;
-    let convergenceRaw = 0;
-    let topSpread = null;
-
-    for (const sec of sectorRows) {
-      const weights = sectorEtfs.map((etf) => Number(sec.weightsByInstrument[etf.symbol] || 0));
-      for (const w of weights) {
-        if (w > maxRaw) maxRaw = w;
-      }
-      convergenceRaw += Math.min(...weights);
-      const diff = Math.max(...weights) - Math.min(...weights);
-      if (!topSpread || diff > topSpread.diff) {
-        topSpread = { label: shortSectorLabel(sec.name), diff };
-      }
-    }
-
-    const convergenceScorePct = Math.max(0, Math.min(100, convergenceRaw));
-    const step = maxRaw <= 25 ? 5 : 10;
-    const maxWeight = Math.max(20, Math.ceil(maxRaw / step) * step);
-
-    const width = 480;
-    const padLeft = 92;
-    const padRight = 64;
-    const padTop = 18;
-    const padBottom = 28;
-    const plotW = width - padLeft - padRight;
-    const rowPitch = 34;
-    const height = padTop + sectorRows.length * rowPitch + padBottom;
-
-    const xTicks = [0, 0.25, 0.5, 0.75, 1].map((t) => ({
-      x: padLeft + t * plotW,
-      label: `${Math.round(t * maxWeight)}%`,
-      anchor: t === 0 ? 'start' : t === 1 ? 'end' : 'middle',
-    }));
-
-    const rows = sectorRows.map((sec, rIdx) => {
-      const cy = padTop + rIdx * rowPitch + rowPitch / 2;
-      const points = sectorEtfs.map((etf) => {
-        const w = Number(sec.weightsByInstrument[etf.symbol] || 0);
-        return {
-          symbol: etf.symbol,
-          displaySymbol: etf.displaySymbol,
-          color: etf.color,
-          weight: w,
-          x: padLeft + (w / maxWeight) * plotW,
-        };
-      });
-
-      const weights = points.map((p) => p.weight);
-      const minW = Math.min(...weights);
-      const maxW = Math.max(...weights);
-      const spread = maxW - minW;
-      const minX = padLeft + (minW / maxWeight) * plotW;
-      const maxX = padLeft + (maxW / maxWeight) * plotW;
-      const status = spread <= 3 ? 'converged' : spread >= 8 ? 'diverged' : 'moderate';
-
-      return {
-        name: sec.name,
-        label: shortSectorLabel(sec.name),
-        cy,
-        minX,
-        maxX,
-        minW,
-        maxW,
-        spread,
-        status,
-        points,
-      };
-    });
-
-    return {
-      width,
-      height,
-      padLeft,
-      padRight,
-      padTop,
-      padBottom,
-      plotW,
-      rowPitch,
-      maxWeight,
-      convergenceScorePct,
-      topSpread,
-      xTicks,
-      rows,
-    };
-  }, [sectorRows, sectorEtfs]);
+  const sectorScale = Math.max(
+    1,
+    ...sectorRows.flatMap((sec) =>
+      sectorEtfs.map((etf) => Number(sec.weightsByInstrument[etf.symbol] || 0))
+    )
+  );
+  const widestSector = sectorRows.reduce((widest, sec) => {
+    if (/^other/i.test(sec.name)) return widest;
+    const weights = sectorEtfs.map((etf) => Number(sec.weightsByInstrument[etf.symbol] || 0));
+    const gap = Math.max(...weights) - Math.min(...weights);
+    return gap > (widest?.gap || 0) ? { name: sec.name, gap } : widest;
+  }, null);
 
   const anyLoading = resolvedInstruments.some((inst) => inst.isLoading);
+  const currencies = new Set(resolvedInstruments.map((inst) => inst.currency));
+  const formatStamp = comparison.isIntraday ? formatIntradayStamp : formatShortDate;
+  const gainClass = (value) => (value >= 0 ? styles.gainGreen : styles.gainRed);
+  const seriesOf = (inst) => seriesBySymbol.get(inst.symbol);
+
+  const metricRows = [
+    {
+      label: 'Price',
+      render: (inst) =>
+        inst.price !== null && (
+          <>
+            {formatCurrency(inst.price, inst.currency)}
+            {inst.dayChangePct !== null && (
+              <span className={`${styles.cellSub} ${gainClass(inst.dayChangePct)}`}>
+                {formatPercent(inst.dayChangePct, { signed: true, decimals: 2 })} today
+              </span>
+            )}
+          </>
+        ),
+    },
+    {
+      label: `Return (${effectiveChartRange})`,
+      best: best.period,
+      bestLabel: 'Best',
+      render: (inst) =>
+        seriesOf(inst) && (
+          <span className={gainClass(seriesOf(inst).returnPct)}>
+            {formatPercent(seriesOf(inst).returnPct, { signed: true, decimals: 2 })}
+          </span>
+        ),
+    },
+    {
+      label: 'Return per year',
+      hidden: !comparison.series.some((s) => s.cagrPct !== null),
+      render: (inst) =>
+        seriesOf(inst) &&
+        seriesOf(inst).cagrPct !== null && (
+          <span className={gainClass(seriesOf(inst).cagrPct)}>
+            {formatPercent(seriesOf(inst).cagrPct, { signed: true, decimals: 2 })}
+          </span>
+        ),
+    },
+    {
+      label: 'Biggest drop',
+      best: best.drop,
+      bestLabel: 'Smallest',
+      render: (inst) =>
+        seriesOf(inst) && formatPercent(seriesOf(inst).maxDrawdownPct, { decimals: 2 }),
+    },
+    {
+      label: 'Volatility (per year)',
+      hidden: !comparison.series.some((s) => s.volatilityPct !== null),
+      render: (inst) =>
+        seriesOf(inst) &&
+        seriesOf(inst).volatilityPct !== null &&
+        `${seriesOf(inst).volatilityPct.toFixed(1)}%`,
+    },
+    {
+      label: 'Yearly fee (MER)',
+      best: best.fee,
+      bestLabel: 'Lowest',
+      render: (inst) =>
+        inst.merPct !== null
+          ? `${inst.merPct.toFixed(2)}%`
+          : inst.assetType !== 'ETF' && 'No fee',
+    },
+    {
+      label: 'Dividend yield',
+      best: best.dividend,
+      bestLabel: 'Highest',
+      render: (inst) => inst.dividendYieldPct !== null && `${inst.dividendYieldPct.toFixed(2)}%`,
+    },
+    {
+      label: 'P/E ratio',
+      render: (inst) => inst.trailingPE !== null && inst.trailingPE.toFixed(2),
+    },
+    { label: 'Size', render: (inst) => inst.aumOrCap },
+    {
+      label: '52-week range',
+      render: (inst) =>
+        inst.fiftyTwoWeekLow !== null &&
+        inst.fiftyTwoWeekHigh !== null &&
+        `${formatCurrency(inst.fiftyTwoWeekLow, inst.currency)} – ${formatCurrency(
+          inst.fiftyTwoWeekHigh,
+          inst.currency
+        )}`,
+    },
+    { label: 'Category', render: (inst) => inst.category },
+    {
+      label: 'Your position',
+      render: (inst) =>
+        inst.userPos ? (
+          <>
+            {hideBalances
+              ? HIDDEN_AMOUNT
+              : `${formatCurrency(inst.userPos.marketValueDisplay, displayCurrency)} ${displayCurrency}`}
+            {!hideBalances && (
+              <span className={styles.cellSub}>{formatQuantity(inst.userPos.quantity)} shares</span>
+            )}
+          </>
+        ) : (
+          <span className={styles.muted}>Not held</span>
+        ),
+    },
+  ].filter((row) => !row.hidden);
 
   return (
     <div className={styles.page}>
-      {/* Page Header */}
-      <header className={styles.topHeader}>
-        <div className={styles.titleBlock}>
-          <div className={styles.titleRow}>
-            <Scale size={22} className={styles.titleIcon} aria-hidden="true" />
-            <h1 className={styles.pageTitle}>Stock &amp; ETF Analysis</h1>
-            {isSample && <Badge tone="amber">Sample Preview</Badge>}
-          </div>
-          <p className={styles.pageSubtitle}>
-            Compare 2 to 5 stocks or ETFs side-by-side on normalized returns, risk, fees, yield, and underlying overlap.
-          </p>
+      <header className={styles.topBar}>
+        <div className={styles.titleGroup}>
+          <h1 className={styles.eyebrow}>Analyse</h1>
+          {isSample && <Badge tone="amber">Sample Preview</Badge>}
         </div>
-
         <div className={styles.currencySwitch} role="group" aria-label="Display currency">
           {['CAD', 'USD'].map((curr) => (
             <button
               key={curr}
               type="button"
+              aria-pressed={displayCurrency === curr}
               className={`${styles.currencyBtn} ${
                 displayCurrency === curr ? styles.currencyBtnActive : ''
               }`}
@@ -769,154 +727,118 @@ export function StockAnalyseClient({
         </div>
       </header>
 
-      {/* Ticker Picker & Quick Presets */}
-      <section className={styles.pickerCard} aria-label="Select securities to compare">
-        <div className={styles.selectedRow}>
-          <div className={styles.pillsList}>
-            {resolvedInstruments.map((inst) => (
-              <div
-                key={inst.symbol}
-                className={styles.tickerPill}
-                style={{ borderColor: inst.color }}
-              >
-                <span
-                  className={styles.colorDot}
-                  style={{ backgroundColor: inst.color }}
-                  aria-hidden="true"
-                />
-                <InstrumentLogo
-                  symbol={inst.symbol}
-                  assetType={inst.assetType}
-                  securityName={inst.name}
-                  size={22}
-                />
-                <span className={styles.pillSymbol}>{inst.displaySymbol}</span>
-                <span className={styles.pillCcy}>{inst.currency}</span>
-                <button
-                  type="button"
-                  className={styles.pillRemoveBtn}
-                  onClick={() => removeTicker(inst.symbol)}
-                  aria-label={`Remove ${inst.displaySymbol}`}
-                >
-                  <X size={14} aria-hidden="true" />
-                </button>
-              </div>
-            ))}
-          </div>
-
-          <div className={styles.addControlWrap} ref={pickerRef}>
-            <form
-              className={styles.searchForm}
-              onSubmit={(e) => {
-                e.preventDefault();
-                if (searchInput.trim()) {
-                  addTicker(searchInput);
-                }
+      <section className={styles.picker} aria-label="Select securities to compare">
+        <div className={styles.addControlWrap} ref={pickerRef}>
+          <form
+            className={styles.searchForm}
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (searchInput.trim()) {
+                addTicker(searchInput);
+              }
+            }}
+          >
+            <Search size={15} className={styles.searchIcon} aria-hidden="true" />
+            <input
+              type="text"
+              className={styles.searchInput}
+              placeholder={
+                selectedTickers.length >= MAX_COMPARE
+                  ? '5 is the most you can compare'
+                  : 'Add a symbol, e.g. SCHD'
+              }
+              aria-label="Add ticker to compare"
+              value={searchInput}
+              disabled={selectedTickers.length >= MAX_COMPARE}
+              onFocus={() => setDropdownOpen(true)}
+              onChange={(e) => {
+                setSearchInput(e.target.value);
+                setDropdownOpen(true);
               }}
+            />
+            <button
+              type="submit"
+              className={styles.addBtn}
+              disabled={!searchInput.trim() || selectedTickers.length >= MAX_COMPARE}
             >
-              <Search size={15} className={styles.searchIcon} aria-hidden="true" />
-              <input
-                type="text"
-                className={styles.searchInput}
-                placeholder={
-                  selectedTickers.length >= MAX_COMPARE
-                    ? 'Max 5 securities selected'
-                    : 'Add ticker (e.g. SCHD, AAPL, VFV.TO)…'
-                }
-                aria-label="Add ticker to compare"
-                value={searchInput}
-                disabled={selectedTickers.length >= MAX_COMPARE}
-                onFocus={() => setDropdownOpen(true)}
-                onChange={(e) => {
-                  setSearchInput(e.target.value);
-                  setDropdownOpen(true);
-                }}
-              />
-              <button
-                type="submit"
-                className={styles.addBtn}
-                disabled={!searchInput.trim() || selectedTickers.length >= MAX_COMPARE}
-              >
-                <Plus size={14} aria-hidden="true" />
-                <span>Add</span>
-              </button>
-            </form>
+              <Plus size={14} aria-hidden="true" />
+              <span>Add</span>
+            </button>
+          </form>
 
-            {dropdownOpen &&
-              selectedTickers.length < MAX_COMPARE &&
-              (filteredUserOptions.length > 0 || filteredCatalogOptions.length > 0) && (
-                <div className={styles.suggestionsMenu} role="listbox" aria-label="Ticker suggestions">
-                  {filteredUserOptions.length > 0 && (
-                    <div className={styles.suggestionGroup}>
-                      <div className={styles.groupHeading}>Your Holdings</div>
-                      {filteredUserOptions.map((opt) => (
-                        <button
-                          key={`u-${opt.symbol}`}
-                          type="button"
-                          role="option"
-                          aria-selected={false}
-                          className={styles.suggestionOption}
-                          onClick={() => addTicker(opt.symbol)}
-                        >
-                          <div className={styles.suggestionLeft}>
-                            <InstrumentLogo
-                              symbol={opt.symbol}
-                              assetType={opt.assetType}
-                              securityName={opt.name}
-                              size={24}
-                            />
-                            <span className={styles.suggestionSym}>{opt.bare}</span>
-                            <span className={styles.suggestionName}>{opt.name}</span>
-                          </div>
-                          <span className={styles.suggestionMeta}>{opt.currency}</span>
-                        </button>
-                      ))}
-                    </div>
-                  )}
+          {dropdownOpen &&
+            selectedTickers.length < MAX_COMPARE &&
+            (filteredUserOptions.length > 0 || filteredCatalogOptions.length > 0) && (
+              <div className={styles.suggestionsMenu} role="listbox" aria-label="Ticker suggestions">
+                {filteredUserOptions.length > 0 && (
+                  <div className={styles.suggestionGroup}>
+                    <div className={styles.groupHeading}>Your positions</div>
+                    {filteredUserOptions.map((opt) => (
+                      <button
+                        key={`u-${opt.symbol}`}
+                        type="button"
+                        role="option"
+                        aria-selected={false}
+                        className={styles.suggestionOption}
+                        onClick={() => addTicker(opt.symbol)}
+                      >
+                        <div className={styles.suggestionLeft}>
+                          <InstrumentLogo
+                            symbol={opt.symbol}
+                            assetType={opt.assetType}
+                            securityName={opt.name}
+                            size={24}
+                          />
+                          <span className={styles.suggestionSym}>{opt.bare}</span>
+                          <span className={styles.suggestionName}>{opt.name}</span>
+                        </div>
+                        <span className={styles.suggestionMeta}>{opt.currency}</span>
+                      </button>
+                    ))}
+                  </div>
+                )}
 
-                  {filteredCatalogOptions.length > 0 && (
-                    <div className={styles.suggestionGroup}>
-                      <div className={styles.groupHeading}>Popular ETFs &amp; Stocks</div>
-                      {filteredCatalogOptions.map((opt) => (
-                        <button
-                          key={`c-${opt.symbol}`}
-                          type="button"
-                          role="option"
-                          aria-selected={false}
-                          className={styles.suggestionOption}
-                          onClick={() => addTicker(opt.symbol)}
-                        >
-                          <div className={styles.suggestionLeft}>
-                            <InstrumentLogo
-                              symbol={opt.symbol}
-                              assetType={opt.assetType}
-                              securityName={opt.name}
-                              size={24}
-                            />
-                            <span className={styles.suggestionSym}>{formatSymbol(opt.symbol)}</span>
-                            <span className={styles.suggestionName}>{opt.name}</span>
-                          </div>
-                          <span className={styles.suggestionMeta}>
-                            {opt.assetType} · {opt.currency}
-                          </span>
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              )}
-          </div>
+                {filteredCatalogOptions.length > 0 && (
+                  <div className={styles.suggestionGroup}>
+                    <div className={styles.groupHeading}>Popular</div>
+                    {filteredCatalogOptions.map((opt) => (
+                      <button
+                        key={`c-${opt.symbol}`}
+                        type="button"
+                        role="option"
+                        aria-selected={false}
+                        className={styles.suggestionOption}
+                        onClick={() => addTicker(opt.symbol)}
+                      >
+                        <div className={styles.suggestionLeft}>
+                          <InstrumentLogo
+                            symbol={opt.symbol}
+                            assetType={opt.assetType}
+                            securityName={opt.name}
+                            size={24}
+                          />
+                          <span className={styles.suggestionSym}>{formatSymbol(opt.symbol)}</span>
+                          <span className={styles.suggestionName}>{opt.name}</span>
+                        </div>
+                        <span className={styles.suggestionMeta}>
+                          {opt.assetType} · {opt.currency}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
         </div>
 
-        <div className={styles.presetsRow}>
-          <span className={styles.presetsLabel}>Quick Compare:</span>
+        <div className={styles.presetsRow} role="group" aria-label="Quick compare">
           {QUICK_PRESETS.map((preset) => (
             <button
               key={preset.label}
               type="button"
               className={styles.presetBtn}
               onClick={() => {
-                setSelectedTickers(preset.tickers);
+                setPicks(toPicks(preset.tickers));
                 setHoverIndex(null);
               }}
             >
@@ -926,984 +848,450 @@ export function StockAnalyseClient({
         </div>
       </section>
 
+      {resolvedInstruments.length > 0 && (
+        <ul
+          className={styles.tiles}
+          // Three fit across a phone; four look better as two rows of two
+          style={{ '--phone-columns': [2, 4].includes(resolvedInstruments.length) ? 2 : 3 }}
+          aria-label="Securities being compared"
+        >
+          {resolvedInstruments.map((inst) => {
+            const series = seriesOf(inst);
+            const point = series?.points[hoverIndex ?? series.points.length - 1];
+            return (
+              <li
+                key={inst.symbol}
+                className={styles.tile}
+                style={{ borderTopColor: inst.color }}
+              >
+                <div className={styles.tileTop}>
+                  <InstrumentLogo
+                    symbol={inst.symbol}
+                    assetType={inst.assetType}
+                    securityName={inst.name}
+                    size={24}
+                  />
+                  <span className={styles.tileSymbol}>{inst.displaySymbol}</span>
+                  <button
+                    type="button"
+                    className={styles.removeBtn}
+                    onClick={() => removeTicker(inst.symbol)}
+                    aria-label={`Remove ${inst.displaySymbol}`}
+                  >
+                    <X size={14} aria-hidden="true" />
+                  </button>
+                </div>
+                {point ? (
+                  <>
+                    <span
+                      className={`${styles.tileValue} ${gainClass(point.pctReturn)} tabular-nums`}
+                    >
+                      {chartMode === 'growth'
+                        ? formatCurrency(point.growth10k, inst.currency, { decimals: 0 })
+                        : formatPercent(point.pctReturn, { signed: true, decimals: 2 })}
+                    </span>
+                    <span className={`${styles.tileMeta} tabular-nums`}>
+                      {chartMode === 'growth'
+                        ? formatPercent(point.pctReturn, { signed: true, decimals: 2 })
+                        : `$10k → ${formatCurrency(point.growth10k, inst.currency, { decimals: 0 })}`}
+                    </span>
+                  </>
+                ) : (
+                  <span className={styles.tileMeta}>
+                    {inst.isLoading ? 'Loading…' : 'No price history'}
+                  </span>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+
       {selectedTickers.length < 2 ? (
-        <section className={styles.sectionCard}>
-          <EmptyState
-            title="Select at least 2 securities to compare"
-            description="Add another stock or ETF above, or click a Quick Compare preset."
-          />
-        </section>
+        <EmptyState
+          title="Select at least 2 securities to compare"
+          description="Search for another stock or ETF above, or tap one of the ready-made pairs."
+        />
       ) : (
         <>
-          {/* Section 1: Normalized Multi-Line Performance Chart */}
-          <section className={styles.sectionCard} aria-label="Normalized performance comparison">
+          <section aria-label="Performance comparison">
             <div className={styles.chartHeader}>
-              <div>
-                <h2 className={styles.sectionTitle}>Performance Comparison</h2>
-                {comparison.commonStartDate && comparison.commonEndDate && (
-                  <p className={styles.sectionSub}>
-                    {comparison.isIntraday ? 'Intraday window:' : 'Common window:'}{' '}
-                    {comparison.isIntraday
-                      ? `${formatIntradayStamp(comparison.commonStartDate)} → ${formatIntradayStamp(
-                          comparison.commonEndDate
-                        )}`
-                      : `${formatShortDate(comparison.commonStartDate)} → ${formatShortDate(
-                          comparison.commonEndDate
-                        )}`}
-                  </p>
-                )}
-              </div>
-
-              <div className={styles.chartControls}>
-                <div className={styles.segmentGroup} role="group" aria-label="Comparison metric">
+              <p className={styles.note}>
+                {chartGeometry && activeHoverDate
+                  ? formatStamp(activeHoverDate)
+                  : comparison.commonStartDate && comparison.commonEndDate
+                    ? `${formatStamp(comparison.commonStartDate)} – ${formatStamp(
+                        comparison.commonEndDate
+                      )}`
+                    : ''}
+              </p>
+              <div className={styles.segmentGroup} role="group" aria-label="Comparison metric">
+                {[
+                  ['pct', '% Return'],
+                  ['growth', '$10k Growth'],
+                ].map(([mode, label]) => (
                   <button
+                    key={mode}
                     type="button"
+                    aria-pressed={chartMode === mode}
                     className={`${styles.segmentBtn} ${
-                      chartMode === 'pct' ? styles.segmentBtnActive : ''
+                      chartMode === mode ? styles.segmentBtnActive : ''
                     }`}
-                    onClick={() => setChartMode('pct')}
+                    onClick={() => setChartMode(mode)}
                   >
-                    % Return
+                    {label}
                   </button>
-                  <button
-                    type="button"
-                    className={`${styles.segmentBtn} ${
-                      chartMode === 'growth' ? styles.segmentBtnActive : ''
-                    }`}
-                    onClick={() => setChartMode('growth')}
-                  >
-                    $10k Growth
-                  </button>
-                </div>
-
-                <div className={styles.rangePills} role="group" aria-label="Comparison timeframe">
-                  {visibleAnalyseRanges.map((r) => (
-                    <button
-                      key={r.value}
-                      type="button"
-                      className={`${styles.rangeBtn} ${
-                        effectiveChartRange === r.value ? styles.rangeBtnActive : ''
-                      }`}
-                      onClick={() => {
-                        setChartRange(r.value);
-                        setHoverIndex(null);
-                      }}
-                    >
-                      {r.label}
-                    </button>
-                  ))}
-                </div>
+                ))}
               </div>
             </div>
 
             {chartGeometry ? (
-              <>
-                <div className={styles.hoverReadoutBar}>
-                  <span className={styles.hoverDate}>
-                    {activeHoverDate
-                      ? comparison.isIntraday
-                        ? formatIntradayStamp(activeHoverDate)
-                        : formatShortDate(activeHoverDate)
-                      : `Showing ${chartRange} normalized ${
-                          chartMode === 'growth' ? '$10,000 growth' : '% return'
-                        }`}
-                  </span>
-                  <div className={styles.hoverValues}>
+            <svg
+              viewBox={`0 0 ${chartGeometry.width} ${chartGeometry.height}`}
+              className={styles.chartSvg}
+              role="img"
+              aria-label="Price comparison chart"
+              onMouseLeave={() => setHoverIndex(null)}
+              onMouseMove={(e) => {
+                if (Date.now() - chartTouchRef.current.lastTouchAt < 600) return;
+                const rect = e.currentTarget.getBoundingClientRect();
+                if (rect.width <= 0) return;
+                const relX =
+                  ((e.clientX - rect.left) / rect.width) * chartGeometry.width;
+                const ratio = Math.max(
+                  0,
+                  Math.min(1, (relX - chartGeometry.padLeft) / chartGeometry.plotW)
+                );
+                const idx = Math.round(ratio * (comparison.dates.length - 1));
+                setHoverIndex(idx);
+              }}
+              onTouchStart={(e) => {
+                const touch = e.touches?.[0];
+                if (!touch) return;
+                chartTouchRef.current = {
+                  x: touch.clientX,
+                  y: touch.clientY,
+                  scrubbing: false,
+                  lastTouchAt: Date.now(),
+                };
+              }}
+              onTouchMove={(e) => {
+                const touch = e.touches?.[0];
+                if (!touch) return;
+                if (!chartTouchRef.current.scrubbing) {
+                  const dx = Math.abs(touch.clientX - chartTouchRef.current.x);
+                  const dy = Math.abs(touch.clientY - chartTouchRef.current.y);
+                  if (dy > 6 && dy >= dx) return;
+                  if (dx > 6 && dx > dy) {
+                    chartTouchRef.current.scrubbing = true;
+                  } else {
+                    return;
+                  }
+                }
+                const rect = e.currentTarget.getBoundingClientRect();
+                if (rect.width <= 0) return;
+                const relX =
+                  ((touch.clientX - rect.left) / rect.width) * chartGeometry.width;
+                const ratio = Math.max(
+                  0,
+                  Math.min(1, (relX - chartGeometry.padLeft) / chartGeometry.plotW)
+                );
+                setHoverIndex(Math.round(ratio * (comparison.dates.length - 1)));
+              }}
+              onTouchEnd={() => {
+                chartTouchRef.current.scrubbing = false;
+                chartTouchRef.current.lastTouchAt = Date.now();
+                setHoverIndex(null);
+              }}
+              onTouchCancel={() => {
+                chartTouchRef.current.scrubbing = false;
+                chartTouchRef.current.lastTouchAt = Date.now();
+                setHoverIndex(null);
+              }}
+            >
+              {chartGeometry.gridTicks.map((tick, idx) => (
+                <g key={`grid-${idx}`}>
+                  <line
+                    x1={chartGeometry.padLeft}
+                    y1={tick.y}
+                    x2={chartGeometry.width - chartGeometry.padRight}
+                    y2={tick.y}
+                    stroke="var(--chart-grid)"
+                    strokeWidth="1"
+                  />
+                  <text
+                    x={chartGeometry.padLeft - 8}
+                    y={tick.y + 4}
+                    textAnchor="end"
+                    fill="var(--text-muted)"
+                    fontSize="11"
+                    suppressHydrationWarning
+                  >
+                    {tick.label}
+                  </text>
+                </g>
+              ))}
+
+              <line
+                x1={chartGeometry.padLeft}
+                y1={chartGeometry.baselineY}
+                x2={chartGeometry.width - chartGeometry.padRight}
+                y2={chartGeometry.baselineY}
+                stroke="var(--border-strong)"
+                strokeDasharray="4 4"
+                strokeWidth="1"
+              />
+
+              {chartGeometry.plottedSeries.map((s) => (
+                <path
+                  key={`line-${s.symbol}`}
+                  d={s.pathD}
+                  fill="none"
+                  stroke={s.color}
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              ))}
+
+              {chartGeometry.xTicks.map((tick, idx) => (
+                <text
+                  key={`xtick-${idx}`}
+                  x={tick.x}
+                  y={chartGeometry.height - 6}
+                  textAnchor={tick.anchor}
+                  fill="var(--text-muted)"
+                  fontSize="11"
+                  suppressHydrationWarning
+                >
+                  {tick.label}
+                </text>
+              ))}
+
+              {hoverIndex !== null &&
+                chartGeometry.plottedSeries[0]?.coords[hoverIndex] && (
+                  <>
+                    <line
+                      x1={chartGeometry.plottedSeries[0].coords[hoverIndex].x}
+                      y1={chartGeometry.padTop}
+                      x2={chartGeometry.plottedSeries[0].coords[hoverIndex].x}
+                      y2={chartGeometry.height - chartGeometry.padBottom}
+                      stroke="var(--border-strong)"
+                      strokeDasharray="3 3"
+                    />
                     {chartGeometry.plottedSeries.map((s) => {
-                      const pt =
-                        hoverIndex !== null && s.coords[hoverIndex]
-                          ? s.coords[hoverIndex]
-                          : s.coords[s.coords.length - 1];
+                      const pt = s.coords[hoverIndex];
+                      if (!pt) return null;
                       return (
-                        <span key={`hv-${s.symbol}`} className={`${styles.hoverChip} tabular-nums`}>
-                          <span
-                            className={styles.colorDot}
-                            style={{ backgroundColor: s.color }}
-                            aria-hidden="true"
-                          />
-                          <strong>{formatSymbol(s.symbol)}:</strong>{' '}
-                          {chartMode === 'growth'
-                            ? formatCurrency(pt.growth10k, 'CAD', { decimals: 0 })
-                            : formatPercent(pt.pctReturn, { signed: true, decimals: 2 })}
-                        </span>
+                        <circle
+                          key={`dot-${s.symbol}`}
+                          cx={pt.x}
+                          cy={pt.y}
+                          r="5"
+                          fill={s.color}
+                          stroke="var(--bg-canvas)"
+                          strokeWidth="2"
+                        />
                       );
                     })}
-                  </div>
-                </div>
-
-                <div className={styles.chartWrap}>
-                  <svg
-                    viewBox={`0 0 ${chartGeometry.width} ${chartGeometry.height}`}
-                    className={styles.chartSvg}
-                    role="img"
-                    aria-label="Multi-stock normalized comparison line chart"
-                    onMouseLeave={() => setHoverIndex(null)}
-                    onMouseMove={(e) => {
-                      if (Date.now() - chartTouchRef.current.lastTouchAt < 600) return;
-                      const rect = e.currentTarget.getBoundingClientRect();
-                      if (rect.width <= 0) return;
-                      const relX =
-                        ((e.clientX - rect.left) / rect.width) * chartGeometry.width;
-                      const ratio = Math.max(
-                        0,
-                        Math.min(1, (relX - chartGeometry.padLeft) / chartGeometry.plotW)
-                      );
-                      const idx = Math.round(ratio * (comparison.dates.length - 1));
-                      setHoverIndex(idx);
-                    }}
-                    onTouchStart={(e) => {
-                      const touch = e.touches?.[0];
-                      if (!touch) return;
-                      chartTouchRef.current = {
-                        x: touch.clientX,
-                        y: touch.clientY,
-                        scrubbing: false,
-                        lastTouchAt: Date.now(),
-                      };
-                    }}
-                    onTouchMove={(e) => {
-                      const touch = e.touches?.[0];
-                      if (!touch) return;
-                      if (!chartTouchRef.current.scrubbing) {
-                        const dx = Math.abs(touch.clientX - chartTouchRef.current.x);
-                        const dy = Math.abs(touch.clientY - chartTouchRef.current.y);
-                        if (dy > 6 && dy >= dx) return;
-                        if (dx > 6 && dx > dy) {
-                          chartTouchRef.current.scrubbing = true;
-                        } else {
-                          return;
-                        }
-                      }
-                      const rect = e.currentTarget.getBoundingClientRect();
-                      if (rect.width <= 0) return;
-                      const relX =
-                        ((touch.clientX - rect.left) / rect.width) * chartGeometry.width;
-                      const ratio = Math.max(
-                        0,
-                        Math.min(1, (relX - chartGeometry.padLeft) / chartGeometry.plotW)
-                      );
-                      setHoverIndex(Math.round(ratio * (comparison.dates.length - 1)));
-                    }}
-                    onTouchEnd={() => {
-                      chartTouchRef.current.scrubbing = false;
-                      chartTouchRef.current.lastTouchAt = Date.now();
-                      setHoverIndex(null);
-                    }}
-                    onTouchCancel={() => {
-                      chartTouchRef.current.scrubbing = false;
-                      chartTouchRef.current.lastTouchAt = Date.now();
-                      setHoverIndex(null);
-                    }}
-                  >
-                    {chartGeometry.gridTicks.map((tick, idx) => (
-                      <g key={`grid-${idx}`}>
-                        <line
-                          x1={chartGeometry.padLeft}
-                          y1={tick.y}
-                          x2={chartGeometry.width - chartGeometry.padRight}
-                          y2={tick.y}
-                          stroke="rgba(255, 255, 255, 0.08)"
-                          strokeWidth="1"
-                        />
-                        <text
-                          x={chartGeometry.padLeft - 8}
-                          y={tick.y + 4}
-                          textAnchor="end"
-                          fill="#8e8e93"
-                          fontSize="11"
-                          suppressHydrationWarning
-                        >
-                          {tick.label}
-                        </text>
-                      </g>
-                    ))}
-
-                    <line
-                      x1={chartGeometry.padLeft}
-                      y1={chartGeometry.baselineY}
-                      x2={chartGeometry.width - chartGeometry.padRight}
-                      y2={chartGeometry.baselineY}
-                      stroke="rgba(255, 255, 255, 0.22)"
-                      strokeDasharray="4 4"
-                      strokeWidth="1"
-                    />
-
-                    {chartGeometry.plottedSeries.map((s) => (
-                      <path
-                        key={`line-${s.symbol}`}
-                        d={s.pathD}
-                        fill="none"
-                        stroke={s.color}
-                        strokeWidth="2.5"
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                      />
-                    ))}
-
-                    {chartGeometry.xTicks.map((tick, idx) => (
-                      <text
-                        key={`xtick-${idx}`}
-                        x={tick.x}
-                        y={chartGeometry.height - 6}
-                        textAnchor={tick.anchor}
-                        fill="#8e8e93"
-                        fontSize="11"
-                        suppressHydrationWarning
-                      >
-                        {tick.label}
-                      </text>
-                    ))}
-
-                    {hoverIndex !== null &&
-                      chartGeometry.plottedSeries[0]?.coords[hoverIndex] && (
-                        <>
-                          <line
-                            x1={chartGeometry.plottedSeries[0].coords[hoverIndex].x}
-                            y1={chartGeometry.padTop}
-                            x2={chartGeometry.plottedSeries[0].coords[hoverIndex].x}
-                            y2={chartGeometry.height - chartGeometry.padBottom}
-                            stroke="rgba(255, 255, 255, 0.28)"
-                            strokeDasharray="3 3"
-                          />
-                          {chartGeometry.plottedSeries.map((s) => {
-                            const pt = s.coords[hoverIndex];
-                            if (!pt) return null;
-                            return (
-                              <circle
-                                key={`dot-${s.symbol}`}
-                                cx={pt.x}
-                                cy={pt.y}
-                                r="5"
-                                fill={s.color}
-                                stroke="#0a0a0a"
-                                strokeWidth="2"
-                              />
-                            );
-                          })}
-                        </>
-                      )}
-                  </svg>
-                </div>
-
-                {/* Legend Summary Cards */}
-                <div className={styles.legendGrid}>
-                  {comparison.series.map((s) => {
-                    const inst = resolvedInstruments.find((i) => i.symbol === s.symbol);
-                    return (
-                      <div key={`leg-${s.symbol}`} className={styles.legendCard}>
-                        <div className={styles.legendTop}>
-                          <span
-                            className={styles.colorDot}
-                            style={{ backgroundColor: s.color }}
-                            aria-hidden="true"
-                          />
-                          <span className={styles.legendSymbol}>{inst?.displaySymbol || s.symbol}</span>
-                        </div>
-                        <span
-                          className={`${styles.legendValue} ${
-                            s.returnPct >= 0 ? styles.gainGreen : styles.gainRed
-                          } tabular-nums`}
-                        >
-                          {formatPercent(s.returnPct, { signed: true, decimals: 2 })}
-                        </span>
-                        <span className={`${styles.legendMeta} tabular-nums`}>
-                          $10k → {formatCurrency(s.endValue10k, 'CAD', { decimals: 0 })}
-                          {s.cagrPct !== null
-                            ? ` · ${formatPercent(s.cagrPct, { signed: true, decimals: 1 })}/yr`
-                            : ''}
-                        </span>
-                      </div>
-                    );
-                  })}
-                </div>
-              </>
+                  </>
+                )}
+            </svg>
             ) : (
-              <div className={styles.chartFallback}>
+              <div className={styles.chartNotice}>
                 {anyLoading
-                  ? 'Loading historical price comparison…'
-                  : 'Historical price series unavailable for 2+ selected securities right now — showing fundamental comparison below.'}
+                  ? 'Loading prices…'
+                  : 'No shared price history for these right now. The comparison below still works.'}
               </div>
+            )}
+
+            <div className={styles.rangeRow} role="group" aria-label="Comparison timeframe">
+              {visibleAnalyseRanges.map((range) => (
+                <button
+                  key={range.value}
+                  type="button"
+                  aria-pressed={effectiveChartRange === range.value}
+                  className={`${styles.rangeBtn} ${
+                    effectiveChartRange === range.value ? styles.rangeBtnActive : ''
+                  }`}
+                  onClick={() => {
+                    setChartRange(range.value);
+                    setHoverIndex(null);
+                  }}
+                >
+                  {range.label}
+                </button>
+              ))}
+            </div>
+            {currencies.size > 1 && (
+              <p className={`${styles.note} ${styles.currencyNote}`}>
+                Each return is in the security’s own currency, so exchange rate changes are not
+                included.
+              </p>
             )}
           </section>
 
-          {/* Section 2: Side-by-Side Metrics Comparison Table */}
-          <section className={styles.sectionCard} aria-label="Side-by-side metrics comparison">
-            <div className={styles.sectionHeader}>
-              <h2 className={styles.sectionTitle}>Side-by-Side Fundamentals &amp; Risk</h2>
-            </div>
-
+          <section className={styles.listSection} aria-labelledby="analyse-compare">
+            <h2 id="analyse-compare" className={styles.sectionTitle}>
+              Side by side
+            </h2>
             <div className={styles.tableScroll}>
-              <table className={styles.compareTable}>
+              <table
+                className={styles.compareTable}
+                style={{ '--columns': resolvedInstruments.length }}
+              >
                 <thead>
                   <tr>
-                    <th className={styles.metricCol}>Metric</th>
+                    <th scope="col" className={styles.cornerCell}>
+                      <span className="sr-only">Figure</span>
+                    </th>
                     {resolvedInstruments.map((inst) => (
-                      <th key={`th-${inst.symbol}`} className={styles.tickerCol}>
+                      <th key={inst.symbol} scope="col">
                         <Link
                           href={`/positions/${encodeURIComponent(inst.symbol)}`}
-                          className={styles.thLink}
+                          className={styles.columnLink}
                         >
-                          <InstrumentLogo
-                            symbol={inst.symbol}
-                            assetType={inst.assetType}
-                            securityName={inst.name}
-                            size={30}
+                          <span
+                            className={styles.lineKey}
+                            style={{ backgroundColor: inst.color }}
+                            aria-hidden="true"
                           />
-                          <div className={styles.thMeta}>
-                            <div className={styles.thSymbolRow}>
-                              <span
-                                className={styles.colorDot}
-                                style={{ backgroundColor: inst.color }}
-                                aria-hidden="true"
-                              />
-                              <span>{inst.displaySymbol}</span>
-                              <Badge tone="neutral">{inst.currency}</Badge>
-                            </div>
-                            <span className={styles.thSource}>
-                              {inst.fundamentalsLive
-                                ? 'Live Yahoo'
-                                : inst.liveAvailable
-                                  ? 'Live Quote'
-                                  : 'Reference'}
-                            </span>
-                          </div>
+                          {inst.displaySymbol}
+                          <span className={styles.columnCurrency}>{inst.currency}</span>
                         </Link>
                       </th>
                     ))}
                   </tr>
                 </thead>
                 <tbody>
-                  <tr>
-                    <td className={styles.metricLabelCell}>Current Price</td>
-                    {resolvedInstruments.map((inst) => (
-                      <td key={`px-${inst.symbol}`} className="tabular-nums">
-                        <div className={styles.cellMain}>
-                          {inst.price !== null
-                            ? `${formatCurrency(inst.price, inst.currency)} ${inst.currency}`
-                            : '—'}
-                        </div>
-                        {inst.dayChangePct !== null && (
-                          <div
-                            className={`${styles.cellSub} ${
-                              inst.dayChangePct >= 0 ? styles.gainGreen : styles.gainRed
-                            }`}
-                          >
-                            {formatPercent(inst.dayChangePct, { signed: true, decimals: 2 })} today
-                          </div>
-                        )}
-                      </td>
-                    ))}
-                  </tr>
-
-                  <tr>
-                    <td className={styles.metricLabelCell}>Period Return ({chartRange})</td>
-                    {resolvedInstruments.map((inst) => {
-                      const s = seriesBySymbol.get(inst.symbol);
-                      const isBest = metricHighlights.bestReturnSym === inst.symbol;
-                      return (
-                        <td key={`ret-${inst.symbol}`} className="tabular-nums">
-                          {s ? (
-                            <div className={styles.cellStackRow}>
-                              <span
-                                className={`${styles.cellMain} ${
-                                  s.returnPct >= 0 ? styles.gainGreen : styles.gainRed
-                                }`}
-                              >
-                                {formatPercent(s.returnPct, { signed: true, decimals: 2 })}
-                              </span>
-                              {isBest && <Badge tone="green">Best</Badge>}
-                            </div>
-                          ) : (
-                            '—'
+                  {metricRows.map((row) => (
+                    <tr key={row.label}>
+                      <th scope="row">{row.label}</th>
+                      {resolvedInstruments.map((inst) => (
+                        <td key={inst.symbol} className="tabular-nums">
+                          {row.render(inst) || <span className={styles.muted}>–</span>}
+                          {row.best === inst.symbol && (
+                            <span className={styles.bestTag}>{row.bestLabel}</span>
                           )}
                         </td>
-                      );
-                    })}
-                  </tr>
-
-                  <tr>
-                    <td className={styles.metricLabelCell}>Annualized Return (CAGR)</td>
-                    {resolvedInstruments.map((inst) => {
-                      const s = seriesBySymbol.get(inst.symbol);
-                      return (
-                        <td key={`cagr-${inst.symbol}`} className="tabular-nums">
-                          {s && s.cagrPct !== null ? (
-                            <span className={s.cagrPct >= 0 ? styles.gainGreen : styles.gainRed}>
-                              {formatPercent(s.cagrPct, { signed: true, decimals: 2 })}/yr
-                            </span>
-                          ) : (
-                            <span className={styles.mutedText}>Select 6M+</span>
-                          )}
-                        </td>
-                      );
-                    })}
-                  </tr>
-
-                  <tr>
-                    <td className={styles.metricLabelCell}>Max Drawdown</td>
-                    {resolvedInstruments.map((inst) => {
-                      const s = seriesBySymbol.get(inst.symbol);
-                      const isLowestRisk = metricHighlights.lowestDrawdownSym === inst.symbol;
-                      return (
-                        <td key={`dd-${inst.symbol}`} className="tabular-nums">
-                          {s ? (
-                            <div className={styles.cellStackRow}>
-                              <span className={styles.gainRed}>
-                                {formatPercent(s.maxDrawdownPct, { decimals: 2 })}
-                              </span>
-                              {isLowestRisk && <Badge tone="blue">Lowest Risk</Badge>}
-                            </div>
-                          ) : (
-                            '—'
-                          )}
-                        </td>
-                      );
-                    })}
-                  </tr>
-
-                  <tr>
-                    <td className={styles.metricLabelCell}>Annualized Volatility</td>
-                    {resolvedInstruments.map((inst) => {
-                      const s = seriesBySymbol.get(inst.symbol);
-                      return (
-                        <td key={`vol-${inst.symbol}`} className="tabular-nums">
-                          {s && s.volatilityPct !== null ? `${s.volatilityPct.toFixed(1)}%` : '—'}
-                        </td>
-                      );
-                    })}
-                  </tr>
-
-                  <tr>
-                    <td className={styles.metricLabelCell}>Expense Ratio (MER)</td>
-                    {resolvedInstruments.map((inst) => {
-                      const isLowestFee = metricHighlights.lowestMerSym === inst.symbol;
-                      return (
-                        <td key={`mer-${inst.symbol}`} className="tabular-nums">
-                          <div className={styles.cellStackRow}>
-                            <span>
-                              {inst.merPct !== null && inst.merPct !== undefined
-                                ? `${inst.merPct.toFixed(2)}%`
-                                : inst.assetType === 'ETF'
-                                  ? '—'
-                                  : '0.00%'}
-                            </span>
-                            {isLowestFee && <Badge tone="green">Lowest Fee</Badge>}
-                          </div>
-                        </td>
-                      );
-                    })}
-                  </tr>
-
-                  <tr>
-                    <td className={styles.metricLabelCell}>Dividend Yield</td>
-                    {resolvedInstruments.map((inst) => {
-                      const isHighestYield = metricHighlights.highestYieldSym === inst.symbol;
-                      return (
-                        <td key={`yld-${inst.symbol}`} className="tabular-nums">
-                          <div className={styles.cellStackRow}>
-                            <span>
-                              {inst.dividendYieldPct !== null && inst.dividendYieldPct !== undefined
-                                ? `${inst.dividendYieldPct.toFixed(2)}%`
-                                : '—'}
-                            </span>
-                            {isHighestYield && <Badge tone="green">Highest Yield</Badge>}
-                          </div>
-                        </td>
-                      );
-                    })}
-                  </tr>
-
-                  <tr>
-                    <td className={styles.metricLabelCell}>P/E Ratio</td>
-                    {resolvedInstruments.map((inst) => (
-                      <td key={`pe-${inst.symbol}`} className="tabular-nums">
-                        {inst.trailingPE !== null && inst.trailingPE !== undefined
-                          ? inst.trailingPE.toFixed(2)
-                          : '—'}
-                      </td>
-                    ))}
-                  </tr>
-
-                  <tr>
-                    <td className={styles.metricLabelCell}>Fund Size (AUM) / Cap</td>
-                    {resolvedInstruments.map((inst) => (
-                      <td key={`aum-${inst.symbol}`}>{inst.aumOrCap || '—'}</td>
-                    ))}
-                  </tr>
-
-                  <tr>
-                    <td className={styles.metricLabelCell}>52-Week Range</td>
-                    {resolvedInstruments.map((inst) => (
-                      <td key={`52w-${inst.symbol}`} className="tabular-nums">
-                        {inst.fiftyTwoWeekLow !== null && inst.fiftyTwoWeekHigh !== null
-                          ? `${formatCurrency(inst.fiftyTwoWeekLow, inst.currency)} – ${formatCurrency(
-                              inst.fiftyTwoWeekHigh,
-                              inst.currency
-                            )}`
-                          : '—'}
-                      </td>
-                    ))}
-                  </tr>
-
-                  <tr>
-                    <td className={styles.metricLabelCell}>Category / Sector</td>
-                    {resolvedInstruments.map((inst) => (
-                      <td key={`cat-${inst.symbol}`} className={styles.catCell}>
-                        {inst.category || '—'}
-                      </td>
-                    ))}
-                  </tr>
-
-                  <tr>
-                    <td className={styles.metricLabelCell}>Your Position</td>
-                    {resolvedInstruments.map((inst) => (
-                      <td key={`pos-${inst.symbol}`} className="tabular-nums">
-                        {inst.userPos ? (
-                          <div>
-                            <div className={styles.cellMain}>
-                              {formatCurrency(inst.userPos.marketValueDisplay, displayCurrency)}{' '}
-                              {displayCurrency}
-                            </div>
-                            <div className={styles.cellSub}>
-                              {formatQuantity(inst.userPos.quantity)} shares
-                            </div>
-                          </div>
-                        ) : (
-                          <span className={styles.mutedText}>Not held</span>
-                        )}
-                      </td>
-                    ))}
-                  </tr>
+                      ))}
+                    </tr>
+                  ))}
                 </tbody>
               </table>
             </div>
+            {resolvedInstruments.some((inst) => !inst.isLoading && !inst.fundamentalsLive) && (
+              <p className={styles.note}>
+                Some figures are approximate saved values, not live data.
+              </p>
+            )}
           </section>
 
-          {/* Section 3: Underlying Holdings Overlap */}
           {etfCount >= 2 && (
-            <section className={styles.sectionCard} aria-label="Underlying holdings overlap">
-              <div className={styles.sectionHeader}>
-                <div className={styles.sectionTitleGroup}>
-                  <Layers size={18} className={styles.titleIcon} aria-hidden="true" />
-                  <h2 className={styles.sectionTitle}>
-                    Underlying Holdings Overlap ({overlaps.length})
-                  </h2>
-                </div>
-                <span className={styles.sectionSub}>
-                  Shared stocks across selected ETFs
-                </span>
+            <section className={styles.listSection} aria-labelledby="analyse-overlap">
+              <div>
+                <h2 id="analyse-overlap" className={styles.sectionTitle}>
+                  Stocks they share ({overlaps.length})
+                </h2>
+                <p className={styles.note}>
+                  {overlaps.length === 0
+                    ? 'None of their top holdings are the same.'
+                    : sharedWeightPct !== null
+                      ? `About ${sharedWeightPct.toFixed(0)}% of both funds is the same, counting top holdings only.`
+                      : 'Counting each fund’s top holdings only.'}
+                </p>
               </div>
 
-              {overlaps.length === 0 ? (
-                <p className={styles.emptyNote}>
-                  No overlap in tracked top holdings — strong underlying diversification across your selection.
-                </p>
-              ) : (
-                <div className={styles.overlapGrid}>
-                  <div className={styles.tableScroll}>
-                    <table className={styles.overlapTable}>
-                      <thead>
-                        <tr>
-                          <th>Underlying Stock</th>
-                          {overlapEtfs.map((inst) => (
-                            <th key={`oh-${inst.symbol}`} className={styles.numCol}>
-                              {inst.displaySymbol}
-                            </th>
-                          ))}
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {overlaps.map((ov) => (
-                          <tr key={`ov-${ov.symbol}`}>
-                            <td>
-                              <Link
-                                href={`/positions/${encodeURIComponent(ov.rawSymbol || ov.symbol)}`}
-                                className={styles.overlapLink}
-                              >
-                                <InstrumentLogo
-                                  symbol={ov.rawSymbol || ov.symbol}
-                                  assetType="Equity"
-                                  securityName={ov.name}
-                                  size={28}
-                                />
-                                <div>
-                                  <div className={styles.overlapSym}>{ov.symbol}</div>
-                                  <div className={styles.overlapName}>{ov.name}</div>
-                                </div>
-                              </Link>
-                            </td>
-                            {overlapEtfs.map((inst) => {
-                              const w = ov.weightsByInstrument[inst.symbol];
-                              return (
-                                <td key={`ow-${ov.symbol}-${inst.symbol}`} className={`${styles.numCol} tabular-nums`}>
-                                  {w !== undefined ? `${w.toFixed(2)}%` : '—'}
-                                </td>
-                              );
-                            })}
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-
-                  {overlapChartGeometry && (
-                    <div className={styles.overlapChartPanel}>
-                      <div className={styles.overlapChartHeader}>
-                        <div>
-                          <div className={styles.overlapChartTitle}>Weight Comparison</div>
-                          <div className={styles.overlapChartSub}>
-                            Min shared weight: {overlapChartGeometry.sharedWeightPct.toFixed(1)}%
-                          </div>
-                        </div>
-                        <div className={styles.overlapLegend}>
-                          {overlapEtfs.map((inst) => (
-                            <span key={`ol-${inst.symbol}`} className={styles.overlapLegendItem}>
-                              <span
-                                className={styles.colorDot}
-                                style={{ backgroundColor: inst.color }}
-                                aria-hidden="true"
-                              />
-                              <span>{inst.displaySymbol}</span>
-                            </span>
-                          ))}
-                        </div>
-                      </div>
-
-                      <svg
-                        viewBox={`0 0 ${overlapChartGeometry.width} ${overlapChartGeometry.height}`}
-                        className={styles.overlapSvg}
-                        role="img"
-                        aria-label="Underlying holdings overlap bar chart"
+              {overlaps.length > 0 && (
+                <ul className={styles.list}>
+                  {overlaps.map((ov) => (
+                    <li key={ov.symbol} className={styles.barRow}>
+                      <Link
+                        href={`/positions/${encodeURIComponent(ov.rawSymbol || ov.symbol)}`}
+                        className={styles.stockLink}
                       >
-                        {overlapChartGeometry.xTicks.map((tick, tIdx) => (
-                          <g key={`ox-${tIdx}`}>
-                            <line
-                              x1={tick.x}
-                              y1={overlapChartGeometry.padTop}
-                              x2={tick.x}
-                              y2={overlapChartGeometry.height - overlapChartGeometry.padBottom}
-                              stroke="rgba(255, 255, 255, 0.08)"
-                              strokeWidth="1"
-                            />
-                            <text
-                              x={tick.x}
-                              y={overlapChartGeometry.height - 6}
-                              textAnchor={tick.anchor}
-                              fill="#8e8e93"
-                              fontSize="10"
-                              suppressHydrationWarning
-                            >
-                              {tick.label}
-                            </text>
-                          </g>
-                        ))}
-
-                        {overlapChartGeometry.rows.map((row) => (
-                          <g key={`or-${row.symbol}`}>
-                            <text
-                              x={overlapChartGeometry.padLeft - 8}
-                              y={row.labelY}
-                              textAnchor="end"
-                              fill="var(--text-primary)"
-                              fontSize="11"
-                              fontWeight="700"
-                              suppressHydrationWarning
-                            >
-                              {row.symbol}
-                            </text>
-                            {row.bars.map((bar) => (
-                              <g key={`ob-${row.symbol}-${bar.symbol}`}>
-                                <rect
-                                  x={overlapChartGeometry.padLeft}
-                                  y={bar.barY}
-                                  width={bar.barW}
-                                  height={overlapChartGeometry.barH}
-                                  rx="4"
-                                  fill={bar.color}
-                                />
-                                <text
-                                  x={overlapChartGeometry.padLeft + bar.barW + 6}
-                                  y={bar.barY + overlapChartGeometry.barH - 1}
-                                  fill="#a1a1aa"
-                                  fontSize="10"
-                                  suppressHydrationWarning
-                                >
-                                  {bar.weight > 0 ? `${bar.weight.toFixed(1)}%` : '0%'}
-                                </text>
-                              </g>
-                            ))}
-                          </g>
-                        ))}
-                      </svg>
-                    </div>
-                  )}
-                </div>
+                        <InstrumentLogo
+                          symbol={ov.rawSymbol || ov.symbol}
+                          assetType="Equity"
+                          securityName={ov.name}
+                          size={34}
+                        />
+                        <span className={styles.stockMeta}>
+                          <span className={styles.rowTitle}>{ov.symbol}</span>
+                          <span className={styles.rowSub}>{ov.name}</span>
+                        </span>
+                      </Link>
+                      <WeightBars
+                        instruments={overlapEtfs}
+                        weights={ov.weightsByInstrument}
+                        scale={overlapScale}
+                      />
+                    </li>
+                  ))}
+                </ul>
               )}
             </section>
           )}
 
-          {/* Section 4: Side-by-Side Sector Comparison */}
           {sectorRows.length > 0 && sectorEtfs.length >= 2 && (
-            <section className={styles.sectionCard} aria-label="Side-by-side sector comparison">
+            <section className={styles.listSection} aria-labelledby="analyse-sectors">
               <div className={styles.sectionHeader}>
-                <div className={styles.sectionTitleGroup}>
-                  <PieChart size={18} className={styles.titleIcon} aria-hidden="true" />
-                  <h2 className={styles.sectionTitle}>Sector Exposure Comparison</h2>
+                <div>
+                  <h2 id="analyse-sectors" className={styles.sectionTitle}>
+                    Sectors
+                  </h2>
+                  {widestSector && (
+                    <p className={styles.note}>
+                      Biggest difference: {widestSector.name}, {widestSector.gap.toFixed(1)} points
+                    </p>
+                  )}
                 </div>
-                <span className={styles.sectionSub}>
-                  Portfolio sector tilt across selected securities
-                </span>
-              </div>
-
-              <div className={styles.overlapGrid}>
-                <div className={styles.sectorList}>
-                  {sectorRows.map((sec) => (
-                    <div key={sec.name} className={styles.sectorRow}>
-                      <div className={styles.sectorName}>{sec.name}</div>
-                      <div className={styles.sectorBars}>
-                        {sectorEtfs.map((inst) => {
-                          const w = sec.weightsByInstrument[inst.symbol] || 0;
-                          return (
-                            <div key={`sb-${sec.name}-${inst.symbol}`} className={styles.sectorBarLine}>
-                              <span className={styles.sectorTag}>{inst.displaySymbol}</span>
-                              <div className={styles.sectorTrack}>
-                                <div
-                                  className={styles.sectorFill}
-                                  style={{
-                                    width: `${Math.min(100, w)}%`,
-                                    backgroundColor: inst.color,
-                                  }}
-                                />
-                              </div>
-                              <span className={`${styles.sectorVal} tabular-nums`}>
-                                {w > 0 ? `${w.toFixed(1)}%` : '0.0%'}
-                              </span>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    </div>
+                <div className={styles.segmentGroup} role="group" aria-label="Sector view">
+                  {[
+                    ['compare', 'Compare'],
+                    ['rings', 'Each one'],
+                  ].map(([view, label]) => (
+                    <button
+                      key={view}
+                      type="button"
+                      aria-pressed={sectorView === view}
+                      className={`${styles.segmentBtn} ${
+                        sectorView === view ? styles.segmentBtnActive : ''
+                      }`}
+                      onClick={() => setSectorView(view)}
+                    >
+                      {label}
+                    </button>
                   ))}
                 </div>
-
-                {sectorChartGeometry && (() => {
-                  const activeSectorRow = hoveredSector
-                    ? sectorChartGeometry.rows.find((r) => r.name === hoveredSector) || null
-                    : null;
-
-                  return (
-                    <div className={styles.overlapChartPanel}>
-                      <div className={styles.overlapChartHeader}>
-                        <div>
-                          <div className={styles.overlapChartTitle}>Sector Convergence</div>
-                          <div className={styles.overlapChartSub}>
-                            Aligned: {sectorChartGeometry.convergenceScorePct.toFixed(0)}%
-                            {sectorChartGeometry.topSpread
-                              ? ` · Widest gap: ${sectorChartGeometry.topSpread.label} (Δ ${sectorChartGeometry.topSpread.diff.toFixed(1)}%)`
-                              : ''}
-                          </div>
-                        </div>
-                        <div className={styles.overlapLegend}>
-                          {sectorEtfs.map((inst) => (
-                            <span key={`sl-${inst.symbol}`} className={styles.overlapLegendItem}>
-                              <span
-                                className={styles.colorDot}
-                                style={{ backgroundColor: inst.color }}
-                                aria-hidden="true"
-                              />
-                              <span>{inst.displaySymbol}</span>
-                            </span>
-                          ))}
-                        </div>
-                      </div>
-
-                      <div className={styles.convergenceReadout}>
-                        {activeSectorRow ? (
-                          <>
-                            <span className={styles.convergenceReadoutTitle}>
-                              {activeSectorRow.name} ·{' '}
-                              {activeSectorRow.status === 'converged'
-                                ? 'Converged'
-                                : activeSectorRow.status === 'diverged'
-                                  ? 'Diverged'
-                                  : 'Moderate'}
-                            </span>
-                            <div className={styles.convergenceReadoutItems}>
-                              {activeSectorRow.points.map((pt) => (
-                                <span
-                                  key={`cr-${activeSectorRow.name}-${pt.symbol}`}
-                                  className={`${styles.convergenceReadoutChip} tabular-nums`}
-                                >
-                                  <span
-                                    className={styles.colorDot}
-                                    style={{ backgroundColor: pt.color }}
-                                    aria-hidden="true"
-                                  />
-                                  <span>
-                                    {pt.displaySymbol}: {pt.weight.toFixed(1)}%
-                                  </span>
-                                </span>
-                              ))}
-                            </div>
-                          </>
-                        ) : (
-                          <span>
-                            Closer dots = converged · Wider bar = diverged (hover a row for exact weights)
-                          </span>
-                        )}
-                      </div>
-
-                      <svg
-                        viewBox={`0 0 ${sectorChartGeometry.width} ${sectorChartGeometry.height}`}
-                        className={styles.overlapSvg}
-                        role="img"
-                        aria-label="Sector exposure comparison chart"
-                        onMouseLeave={() => setHoveredSector(null)}
-                      >
-                        {sectorChartGeometry.xTicks.map((tick, tIdx) => (
-                          <g key={`scx-${tIdx}`}>
-                            <line
-                              x1={tick.x}
-                              y1={sectorChartGeometry.padTop}
-                              x2={tick.x}
-                              y2={sectorChartGeometry.height - sectorChartGeometry.padBottom}
-                              stroke="rgba(255, 255, 255, 0.08)"
-                              strokeWidth="1"
-                            />
-                            <text
-                              x={tick.x}
-                              y={sectorChartGeometry.height - 6}
-                              textAnchor={tick.anchor}
-                              fill="#8e8e93"
-                              fontSize="10"
-                              suppressHydrationWarning
-                            >
-                              {tick.label}
-                            </text>
-                          </g>
-                        ))}
-
-                        {sectorChartGeometry.rows.map((row) => {
-                          const isHovered = hoveredSector === row.name;
-                          const bridgeStroke =
-                            row.status === 'converged'
-                              ? 'rgba(76, 217, 100, 0.55)'
-                              : row.status === 'diverged'
-                                ? 'rgba(245, 158, 11, 0.65)'
-                                : 'rgba(148, 163, 184, 0.5)';
-                          const gapFill =
-                            row.status === 'converged'
-                              ? '#4cd964'
-                              : row.status === 'diverged'
-                                ? '#f59e0b'
-                                : '#a1a1aa';
-
-                          return (
-                            <g key={`scr-${row.name}`}>
-                              <rect
-                                x={0}
-                                y={row.cy - sectorChartGeometry.rowPitch / 2}
-                                width={sectorChartGeometry.width}
-                                height={sectorChartGeometry.rowPitch}
-                                rx="6"
-                                fill={isHovered ? 'rgba(255, 255, 255, 0.04)' : 'transparent'}
-                                className={styles.convergenceRowHit}
-                                onMouseEnter={() => setHoveredSector(row.name)}
-                              />
-
-                              <line
-                                x1={sectorChartGeometry.padLeft}
-                                y1={row.cy}
-                                x2={sectorChartGeometry.padLeft + sectorChartGeometry.plotW}
-                                y2={row.cy}
-                                stroke="rgba(255, 255, 255, 0.08)"
-                                strokeWidth="1"
-                              />
-
-                              <line
-                                x1={row.minX}
-                                y1={row.cy}
-                                x2={Math.max(row.minX, row.maxX)}
-                                y2={row.cy}
-                                stroke={bridgeStroke}
-                                strokeWidth="5"
-                                strokeLinecap="round"
-                              />
-
-                              {row.points.map((pt) => (
-                                <circle
-                                  key={`scp-${row.name}-${pt.symbol}`}
-                                  cx={pt.x}
-                                  cy={row.cy}
-                                  r={isHovered ? '6.5' : '5.5'}
-                                  fill={pt.color}
-                                  stroke="#0a0a0a"
-                                  strokeWidth="1.5"
-                                />
-                              ))}
-
-                              <text
-                                x={sectorChartGeometry.padLeft - 10}
-                                y={row.cy + 4}
-                                textAnchor="end"
-                                fill="var(--text-primary)"
-                                fontSize="11"
-                                fontWeight={isHovered ? '700' : '600'}
-                                suppressHydrationWarning
-                              >
-                                {row.label}
-                              </text>
-
-                              <text
-                                x={sectorChartGeometry.width - 6}
-                                y={row.cy + 4}
-                                textAnchor="end"
-                                fill={gapFill}
-                                fontSize="10.5"
-                                fontWeight="700"
-                                suppressHydrationWarning
-                              >
-                                Δ {row.spread.toFixed(1)}%
-                              </text>
-                            </g>
-                          );
-                        })}
-                      </svg>
-                    </div>
-                  );
-                })()}
               </div>
 
-              <div className={styles.sectorPiesSection}>
-                <div className={styles.sectorPiesHeader}>
-                  <span className={styles.sectorPiesTitle}>Sector Breakdown by Security</span>
-                </div>
-                <div className={styles.sectorPiesGrid}>
+              {sectorView === 'compare' ? (
+                <ul className={styles.list}>
+                  {sectorRows.map((sec) => (
+                    <li key={sec.name} className={styles.barRow}>
+                      <span className={styles.rowTitle}>{sec.name}</span>
+                      <WeightBars
+                        instruments={sectorEtfs}
+                        weights={sec.weightsByInstrument}
+                        scale={sectorScale}
+                      />
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <div className={styles.rings}>
                   {sectorEtfs.map((inst) => (
-                    <div key={`spie-${inst.symbol}`} className={styles.sectorPieCard}>
-                      <div className={styles.sectorPieCardHeader}>
-                        <span
-                          className={styles.colorDot}
-                          style={{ backgroundColor: inst.color }}
-                          aria-hidden="true"
-                        />
-                        <InstrumentLogo
-                          symbol={inst.symbol}
-                          assetType={inst.assetType}
-                          securityName={inst.name}
-                          size={20}
-                        />
-                        <span className={styles.sectorPieSym}>{inst.displaySymbol}</span>
-                      </div>
+                    <Card key={inst.symbol} title={inst.displaySymbol}>
                       <SectorPieChart
                         sectors={inst.sectorAllocation}
                         compact
                         ariaLabel={`Sector breakdown pie chart for ${inst.displaySymbol}`}
                       />
-                    </div>
+                    </Card>
                   ))}
                 </div>
-              </div>
+              )}
             </section>
           )}
         </>

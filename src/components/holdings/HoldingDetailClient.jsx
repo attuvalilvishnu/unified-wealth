@@ -27,6 +27,7 @@ import {
 import styles from './HoldingDetailClient.module.css';
 
 const ACTIVITY_PREVIEW = 6;
+const INSIDE_PREVIEW = 5;
 
 const CHART_RANGES = [
   { value: '1D', label: '1D', days: 1 },
@@ -130,6 +131,7 @@ export function HoldingDetailClient({
   const chartTouchRef = useRef({ x: 0, y: 0, scrubbing: false });
   const [underlyingTab, setUnderlyingTab] = useState('stocks');
   const [activityTab, setActivityTab] = useState(null);
+  const [showAllInside, setShowAllInside] = useState(false);
   const [showAllActivity, setShowAllActivity] = useState(false);
   const [marketState, setMarketState] = useState({ ticker: null, data: null });
   const [currencyOverride, setCurrencyOverride] = useState({ ticker: null, currency: null });
@@ -694,6 +696,10 @@ export function HoldingDetailClient({
       ? dayGains.reduce((sum, gain) => sum + gain, 0)
       : null;
 
+  const insideRows =
+    (activeUnderlyingView === 'etfs'
+      ? effectiveProfile?.underlyingEtfs
+      : effectiveProfile?.topHoldings) || [];
   const activeActivityTab = activityTab || (symbolDividends.length > 0 ? 'dividends' : 'trades');
   const activityItems = activeActivityTab === 'dividends' ? symbolDividends : symbolTrades;
   const referenceLists = effectiveProfile.referenceLists;
@@ -990,6 +996,278 @@ export function HoldingDetailClient({
         </dl>
       </section>
 
+      <Card
+        title={`About ${displaySymbol}`}
+        actions={
+          <span className={styles.note}>
+            {liveData?.fundamentalsLive
+              ? 'Live Yahoo Finance'
+              : catalogProfile && liveData?.liveAvailable
+                ? 'Live Quote + Reference Profile'
+                : catalogProfile
+                  ? 'Reference Profile'
+                  : 'Synced Brokerage Metadata'}
+          </span>
+        }
+      >
+        <div className={styles.metricsGrid}>
+          <div className={styles.metricTile}>
+            <span className={styles.metricLabel}>Expense Ratio (MER)</span>
+            <span className={`${styles.metricValue} tabular-nums`}>
+              {effectiveProfile?.merPct !== null && effectiveProfile?.merPct !== undefined
+                ? `${effectiveProfile.merPct.toFixed(2)}%`
+                : assetType === 'ETF'
+                  ? 'N/A'
+                  : '0.00%'}
+            </span>
+            <span className={styles.metricNote}>
+              {effectiveProfile?.managementFeePct !== null &&
+              effectiveProfile?.managementFeePct !== undefined
+                ? `Mgmt fee: ${effectiveProfile.managementFeePct.toFixed(2)}%`
+                : assetType === 'ETF'
+                  ? 'Annual fund MER'
+                  : `Direct ${assetType.toLowerCase()} (no MER)`}
+            </span>
+          </div>
+
+          <div className={styles.metricTile}>
+            <span className={styles.metricLabel}>Dividend Yield</span>
+            <span className={`${styles.metricValue} tabular-nums`}>
+              {effectiveDividendYieldPct !== null && effectiveDividendYieldPct !== undefined
+                ? `${effectiveDividendYieldPct.toFixed(2)}%`
+                : '—'}
+            </span>
+            <span className={styles.metricNote}>
+              {effectiveProfile?.exDividendDate
+                ? `Ex-div: ${effectiveProfile.exDividendDate}`
+                : effectiveProfile?.dividendFrequency
+                  ? `Distribution: ${effectiveProfile.dividendFrequency}`
+                  : symbolDividends.length > 0
+                    ? `${symbolDividends.length} payouts recorded`
+                    : 'Yield metadata'}
+            </span>
+          </div>
+
+          <div className={styles.metricTile}>
+            <span className={styles.metricLabel}>
+              {assetType === 'ETF'
+                ? 'Fund Size (AUM)'
+                : assetType === 'Crypto'
+                  ? 'Max Supply'
+                  : effectiveProfile?.marketCapLabel
+                    ? 'Market Cap'
+                    : 'Exchange'}
+            </span>
+            <span className={styles.metricValue}>
+              {assetType === 'ETF'
+                ? effectiveProfile?.aumLabel || '—'
+                : assetType === 'Crypto'
+                  ? effectiveProfile?.maxSupply || effectiveProfile?.marketCapLabel || 'Dynamic'
+                  : effectiveProfile?.marketCapLabel || exchangeLabel}
+            </span>
+            <span className={styles.metricNote}>
+              {assetType === 'ETF'
+                ? effectiveProfile?.trailingPE !== null && effectiveProfile?.trailingPE !== undefined
+                  ? `P/E: ${effectiveProfile.trailingPE} · Inception: ${effectiveProfile?.inceptionYear || '—'}`
+                  : `Inception: ${effectiveProfile?.inceptionYear || '—'}`
+                : effectiveProfile?.trailingPE !== null && effectiveProfile?.trailingPE !== undefined
+                  ? `P/E: ${effectiveProfile.trailingPE} · ${effectiveProfile?.headquarters || exchangeLabel}`
+                  : effectiveProfile?.headquarters || `Currency: ${nativeCurrency}`}
+            </span>
+          </div>
+
+          <div className={styles.metricTile}>
+            <span className={styles.metricLabel}>
+              {assetType === 'ETF'
+                ? 'Holdings Count'
+                : assetType === 'Crypto'
+                  ? 'Consensus'
+                  : 'Category / Sector'}
+            </span>
+            <span className={styles.metricValue}>
+              {assetType === 'ETF'
+                ? effectiveProfile?.holdingsCountLabel ||
+                  (effectiveProfile?.topHoldings?.length
+                    ? `Top ${effectiveProfile.topHoldings.length} tracked`
+                    : '—')
+                : assetType === 'Crypto'
+                  ? effectiveProfile?.consensus || 'Decentralized'
+                  : effectiveProfile?.sector || effectiveProfile?.category || 'Equity'}
+            </span>
+            <span className={styles.metricNote}>
+              {assetType === 'ETF'
+                ? effectiveProfile?.category || 'ETF Portfolio'
+                : effectiveProfile?.industry || effectiveProfile?.benchmark || exchangeLabel}
+            </span>
+          </div>
+        </div>
+        {(issuerLabel ||
+          effectiveProfile?.description ||
+          effectiveProfile?.highlights?.length > 0) && (
+          <div className={styles.descriptionBlock}>
+            {issuerLabel && issuerLabel !== securityName && <p>Issuer: {issuerLabel}</p>}
+            {effectiveProfile?.benchmark && assetType === 'ETF' && (
+              <p>Benchmark: {effectiveProfile.benchmark}</p>
+            )}
+            {effectiveProfile?.description && <p>{effectiveProfile.description}</p>}
+            {Array.isArray(effectiveProfile?.highlights) &&
+              effectiveProfile.highlights.length > 0 && (
+                <ul className={styles.highlightsList}>
+                  {effectiveProfile.highlights.map((bullet) => (
+                    <li key={bullet}>{bullet}</li>
+                  ))}
+                </ul>
+              )}
+          </div>
+        )}
+      </Card>
+
+      {underlyingTabOptions.length > 0 && (
+        <section className={styles.listSection} aria-labelledby="holding-contents">
+          <div className={styles.sectionHeader}>
+            <h2 id="holding-contents" className={styles.sectionTitle}>
+              What’s inside
+            </h2>
+            {underlyingTabOptions.length > 1 && (
+              <div
+                className={styles.segmentGroup}
+                role="tablist"
+                aria-label="Holdings and allocation view"
+              >
+                {underlyingTabOptions.map((opt) => (
+                  <button
+                    key={opt.key}
+                    type="button"
+                    role="tab"
+                    aria-selected={activeUnderlyingView === opt.key}
+                    className={`${styles.segmentBtn} ${
+                      activeUnderlyingView === opt.key ? styles.segmentBtnActive : ''
+                    }`}
+                    onClick={() => {
+                      setUnderlyingTab(opt.key);
+                      setShowAllInside(false);
+                    }}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+          {showsReferenceList && (
+            <p className={styles.note}>
+              {activeUnderlyingView === 'allocation' && !referenceLists.sectors
+                ? 'Regions are approximate saved figures, not live data.'
+                : 'Approximate saved figures, not live data.'}
+            </p>
+          )}
+
+          {(activeUnderlyingView === 'stocks' || activeUnderlyingView === 'etfs') && (
+            <div className={styles.insideList}>
+            {(showAllInside ? insideRows : insideRows.slice(0, INSIDE_PREVIEW)).map((row, idx) => {
+              const barScale = activeUnderlyingView === 'etfs' ? 1 : 4;
+              const widthPct = Math.min(100, Math.max(4, row.weightPct * barScale));
+
+              return (
+                <Link
+                  key={`${activeUnderlyingView}-${row.symbol}`}
+                  href={`/positions/${encodeURIComponent(row.symbol)}`}
+                  className={styles.underlyingRow}
+                >
+                  <div className={styles.underlyingLeft}>
+                    <span className={`${styles.rankNum} tabular-nums`}>{idx + 1}</span>
+                    <InstrumentLogo
+                      symbol={row.symbol}
+                      assetType={activeUnderlyingView === 'etfs' ? 'ETF' : 'Equity'}
+                      securityName={row.name}
+                      size={34}
+                    />
+                    <div className={styles.underlyingMeta}>
+                      <div className={styles.underlyingSymbolRow}>
+                        <span className={styles.underlyingSymbol}>
+                          {formatSymbol(row.symbol)}
+                        </span>
+                        {(row.sector || row.region) && (
+                          <span className={styles.underlyingTag}>
+                            {row.sector || row.region}
+                          </span>
+                        )}
+                      </div>
+                      <span className={styles.underlyingName}>{row.name}</span>
+                    </div>
+                  </div>
+
+                  <div className={styles.underlyingRight}>
+                    <div className={styles.weightBarTrack} aria-hidden="true">
+                      <div
+                        className={styles.weightBarFill}
+                        style={{
+                          width: `${widthPct}%`,
+                          backgroundColor: BAR_PALETTE[idx % BAR_PALETTE.length],
+                        }}
+                      />
+                    </div>
+                    <span className={`${styles.underlyingPct} tabular-nums`}>
+                      {row.weightPct.toFixed(2)}%
+                    </span>
+                    <ChevronRight size={15} className={styles.rowChevron} aria-hidden="true" />
+                  </div>
+                </Link>
+              );
+            })}
+            {insideRows.length > INSIDE_PREVIEW && (
+              <button
+                type="button"
+                className={styles.showAll}
+                aria-expanded={showAllInside}
+                onClick={() => setShowAllInside((open) => !open)}
+              >
+                {showAllInside ? 'Show less' : `Show all (${insideRows.length})`}
+              </button>
+            )}
+            </div>
+          )}
+
+          {activeUnderlyingView === 'allocation' && (
+            <div className={styles.allocGrid}>
+              {hasSectors && (
+                <Card title="Sectors">
+                  <SectorPieChart
+                    sectors={effectiveProfile.sectorAllocation}
+                    ariaLabel="Sector breakdown pie chart"
+                  />
+                </Card>
+              )}
+              {hasGeography && (
+                <Card title="Regions">
+                  <div className={styles.allocList}>
+                    {effectiveProfile.geographicAllocation.map((geo, idx) => (
+                      <div key={geo.name} className={styles.allocRow}>
+                        <div className={styles.allocLabelRow}>
+                          <span className={styles.allocName}>{geo.name}</span>
+                          <span className={`${styles.allocPct} tabular-nums`}>
+                            {geo.weightPct.toFixed(1)}%
+                          </span>
+                        </div>
+                        <div className={styles.allocTrack}>
+                          <div
+                            className={styles.allocFill}
+                            style={{
+                              width: `${Math.min(100, geo.weightPct)}%`,
+                              backgroundColor: BAR_PALETTE[(idx + 2) % BAR_PALETTE.length],
+                            }}
+                          />
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </Card>
+              )}
+            </div>
+          )}
+        </section>
+      )}
+
       {positionTotals && (
         <Card title="Your position">
           <div className={styles.positionValue}>
@@ -1201,268 +1479,6 @@ export function HoldingDetailClient({
             >
               {showAllActivity ? 'Show less' : `Show all (${activityItems.length})`}
             </button>
-          )}
-        </section>
-      )}
-
-      <Card
-        title={`About ${displaySymbol}`}
-        actions={
-          <span className={styles.note}>
-            {liveData?.fundamentalsLive
-              ? 'Live Yahoo Finance'
-              : catalogProfile && liveData?.liveAvailable
-                ? 'Live Quote + Reference Profile'
-                : catalogProfile
-                  ? 'Reference Profile'
-                  : 'Synced Brokerage Metadata'}
-          </span>
-        }
-      >
-        <div className={styles.metricsGrid}>
-          <div className={styles.metricTile}>
-            <span className={styles.metricLabel}>Expense Ratio (MER)</span>
-            <span className={`${styles.metricValue} tabular-nums`}>
-              {effectiveProfile?.merPct !== null && effectiveProfile?.merPct !== undefined
-                ? `${effectiveProfile.merPct.toFixed(2)}%`
-                : assetType === 'ETF'
-                  ? 'N/A'
-                  : '0.00%'}
-            </span>
-            <span className={styles.metricNote}>
-              {effectiveProfile?.managementFeePct !== null &&
-              effectiveProfile?.managementFeePct !== undefined
-                ? `Mgmt fee: ${effectiveProfile.managementFeePct.toFixed(2)}%`
-                : assetType === 'ETF'
-                  ? 'Annual fund MER'
-                  : `Direct ${assetType.toLowerCase()} (no MER)`}
-            </span>
-          </div>
-
-          <div className={styles.metricTile}>
-            <span className={styles.metricLabel}>Dividend Yield</span>
-            <span className={`${styles.metricValue} tabular-nums`}>
-              {effectiveDividendYieldPct !== null && effectiveDividendYieldPct !== undefined
-                ? `${effectiveDividendYieldPct.toFixed(2)}%`
-                : '—'}
-            </span>
-            <span className={styles.metricNote}>
-              {effectiveProfile?.exDividendDate
-                ? `Ex-div: ${effectiveProfile.exDividendDate}`
-                : effectiveProfile?.dividendFrequency
-                  ? `Distribution: ${effectiveProfile.dividendFrequency}`
-                  : symbolDividends.length > 0
-                    ? `${symbolDividends.length} payouts recorded`
-                    : 'Yield metadata'}
-            </span>
-          </div>
-
-          <div className={styles.metricTile}>
-            <span className={styles.metricLabel}>
-              {assetType === 'ETF'
-                ? 'Fund Size (AUM)'
-                : assetType === 'Crypto'
-                  ? 'Max Supply'
-                  : effectiveProfile?.marketCapLabel
-                    ? 'Market Cap'
-                    : 'Exchange'}
-            </span>
-            <span className={styles.metricValue}>
-              {assetType === 'ETF'
-                ? effectiveProfile?.aumLabel || '—'
-                : assetType === 'Crypto'
-                  ? effectiveProfile?.maxSupply || effectiveProfile?.marketCapLabel || 'Dynamic'
-                  : effectiveProfile?.marketCapLabel || exchangeLabel}
-            </span>
-            <span className={styles.metricNote}>
-              {assetType === 'ETF'
-                ? effectiveProfile?.trailingPE !== null && effectiveProfile?.trailingPE !== undefined
-                  ? `P/E: ${effectiveProfile.trailingPE} · Inception: ${effectiveProfile?.inceptionYear || '—'}`
-                  : `Inception: ${effectiveProfile?.inceptionYear || '—'}`
-                : effectiveProfile?.trailingPE !== null && effectiveProfile?.trailingPE !== undefined
-                  ? `P/E: ${effectiveProfile.trailingPE} · ${effectiveProfile?.headquarters || exchangeLabel}`
-                  : effectiveProfile?.headquarters || `Currency: ${nativeCurrency}`}
-            </span>
-          </div>
-
-          <div className={styles.metricTile}>
-            <span className={styles.metricLabel}>
-              {assetType === 'ETF'
-                ? 'Holdings Count'
-                : assetType === 'Crypto'
-                  ? 'Consensus'
-                  : 'Category / Sector'}
-            </span>
-            <span className={styles.metricValue}>
-              {assetType === 'ETF'
-                ? effectiveProfile?.holdingsCountLabel ||
-                  (effectiveProfile?.topHoldings?.length
-                    ? `Top ${effectiveProfile.topHoldings.length} tracked`
-                    : '—')
-                : assetType === 'Crypto'
-                  ? effectiveProfile?.consensus || 'Decentralized'
-                  : effectiveProfile?.sector || effectiveProfile?.category || 'Equity'}
-            </span>
-            <span className={styles.metricNote}>
-              {assetType === 'ETF'
-                ? effectiveProfile?.category || 'ETF Portfolio'
-                : effectiveProfile?.industry || effectiveProfile?.benchmark || exchangeLabel}
-            </span>
-          </div>
-        </div>
-        {(issuerLabel ||
-          effectiveProfile?.description ||
-          effectiveProfile?.highlights?.length > 0) && (
-          <div className={styles.descriptionBlock}>
-            {issuerLabel && issuerLabel !== securityName && <p>Issuer: {issuerLabel}</p>}
-            {effectiveProfile?.benchmark && assetType === 'ETF' && (
-              <p>Benchmark: {effectiveProfile.benchmark}</p>
-            )}
-            {effectiveProfile?.description && <p>{effectiveProfile.description}</p>}
-            {Array.isArray(effectiveProfile?.highlights) &&
-              effectiveProfile.highlights.length > 0 && (
-                <ul className={styles.highlightsList}>
-                  {effectiveProfile.highlights.map((bullet) => (
-                    <li key={bullet}>{bullet}</li>
-                  ))}
-                </ul>
-              )}
-          </div>
-        )}
-      </Card>
-
-      {underlyingTabOptions.length > 0 && (
-        <section className={styles.listSection} aria-labelledby="holding-contents">
-          <div className={styles.sectionHeader}>
-            <h2 id="holding-contents" className={styles.sectionTitle}>
-              What’s inside
-            </h2>
-            {underlyingTabOptions.length > 1 && (
-              <div
-                className={styles.segmentGroup}
-                role="tablist"
-                aria-label="Holdings and allocation view"
-              >
-                {underlyingTabOptions.map((opt) => (
-                  <button
-                    key={opt.key}
-                    type="button"
-                    role="tab"
-                    aria-selected={activeUnderlyingView === opt.key}
-                    className={`${styles.segmentBtn} ${
-                      activeUnderlyingView === opt.key ? styles.segmentBtnActive : ''
-                    }`}
-                    onClick={() => setUnderlyingTab(opt.key)}
-                  >
-                    {opt.label}
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
-          {showsReferenceList && (
-            <p className={styles.note}>
-              {activeUnderlyingView === 'allocation' && !referenceLists.sectors
-                ? 'Regions are approximate saved figures, not live data.'
-                : 'Approximate saved figures, not live data.'}
-            </p>
-          )}
-
-          {(activeUnderlyingView === 'stocks' || activeUnderlyingView === 'etfs') && (
-            <div>
-            {(activeUnderlyingView === 'etfs'
-              ? effectiveProfile.underlyingEtfs
-              : effectiveProfile.topHoldings
-            ).map((row, idx) => {
-              const barScale = activeUnderlyingView === 'etfs' ? 1 : 4;
-              const widthPct = Math.min(100, Math.max(4, row.weightPct * barScale));
-
-              return (
-                <Link
-                  key={`${activeUnderlyingView}-${row.symbol}`}
-                  href={`/positions/${encodeURIComponent(row.symbol)}`}
-                  className={styles.underlyingRow}
-                >
-                  <div className={styles.underlyingLeft}>
-                    <span className={`${styles.rankNum} tabular-nums`}>{idx + 1}</span>
-                    <InstrumentLogo
-                      symbol={row.symbol}
-                      assetType={activeUnderlyingView === 'etfs' ? 'ETF' : 'Equity'}
-                      securityName={row.name}
-                      size={34}
-                    />
-                    <div className={styles.underlyingMeta}>
-                      <div className={styles.underlyingSymbolRow}>
-                        <span className={styles.underlyingSymbol}>
-                          {formatSymbol(row.symbol)}
-                        </span>
-                        {(row.sector || row.region) && (
-                          <span className={styles.underlyingTag}>
-                            {row.sector || row.region}
-                          </span>
-                        )}
-                      </div>
-                      <span className={styles.underlyingName}>{row.name}</span>
-                    </div>
-                  </div>
-
-                  <div className={styles.underlyingRight}>
-                    <div className={styles.weightBarTrack} aria-hidden="true">
-                      <div
-                        className={styles.weightBarFill}
-                        style={{
-                          width: `${widthPct}%`,
-                          backgroundColor: BAR_PALETTE[idx % BAR_PALETTE.length],
-                        }}
-                      />
-                    </div>
-                    <span className={`${styles.underlyingPct} tabular-nums`}>
-                      {row.weightPct.toFixed(2)}%
-                    </span>
-                    <ChevronRight size={15} className={styles.rowChevron} aria-hidden="true" />
-                  </div>
-                </Link>
-              );
-            })}
-            </div>
-          )}
-
-          {activeUnderlyingView === 'allocation' && (
-            <div className={styles.allocGrid}>
-              {hasSectors && (
-                <Card title="Sectors">
-                  <SectorPieChart
-                    sectors={effectiveProfile.sectorAllocation}
-                    ariaLabel="Sector breakdown pie chart"
-                  />
-                </Card>
-              )}
-              {hasGeography && (
-                <Card title="Regions">
-                  <div className={styles.allocList}>
-                    {effectiveProfile.geographicAllocation.map((geo, idx) => (
-                      <div key={geo.name} className={styles.allocRow}>
-                        <div className={styles.allocLabelRow}>
-                          <span className={styles.allocName}>{geo.name}</span>
-                          <span className={`${styles.allocPct} tabular-nums`}>
-                            {geo.weightPct.toFixed(1)}%
-                          </span>
-                        </div>
-                        <div className={styles.allocTrack}>
-                          <div
-                            className={styles.allocFill}
-                            style={{
-                              width: `${Math.min(100, geo.weightPct)}%`,
-                              backgroundColor: BAR_PALETTE[(idx + 2) % BAR_PALETTE.length],
-                            }}
-                          />
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                </Card>
-              )}
-            </div>
           )}
         </section>
       )}

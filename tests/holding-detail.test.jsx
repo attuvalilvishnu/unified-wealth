@@ -118,6 +118,14 @@ describe('Holding Detail & ETF Catalog', () => {
     );
 
     expect(screen.getByRole('heading', { name: 'XEQT' })).toBeInTheDocument();
+    // What the symbol is comes first, then what the user owns
+    expect(screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toEqual([
+      'About XEQT',
+      'What’s inside',
+      'Your position',
+      'Your accounts (1)',
+      'Activity',
+    ]);
     expect(screen.getByText('Gain on shares you hold')).toBeInTheDocument();
     expect(screen.queryByText(/incl. dividends/)).not.toBeInTheDocument();
     expect(screen.queryByText('All-Time Unrealized P&L')).not.toBeInTheDocument();
@@ -129,6 +137,9 @@ describe('Holding Detail & ETF Catalog', () => {
 
     // Underlying stocks shown initially; toggling Underlying ETFs shows ITOT / XEC
     expect(screen.getByText('NVIDIA Corp.')).toBeInTheDocument();
+    expect(screen.queryByText('Toronto-Dominion Bank')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Show all (10)' }));
+    expect(screen.getByText('Toronto-Dominion Bank')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('tab', { name: 'ETFs' }));
     expect(screen.getAllByText('ITOT').length).toBeGreaterThan(0);
     expect(screen.getAllByText('XEC').length).toBeGreaterThan(0);

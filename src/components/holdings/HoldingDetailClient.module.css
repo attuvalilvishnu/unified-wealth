@@ -387,6 +387,15 @@ a.row[href]:active,
   color: var(--text-primary);
 }
 
+.insideList {
+  display: flex;
+  flex-direction: column;
+}
+
+.insideList .showAll {
+  margin-top: 10px;
+}
+
 /* About */
 .descriptionBlock {
   display: flex;

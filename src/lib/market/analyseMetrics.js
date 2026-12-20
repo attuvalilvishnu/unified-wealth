@@ -57,11 +57,11 @@ export function getAvailableChartRanges(
 }
 
 export const SERIES_COLORS = [
-  '#2dd4bf',
-  '#b197fc',
-  '#fbbf24',
-  '#38bdf8',
-  '#fb7185',
+  'var(--slice-1)',
+  'var(--slice-2)',
+  'var(--slice-3)',
+  'var(--slice-4)',
+  'var(--slice-5)',
 ];
 
 function computeDownsampledIndices(length, maxPoints = 220) {

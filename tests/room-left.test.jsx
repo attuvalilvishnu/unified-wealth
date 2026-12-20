@@ -21,8 +21,8 @@ describe('Contribution room left', () => {
     );
     expect(screen.getByRole('link', { name: /RRSP room left/ })).toHaveTextContent('$20,000.00');
     const tfsa = screen.getByRole('link', { name: /TFSA room left/ });
-    expect(tfsa).toHaveTextContent('$250.00 over');
-    expect(tfsa).toHaveTextContent('Over your limit');
+    expect(tfsa).toHaveTextContent('$250.00');
+    expect(tfsa).toHaveTextContent('Over limit · 2026');
     expect(screen.getByRole('link', { name: /FHSA room left/ })).toHaveAttribute(
       'href',
       '/accounts?action=cra'

@@ -1,32 +1,22 @@
 'use client';
 
-import { useMemo, useSyncExternalStore } from 'react';
 import Link from 'next/link';
 import { usePreferences } from '@/components/layout/PreferencesContext';
-import {
-  buildContributionRoom,
-  getRoomOverridesServerSnapshot,
-  getRoomOverridesSnapshot,
-  getRoomStatus,
-  subscribeRoomOverrides,
-} from '@/lib/portfolio/contributionLimits';
-import {
-  buildRegisteredContributions,
-  getExcludedTransferIdsServerSnapshot,
-  getExcludedTransferIdsSnapshot,
-  normalizeRegisteredType,
-  subscribeExcludedTransferIds,
-} from '@/lib/portfolio/contributions';
+import { getRoomStatus } from '@/lib/portfolio/contributionLimits';
+import { normalizeRegisteredType } from '@/lib/portfolio/contributions';
 import { formatCurrency, HIDDEN_AMOUNT } from '@/utils/format';
 import styles from './RoomLeft.module.css';
 
 const TYPES = ['RRSP', 'TFSA', 'FHSA'];
 
-const ADVICE = {
-  over: 'Over your limit',
-  full: 'Full. Do not add more.',
-  low: 'Almost full',
-};
+const ADVICE = { over: 'Over limit', full: 'Full', low: 'Almost full' };
+
+/** One short line under each amount, so the cards stay the same height. */
+function footnote(item, status) {
+  if (status === 'unknown') return item.year;
+  if (!ADVICE[status]) return item.isEstimate ? `Estimate · ${item.year}` : item.year;
+  return item.isEstimate ? `${ADVICE[status]} (est.)` : `${ADVICE[status]} · ${item.year}`;
+}
 
 /** How much can still be contributed this year, for each registered account type the user has. */
 export function RoomLeft({ room = [], accounts = [], onAddDocument }) {
@@ -59,60 +49,18 @@ export function RoomLeft({ room = [], accounts = [], onAddDocument }) {
             data-status={status}
             title={item.note}
           >
-            <span className={styles.label}>
-              {item.accountType} room left · {item.year}
-              {item.isEstimate && <span className={styles.estimate}>Estimate</span>}
-            </span>
+            <span className={styles.label}>{item.accountType} room left</span>
             {status === 'unknown' ? (
-              <strong className={styles.add}>Add CRA document</strong>
+              <strong className={styles.add}>Add CRA file</strong>
             ) : (
               <strong className={`${styles.amount} tabular-nums`}>
-                {status === 'over' ? `${money(item.overContributed)} over` : money(item.remaining)}
+                {money(status === 'over' ? item.overContributed : item.remaining)}
               </strong>
             )}
-            {ADVICE[status] && (
-              <span className={styles.advice}>
-                {status === 'over' && item.isEstimate
-                  ? 'Check your room with the CRA'
-                  : ADVICE[status]}
-              </span>
-            )}
+            <span className={styles.foot}>{footnote(item, status)}</span>
           </Link>
         );
       })}
     </section>
   );
-}
-
-/** The same, for pages that don't already work out the contributions themselves. */
-export function PortfolioRoomLeft({ accounts, transactions, contributionEntries, fxRate }) {
-  const { displayCurrency } = usePreferences();
-  const overrides = useSyncExternalStore(
-    subscribeRoomOverrides,
-    getRoomOverridesSnapshot,
-    getRoomOverridesServerSnapshot
-  );
-  const excludedTransactionIds = useSyncExternalStore(
-    subscribeExcludedTransferIds,
-    getExcludedTransferIdsSnapshot,
-    getExcludedTransferIdsServerSnapshot
-  );
-  const room = useMemo(
-    () =>
-      buildContributionRoom({
-        contributions: buildRegisteredContributions({
-          accounts,
-          transactions,
-          manualEntries: contributionEntries,
-          fxRate,
-          targetCurrency: displayCurrency,
-          excludedTransactionIds,
-        }),
-        overrides,
-        fxRate,
-        targetCurrency: displayCurrency,
-      }),
-    [accounts, transactions, contributionEntries, fxRate, displayCurrency, excludedTransactionIds, overrides]
-  );
-  return <RoomLeft room={room} accounts={accounts} />;
 }

@@ -41,7 +41,7 @@
   justify-content: center;
   text-align: center;
   pointer-events: none;
-  padding: 0 24px;
+  padding: 0 25%;
 }
 
 .centerPct {
@@ -64,9 +64,11 @@
   font-size: 11px;
   font-weight: 500;
   color: var(--text-muted);
+  line-height: 1.2;
+  display: -webkit-box;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
 }
 
 .rows {
