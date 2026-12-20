@@ -67,7 +67,7 @@ flowchart LR
 - **Tax Engine (`canadianTax.js`)**: Computes 2025/2026 Federal + Provincial/Territorial tax across all 13 provinces/territories, marginal/effective rates, RRSP/FHSA tax savings, and estimated refund or balance owing.
 - **Over-Contribution Alerts & Persistence**: Warns if entered or "What-If" RRSP/FHSA amounts exceed your `buildContributionRoom` limits, auto-saves drafts to `localStorage`, and syncs drafts to Supabase (`user_metadata.uwTaxDrafts`) via **Save** / **Reset**.
 
-### D. Community & Privacy-First Allocation Sharing (`src/lib/community/`, `/messages`)
+### D. Community & Privacy-First Allocation Sharing (`src/lib/community/`, `/community`)
 - **Direct Messaging (`/api/messages`)**: Enables 1-on-1 messaging between users with unread badge counts in `TopNav`.
 - **`% Only` Portfolio Sharing (`publicPortfolio.js`, `/api/community/portfolio`)**: Computes `PortfolioRingChart` weights (`holdings`, `bySector`, `byAssetClass`), `allTimeReturnPct`, and `dividendYieldPct` while stripping all dollar balances, share quantities, prices, and account IDs.
 

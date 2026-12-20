@@ -25,9 +25,11 @@ import {
 import {
   computeDayChange,
   findDayChange,
-  marketDayOf,
+  isMarketToday as isFromToday,
+  marketDayName,
   quoteSymbolOf,
 } from '@/lib/portfolio/dayChange';
+import { useMarketRefresh } from '@/lib/hooks/useMarketRefresh';
 import { buildDividendAnalytics } from '@/lib/portfolio/dividends';
 import { buildFocusBreakdown } from '@/lib/portfolio/focus';
 import { computePeriodReturn } from '@/lib/portfolio/valuePoints';
@@ -61,13 +63,6 @@ const PERIOD_OPTIONS = [
   { value: '3M', label: '3M Return', days: 90 },
   { value: '1Y', label: '1Y Return', days: 365 },
 ];
-
-const marketDayLabel = new Intl.DateTimeFormat('en-CA', {
-  weekday: 'short',
-  month: 'short',
-  day: 'numeric',
-  timeZone: 'UTC',
-});
 
 /** Amounts that show as $0.00 are neither a gain nor a loss. */
 const gainTone = (value) => {
@@ -136,7 +131,6 @@ export function PortfolioBreakdownView({
   const [selectedBrokerage, setSelectedBrokerage] = useState('ALL');
   const [selectedAccountType, setSelectedAccountType] = useState('ALL');
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
-  const [today] = useState(() => marketDayOf(Date.now()));
   const [liveQuotes, setLiveQuotes] = useState(() =>
     isSample
       ? Object.fromEntries(
@@ -216,6 +210,7 @@ export function PortfolioBreakdownView({
     return counts;
   }, [accounts, selectedBrokerage]);
 
+  const marketRefresh = useMarketRefresh();
   useEffect(() => {
     if (isSample || !holdings || holdings.length === 0) return undefined;
     const tickers = [...new Set(holdings.map(quoteSymbolOf).filter(Boolean))];
@@ -234,7 +229,7 @@ export function PortfolioBreakdownView({
     return () => {
       cancelled = true;
     };
-  }, [holdings, isSample]);
+  }, [holdings, isSample, marketRefresh]);
 
   // Filter accounts & holdings by selected brokerage tab + account type
   const { scopedAccounts, scopedHoldings } = useMemo(() => {
@@ -286,8 +281,8 @@ export function PortfolioBreakdownView({
     [summary.holdings, liveQuotes]
   );
   const marketDay = dayChange?.day ?? null;
-  const isMarketToday = !marketDay || marketDay === today;
-  const marketDayText = isMarketToday ? 'Today' : marketDayLabel.format(new Date(marketDay));
+  const isMarketToday = isFromToday(marketDay);
+  const marketDayText = marketDayName(marketDay);
   const dayReturnLabel = isMarketToday ? "Today's Return" : 'Last market day';
 
   const scopedAccountIds = useMemo(() => new Set(scopedAccounts.map((a) => a.id)), [scopedAccounts]);
@@ -1183,10 +1178,10 @@ export function PortfolioBreakdownView({
             options={[
               { value: 'value_desc', label: 'Total value' },
               { value: 'pct_desc', label: 'All-time return (%)' },
-              { value: 'today_pct_desc', label: "Today's return (%)" },
+              { value: 'today_pct_desc', label: `${dayReturnLabel.replace('Return', 'return')} (%)` },
               { value: 'gain_desc', label: 'All-time gain ($)' },
               { value: 'gain_asc', label: 'All-time loss ($)' },
-              { value: 'today_desc', label: "Today's return ($)" },
+              { value: 'today_desc', label: `${dayReturnLabel.replace('Return', 'return')} ($)` },
               { value: 'dividends_desc', label: 'Dividends earned' },
               { value: 'symbol_asc', label: 'Symbol (A–Z)' },
             ]}

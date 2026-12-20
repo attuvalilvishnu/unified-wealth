@@ -10,6 +10,7 @@ const PROTECTED_PREFIXES = [
   '/dividends',
   '/accounts',
   '/transactions',
+  '/community',
   '/settings',
 ];
 

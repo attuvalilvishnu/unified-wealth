@@ -12,7 +12,7 @@ self.addEventListener('push', (event) => {
     body: data.body || 'You have a new update.',
     icon: '/icon.svg',
     badge: '/icon.svg',
-    data: { url: data.url || '/messages' },
+    data: { url: data.url || '/community' },
   };
 
   event.waitUntil(self.registration.showNotification(title, options));
@@ -20,7 +20,7 @@ self.addEventListener('push', (event) => {
 
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
-  const targetUrl = event.notification?.data?.url || '/messages';
+  const targetUrl = event.notification?.data?.url || '/community';
 
   event.waitUntil(
     self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clients) => {

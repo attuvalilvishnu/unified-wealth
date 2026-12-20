@@ -4,6 +4,7 @@ import { getAuthenticatedContext } from '@/lib/supabase/server';
 import { SAMPLE_CONNECTIONS, SAMPLE_TRANSACTIONS } from '@/lib/sample/portfolioSample';
 import { mergeReadStates, normalizeReadState } from '@/lib/notifications/readState';
 import { mapAccountRow } from '@/lib/portfolio/snapshots';
+import { isClearedMessage } from '@/lib/community/clearedChats';
 import { normalizePlan, PLAN_ALERT_ID, usesPlanRate } from '@/lib/portfolio/wealthsimplePlan';
 import { formatCurrency, formatSymbol } from '@/utils/format';
 
@@ -139,8 +140,9 @@ export async function GET() {
 
     const items = [];
 
-    if (Array.isArray(incomingMsgs) && incomingMsgs.length > 0) {
-      const senderIds = Array.from(new Set(incomingMsgs.map((m) => m.sender_id).filter(Boolean)));
+    const shownMsgs = (incomingMsgs || []).filter((m) => !isClearedMessage(m, user));
+    if (shownMsgs.length > 0) {
+      const senderIds = Array.from(new Set(shownMsgs.map((m) => m.sender_id).filter(Boolean)));
       const senderNames = new Map();
       const admin = createAdminClient();
       if (admin && senderIds.length > 0) {
@@ -152,7 +154,7 @@ export async function GET() {
           senderNames.set(s.id, s.display_name || s.email?.split('@')[0] || 'Investor');
         }
       }
-      for (const m of incomingMsgs) {
+      for (const m of shownMsgs) {
         const senderName = senderNames.get(m.sender_id) || 'Investor';
         items.push({
           id: `msg-${m.id}`,
@@ -160,7 +162,7 @@ export async function GET() {
           title: `Message from ${senderName}`,
           detail: m.body,
           timestamp: m.created_at,
-          href: '/messages',
+          href: `/community?chat=${m.sender_id}`,
           priority: !m.read_at ? 'high' : 'normal',
         });
       }

@@ -3,11 +3,12 @@ const nextConfig = {
   cacheComponents: true,
   partialPrefetching: true,
   serverExternalPackages: ['unpdf'],
-  // The page used to be called Holdings; keeps bookmarks and old notifications working.
+  // Pages that were renamed; keeps bookmarks and old notifications working.
   async redirects() {
     return [
       { source: '/holdings', destination: '/positions', permanent: true },
       { source: '/holdings/:symbol', destination: '/positions/:symbol', permanent: true },
+      { source: '/messages', destination: '/community', permanent: true },
     ];
   },
   async headers() {

@@ -1,16 +1,39 @@
-import { buildPortfolioSummary } from '@/lib/portfolio/calculator';
+import { buildPortfolioSummary, computeInvestmentReturn } from '@/lib/portfolio/calculator';
+import { computeDayChange, findDayChange, quoteSymbolOf } from '@/lib/portfolio/dayChange';
 import { computePortfolioSectorBreakdown } from '@/lib/portfolio/sectorBreakdown';
 import { getInstrumentCatalogProfile } from '@/lib/market/etfCatalog';
 import { formatSymbol } from '@/utils/format';
 
+// Below this share of holdings with a known yield, the portfolio's yield would be a guess.
+const MIN_YIELD_COVERAGE = 0.75;
+
+function toCents(value) {
+  return Number.isFinite(value) ? Number(value.toFixed(2)) : null;
+}
+
+/** Today's yield when there is a price of the same instrument, else the saved figure. */
+function dividendYieldOf(holding, quotes) {
+  if (['crypto', 'cash'].includes(String(holding.assetType || '').toLowerCase())) return 0;
+  const quote = quotes[quoteSymbolOf(holding)];
+  if (Number.isFinite(quote?.dividendYieldPct) && quote.currency === holding.currency) {
+    return quote.dividendYieldPct;
+  }
+  const saved = getInstrumentCatalogProfile(formatSymbol(holding.ticker))?.dividendYieldPct;
+  return Number.isFinite(saved) ? saved : null;
+}
+
 /**
- * Computes a strictly percentage-only portfolio breakdown for sharing with other users.
- * Never returns dollar balances, share quantities, prices, cost basis, or account IDs.
+ * Computes a percentage-only portfolio breakdown for sharing with other users.
+ * Never returns share quantities, prices, cost basis, account IDs or the value of a position.
+ * `includeTotals` adds two dollar amounts, and must only be set when the owner has allowed it.
  */
 export function buildPercentageOnlyPortfolio({
   holdings = [],
   accounts = [],
+  transactions = [],
+  quotes = {},
   fxRate = null,
+  includeTotals = false,
 }) {
   const summary = buildPortfolioSummary({
     holdings,
@@ -24,20 +47,20 @@ export function buildPercentageOnlyPortfolio({
     0
   );
 
+  const dayChange = computeDayChange({ holdings: summary.holdings, quotes });
+
   // Consolidate by ticker
   const byTicker = new Map();
   let weightedYieldSum = 0;
+  let knownYieldValue = 0;
   for (const h of summary.holdings) {
     const val = Math.max(0, Number(h.marketValueDisplay || 0));
     if (val <= 0) continue;
     const key = formatSymbol(h.ticker);
-    const catalog = getInstrumentCatalogProfile(key);
-    const divYieldPct =
-      catalog?.dividendYieldPct !== null && catalog?.dividendYieldPct !== undefined
-        ? Number(catalog.dividendYieldPct)
-        : null;
-    if (divYieldPct && divYieldPct > 0) {
+    const divYieldPct = dividendYieldOf(h, quotes);
+    if (divYieldPct !== null) {
       weightedYieldSum += val * divYieldPct;
+      knownYieldValue += val;
     }
 
     if (!byTicker.has(key)) {
@@ -51,12 +74,18 @@ export function buildPercentageOnlyPortfolio({
         gainValue: 0,
         hasReliableGain: false,
         dividendYieldPct: divYieldPct,
+        dayReturnPct: null,
       });
     }
     const entry = byTicker.get(key);
     entry.value += val;
-    if (h.costBasisReliable && h.costTotalDisplay > 0 && h.unrealizedGainDisplay !== null) {
-      entry.costValue += Number(h.costTotalDisplay || 0);
+    // Only the day shown for the whole portfolio; crypto can also have traded at the weekend.
+    const change = findDayChange(h, quotes);
+    if (change && change.day === dayChange?.day) {
+      entry.dayReturnPct = Number(change.pct.toFixed(2));
+    }
+    if (h.costBasisReliable && h.costTotalNative > 0 && h.unrealizedGainDisplay !== null) {
+      entry.costValue += val - Number(h.unrealizedGainDisplay);
       entry.gainValue += Number(h.unrealizedGainDisplay || 0);
       entry.hasReliableGain = true;
     }
@@ -72,6 +101,7 @@ export function buildPercentageOnlyPortfolio({
         totalHoldingsValue > 0
           ? Number(((item.value / totalHoldingsValue) * 100).toFixed(1))
           : 0,
+      dayReturnPct: item.dayReturnPct,
       returnPct:
         item.hasReliableGain && item.costValue > 0
           ? Number(((item.gainValue / item.costValue) * 100).toFixed(1))
@@ -84,16 +114,19 @@ export function buildPercentageOnlyPortfolio({
     .filter((item) => item.weightPct > 0)
     .sort((a, b) => b.weightPct - a.weightPct);
 
-  const allTimeReturnPct =
-    summary.totals?.unrealizedGainPct !== null &&
-    summary.totals?.unrealizedGainPct !== undefined &&
-    Number.isFinite(Number(summary.totals.unrealizedGainPct))
-      ? Number(Number(summary.totals.unrealizedGainPct).toFixed(1))
-      : null;
+  // Same calculation as the Portfolio page, so people see the figure the owner sees.
+  const { estimate: allTimeReturn, mayMissOlderDeposits } = computeInvestmentReturn({
+    accounts,
+    holdings,
+    transactions,
+    fxRate,
+    displayCurrency: 'CAD',
+  });
+  const allTimeReturnPct = allTimeReturn ? Number(allTimeReturn.totalReturnPct.toFixed(1)) : null;
 
   const dividendYieldPct =
-    totalHoldingsValue > 0 && weightedYieldSum > 0
-      ? Number((weightedYieldSum / totalHoldingsValue).toFixed(2))
+    knownYieldValue > 0 && knownYieldValue >= totalHoldingsValue * MIN_YIELD_COVERAGE
+      ? Number((weightedYieldSum / knownYieldValue).toFixed(2))
       : null;
 
   const normalizeAlloc = (list = []) =>
@@ -114,8 +147,18 @@ export function buildPercentageOnlyPortfolio({
 
   return {
     totalSymbols: holdingsPct.length,
+    dayReturnPct: dayChange ? Number(dayChange.pct.toFixed(2)) : null,
+    dayReturnDate: dayChange?.day || null,
     allTimeReturnPct,
+    allTimeReturnMayMissDeposits: Boolean(mayMissOlderDeposits),
     dividendYieldPct,
+    ...(includeTotals === true && {
+      totals: {
+        currency: 'CAD',
+        portfolioValue: toCents(summary.totals.totalPortfolioDisplay),
+        allTimeReturn: toCents(allTimeReturn?.totalReturnValue),
+      },
+    }),
     holdings: holdingsPct,
     byAssetClass: normalizeAlloc(summary.allocations?.byAssetClass),
     byCurrency: normalizeAlloc(summary.allocations?.byCurrency),

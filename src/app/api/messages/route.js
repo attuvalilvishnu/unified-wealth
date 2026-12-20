@@ -1,7 +1,10 @@
 import { NextResponse } from 'next/server';
+import { clearedChatsOf, isClearedMessage } from '@/lib/community/clearedChats';
 import { sendPushToUser } from '@/lib/push/sendPush';
 import { getAuthenticatedContext } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
+
+const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
 function maskEmail(email) {
   if (!email || !email.includes('@')) return '';
@@ -73,11 +76,12 @@ export async function GET(request) {
       .from('direct_messages')
       .select('id, sender_id, recipient_id, body, read_at, created_at')
       .or(`sender_id.eq.${ctx.user.id},recipient_id.eq.${ctx.user.id}`)
-      .order('created_at', { ascending: true })
+      .order('created_at', { ascending: false })
       .limit(500),
   ]);
 
-  const allMsgs = rawMessages || [];
+  // The newest 500, oldest first, without what the user cleared
+  const allMsgs = (rawMessages || []).filter((m) => !isClearedMessage(m, ctx.user)).reverse();
 
   // Mark unread messages from active peer as read
   if (peerId) {
@@ -201,7 +205,7 @@ export async function POST(request) {
       userId: recipientId,
       title: `New message from ${senderName}`,
       body: body.length > 120 ? `${body.slice(0, 117)}…` : body,
-      url: '/messages',
+      url: `/community?chat=${ctx.user.id}`,
     });
   } catch {
     // Non-fatal if push delivery fails
@@ -217,4 +221,56 @@ export async function POST(request) {
       createdAt: data.created_at,
     },
   });
+}
+
+/** `?id=` deletes a sent message for both people; `?peerId=&upTo=` clears a chat for the user only. */
+export async function DELETE(request) {
+  const ctx = await getAuthenticatedContext();
+  if (!ctx.configured) {
+    return NextResponse.json({ error: 'Database not configured.' }, { status: 503 });
+  }
+  if (!ctx.user) {
+    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  }
+
+  const params = new URL(request.url).searchParams;
+  const id = params.get('id') || '';
+  const peerId = params.get('peerId') || '';
+  const upTo = new Date(params.get('upTo') || '');
+
+  if (UUID.test(id)) {
+    const { data, error } = await ctx.supabase
+      .from('direct_messages')
+      .delete()
+      .eq('id', id)
+      .eq('sender_id', ctx.user.id)
+      .select('id');
+    if (error) {
+      console.error('[api/messages] DELETE error:', error);
+      return NextResponse.json({ error: 'Could not delete the message.' }, { status: 500 });
+    }
+    if (!data?.length) {
+      return NextResponse.json({ error: 'That message was not found.' }, { status: 404 });
+    }
+    return NextResponse.json({ deletedId: id });
+  }
+
+  if (!UUID.test(peerId) || Number.isNaN(upTo.getTime())) {
+    return NextResponse.json({ error: 'Choose a message or a chat.' }, { status: 400 });
+  }
+
+  const cleared = clearedChatsOf(ctx.user);
+  const before = Date.parse(cleared[peerId]) || 0;
+  const { error } = await ctx.supabase.auth.updateUser({
+    data: {
+      cleared_chats: {
+        ...cleared,
+        [peerId]: new Date(Math.max(before, upTo.getTime())).toISOString(),
+      },
+    },
+  });
+  if (error) {
+    return NextResponse.json({ error: 'Could not clear the chat.' }, { status: 500 });
+  }
+  return NextResponse.json({ clearedPeerId: peerId });
 }

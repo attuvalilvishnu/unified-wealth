@@ -1,6 +1,6 @@
 import { renderToString } from 'react-dom/server';
 import React from 'react';
-import { fireEvent, render, screen, within, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, within, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('next/navigation', () => ({
@@ -250,6 +250,17 @@ describe('Responsive UI & financial component rendering', () => {
       '/transactions',
     ]);
     expect(links('Mobile navigation')).toContain('/positions');
+  });
+
+  it('has a message button whose count follows what was read', () => {
+    render(
+      <PreferencesProvider initialUser={{ id: 'u', displayName: 'Sam Lee' }}>
+        <TopNav unreadMessageCount={3} />
+      </PreferencesProvider>
+    );
+    expect(screen.getByRole('link', { name: 'Messages, 3 unread' })).toHaveAttribute('href', '/community');
+    act(() => window.dispatchEvent(new CustomEvent('uw:unread-messages', { detail: 0 })));
+    expect(screen.getByRole('link', { name: 'Messages' })).toBeInTheDocument();
   });
 
   it('shows the Wealthsimple plan in the profile menu once it is set', () => {

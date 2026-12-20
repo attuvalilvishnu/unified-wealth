@@ -30,7 +30,14 @@ import {
   computeInvestmentReturn,
   convertCurrency,
 } from '@/lib/portfolio/calculator';
-import { computeDayChange, findDayChange, marketDayOf, quoteSymbolOf } from '@/lib/portfolio/dayChange';
+import {
+  computeDayChange,
+  findDayChange,
+  isMarketToday,
+  marketDayName,
+  quoteSymbolOf,
+} from '@/lib/portfolio/dayChange';
+import { useMarketRefresh } from '@/lib/hooks/useMarketRefresh';
 import { buildDividendAnalytics } from '@/lib/portfolio/dividends';
 import { computeEstimatedHoldingReturn } from '@/lib/portfolio/holdingReturns';
 import { computePortfolioSectorBreakdown } from '@/lib/portfolio/sectorBreakdown';
@@ -46,13 +53,6 @@ import { KpiGrid } from './KpiGrid';
 import { PortfolioValueChart } from './PortfolioValueChart';
 import { EditFavoritesModal } from './modals/EditFavoritesModal';
 import styles from './DashboardClient.module.css';
-
-const marketDayLabel = new Intl.DateTimeFormat('en-CA', {
-  weekday: 'short',
-  month: 'short',
-  day: 'numeric',
-  timeZone: 'UTC',
-});
 
 function statusTone(status) {
   if (status === 'connected') return 'emerald';
@@ -96,8 +96,9 @@ export function DashboardClient({
     [holdings, accounts, snapshots, fxRate, displayCurrency]
   );
 
-  const [quotes, setQuotes] = useState({ bySymbol: {}, loadedOn: null });
+  const [quotes, setQuotes] = useState({ bySymbol: {} });
   const quoteSymbols = [...new Set(holdings.map(quoteSymbolOf).filter(Boolean))].sort().join(',');
+  const marketRefresh = useMarketRefresh();
   useEffect(() => {
     if (isSample || !quoteSymbols) return undefined;
     let active = true;
@@ -105,14 +106,14 @@ export function DashboardClient({
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
         if (active && data?.quotes) {
-          setQuotes({ bySymbol: data.quotes, loadedOn: marketDayOf(Date.now()) });
+          setQuotes({ bySymbol: data.quotes });
         }
       })
       .catch(() => {});
     return () => {
       active = false;
     };
-  }, [quoteSymbols, isSample]);
+  }, [quoteSymbols, isSample, marketRefresh]);
   const dayChange = useMemo(
     () => computeDayChange({ holdings: summary.holdings, quotes: quotes.bySymbol }),
     [summary.holdings, quotes]
@@ -373,9 +374,7 @@ export function DashboardClient({
               {formatSignedCurrency(dayChange.amount, displayCurrency)} (
               {formatPercent(dayChange.pct, { signed: true, decimals: 2 })})
             </span>{' '}
-            {dayChange.day === quotes.loadedOn
-              ? 'today'
-              : `on ${marketDayLabel.format(new Date(dayChange.day))}`}
+            {isMarketToday(dayChange.day) ? 'today' : `on ${marketDayName(dayChange.day)}`}
           </p>
         )}
         <p className={`${styles.heroMeta} tabular-nums`}>
@@ -445,9 +444,7 @@ export function DashboardClient({
                   <th scope="col">Holding</th>
                   {topHoldingsDay && (
                     <th scope="col">
-                      {topHoldingsDay === quotes.loadedOn
-                        ? 'Today'
-                        : marketDayLabel.format(new Date(topHoldingsDay))}
+                      {marketDayName(topHoldingsDay)}
                     </th>
                   )}
                   <th scope="col">All time</th>

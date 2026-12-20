@@ -74,6 +74,8 @@ import {
   formatSignedCurrency,
   formatSymbol,
 } from '@/utils/format';
+import { marketDayName, marketDayOf } from '@/lib/portfolio/dayChange';
+import { useMarketRefresh } from '@/lib/hooks/useMarketRefresh';
 import { InterestCard } from './InterestCard';
 import styles from './AccountDetailClient.module.css';
 
@@ -350,6 +352,7 @@ export function AccountDetailClient({
   const [allocationOpen, setAllocationOpen] = useState(false);
   const [stockAccountPickerOpen, setStockAccountPickerOpen] = useState(false);
 
+  const marketRefresh = useMarketRefresh();
   useEffect(() => {
     if (!isStockAccountView || isSample || stockSymbols.length === 0) return undefined;
 
@@ -357,12 +360,12 @@ export function AccountDetailClient({
 
     fetch(`/api/instruments/quotes?symbols=${encodeURIComponent(stockSymbols.join(','))}`)
       .then((response) => {
-        if (!response.ok) throw new Error("Could not load today's market changes.");
+        if (!response.ok) throw new Error('Could not load daily market changes.');
         return response.json();
       })
       .then((data) => {
         if (!data?.quotes || typeof data.quotes !== 'object' || Array.isArray(data.quotes)) {
-          throw new Error("Could not load today's market changes.");
+          throw new Error('Could not load daily market changes.');
         }
         const hasDailyQuotes = stockSymbols.some((symbol) => {
           const quote = data.quotes[symbol] || data.quotes[formatSymbol(symbol)];
@@ -373,20 +376,20 @@ export function AccountDetailClient({
         if (!cancelled) {
           setLiveQuotes(data.quotes);
           setQuoteError(
-            hasDailyQuotes ? '' : "Today's market changes are unavailable."
+            hasDailyQuotes ? '' : 'Daily market changes are unavailable.'
           );
         }
       })
       .catch(() => {
         if (cancelled) return;
         setLiveQuotes({});
-        setQuoteError("Today's market changes are unavailable.");
+        setQuoteError('Daily market changes are unavailable.');
       });
 
     return () => {
       cancelled = true;
     };
-  }, [isStockAccountView, isSample, stockSymbols]);
+  }, [isStockAccountView, isSample, stockSymbols, marketRefresh]);
 
   const sortedStockHoldings = useMemo(() => {
     const enriched = summary.holdings.map((holding) => {
@@ -428,7 +431,8 @@ export function AccountDetailClient({
         usdToCadRate: fxRate?.rate || null,
       });
 
-      return { ...holding, dayChangePct, dayChangeDisplay, estimatedTotalReturn };
+      const dayOfChange = quote?.marketTime ? marketDayOf(quote.marketTime) : null;
+      return { ...holding, dayChangePct, dayOfChange, dayChangeDisplay, estimatedTotalReturn };
     });
 
     return enriched.sort((a, b) => {
@@ -1286,8 +1290,15 @@ export function AccountDetailClient({
     );
   };
 
+  // Crypto also trades at weekends, so shares decide which day it is when there are any.
+  const changeDays = (onlyShares) =>
+    sortedStockHoldings
+      .filter((h) => h.dayOfChange && !(onlyShares && String(h.assetType).toLowerCase() === 'crypto'))
+      .map((h) => h.dayOfChange)
+      .sort();
+  const accountDayName = marketDayName(changeDays(true).at(-1) || changeDays(false).at(-1));
   const stockSortLabels = {
-    today: 'Today',
+    today: accountDayName,
     marketValue: 'Market value',
     return: 'All time',
   };
@@ -1297,7 +1308,7 @@ export function AccountDetailClient({
     return: 'today',
   };
   const holdingTotals = [
-    ['Today', sumReturns(sortedStockHoldings, (holding) => holding.dayChangeDisplay)],
+    [accountDayName, sumReturns(sortedStockHoldings, (holding) => holding.dayChangeDisplay)],
     [
       'All time',
       sumReturns(
@@ -1362,7 +1373,7 @@ export function AccountDetailClient({
                 <>
                   {holding.dayChangeDisplay !== null && (
                     <ReturnLine
-                      label="Today"
+                      label={marketDayName(holding.dayOfChange)}
                       value={holding.dayChangeDisplay}
                       pct={holding.dayChangePct}
                       currency={displayCurrency}

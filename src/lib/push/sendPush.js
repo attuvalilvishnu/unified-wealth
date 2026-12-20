@@ -22,7 +22,7 @@ export async function sendPushToUser({
   userId,
   title = 'UnifiedWealth',
   body = '',
-  url = '/messages',
+  url = '/community',
 }) {
   if (!userId || !ensureVapid()) return { sent: 0 };
   const admin = createAdminClient();

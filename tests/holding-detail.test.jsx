@@ -591,7 +591,7 @@ describe('Holding Detail & ETF Catalog', () => {
 
     fireEvent.click(btn1d);
     const chart = screen.getByRole('region', { name: 'Price history' });
-    expect(within(chart).getByText('Today')).toBeInTheDocument();
+    expect(within(chart).getByText(/^[A-Z][a-z]{2}\W+Dec\W+\d+$/)).toBeInTheDocument();
 
     fireEvent.click(btn5y);
     expect(screen.getByText('Past 5Y')).toBeInTheDocument();

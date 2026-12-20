@@ -90,6 +90,19 @@ export async function PATCH(request) {
     updates.cra_room_overrides = cleaned;
   }
 
+  // Also kept with the login, so it is off for everyone who has not turned it on.
+  if (typeof body.sharePortfolioValue === 'boolean') {
+    const { error } = await ctx.supabase.auth.updateUser({
+      data: { share_portfolio_value: body.sharePortfolioValue },
+    });
+    if (error) {
+      return NextResponse.json({ error: 'Failed to save your sharing choice' }, { status: 500 });
+    }
+    if (Object.keys(updates).length === 0) {
+      return NextResponse.json({ sharePortfolioValue: body.sharePortfolioValue });
+    }
+  }
+
   if (Object.keys(updates).length === 0) {
     return NextResponse.json({ error: 'No valid fields provided' }, { status: 400 });
   }

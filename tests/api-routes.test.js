@@ -136,6 +136,28 @@ describe('Protected API routes & error handling', () => {
     expect((await save('core')).status).toBe(500);
   });
 
+  it('saves the choice to share dollar totals with the login', async () => {
+    const updateUser = vi.fn().mockResolvedValue({ error: null });
+    getAuthenticatedContext.mockResolvedValue({
+      configured: true,
+      user: { id: 'user-1' },
+      supabase: { auth: { updateUser } },
+    });
+    const save = (sharePortfolioValue) =>
+      profilePatch(
+        new Request('http://localhost/api/profile', {
+          method: 'PATCH',
+          body: JSON.stringify({ sharePortfolioValue }),
+        })
+      );
+    expect((await save('yes')).status).toBe(400);
+    expect(updateUser).not.toHaveBeenCalled();
+    expect(await (await save(true)).json()).toEqual({ sharePortfolioValue: true });
+    expect(updateUser).toHaveBeenCalledWith({ data: { share_portfolio_value: true } });
+    updateUser.mockResolvedValue({ error: { message: 'nope' } });
+    expect((await save(false)).status).toBe(500);
+  });
+
   it('persists and returns the percentage-only portfolio preference', async () => {
     let receivedUpdates;
     let receivedSelect;

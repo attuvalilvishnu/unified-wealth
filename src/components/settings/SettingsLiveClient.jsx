@@ -6,6 +6,7 @@ import { SettingsView } from './SettingsView';
 export function SettingsLiveClient({
   connections,
   csvHistory,
+  craImports,
   isSample = false,
 }) {
   const router = useRouter();
@@ -27,6 +28,7 @@ export function SettingsLiveClient({
     <SettingsView
       connections={connections}
       csvHistory={csvHistory}
+      craImports={craImports}
       onSavePreferences={isSample ? undefined : handleSavePreferences}
     />
   );

@@ -24,6 +24,8 @@ import {
   formatSymbol,
   HIDDEN_AMOUNT,
 } from '@/utils/format';
+import { marketDayName, marketDayOf } from '@/lib/portfolio/dayChange';
+import { useMarketRefresh } from '@/lib/hooks/useMarketRefresh';
 import styles from './HoldingDetailClient.module.css';
 
 const ACTIVITY_PREVIEW = 6;
@@ -162,6 +164,7 @@ export function HoldingDetailClient({
   );
 
   // Fetch live quote & 1Y history from /api/instruments/[symbol]
+  const marketRefresh = useMarketRefresh();
   useEffect(() => {
     if (!lookupTicker) return undefined;
     let cancelled = false;
@@ -171,22 +174,20 @@ export function HoldingDetailClient({
       signal: controller.signal,
     })
       .then((res) => (res.ok ? res.json() : null))
+      .catch(() => null)
       .then((payload) => {
-        if (!cancelled) {
-          setMarketState({ ticker: lookupTicker, data: payload });
-        }
-      })
-      .catch(() => {
-        if (!cancelled) {
-          setMarketState({ ticker: lookupTicker, data: null });
-        }
+        if (cancelled) return;
+        // A failed refresh keeps the prices already shown.
+        setMarketState((prev) =>
+          !payload && prev.ticker === lookupTicker ? prev : { ticker: lookupTicker, data: payload }
+        );
       });
 
     return () => {
       cancelled = true;
       controller.abort();
     };
-  }, [lookupTicker]);
+  }, [lookupTicker, marketRefresh]);
 
   const isLoadingLive = Boolean(lookupTicker) && marketState.ticker !== lookupTicker;
   const liveData = marketState.ticker === lookupTicker ? marketState.data : null;
@@ -473,6 +474,7 @@ export function HoldingDetailClient({
   const headlinePrice =
     liveQuote?.price !== null && liveQuote?.price !== undefined ? liveQuote.price : syncedPrice;
   const dayChange = liveQuote?.dayChange ?? null;
+  const dayName = marketDayName(liveQuote?.marketTime ? marketDayOf(liveQuote.marketTime) : null);
   const dayChangePct = liveQuote?.dayChangePct ?? primaryHolding?.dayChangePct ?? null;
 
   // 52-week range position
@@ -587,7 +589,7 @@ export function HoldingDetailClient({
 
     let rangeLabel;
     if (isIntradayMode) {
-      rangeLabel = assetType === 'Crypto' ? 'Past 24h' : 'Today';
+      rangeLabel = assetType === 'Crypto' ? 'Past 24h' : marketDayName(marketDayOf(filtered.at(-1).date));
     } else if (effectiveChartRange === 'MAX') {
       rangeLabel = `Since ${formatShortDate(filtered[0].date)}`;
     } else {
@@ -777,7 +779,7 @@ export function HoldingDetailClient({
               <TrendingDown size={14} aria-hidden="true" />
             )}
             {dayChange !== null ? `${formatSignedCurrency(dayChange, nativeCurrency)} ` : ''}(
-            {formatPercent(Number(dayChangePct), { signed: true, decimals: 2 })}) Today
+            {formatPercent(Number(dayChangePct), { signed: true, decimals: 2 })}) {dayName}
           </div>
         ) : (
           <div className={styles.priceSub}>
@@ -1348,7 +1350,7 @@ export function HoldingDetailClient({
               <div className={`${styles.returnTotals} tabular-nums`}>
                 {totalDayGain !== null && (
                   <span>
-                    Today{' '}
+                    {dayName}{' '}
                     <span className={gainTone(totalDayGain)}>
                       {gainLabel(totalDayGain, dayChangePct)}
                     </span>
@@ -1388,7 +1390,7 @@ export function HoldingDetailClient({
                     <span className={styles.rowValue}>{money(pos.marketValueDisplay)}</span>
                     {dayGain !== null && (
                       <span className={styles.rowSub}>
-                        Today{' '}
+                        {dayName}{' '}
                         <span className={gainTone(dayGain)}>{gainLabel(dayGain, dayChangePct)}</span>
                       </span>
                     )}

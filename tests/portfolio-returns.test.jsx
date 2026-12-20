@@ -114,7 +114,7 @@ describe('Portfolio page returns', () => {
     expect(screen.getAllByRole('link', { name: /shares.*Dividends earned\s*\$0\.00/ })).toHaveLength(3);
     choose('Sort holdings', 'All-time return (%)');
     expect(order()).toEqual(['UP', 'MID', 'NOQ']);
-    choose('Sort holdings', "Today's return (%)");
+    choose('Sort holdings', 'Last market day (%)');
     expect(order()).toEqual(['MID', 'UP', 'NOQ']);
   });
 

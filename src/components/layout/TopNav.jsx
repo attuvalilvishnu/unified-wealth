@@ -53,7 +53,7 @@ const NAV_ITEMS = [
   { href: '/transactions', label: 'Transactions', icon: ArrowLeftRight },
   { href: '/calculator', label: 'Calculator', icon: Calculator },
   { href: '/tax', label: 'Tax', icon: Receipt },
-  { href: '/messages', label: 'Community', icon: Users },
+  { href: '/community', label: 'Community', icon: Users },
   { href: '/settings', label: 'Settings', icon: Settings },
 ];
 
@@ -73,7 +73,7 @@ const PRIMARY_DESKTOP_HREFS = new Set([
   '/dividends',
   '/accounts',
   '/transactions',
-  '/messages',
+  '/community',
 ]);
 
 
@@ -116,7 +116,7 @@ function triggerNavTap() {
   }
 }
 
-export function TopNav({ unreadMessageCount = 0, onQuickSearch }) {
+export function TopNav({ unreadMessageCount: initialUnreadMessages = 0, onQuickSearch }) {
   const pathname = usePathname();
   const router = useRouter();
   const {
@@ -137,6 +137,9 @@ export function TopNav({ unreadMessageCount = 0, onQuickSearch }) {
   const [notifLoading, setNotifLoading] = useState(false);
   const [notifLoaded, setNotifLoaded] = useState(false);
   const [readState, setReadState] = useState(loadLocalReadState);
+  // The Community page knows what was read since this page was sent.
+  const [liveUnreadMessages, setLiveUnreadMessages] = useState(null);
+  const unreadMessageCount = liveUnreadMessages ?? initialUnreadMessages;
   const moreWrapRef = useRef(null);
   const notifWrapRef = useRef(null);
 
@@ -153,6 +156,12 @@ export function TopNav({ unreadMessageCount = 0, onQuickSearch }) {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
+  useEffect(() => {
+    const onCount = (event) => setLiveUnreadMessages(event.detail);
+    window.addEventListener('uw:unread-messages', onCount);
+    return () => window.removeEventListener('uw:unread-messages', onCount);
   }, []);
 
   useEffect(() => {
@@ -328,7 +337,7 @@ export function TopNav({ unreadMessageCount = 0, onQuickSearch }) {
                         onClick={triggerNavTap}
                       >
                         <span>{item.label}</span>
-                        {item.href === '/messages' && unreadMessageCount > 0 && (
+                        {item.href === '/community' && unreadMessageCount > 0 && (
                           <span className={`${styles.navUnreadBadge} tabular-nums`}>
                             {unreadMessageCount > 9 ? '9+' : unreadMessageCount}
                           </span>
@@ -430,6 +439,23 @@ export function TopNav({ unreadMessageCount = 0, onQuickSearch }) {
             >
               {hideBalances ? <EyeOff size={16} /> : <Eye size={16} />}
             </button>
+
+            <Link
+              href="/community"
+              className={`${styles.iconBtn} ${styles.messagesBtn}`}
+              aria-label={
+                unreadMessageCount > 0 ? `Messages, ${unreadMessageCount} unread` : 'Messages'
+              }
+              title="Messages"
+              onClick={triggerNavTap}
+            >
+              <MessageSquare size={16} aria-hidden="true" />
+              {unreadMessageCount > 0 && (
+                <span className={styles.notifBadge}>
+                  {unreadMessageCount > 9 ? '9+' : unreadMessageCount}
+                </span>
+              )}
+            </Link>
 
             <div className={styles.menuWrap} ref={notifWrapRef}>
               <button
@@ -650,7 +676,7 @@ export function TopNav({ unreadMessageCount = 0, onQuickSearch }) {
                       >
                         <Icon size={18} />
                         <span>{item.label}</span>
-                        {item.href === '/messages' && unreadMessageCount > 0 && (
+                        {item.href === '/community' && unreadMessageCount > 0 && (
                           <span
                             className={`${styles.navUnreadBadge} tabular-nums`}
                             style={{ marginLeft: 'auto' }}

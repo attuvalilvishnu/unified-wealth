@@ -19,6 +19,8 @@ import {
   getAvailableChartRanges,
 } from '@/lib/market/analyseMetrics';
 import { getCatalogSummaryList, getInstrumentCatalogProfile } from '@/lib/market/etfCatalog';
+import { useMarketRefresh } from '@/lib/hooks/useMarketRefresh';
+import { marketDayName, marketDayOf } from '@/lib/portfolio/dayChange';
 import { buildPortfolioSummary } from '@/lib/portfolio/calculator';
 import {
   formatCurrency,
@@ -209,6 +211,10 @@ export function StockAnalyseClient({
   }, [dropdownOpen]);
 
   // Fetch /api/instruments/[symbol] for every newly added ticker without cancelling in-flight requests
+  const marketRefresh = useMarketRefresh();
+  useEffect(() => {
+    requestedRef.current.clear();
+  }, [marketRefresh]);
   useEffect(() => {
     for (const sym of selectedTickers) {
       const upper = String(sym || '').trim().toUpperCase();
@@ -217,22 +223,18 @@ export function StockAnalyseClient({
 
       fetch(`/api/instruments/${encodeURIComponent(upper)}`)
         .then((res) => (res.ok ? res.json() : null))
+        .catch(() => null)
         .then((payload) => {
           if (!isMountedRef.current) return;
-          setMarketBySymbol((prev) => ({
-            ...prev,
-            [upper]: { loading: false, data: payload },
-          }));
-        })
-        .catch(() => {
-          if (!isMountedRef.current) return;
-          setMarketBySymbol((prev) => ({
-            ...prev,
-            [upper]: { loading: false, data: null },
-          }));
+          // A failed refresh keeps the prices already shown.
+          setMarketBySymbol((prev) =>
+            !payload && prev[upper]
+              ? prev
+              : { ...prev, [upper]: { loading: false, data: payload } }
+          );
         });
     }
-  }, [selectedTickers]);
+  }, [selectedTickers, marketRefresh]);
 
   const addTicker = (rawTicker) => {
     const cleaned = String(rawTicker || '').trim().toUpperCase();
@@ -368,6 +370,7 @@ export function StockAnalyseClient({
         price,
         previousClose: liveQuote?.previousClose ?? null,
         dayChangePct: liveQuote?.dayChangePct ?? null,
+        marketDay: liveQuote?.marketTime ? marketDayOf(liveQuote.marketTime) : null,
         fiftyTwoWeekLow: liveQuote?.fiftyTwoWeekLow ?? null,
         fiftyTwoWeekHigh: liveQuote?.fiftyTwoWeekHigh ?? null,
         merPct,
@@ -611,7 +614,8 @@ export function StockAnalyseClient({
             {formatCurrency(inst.price, inst.currency)}
             {inst.dayChangePct !== null && (
               <span className={`${styles.cellSub} ${gainClass(inst.dayChangePct)}`}>
-                {formatPercent(inst.dayChangePct, { signed: true, decimals: 2 })} today
+                {formatPercent(inst.dayChangePct, { signed: true, decimals: 2 })}{' '}
+                {marketDayName(inst.marketDay).replace('Today', 'today')}
               </span>
             )}
           </>

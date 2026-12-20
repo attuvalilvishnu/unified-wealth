@@ -99,6 +99,51 @@ export function isCraFinalEntry(entry) {
   );
 }
 
+const CRA_DOCUMENT_NAMES = [
+  [/\bNOA\b/, 'CRA Notice of Assessment'],
+  [/TFSA Summary/i, 'CRA TFSA summary'],
+  [/FHSA/i, 'CRA FHSA statement'],
+];
+
+/**
+ * The CRA documents behind the saved contribution entries, newest first. Entries of one upload
+ * are saved together and so share their saved time; a newer upload replaces the same years.
+ */
+export function listCraImports(entries = []) {
+  const uploads = new Map();
+  for (const entry of entries) {
+    // Receipts that are not a final CRA total are saved as 'csv' but keep their CRA description.
+    const isCra =
+      entry.source === 'cra_pdf' ||
+      entry.source === 'cra_text' ||
+      (entry.source === 'csv' && /^(CRA |T4FHSA)/.test(entry.description || ''));
+    if (!isCra || !entry.createdAt) continue;
+    uploads.set(entry.createdAt, [...(uploads.get(entry.createdAt) || []), entry]);
+  }
+  return [...uploads]
+    .map(([createdAt, rows]) => {
+      const yearsByType = new Map();
+      for (const { accountType, taxYear } of rows) {
+        yearsByType.set(accountType, [...new Set([...(yearsByType.get(accountType) || []), taxYear])]);
+      }
+      const name = CRA_DOCUMENT_NAMES.find(([pattern]) =>
+        rows.some((row) => pattern.test(row.description || ''))
+      );
+      return {
+        id: `cra-${createdAt}`,
+        name: name?.[1] || 'CRA document',
+        pasted: rows.every((row) => row.source === 'cra_text'),
+        covers: [...yearsByType]
+          .sort(([a], [b]) => a.localeCompare(b))
+          .map(([type, years]) => `${type} ${years.sort((a, b) => a - b).join(', ')}`)
+          .join(' · '),
+        savedCount: rows.length,
+        createdAt,
+      };
+    })
+    .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+}
+
 export function getContributionYear(dateStr, registeredType) {
   const raw = String(dateStr || '').trim();
   const match = raw.match(/^(\d{4})(?:-(\d{2})-(\d{2}))?/);

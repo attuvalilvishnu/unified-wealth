@@ -172,7 +172,7 @@ export function AssistantDrawer() {
     return () => window.removeEventListener('uw:open-ai-assistant', handleOpenEvent);
   }, []);
 
-  if (pathname?.startsWith('/messages') && !open) {
+  if (pathname?.startsWith('/community') && !open) {
     return null;
   }
 

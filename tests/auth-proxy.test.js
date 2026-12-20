@@ -19,6 +19,7 @@ describe('Auth proxy & route protection', () => {
     expect(isProtectedPath('/accounts')).toBe(true);
     expect(isProtectedPath('/transactions')).toBe(true);
     expect(isProtectedPath('/settings')).toBe(true);
+    expect(isProtectedPath('/community')).toBe(true);
     expect(isProtectedPath('/login')).toBe(false);
 
     expect(isAuthPage('/login')).toBe(true);

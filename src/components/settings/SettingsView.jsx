@@ -36,6 +36,7 @@ const getServerFalse = () => false;
 export function SettingsView({
   connections = [],
   csvHistory = [],
+  craImports = [],
   onSavePreferences,
 }) {
   const router = useRouter();
@@ -47,6 +48,9 @@ export function SettingsView({
 
   const [displayName, setDisplayName] = useState(user?.displayName || '');
   const [sharePortfolioPct, setSharePortfolioPct] = useState(user?.sharePortfolioPct !== false);
+  const [sharePortfolioValue, setSharePortfolioValue] = useState(
+    user?.sharePortfolioValue === true && user?.sharePortfolioPct !== false
+  );
   const [saving, setSaving] = useState(false);
   const [savedMsg, setSavedMsg] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
@@ -166,6 +170,7 @@ export function SettingsView({
         preferredCurrency: displayCurrency,
         themePreference: theme,
         sharePortfolioPct,
+        sharePortfolioValue,
       });
       setSavedMsg('Settings saved to your profile.');
     } catch (err) {
@@ -189,6 +194,24 @@ export function SettingsView({
       setPlanBusy(false);
     }
   };
+  const importHistory = [
+    ...csvHistory.map((item) => ({
+      id: item.id,
+      title: item.filename,
+      detail: `${item.brokerage} (${item.importType})`,
+      result: `${item.importedRows} imported · ${item.rejectedRows} rejected`,
+      status: item.importStatus,
+      createdAt: item.createdAt,
+    })),
+    ...craImports.map((item) => ({
+      id: item.id,
+      title: item.pasted ? `${item.name} (pasted text)` : item.name,
+      detail: item.covers,
+      result: `${item.savedCount} ${item.savedCount === 1 ? 'total' : 'totals'} saved`,
+      status: 'completed',
+      createdAt: item.createdAt,
+    })),
+  ].sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
   const planRates = wealthsimpleRates.plans[wealthsimplePlan?.plan];
 
   const handleLogout = async () => {
@@ -349,11 +372,44 @@ export function SettingsView({
                 <button
                   type="button"
                   className={`${styles.segBtn} ${!sharePortfolioPct ? styles.segBtnActive : ''}`}
-                  onClick={() => setSharePortfolioPct(false)}
+                  onClick={() => {
+                    setSharePortfolioPct(false);
+                    setSharePortfolioValue(false);
+                  }}
                 >
                   Private
                 </button>
               </div>
+            </div>
+
+            <div className={styles.field}>
+              <span className={styles.label}>Community Dollar Totals</span>
+              <div className={styles.segmented} role="group" aria-label="Community dollar totals">
+                {[
+                  [false, 'Hidden'],
+                  [true, 'Show Totals'],
+                ].map(([value, label]) => (
+                  <button
+                    key={label}
+                    type="button"
+                    aria-pressed={sharePortfolioValue === value}
+                    disabled={value && !sharePortfolioPct}
+                    className={`${styles.segBtn} ${
+                      sharePortfolioValue === value ? styles.segBtnActive : ''
+                    }`}
+                    onClick={() => setSharePortfolioValue(value)}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+              <p className={styles.muted}>
+                {!sharePortfolioPct
+                  ? 'Share your allocation first to show your totals.'
+                  : sharePortfolioValue
+                    ? 'After you save, every member can see your total portfolio value and all-time return in dollars. With your percentages, they can also work out about how much is in each position.'
+                    : 'Only you can see your total portfolio value and all-time return in dollars.'}
+              </p>
             </div>
 
             {savedMsg && <p className={styles.statusMsg}>{savedMsg}</p>}
@@ -589,27 +645,25 @@ export function SettingsView({
           </Link>
         }
       >
-        {csvHistory.length === 0 ? (
+        {importHistory.length === 0 ? (
           <EmptyState
             title="No imports recorded"
-            description="Statements and CSV files you import appear here."
+            description="Statements and CRA documents you import appear here."
           />
         ) : (
           <div className={styles.historyList}>
-            {csvHistory.map((item) => (
+            {importHistory.map((item) => (
               <div key={item.id} className={styles.historyRow}>
                 <div>
-                  <strong>{item.filename}</strong>
+                  <strong>{item.title}</strong>
                   <div className={styles.muted}>
-                    {item.brokerage} ({item.importType}) · {formatShortDate(item.createdAt)}
+                    {item.detail} · {formatShortDate(item.createdAt)}
                   </div>
                 </div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                  <span className={styles.muted}>
-                    {item.importedRows} imported · {item.rejectedRows} rejected
-                  </span>
-                  <Badge tone={item.importStatus === 'completed' ? 'emerald' : 'amber'}>
-                    {item.importStatus}
+                  <span className={styles.muted}>{item.result}</span>
+                  <Badge tone={item.status === 'completed' ? 'emerald' : 'amber'}>
+                    {item.status}
                   </Badge>
                 </div>
               </div>

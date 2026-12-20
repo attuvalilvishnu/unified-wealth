@@ -1,6 +1,7 @@
 import { Suspense } from 'react';
 import { PageSkeleton } from '@/components/common/PageSkeleton';
 import { SettingsLiveClient } from '@/components/settings/SettingsLiveClient';
+import { listCraImports } from '@/lib/portfolio/contributions';
 import { loadPortalPortfolioData } from '@/lib/portfolio/repository';
 import { getAuthenticatedContext } from '@/lib/supabase/server';
 
@@ -16,6 +17,7 @@ async function SettingsDataLoader() {
     <SettingsLiveClient
       connections={data.connections}
       csvHistory={data.csvHistory}
+      craImports={listCraImports(data.contributionEntries)}
       isSample={data.isSample}
     />
   );

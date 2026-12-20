@@ -1,0 +1,82 @@
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
+import { PreferencesProvider } from '@/components/layout/PreferencesContext';
+import { listCraImports } from '@/lib/portfolio/contributions';
+import { SettingsView } from '@/components/settings/SettingsView';
+
+vi.mock('next/navigation', () => ({ useRouter: () => ({ push() {}, refresh() {} }) }));
+
+describe('Import history', () => {
+  const entry = (accountType, taxYear, createdAt, extra) => ({
+    accountType, taxYear, createdAt, source: 'cra_pdf', description: `CRA ${taxYear} NOA`, ...extra,
+  });
+
+  it('lists CRA documents with statements, one row per upload, newest first', () => {
+    const craImports = listCraImports([
+      entry('RRSP', 2025, '2026-12-10T10:00:00Z'),
+      entry('FHSA', 2025, '2026-12-10T10:00:00Z'),
+      entry('TFSA', 2024, '2026-11-01T10:00:00Z', { source: 'cra_text', description: 'CRA TFSA Summary' }),
+      entry('RRSP', 2023, '2026-12-12T10:00:00Z', { source: 'manual', description: 'Manual RRSP 2023' }),
+      entry('RRSP', 2022, '2026-12-13T10:00:00Z', { source: 'csv', description: 'Broker file' }),
+    ]);
+    render(
+      <PreferencesProvider initialCurrency="CAD">
+        <SettingsView
+          craImports={craImports}
+          csvHistory={[
+            {
+              id: 'c', filename: 'nov.pdf', brokerage: 'Questrade', importType: 'transactions',
+              importStatus: 'completed', importedRows: 3, rejectedRows: 0, createdAt: '2026-11-20T10:00:00Z',
+            },
+          ]}
+        />
+      </PreferencesProvider>
+    );
+    const titles = screen
+      .getAllByText(/^(CRA Notice of Assessment|CRA TFSA summary \(pasted text\)|nov\.pdf)$/)
+      .map((el) => el.textContent);
+    expect(titles).toEqual(['CRA Notice of Assessment', 'nov.pdf', 'CRA TFSA summary (pasted text)']);
+    expect(screen.getByText(/FHSA 2025 · RRSP 2025/)).toBeInTheDocument();
+    expect(screen.getByText('2 totals saved')).toBeInTheDocument();
+    expect(craImports).toHaveLength(2);
+  });
+});
+
+describe('Sharing dollar totals in Settings', () => {
+  const open = (user) => {
+    const onSave = vi.fn().mockResolvedValue();
+    render(
+      <PreferencesProvider initialCurrency="CAD" initialUser={{ id: 'u', displayName: 'Sam', ...user }}>
+        <SettingsView onSavePreferences={onSave} />
+      </PreferencesProvider>
+    );
+    return onSave;
+  };
+  const button = (name) => screen.getByRole('button', { name });
+  const save = async (onSave) => {
+    fireEvent.click(button('Save Preferences'));
+    await waitFor(() => expect(onSave).toHaveBeenCalled());
+    return onSave.mock.calls.at(-1)[0];
+  };
+
+  it('is hidden by default and saved only when chosen', async () => {
+    const onSave = open({});
+    expect(button('Hidden')).toHaveAttribute('aria-pressed', 'true');
+    expect(await save(onSave)).toMatchObject({ sharePortfolioValue: false });
+    await waitFor(() => expect(button('Save Preferences')).toBeEnabled());
+    fireEvent.click(button('Show Totals'));
+    expect(screen.getByText(/every member can see your total portfolio value/)).toBeInTheDocument();
+    onSave.mockClear();
+    expect(await save(onSave)).toMatchObject({ sharePortfolioValue: true });
+  });
+
+  it('turns off when the allocation is made private', async () => {
+    const onSave = open({ sharePortfolioValue: true });
+    expect(button('Show Totals')).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(button('Private'));
+    expect(button('Show Totals')).toBeDisabled();
+    fireEvent.click(button('Share % Only'));
+    expect(button('Hidden')).toHaveAttribute('aria-pressed', 'true');
+    expect(await save(onSave)).toMatchObject({ sharePortfolioPct: true, sharePortfolioValue: false });
+  });
+});

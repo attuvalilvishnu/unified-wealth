@@ -353,6 +353,7 @@ async function fetchYahooChart(yahooSymbol, auth = null, retried = false) {
         previousClose: prevClose,
         dayChange,
         dayChangePct,
+        marketTime: toIsoTime(meta.regularMarketTime),
         fiftyTwoWeekHigh: Number.isFinite(high52) ? high52 : null,
         fiftyTwoWeekLow: Number.isFinite(low52) ? low52 : null,
         dayHigh: Number.isFinite(dayHigh) ? dayHigh : null,
@@ -742,6 +743,7 @@ export async function fetchInstrumentMarketData(rawSymbol) {
   let resolvedQuote = parsedChart?.quote ? { ...parsedChart.quote } : null;
   if (resolvedQuote && intraday?.previousClose) {
     resolvedQuote.previousClose = intraday.previousClose;
+    resolvedQuote.marketTime = intraday.marketTime || resolvedQuote.marketTime;
     if (resolvedQuote.price !== null && resolvedQuote.price !== undefined) {
       resolvedQuote.dayChange = resolvedQuote.price - intraday.previousClose;
       resolvedQuote.dayChangePct =
@@ -890,6 +892,8 @@ export async function fetchLiveQuotesBatch(symbols = []) {
               dayChangePct: Number(dayChangePct.toFixed(4)),
               currency: r?.currency || null,
               marketTime: toIsoTime(r?.regularMarketTime),
+              // Already a percentage here, unlike in quoteSummary
+              dividendYieldPct: rawNum(r?.dividendYield),
             };
             quotes[origSym] = quoteObj;
             batchQuoteCache.set(origSym, {

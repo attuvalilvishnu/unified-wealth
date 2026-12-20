@@ -24,6 +24,7 @@ async function PortalSessionShell({ children }) {
         favoriteAccounts: ctx.profile?.favorite_accounts || [],
         wealthsimplePlan: ctx.user.user_metadata?.wealthsimple_plan || null,
         sharePortfolioPct: ctx.profile?.share_portfolio_pct !== false,
+        sharePortfolioValue: ctx.user.user_metadata?.share_portfolio_value === true,
       }
     : null;
 

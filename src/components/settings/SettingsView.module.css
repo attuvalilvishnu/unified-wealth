@@ -81,6 +81,11 @@
   font-weight: 500;
 }
 
+.segBtn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
 .segBtnActive {
   background-color: var(--accent-emerald-bg);
   border-color: var(--accent-emerald-border);

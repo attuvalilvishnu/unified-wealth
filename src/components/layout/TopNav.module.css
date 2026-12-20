@@ -497,7 +497,8 @@
   text-decoration: underline;
 }
 
-.mobileMenuBtn {
+.mobileMenuBtn,
+.messagesBtn {
   display: none;
 }
 
@@ -527,6 +528,10 @@
   flex-direction: column;
   justify-content: space-between;
   gap: var(--space-5);
+}
+
+.drawerHeader .logoLink {
+  display: inline-flex;
 }
 
 .drawerHeader {
@@ -579,7 +584,9 @@
     display: none;
   }
 
-  .mobileMenuBtn {
+  /* Wider screens have the Community link with its own count. */
+  .mobileMenuBtn,
+  .messagesBtn {
     display: inline-flex;
   }
 
@@ -698,6 +705,13 @@
 /* Not enough room beside the icon buttons on phones; the logo mark stays. */
 @media (max-width: 480px) {
   .logoText {
+    display: none;
+  }
+}
+
+/* The smallest phones need the room for the buttons; Home is in the bottom bar. */
+@media (max-width: 374px) {
+  .logoLink {
     display: none;
   }
 }

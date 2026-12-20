@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { computeDayChange, quoteSymbolOf } from '@/lib/portfolio/dayChange';
+import { computeDayChange, marketDayName, quoteSymbolOf } from '@/lib/portfolio/dayChange';
 import { fetchLiveQuotesBatch } from '@/lib/market/instrumentMarketData';
 import { buildPortfolioSummary } from '@/lib/portfolio/calculator';
 
@@ -43,6 +43,18 @@ describe('computeDayChange', () => {
     expect(
       computeDayChange({ holdings, quotes: { A, B: quote(1, FRIDAY, { currency: 'USD' }) } })
     ).toBeNull();
+  });
+});
+
+describe('marketDayName', () => {
+  it('says Today once prices are from today, else names the last market day', () => {
+    const friday = '2026-12-18';
+    expect(marketDayName(friday, Date.parse('2026-12-18T14:31:00Z'))).toBe('Today');
+    // After the close it is still today in Toronto, even when the UTC date has moved on
+    expect(marketDayName(friday, Date.parse('2026-12-19T02:00:00Z'))).toBe('Today');
+    expect(marketDayName(friday, Date.parse('2026-12-20T15:00:00Z'))).toMatch(/Fri.*Dec.*18/);
+    expect(marketDayName(friday, Date.parse('2026-12-21T13:00:00Z'))).toMatch(/Fri.*Dec.*18/);
+    expect(marketDayName(null)).toBe('Today');
   });
 });
 

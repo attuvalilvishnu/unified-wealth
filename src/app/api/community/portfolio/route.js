@@ -1,10 +1,22 @@
 import { NextResponse } from 'next/server';
-import { getLatestUsdToCadRate } from '@/lib/currency/fx';
 import { buildPercentageOnlyPortfolio } from '@/lib/community/publicPortfolio';
-import { mapAccountRow, mapHoldingRow, mapManualHoldingRow } from '@/lib/portfolio/snapshots';
-import { SAMPLE_ACCOUNTS, SAMPLE_FX_RATE, SAMPLE_HOLDINGS } from '@/lib/sample/portfolioSample';
+import { fetchLiveQuotesBatch } from '@/lib/market/instrumentMarketData';
+import { quoteSymbolOf } from '@/lib/portfolio/dayChange';
+import { loadPortalPortfolioData } from '@/lib/portfolio/repository';
+import {
+  SAMPLE_ACCOUNTS,
+  SAMPLE_FX_RATE,
+  SAMPLE_HOLDINGS,
+  SAMPLE_TRANSACTIONS,
+} from '@/lib/sample/portfolioSample';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { getAuthenticatedContext } from '@/lib/supabase/server';
+
+/** Off unless the owner turned it on in Settings; also off when the setting cannot be read. */
+async function sharesTotals(admin, userId) {
+  const { data, error } = await admin.auth.admin.getUserById(userId);
+  return !error && data?.user?.user_metadata?.share_portfolio_value === true;
+}
 
 export async function GET(request) {
   const ctx = await getAuthenticatedContext();
@@ -19,6 +31,18 @@ export async function GET(request) {
     const pctPortfolio = buildPercentageOnlyPortfolio({
       holdings: SAMPLE_HOLDINGS,
       accounts: SAMPLE_ACCOUNTS,
+      transactions: SAMPLE_TRANSACTIONS,
+      quotes: Object.fromEntries(
+        SAMPLE_HOLDINGS.map((h) => [
+          quoteSymbolOf(h),
+          {
+            price: h.currentPrice,
+            currency: h.currency,
+            dayChangePct: 0.6,
+            marketTime: new Date().toISOString(),
+          },
+        ])
+      ),
       fxRate: SAMPLE_FX_RATE,
     });
     return NextResponse.json({
@@ -63,27 +87,26 @@ export async function GET(request) {
       });
     }
 
-    const [acctRes, holdRes, manualRes, fxRate] = await Promise.all([
-      admin.from('investment_accounts').select('*').eq('user_id', targetUserId),
-      admin.from('holdings').select('*').eq('user_id', targetUserId),
-      admin.from('manual_holdings').select('*').eq('user_id', targetUserId),
-      getLatestUsdToCadRate({ supabase: admin }).catch(() => null),
+    // The same data the owner's own pages use; only percentages leave the server, plus the two
+    // totals when the owner allows it.
+    const [{ accounts, holdings, transactions, fxRate }, includeTotals] = await Promise.all([
+      loadPortalPortfolioData({
+        configured: true,
+        supabase: admin,
+        user: { id: targetUserId },
+      }),
+      sharesTotals(admin, targetUserId).catch(() => false),
     ]);
-
-    if (acctRes.error) throw acctRes.error;
-    if (holdRes.error) throw holdRes.error;
-
-    const accounts = (acctRes.data || []).map((row) => mapAccountRow(row));
-    const accountMap = new Map(accounts.map((a) => [a.id, a]));
-    const holdings = [
-      ...(holdRes.data || []).map((row) => mapHoldingRow(row, accountMap)),
-      ...(manualRes?.data || []).map((row) => mapManualHoldingRow(row)),
-    ];
-
+    const quotes = await fetchLiveQuotesBatch([
+      ...new Set(holdings.map(quoteSymbolOf).filter(Boolean)),
+    ]).catch(() => ({}));
     const portfolio = buildPercentageOnlyPortfolio({
       holdings,
       accounts,
+      transactions,
+      quotes,
       fxRate,
+      includeTotals,
     });
 
     return NextResponse.json({

@@ -15,7 +15,7 @@ export async function POST() {
     userId: ctx.user.id,
     title: 'UnifiedWealth',
     body: 'Push notifications are active on this device!',
-    url: '/messages',
+    url: '/community',
   });
 
   return NextResponse.json(result);

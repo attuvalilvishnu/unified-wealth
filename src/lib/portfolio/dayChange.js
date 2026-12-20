@@ -14,6 +14,23 @@ export function marketDayOf(time) {
   return Number.isNaN(date.getTime()) ? null : marketDayFormat.format(date);
 }
 
+const marketDayLabel = new Intl.DateTimeFormat('en-CA', {
+  weekday: 'short',
+  month: 'short',
+  day: 'numeric',
+  timeZone: 'UTC',
+});
+
+/** Whether prices are from today. Until the market opens they are from the last market day. */
+export function isMarketToday(day, now = Date.now()) {
+  return !day || day === marketDayOf(now);
+}
+
+/** "Today" once the market has opened, else the last market day, such as "Fri, Dec 18". */
+export function marketDayName(day, now = Date.now()) {
+  return isMarketToday(day, now) ? 'Today' : marketDayLabel.format(new Date(day));
+}
+
 /** Crypto needs its currency: a bare ticker such as BTC is also the ticker of a US fund. */
 export function quoteSymbolOf(holding) {
   const ticker = String(holding.ticker || '').trim().toUpperCase();

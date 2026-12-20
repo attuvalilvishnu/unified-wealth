@@ -35,15 +35,17 @@ export function PortfolioRingChart({
     if (total <= 0) return null;
 
     const MAX_MAIN_SLICES = 4;
-    const rawSlices = cleaned.slice(0, MAX_MAIN_SLICES).map((item, idx) => ({
+    // A single leftover is named: calling it "Other" would only hide it.
+    const mainCount = cleaned.length === MAX_MAIN_SLICES + 1 ? cleaned.length : MAX_MAIN_SLICES;
+    const rawSlices = cleaned.slice(0, mainCount).map((item, idx) => ({
       ...item,
       sharePct: (item.pct / total) * 100,
       color: sliceColor(idx),
     }));
 
-    if (cleaned.length > MAX_MAIN_SLICES) {
+    if (cleaned.length > mainCount) {
       const otherPct = cleaned
-        .slice(MAX_MAIN_SLICES)
+        .slice(mainCount)
         .reduce((sum, item) => sum + item.pct, 0);
       if (otherPct > 0) {
         rawSlices.push({
