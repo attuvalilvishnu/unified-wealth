@@ -48,8 +48,14 @@ export function answerFromLocalPortfolioEngine(question, context) {
     lines.push(`**Registered Contributions & Remaining Room (${c})**`);
     for (const r of context.contributions || []) {
       const overNote = r.overContributed > 0 ? ` — **Over by ${fmt(r.overContributed, c)}**` : '';
+      if (r.limit == null) {
+        lines.push(
+          `- **${r.accountType}** (${r.year}): Contributed **${fmt(r.contributedThisYear, c)}** · Total until now: ${fmt(r.totalUntilNow, c)} · ${r.roomNote}`
+        );
+        continue;
+      }
       lines.push(
-        `- **${r.accountType}** (${r.year}): Contributed **${fmt(r.contributedThisYear, c)}** of ${fmt(r.limit, c)} limit · Remaining: **${fmt(r.remainingRoom, c)}** · Total until now: ${fmt(r.totalUntilNow, c)}${overNote}`
+        `- **${r.accountType}** (${r.year}): Contributed **${fmt(r.contributedThisYear, c)}** of ${fmt(r.limit, c)} ${r.roomNote ? 'estimated limit' : 'limit'} · Remaining: **${fmt(r.remainingRoom, c)}** · Total until now: ${fmt(r.totalUntilNow, c)}${overNote}`
       );
     }
   } else if (/(dividend|payout|yield|income)/.test(q)) {

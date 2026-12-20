@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { getAuthenticatedContext } from '@/lib/supabase/server';
 import { mapContributionEntryRow } from '@/lib/portfolio/repository';
-import { normalizeRegisteredType } from '@/lib/portfolio/contributions';
+import { isCraFinalEntry, normalizeRegisteredType } from '@/lib/portfolio/contributions';
 
 const ALLOWED_MODES = new Set(['override', 'additive']);
 const ALLOWED_SOURCES = new Set(['manual', 'csv', 'cra_pdf', 'cra_text']);
@@ -105,6 +105,7 @@ export async function POST(request) {
     // 1. Override rows replace any existing override for the same (user_id, account_type, tax_year).
     // 2. CRA/CSV document uploads replace any existing CRA/CSV rows for the same (user_id, account_type, tax_year)
     //    so re-uploading the same NOA/TFSA/CSV never creates duplicate additive rows.
+    //    A saved CRA total is only replaced by another CRA total.
     // 3. Exact manual duplicates (same account_type, tax_year, mode, amount) replace the identical prior row.
     const seenKeys = new Set();
     for (const row of validated) {
@@ -112,25 +113,31 @@ export async function POST(request) {
       if (seenKeys.has(key)) continue;
       seenKeys.add(key);
 
+      const isCraFinal = isCraFinalEntry(row);
+
       if (row.mode === 'override') {
-        const { error: delError } = await supabase
+        let deletion = supabase
           .from('contribution_entries')
           .delete()
           .eq('user_id', user.id)
           .eq('account_type', row.account_type)
           .eq('tax_year', row.tax_year)
           .eq('mode', 'override');
+        if (!isCraFinal) deletion = deletion.in('source', ['manual', 'csv']);
+        const { error: delError } = await deletion;
         if (delError) throw delError;
       }
 
       if (row.source === 'cra_pdf' || row.source === 'cra_text' || row.source === 'csv') {
-        const { error: delDocError } = await supabase
+        let deletion = supabase
           .from('contribution_entries')
           .delete()
           .eq('user_id', user.id)
           .eq('account_type', row.account_type)
           .eq('tax_year', row.tax_year)
           .in('source', ['cra_pdf', 'cra_text', 'csv']);
+        if (!isCraFinal) deletion = deletion.or('mode.eq.additive,source.eq.csv');
+        const { error: delDocError } = await deletion;
         if (delDocError) throw delDocError;
       } else {
         const { error: delDupError } = await supabase

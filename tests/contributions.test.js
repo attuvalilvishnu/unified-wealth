@@ -417,7 +417,19 @@ describe('Registered account contributions', () => {
     expect(rrsp.byYearMap['2024'].sourceMode).toBe('cra');
     expect(rrsp.byYearMap['2025'].autoContributions).toBe(5000);
     expect(rrsp.byYearMap['2025'].contributions).toBe(8000);
-    expect(rrsp.byYearMap['2025'].sourceMode).toBe('override');
+    expect(rrsp.byYearMap['2025'].sourceMode).toBe('cra');
+
+    // Nothing else changes a total that the CRA states.
+    const withManual = buildRegisteredContributions({
+      accounts,
+      transactions,
+      manualEntries: [
+        ...manualEntries,
+        { id: 'm3', accountType: 'RRSP', taxYear: 2025, amount: 500, currency: 'CAD', mode: 'additive', source: 'manual' },
+        { id: 'm4', accountType: 'RRSP', taxYear: 2025, amount: 900, currency: 'CAD', mode: 'override', source: 'manual' },
+      ],
+    }).byType.find((g) => g.accountType === 'RRSP');
+    expect(withManual.byYearMap['2025'].contributions).toBe(8000);
     expect(rrsp.totalContributions).toBe(18000);
     expect(summary.totals.totalContributions).toBe(18000);
     expect(new Set(summary.years).size).toBe(summary.years.length);

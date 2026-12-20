@@ -327,6 +327,41 @@ function extractNoaAmount(line) {
   return [];
 }
 
+/**
+ * Reads the TFSA and FHSA room that the CRA states for a year, such as
+ * "Your FHSA participation room for 2026 8,000" or
+ * "TFSA contribution room on January 1, 2026: $14,500.00".
+ * Year-end and unused amounts are not the room for a year, so they are left out.
+ */
+function parseStatedRoom(lines) {
+  const found = new Map();
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    const match = line.match(
+      /\b(?:(?:19|20)\d{2}\s+)?(tfsa|fhsa)\s+(?:contribution|participation)\s+room\b(.*)$/i
+    );
+    if (!match || /\b(?:unused|end\s+of|minus|december)\b/i.test(line)) continue;
+    const year = line.match(/\b((?:19|20)\d{2})\b/)?.[1];
+    if (!year) continue;
+
+    const rest = match[2]
+      .replace(/\bjanuary\s+1(?:st)?\b,?/i, '')
+      .replace(new RegExp(`\\b${year}\\b`), '');
+    let nums = extractNoaAmount(rest);
+    if (nums.length === 0 && /^[\s$CADcad,\d.]+$/.test(lines[i + 1] || '')) {
+      nums = extractNoaAmount(lines[i + 1]);
+    }
+    if (nums.length === 0) continue;
+    const accountType = match[1].toUpperCase();
+    found.set(`${accountType}::${year}`, {
+      accountType,
+      year: Number(year),
+      amount: Number(nums[nums.length - 1].toFixed(2)),
+    });
+  }
+  return Array.from(found.values());
+}
+
 function parseNoaDocument(lines, fullText, defaultInstitution, sourceKind) {
   const warnings = [];
   const rows = [];
@@ -476,7 +511,7 @@ function parseNoaDocument(lines, fullText, defaultInstitution, sourceKind) {
       confidence: assessedYear ? 'high' : 'medium',
     });
     warnings.push(
-      `Notice of Assessment shows RRSP contributions deducted for ${targetYear}. If you contributed extra amounts that were carried forward undeducted, adjust the amount in the table below.`
+      `Notice of Assessment shows RRSP contributions deducted for ${targetYear}. The app's total for that year is checked against it.`
     );
   }
 
@@ -505,7 +540,7 @@ function parseNoaDocument(lines, fullText, defaultInstitution, sourceKind) {
   }
 
   warnings.push(
-    'CRA Notices of Assessment cover RRSP and FHSA figures only. For TFSA contribution history, upload your CRA TFSA Transaction Summary PDF.'
+    'CRA Notices of Assessment cover RRSP and FHSA figures only. Your TFSA room is on CRA My Account: copy that line into Paste CRA Text. For TFSA contribution history, upload your CRA TFSA Transaction Summary PDF.'
   );
 
   const mergedRoomByYear = new Map(rrspRoomByYear);
@@ -720,6 +755,28 @@ function parseGenericLines(lines, defaultInstitution, sourceKind) {
  * Parses extracted text from a CRA PDF or pasted CRA My Account text into normalized
  * contribution entries ready for reconciliation.
  */
+/**
+ * True when the CRA itself states the year's total. A slip or receipt covers one
+ * brokerage, so it can't be the total. Nor can RRSP deductions when the notice also
+ * lists contributions that were not deducted.
+ */
+function statesCraTotal(row, documentType, text, warnings) {
+  if (documentType === 'CRA_NOA') {
+    return (
+      row.accountType !== 'RRSP' || !warnings.some((w) => w.includes('in unused RRSP contributions'))
+    );
+  }
+  if (!/\bcanada\s+revenue\s+agency\b/i.test(text)) return false;
+  if (documentType === 'CRA_TFSA_SUMMARY') {
+    return /\btfsa\s+(?:transaction|annual)\s+summary\b/i.test(text);
+  }
+  return (
+    documentType === 'CRA_FHSA_SUMMARY' &&
+    !/\bt4fhsa\b/i.test(text) &&
+    /\bfhsa\s+(?:summary|statement|transaction)/i.test(text)
+  );
+}
+
 export function parseCraDocumentText(rawText, { fileName = '', sourceKind = 'cra_text' } = {}) {
   const redactedText = redactSensitiveText(rawText);
   const lines = normalizeTextLines(redactedText);
@@ -752,12 +809,22 @@ export function parseCraDocumentText(rawText, { fileName = '', sourceKind = 'cra
     rows = parseGenericLines(lines, defaultInstitution, sourceKind);
   }
 
+  rows = rows.map((row) => ({
+    ...row,
+    craFinal: statesCraTotal(row, documentType, redactedText, warnings),
+  }));
+
   // Generic fallback pass if specialized parser found nothing
   if (rows.length === 0) {
     rows = parseGenericLines(lines, defaultInstitution, sourceKind);
   }
 
-  if (rows.length === 0) {
+  // Receipts come from one brokerage, so only other documents can state the room.
+  if (documentType !== 'BROKERAGE_RECEIPT' && documentType !== 'CRA_RRSP_RECEIPTS') {
+    roomLimits = [...roomLimits, ...parseStatedRoom(lines)];
+  }
+
+  if (rows.length === 0 && roomLimits.length === 0) {
     warnings.push(
       'No contribution amounts could be automatically extracted from this document. You can inspect the extracted text preview below or add the year/amount manually.'
     );

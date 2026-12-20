@@ -479,14 +479,6 @@
   font-weight: 600;
 }
 
-.stockAvailableInfo {
-  display: inline-flex;
-  align-items: center;
-  align-self: center;
-  margin-left: 2px;
-  color: var(--text-secondary);
-}
-
 .stockCardTitle {
   display: inline-flex;
   align-items: center;
@@ -653,6 +645,12 @@
   color: var(--text-primary);
   font-size: clamp(16px, 4vw, 20px);
   font-weight: 700;
+}
+
+.stockContributionValues .roomLink {
+  color: var(--accent-emerald-bright, #34d399);
+  font-size: 14px;
+  font-weight: 600;
 }
 
 .dividendsCard {
@@ -1630,4 +1628,72 @@
   .stockAccountDetailGrid {
     gap: 12px 8px;
   }
+}
+
+.stockContributionValues .roomValue[data-status='ok'] {
+  color: var(--accent-emerald-bright);
+}
+
+.stockContributionValues .roomValue[data-status='low'] {
+  color: var(--accent-amber-text);
+}
+
+.stockContributionValues .roomValue[data-status='full'],
+.stockContributionValues .roomValue[data-status='over'] {
+  color: var(--accent-red-text);
+}
+
+.roomWarning[data-status='ok'] {
+  color: var(--accent-emerald-bright);
+}
+
+.roomWarning[data-status='low'] {
+  color: var(--accent-amber-text);
+}
+
+.roomWarning[data-status='full'],
+.roomWarning[data-status='over'] {
+  color: var(--accent-red-text);
+}
+
+.roomWarning {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.contribSources {
+  flex-basis: 100%;
+  grid-column: 1 / -1;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-left: 12px;
+  border-left: 2px solid var(--border-default);
+}
+
+.contribSource {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 3px 0;
+  color: var(--text-secondary);
+  font-size: 12px;
+  text-decoration: none;
+}
+
+.contribSource > span:first-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+a.contribSource:hover {
+  color: var(--text-primary);
+  text-decoration: underline;
+}
+
+.noContribution {
+  margin: 10px 0 0;
+  color: var(--text-secondary);
+  font-size: 13px;
 }

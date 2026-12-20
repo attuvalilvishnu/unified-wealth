@@ -172,9 +172,19 @@ function pickOverride(overrides, year, accountType) {
   return Number.isFinite(Number(val)) && val !== null && val !== '' ? Number(val) : null;
 }
 
+/** 'unknown' without a figure, then 'ok', 'low' (10% or less left), 'full' or 'over'. */
+export function getRoomStatus(room) {
+  if (room?.limit == null) return 'unknown';
+  if (room.overContributed >= 0.01) return 'over';
+  if (room.remaining < 0.01) return 'full';
+  return room.remaining <= room.limit * 0.1 ? 'low' : 'ok';
+}
+
 /**
  * Computes current-year contribution room for TFSA, FHSA, RRSP and RESP.
  * `contributions` is the output of buildRegisteredContributions (already in targetCurrency).
+ * A CRA document gives the room. Until then TFSA and FHSA use an estimate (`isEstimate`).
+ * RRSP stays null, since the published maximum can be far above the real room.
  * `overrides` maps year -> account type -> personal CRA room (CAD), e.g. { '2026': { RRSP: 21400 } }.
  */
 export function buildContributionRoom({
@@ -192,6 +202,21 @@ export function buildContributionRoom({
   const groupFor = (type) => contributions?.byType?.find((g) => g.accountType === type) || null;
   const contributedIn = (group, year) => Number(group?.byYearMap?.[String(year)]?.contributions || 0);
 
+  const roomFigures = (override, estimateCad, contributed, { canEstimate = true } = {}) => {
+    const isPersonal = Number.isFinite(override);
+    const limit = isPersonal ? toTarget(override) : canEstimate ? toTarget(estimateCad) : null;
+    const known = limit != null;
+    return {
+      limit,
+      estimatedLimit: toTarget(estimateCad),
+      contributed,
+      remaining: known ? Math.max(0, limit - contributed) : null,
+      overContributed: known ? Math.max(0, contributed - limit) : 0,
+      isPersonal,
+      isEstimate: known && !isPersonal,
+    };
+  };
+
   const result = [];
 
   // TFSA
@@ -201,19 +226,13 @@ export function buildContributionRoom({
     const contributed = contributedIn(group, year);
     const annual = getTfsaAnnualLimit(year);
     const override = pickOverride(overrides, year, "TFSA");
-    const limitCad = Number.isFinite(override) ? override : annual;
-    const limit = toTarget(limitCad);
     result.push({
       accountType: 'TFSA',
       year,
-      limit,
-      contributed,
-      remaining: Math.max(0, limit - contributed),
-      overContributed: Math.max(0, contributed - limit),
-      isPersonal: Number.isFinite(override),
+      ...roomFigures(override, annual, contributed),
       note: Number.isFinite(override)
         ? 'Your CRA TFSA room for this year'
-        : `${year} annual limit. Unused room from prior years & last year's withdrawals add to this — set your CRA room for an exact figure.`,
+        : `Estimate: this year's limit only, without unused room from earlier years. Copy your ${year} TFSA room from CRA My Account into Paste CRA Text for the exact figure.`,
     });
   }
 
@@ -224,19 +243,13 @@ export function buildContributionRoom({
     const contributed = contributedIn(group, year);
     const dollarLimit = getRrspDollarLimit(year);
     const override = pickOverride(overrides, year, "RRSP");
-    const limitCad = Number.isFinite(override) ? override : dollarLimit;
-    const limit = toTarget(limitCad);
     result.push({
       accountType: 'RRSP',
       year,
-      limit,
-      contributed,
-      remaining: Math.max(0, limit - contributed),
-      overContributed: Math.max(0, contributed - limit),
-      isPersonal: Number.isFinite(override),
+      ...roomFigures(override, dollarLimit, contributed, { canEstimate: false }),
       note: Number.isFinite(override)
-        ? `Your ${year} RRSP deduction limit (from your Notice of Assessment)`
-        : `${year} CRA maximum. Your real limit is 18% of last year's earned income + unused room — enter it from your NOA.`,
+        ? `Your ${year} RRSP room from your Notice of Assessment`
+        : `Upload your ${year - 1} Notice of Assessment to show your ${year} RRSP room.`,
     });
   }
 
@@ -271,20 +284,14 @@ export function buildContributionRoom({
     const computedCad = Math.min(FHSA_ANNUAL_LIMIT + carryCad, lifetimeLeftCad);
 
     const override = pickOverride(overrides, year, "FHSA");
-    const limitCad = Number.isFinite(override) ? override : computedCad;
-    const limit = toTarget(limitCad);
     result.push({
       accountType: 'FHSA',
       year,
-      limit,
-      contributed,
-      remaining: Math.max(0, limit - contributed),
-      overContributed: Math.max(0, contributed - limit),
-      isPersonal: Number.isFinite(override),
+      ...roomFigures(override, computedCad, contributed),
       lifetimeRemaining: Math.max(0, toTarget(FHSA_LIFETIME_LIMIT) - lifetimeContributed),
       note: Number.isFinite(override)
         ? 'Your CRA FHSA participation room for this year'
-        : `$8,000/yr${carryCad > 0 ? ` + ${Math.round(carryCad).toLocaleString('en-CA')} carried forward` : ''} · $40,000 lifetime.`,
+        : `Estimate from your contributions. Upload your ${year - 1} Notice of Assessment for the exact ${year} figure · $40,000 lifetime.`,
     });
   }
 

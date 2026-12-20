@@ -1,6 +1,7 @@
 'use client';
 
 import { useMemo, useState } from 'react';
+import { BrokerageTabs } from '@/components/common/BrokerageTabs';
 import { FilterPillDropdown } from '@/components/common/FilterPillDropdown';
 import { usePreferences } from '@/components/layout/PreferencesContext';
 import { listBrokerages } from '@/lib/portfolio/brokerages';
@@ -13,6 +14,10 @@ import {
   deriveCalculatorDefaults,
 } from '@/lib/portfolio/projectionCalculator';
 import styles from './CalculatorView.module.css';
+
+function isAccountOfType(account, type) {
+  return String(account.accountType || '').toUpperCase().includes(type);
+}
 
 function formatCompactMoney(amount, currency = 'CAD') {
   const num = Number(amount || 0);
@@ -43,50 +48,40 @@ export function CalculatorView({
   fxRate = null,
 }) {
   const { displayCurrency } = usePreferences();
-  const [selectedScope, setSelectedScope] = useState('ALL');
+  const [broker, setBroker] = useState('ALL');
+  const [accountType, setAccountType] = useState('ALL');
+  const selectedScope =
+    broker === 'ALL' && accountType === 'ALL' ? 'ALL' : `${broker}:${accountType}`;
   const [tableMode, setTableMode] = useState('milestones');
   const [hoverYear, setHoverYear] = useState(null);
 
-  const scopeOptions = useMemo(() => {
-    const brokerages = listBrokerages(accounts || []);
-    const regTypes = ['TFSA', 'FHSA', 'RRSP', 'RESP'].filter((t) =>
-      (accounts || []).some((a) => String(a.accountType || '').toUpperCase().includes(t))
+  const brokerages = useMemo(() => listBrokerages(accounts), [accounts]);
+  const typesAt = (name) =>
+    ['TFSA', 'FHSA', 'RRSP', 'RESP'].filter((type) =>
+      accounts.some((a) => (name === 'ALL' || a.brokerageName === name) && isAccountOfType(a, type))
     );
-    return [
-      { value: 'ALL', label: 'All Accounts' },
-      ...regTypes.map((t) => ({ value: `TYPE:${t}`, label: `${t} Accounts` })),
-      ...brokerages.map((b) => ({ value: `BROKER:${b}`, label: b })),
-    ];
-  }, [accounts]);
+
+  const handleBrokerChange = (name) => {
+    setBroker(name);
+    if (accountType !== 'ALL' && !typesAt(name).includes(accountType)) setAccountType('ALL');
+  };
 
   const scopedData = useMemo(() => {
-    if (selectedScope === 'ALL') {
-      return { accounts, holdings, transactions };
-    }
-    if (selectedScope.startsWith('TYPE:')) {
-      const targetType = selectedScope.slice(5);
-      const matchingAccounts = accounts.filter((a) =>
-        String(a.accountType || '').toUpperCase().includes(targetType)
-      );
-      const ids = new Set(matchingAccounts.map((a) => a.id));
-      return {
-        accounts: matchingAccounts,
-        holdings: holdings.filter((h) => ids.has(h.accountId)),
-        transactions: transactions.filter((t) => ids.has(t.accountId)),
-      };
-    }
-    if (selectedScope.startsWith('BROKER:')) {
-      const broker = selectedScope.slice(7);
-      const matchingAccounts = accounts.filter((a) => a.brokerageName === broker);
-      const ids = new Set(matchingAccounts.map((a) => a.id));
-      return {
-        accounts: matchingAccounts,
-        holdings: holdings.filter((h) => ids.has(h.accountId) || h.brokerageName === broker),
-        transactions: transactions.filter((t) => ids.has(t.accountId) || t.brokerageName === broker),
-      };
-    }
-    return { accounts, holdings, transactions };
-  }, [accounts, holdings, transactions, selectedScope]);
+    if (broker === 'ALL' && accountType === 'ALL') return { accounts, holdings, transactions };
+    const matchingAccounts = accounts.filter(
+      (a) =>
+        (broker === 'ALL' || a.brokerageName === broker) &&
+        (accountType === 'ALL' || isAccountOfType(a, accountType))
+    );
+    const ids = new Set(matchingAccounts.map((a) => a.id));
+    const inScope = (item) =>
+      ids.has(item.accountId) || (accountType === 'ALL' && item.brokerageName === broker);
+    return {
+      accounts: matchingAccounts,
+      holdings: holdings.filter(inScope),
+      transactions: transactions.filter(inScope),
+    };
+  }, [accounts, holdings, transactions, broker, accountType]);
 
   const defaults = useMemo(() => {
     const summary = buildPortfolioSummary({
@@ -256,12 +251,15 @@ export function CalculatorView({
 
         <div className={styles.headerControls}>
           <FilterPillDropdown
-            prefix="Scope:"
-            value={selectedScope}
-            options={scopeOptions}
-            onChange={setSelectedScope}
-            ariaLabel="Projection account scope"
-            isActive={selectedScope !== 'ALL'}
+            prefix="Accounts:"
+            value={accountType}
+            options={[
+              { value: 'ALL', label: 'All Accounts' },
+              ...typesAt(broker).map((type) => ({ value: type, label: `${type} Accounts` })),
+            ]}
+            onChange={setAccountType}
+            ariaLabel="Projection account type"
+            isActive={accountType !== 'ALL'}
           />
           <FilterPillDropdown
             prefix="Compounding:"
@@ -275,6 +273,8 @@ export function CalculatorView({
           />
         </div>
       </div>
+
+      <BrokerageTabs brokerages={brokerages} value={broker} onChange={handleBrokerChange} />
 
       {/* Milestone cards */}
       <div className={styles.milestonesGrid}>

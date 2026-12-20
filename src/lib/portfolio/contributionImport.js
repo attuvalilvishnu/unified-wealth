@@ -3,6 +3,7 @@ import { convertCurrency } from './calculator';
 import {
   classifyCashflowTransaction,
   getContributionYear,
+  isCraFinalEntry,
   normalizeRegisteredType,
 } from './contributions';
 
@@ -236,9 +237,27 @@ export function reconcileContributionRows({
   existingManualEntries = [],
   fxRate = null,
   targetCurrency = 'CAD',
+  today = new Date(),
 } = {}) {
   const rate = fxRate?.rate ?? (typeof fxRate === 'number' ? fxRate : null);
   const currency = targetCurrency === 'USD' ? 'USD' : 'CAD';
+  const todayStr = today.toISOString().slice(0, 10);
+
+  // A CRA total is final once its year is over. Until then new contributions still sync.
+  const isFinal = (item, regType) =>
+    Boolean(item.craFinal) &&
+    Number(item.taxYear) < Number(getContributionYear(todayStr, regType));
+  const savedCraTotals = new Map();
+  for (const entry of (existingManualEntries || []).filter(isCraFinalEntry)) {
+    const key = `${normalizeRegisteredType(entry.accountType)}::${Number(entry.taxYear)}`;
+    const amount = convertCurrency(
+      Number(entry.amount || 0),
+      entry.currency || 'CAD',
+      currency,
+      rate
+    );
+    savedCraTotals.set(key, (savedCraTotals.get(key) || 0) + amount);
+  }
 
   const autoLookup = new Map();
   for (const typeGroup of autoContributions?.byType || []) {
@@ -284,6 +303,10 @@ export function reconcileContributionRows({
       rate
     );
     const key = `${regType}::${taxYear}`;
+    const craFinal = isFinal(item, regType);
+    // Other rows for the same year are not added to the total the CRA states.
+    if (grouped.get(key)?.craFinal && !craFinal) continue;
+    if (craFinal && grouped.has(key) && !grouped.get(key).craFinal) grouped.delete(key);
     const current = grouped.get(key) || {
       key,
       accountType: regType,
@@ -296,6 +319,7 @@ export function reconcileContributionRows({
       source: item.source || 'manual',
       confidence: item.confidence || 'high',
       explicitAction: item.action || null,
+      craFinal,
     };
 
     current.amount += amt;
@@ -340,6 +364,17 @@ export function reconcileContributionRows({
       newCount += 1;
     }
 
+    const savedCraTotal = savedCraTotals.get(row.key);
+    const alreadySaved =
+      row.craFinal && savedCraTotal !== undefined && Math.abs(savedCraTotal - candidateAmount) < 0.01;
+    const lockedAction =
+      alreadySaved || (!row.craFinal && savedCraTotal !== undefined)
+        ? 'skip'
+        : row.craFinal
+          ? 'override'
+          : null;
+    if (lockedAction) defaultAction = lockedAction;
+
     totalCandidateAmount += candidateAmount;
 
     rows.push({
@@ -359,7 +394,10 @@ export function reconcileContributionRows({
       diff,
       status,
       defaultAction,
-      action: row.explicitAction || defaultAction,
+      craFinal: row.craFinal,
+      alreadySaved,
+      lockedAction,
+      action: lockedAction || row.explicitAction || defaultAction,
     });
   }
 

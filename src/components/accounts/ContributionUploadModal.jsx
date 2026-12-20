@@ -13,7 +13,8 @@ import { Badge } from '@/components/common/Badge';
 import { Button } from '@/components/common/Button';
 import { Modal } from '@/components/common/Modal';
 import { parseCraDocumentText } from '@/lib/portfolio/craParser';
-import { setRoomOverride } from '@/lib/portfolio/contributionLimits';
+import { isCraFinalEntry } from '@/lib/portfolio/contributions';
+import { getRoomOverridesSnapshot, setRoomOverride } from '@/lib/portfolio/contributionLimits';
 import { reconcileContributionRows } from '@/lib/portfolio/contributionImport';
 import { formatCurrency, formatShortDate } from '@/utils/format';
 import styles from './ContributionUploadModal.module.css';
@@ -28,11 +29,12 @@ const TABS = [
 const SOURCE_LABELS = {
   cra_pdf: 'CRA PDF',
   cra_text: 'CRA Text',
-  csv: 'CSV',
+  csv: 'Brokerage file',
   manual: 'Manual',
 };
 
-function statusBadge(status) {
+function statusBadge({ status, alreadySaved }) {
+  if (alreadySaved) return { tone: 'emerald', label: 'Updated' };
   if (status === 'matched') return { tone: 'emerald', label: 'Matched' };
   if (status === 'mismatch') return { tone: 'amber', label: 'Mismatch' };
   return { tone: 'blue', label: 'New / Prior Year' };
@@ -60,6 +62,7 @@ export function ContributionUploadModal({
   const [previewLines, setPreviewLines] = useState([]);
   const [errorMsg, setErrorMsg] = useState('');
   const [successMsg, setSuccessMsg] = useState('');
+  const [updatedRows, setUpdatedRows] = useState([]);
   const [busy, setBusy] = useState(false);
 
   const [manualDraft, setManualDraft] = useState({
@@ -82,7 +85,7 @@ export function ContributionUploadModal({
     });
     const rowsWithActions = base.rows.map((row) => ({
       ...row,
-      action: rowActions[row.key] || row.defaultAction,
+      action: row.lockedAction || rowActions[row.key] || row.defaultAction,
     }));
     return {
       ...base,
@@ -105,7 +108,11 @@ export function ContributionUploadModal({
     );
     setRowActions({});
     setDocMeta(meta);
-    const limits = nextRoomLimits || [];
+    const before = getRoomOverridesSnapshot();
+    const limits = (nextRoomLimits || []).map((lim) => ({
+      ...lim,
+      previous: before[String(lim.year)]?.[lim.accountType] ?? null,
+    }));
     setRoomLimits(limits);
     for (const lim of limits) {
       setRoomOverride(lim.year, lim.accountType, lim.amount);
@@ -114,6 +121,7 @@ export function ContributionUploadModal({
     setPreviewLines(nextPreview || []);
     setErrorMsg('');
     setSuccessMsg('');
+    setUpdatedRows([]);
   };
 
   const handlePdfSelect = async (file) => {
@@ -121,6 +129,7 @@ export function ContributionUploadModal({
     setBusy(true);
     setErrorMsg('');
     setSuccessMsg('');
+    setUpdatedRows([]);
 
     try {
       if (isSample && file.name.toLowerCase().endsWith('.pdf')) {
@@ -195,6 +204,17 @@ export function ContributionUploadModal({
       return;
     }
 
+    const key = `${manualDraft.accountType}::${yr}`;
+    if (
+      reconciliation.rows.some((row) => row.key === key && row.craFinal) ||
+      savedEntries.some((entry) => isCraFinalEntry(entry) && `${entry.accountType}::${entry.taxYear}` === key)
+    ) {
+      setErrorMsg(
+        `A CRA document already gives your ${yr} ${manualDraft.accountType} total, so it can't be changed by hand.`
+      );
+      return;
+    }
+
     const nextRow = {
       _cid: `cand-${Date.now()}-${candidateRows.length}`,
       accountType: manualDraft.accountType,
@@ -213,6 +233,7 @@ export function ContributionUploadModal({
     setCandidateRows((prev) => [...prev, nextRow]);
     setErrorMsg('');
     setSuccessMsg('');
+    setUpdatedRows([]);
     setManualDraft((prev) => ({ ...prev, amount: '', withdrawals: '0', description: '' }));
   };
 
@@ -221,9 +242,12 @@ export function ContributionUploadModal({
       const [oldType, oldYrStr] = rowKey.split('::');
       const oldYr = Number(oldYrStr);
       // Coalesce any existing candidates matching the group into updated row values
-      const matching = prev.filter(
+      const inGroup = prev.filter(
         (c) => c.accountType === oldType && Number(c.taxYear) === oldYr
       );
+      const matching = inGroup.some((c) => c.craFinal)
+        ? inGroup.filter((c) => c.craFinal)
+        : inGroup;
       const others = prev.filter(
         (c) => !(c.accountType === oldType && Number(c.taxYear) === oldYr)
       );
@@ -266,7 +290,9 @@ export function ContributionUploadModal({
     setBusy(true);
     setErrorMsg('');
     setSuccessMsg('');
+    setUpdatedRows([]);
 
+    const craRows = toSave.filter((r) => r.craFinal);
     const payloadEntries = toSave.map((r) => ({
       accountType: r.accountType,
       taxYear: r.taxYear,
@@ -274,7 +300,11 @@ export function ContributionUploadModal({
       withdrawals: r.withdrawals,
       currency: r.currency || displayCurrency,
       mode: r.action === 'override' ? 'override' : 'additive',
-      source: r.source || 'manual',
+      // Only a total the CRA states is saved as a CRA replacement, since that one always wins.
+      source:
+        !r.craFinal && r.action === 'override' && r.source !== 'manual'
+          ? 'csv'
+          : r.source || 'manual',
       institution: r.institution || null,
       description: r.description || null,
     }));
@@ -296,6 +326,7 @@ export function ContributionUploadModal({
         );
         onEntriesChange?.([...fakeSaved, ...retained]);
         setCandidateRows([]);
+        setUpdatedRows(craRows);
         setSuccessMsg(`Updated ${fakeSaved.length} contribution ${fakeSaved.length === 1 ? 'entry' : 'entries'} in preview.`);
         return;
       }
@@ -320,6 +351,7 @@ export function ContributionUploadModal({
       setRoomLimits([]);
       setWarnings([]);
       setPreviewLines([]);
+      setUpdatedRows(craRows);
       setSuccessMsg(
         `Saved ${json.insertedCount} contribution ${json.insertedCount === 1 ? 'entry' : 'entries'} and updated your totals.`
       );
@@ -611,7 +643,7 @@ export function ContributionUploadModal({
                 variant="secondary"
                 size="sm"
                 onClick={() => {
-                  setRoomOverride(lim.year, lim.accountType, null);
+                  setRoomOverride(lim.year, lim.accountType, lim.previous);
                   setRoomLimits((prev) =>
                     prev.filter(
                       (item) => !(item.accountType === lim.accountType && item.year === lim.year)
@@ -632,7 +664,29 @@ export function ContributionUploadModal({
         ))}
 
         {errorMsg && <div className={styles.errorBanner}>{errorMsg}</div>}
-        {successMsg && <div className={styles.successBanner}>{successMsg}</div>}
+        {successMsg && (
+          <div className={styles.successBanner} role="status">
+            {updatedRows.length > 0 ? (
+              <>
+                <strong>Updated to your CRA amounts</strong>
+                <ul className={styles.updatedList}>
+                  {updatedRows.map((row) => (
+                    <li key={row.key} className="tabular-nums">
+                      {row.taxYear} {row.accountType}: {formatCurrency(row.amount, displayCurrency)}{' '}
+                      {row.status === 'mismatch'
+                        ? `(was ${formatCurrency(row.autoAmount, displayCurrency)})`
+                        : row.status === 'matched'
+                          ? '(already matched)'
+                          : '(added)'}
+                    </li>
+                  ))}
+                </ul>
+              </>
+            ) : (
+              successMsg
+            )}
+          </div>
+        )}
 
         {reconciliation.rows.length > 0 && (
           <div className={styles.wrap}>
@@ -654,6 +708,16 @@ export function ContributionUploadModal({
               )}
             </div>
 
+            {reconciliation.rows
+              .filter((row) => row.craFinal && row.status === 'mismatch' && !row.alreadySaved)
+              .map((row) => (
+                <div key={`cra-${row.key}`} className={styles.warningBanner}>
+                  {row.taxYear} {row.accountType}: your brokerages show{' '}
+                  {formatCurrency(row.autoAmount, displayCurrency)} contributed, and the CRA shows{' '}
+                  {formatCurrency(row.amount, displayCurrency)}. The app will use the CRA amount.
+                </div>
+              ))}
+
             <div className={`${styles.tableWrap} ${styles.historyDesktopTable}`}>
               <table className={styles.table}>
                 <thead>
@@ -670,7 +734,7 @@ export function ContributionUploadModal({
                 </thead>
                 <tbody>
                   {reconciliation.rows.map((row) => {
-                    const badge = statusBadge(row.status);
+                    const badge = statusBadge(row);
                     return (
                       <tr key={row.key}>
                         <td>
@@ -726,21 +790,31 @@ export function ContributionUploadModal({
                           <Badge tone={badge.tone}>{badge.label}</Badge>
                         </td>
                         <td>
-                          <select
-                            aria-label={`Reconciliation action for ${row.accountType} ${row.taxYear}`}
-                            className={styles.cellSelect}
-                            value={row.action}
-                            onChange={(e) =>
-                              setRowActions((prev) => ({
-                                ...prev,
-                                [row.key]: e.target.value,
-                              }))
-                            }
-                          >
-                            <option value="override">Replace Auto</option>
-                            <option value="additive">Add to Auto</option>
-                            <option value="skip">Skip</option>
-                          </select>
+                          {row.lockedAction ? (
+                            <span className={styles.craAction}>
+                              {row.alreadySaved
+                                ? 'Already updated'
+                                : row.craFinal
+                                  ? 'CRA amount is used'
+                                  : 'Saved CRA amount is kept'}
+                            </span>
+                          ) : (
+                            <select
+                              aria-label={`Reconciliation action for ${row.accountType} ${row.taxYear}`}
+                              className={styles.cellSelect}
+                              value={row.action}
+                              onChange={(e) =>
+                                setRowActions((prev) => ({
+                                  ...prev,
+                                  [row.key]: e.target.value,
+                                }))
+                              }
+                            >
+                              <option value="override">Replace Auto</option>
+                              <option value="additive">Add to Auto</option>
+                              <option value="skip">Skip</option>
+                            </select>
+                          )}
                         </td>
                         <td>
                           <button
@@ -762,7 +836,7 @@ export function ContributionUploadModal({
 
             <div className={styles.historyMobileList}>
               {reconciliation.rows.map((row) => {
-                const badge = statusBadge(row.status);
+                const badge = statusBadge(row);
                 return (
                   <div key={`m-staged-${row.key}`} className={styles.historyCard}>
                     <div className={styles.historyCardTop}>
@@ -821,21 +895,31 @@ export function ContributionUploadModal({
                       </label>
                       <label className={styles.stagedField}>
                         <span className={styles.stagedFieldLabel}>Action</span>
-                        <select
-                          aria-label={`Mobile action for ${row.accountType} ${row.taxYear}`}
-                          className={styles.select}
-                          value={row.action}
-                          onChange={(e) =>
-                            setRowActions((prev) => ({
-                              ...prev,
-                              [row.key]: e.target.value,
-                            }))
-                          }
-                        >
-                          <option value="override">Replace Auto</option>
-                          <option value="additive">Add to Auto</option>
-                          <option value="skip">Skip</option>
-                        </select>
+                        {row.lockedAction ? (
+                          <span className={styles.craAction}>
+                            {row.alreadySaved
+                                ? 'Already updated'
+                                : row.craFinal
+                                  ? 'CRA amount is used'
+                                  : 'Saved CRA amount is kept'}
+                          </span>
+                        ) : (
+                          <select
+                            aria-label={`Mobile action for ${row.accountType} ${row.taxYear}`}
+                            className={styles.select}
+                            value={row.action}
+                            onChange={(e) =>
+                              setRowActions((prev) => ({
+                                ...prev,
+                                [row.key]: e.target.value,
+                              }))
+                            }
+                          >
+                            <option value="override">Replace Auto</option>
+                            <option value="additive">Add to Auto</option>
+                            <option value="skip">Skip</option>
+                          </select>
+                        )}
                       </label>
                     </div>
                     <div className={styles.historyCardBottom}>
@@ -876,7 +960,11 @@ export function ContributionUploadModal({
               >
                 {busy
                   ? 'Saving...'
-                  : `Save & Update Contributions (${actionableCount})`}
+                  : actionableCount === 0 && reconciliation.rows.every((r) => r.alreadySaved)
+                    ? 'Already up to date'
+                    : reconciliation.rows.some((r) => r.craFinal)
+                    ? `Update to CRA amounts (${actionableCount})`
+                    : `Save & Update Contributions (${actionableCount})`}
               </Button>
             </div>
           </div>
@@ -932,8 +1020,8 @@ export function ContributionUploadModal({
                             {formatCurrency(entry.amount, entry.currency || displayCurrency)}
                           </td>
                           <td>
-                            <Badge tone={entry.mode === 'override' ? 'amber' : 'blue'}>
-                              {entry.mode === 'override' ? 'Replace Auto' : 'Add to Auto'}
+                            <Badge tone={isCraFinalEntry(entry) ? 'emerald' : entry.mode === 'override' ? 'amber' : 'blue'}>
+                              {isCraFinalEntry(entry) ? 'CRA total' : entry.mode === 'override' ? 'Replace Auto' : 'Add to Auto'}
                             </Badge>
                           </td>
                           <td>{SOURCE_LABELS[entry.source] || entry.source}</td>
@@ -980,8 +1068,8 @@ export function ContributionUploadModal({
                           <span className="tabular-nums">
                             {entry.createdAt ? formatShortDate(entry.createdAt) : '—'}
                           </span>
-                          <Badge tone={entry.mode === 'override' ? 'amber' : 'blue'}>
-                            {entry.mode === 'override' ? 'Replace Auto' : 'Add to Auto'}
+                          <Badge tone={isCraFinalEntry(entry) ? 'emerald' : entry.mode === 'override' ? 'amber' : 'blue'}>
+                            {isCraFinalEntry(entry) ? 'CRA total' : entry.mode === 'override' ? 'Replace Auto' : 'Add to Auto'}
                           </Badge>
                         </div>
                         <button

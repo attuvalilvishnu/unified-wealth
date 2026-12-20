@@ -114,15 +114,17 @@ export function buildAiPortfolioContext(data, { displayCurrency = 'CAD', craRoom
     return {
       accountType: room.accountType,
       year: room.year,
-      limit: round2(room.limit),
+      limit: room.limit != null ? round2(room.limit) : null,
       contributedThisYear: round2(room.contributed),
-      remainingRoom: round2(room.remaining),
+      remainingRoom: room.remaining != null ? round2(room.remaining) : null,
       overContributed: round2(room.overContributed),
       totalUntilNow: round2(group?.totalUntilNow || 0),
       netContributions: round2(group?.netContributions || 0),
       isPersonalCraLimit: Boolean(room.isPersonal),
       lifetimeLimit: room.lifetimeLimit != null ? round2(room.lifetimeLimit) : null,
       lifetimeRemaining: room.lifetimeRemaining != null ? round2(room.lifetimeRemaining) : null,
+      roomNote:
+        room.limit == null ? `Room unknown. ${room.note}` : room.isEstimate ? room.note : null,
       byYear: annual,
     };
   });

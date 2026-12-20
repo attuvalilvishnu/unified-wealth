@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { AccountsView } from '@/components/accounts/AccountsView';
 import { CashView } from '@/components/accounts/CashView';
 import { DividendsView } from '@/components/dividends/DividendsView';
+import { CalculatorView } from '@/components/calculator/CalculatorView';
 import { HoldingsView } from '@/components/holdings/HoldingsView';
 import { PreferencesProvider } from '@/components/layout/PreferencesContext';
 import { PortfolioBreakdownView } from '@/components/portfolio/PortfolioBreakdownView';
@@ -160,6 +161,50 @@ describe('brokerage tabs', () => {
     expect(menu()).not.toBeInTheDocument();
     pickAction(/Connect a brokerage/);
     expect(props.onConnectBrokerage).toHaveBeenCalledOnce();
+  });
+
+  it('asks for a CRA document only until the room for the year has come from one', () => {
+    const year = new Date().getFullYear();
+    window.localStorage.setItem(
+      'uw_contribution_room_overrides',
+      JSON.stringify({ [year]: { TFSA: 9000 } })
+    );
+    try {
+      open(AccountsView);
+      const tfsa = within(screen.getByLabelText('TFSA contribution summary'));
+      expect(tfsa.getByText(`${year} updated from CRA`)).toBeInTheDocument();
+      expect(tfsa.queryByRole('button')).not.toBeInTheDocument();
+      const rrsp = within(screen.getByLabelText('RRSP contribution summary'));
+      expect(rrsp.getByRole('button', { name: 'Add CRA document' })).toBeInTheDocument();
+    } finally {
+      window.localStorage.clear();
+    }
+  });
+
+  it('narrows the calculator by brokerage and by account type', () => {
+    const balances = { m: 1000, q: 2000, w: 4000 };
+    open(CalculatorView, {
+      accounts: accounts.map((a) => ({ ...a, cashBalance: balances[a.id], totalBalance: balances[a.id] })),
+      holdings: [],
+      transactions: [],
+    });
+    const start = () => Number(screen.getByLabelText('Starting Portfolio Balance').value);
+    const typeOptions = () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Projection account type' }));
+      const names = screen.getAllByRole('option').map((option) => option.textContent);
+      fireEvent.click(screen.getByRole('button', { name: 'Projection account type' }));
+      return names.join('|');
+    };
+    expect(start()).toBe(7000);
+    choose('Projection account type', 'RRSP Accounts');
+    expect(start()).toBe(2000);
+    pick('Questrade');
+    expect(start()).toBe(2000);
+    // Wealthsimple has no RRSP here, so the account type goes back to all.
+    pick('Wealthsimple');
+    expect(start()).toBe(4000);
+    expect(typeOptions()).toMatch(/TFSA/);
+    expect(typeOptions()).not.toMatch(/RRSP/);
   });
 
   it('is hidden when there is only one brokerage', () => {

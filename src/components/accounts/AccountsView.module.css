@@ -826,13 +826,20 @@ a.acctNameLink[href]:active {
 .roomOverWarn {
   font-size: 12px;
   font-weight: 600;
-  color: #fca5a5;
+  color: var(--accent-red-text);
 }
 
-.roomInlineActions {
+.roomUpdated {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: 4px;
+  color: var(--text-secondary);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.roomUpdated svg {
+  color: var(--accent-emerald-bright);
 }
 
 .roomInlineBtn {
@@ -942,4 +949,17 @@ a.acctNameLink[href]:active {
     min-height: 40px;
     padding: 8px 14px;
   }
+}
+
+.roomValue[data-status='ok'] {
+  color: var(--accent-emerald-bright);
+}
+
+.roomValue[data-status='low'] {
+  color: var(--accent-amber-text);
+}
+
+.roomValue[data-status='full'],
+.roomValue[data-status='over'] {
+  color: var(--accent-red-text);
 }

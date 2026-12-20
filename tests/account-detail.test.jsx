@@ -79,11 +79,132 @@ describe('Account detail page', () => {
     expect(toggle).toHaveAttribute('aria-expanded', 'true');
     const years = within(card).getByRole('list', { name: 'Contributions by year' });
     expect(within(years).getAllByRole('listitem').map((row) => row.textContent)).toEqual([
-      '2025$2,500.00', '2024$1,000.00', '2023$400.00',
+      '2025$2,500.00Wealthsimple · TFSA$2,500.00',
+      '2024$1,000.00Wealthsimple · TFSA$1,000.00',
+      '2023$400.00Added by hand or from a document$400.00',
     ]);
     fireEvent.click(toggle);
     expect(toggle).toHaveAttribute('aria-expanded', 'false');
     expect(within(card).queryByRole('list')).not.toBeInTheDocument();
+  });
+
+  it('shows which accounts each year went into, and the difference from a CRA total', () => {
+    const account = (id, brokerageName, number) => ({
+      id, brokerageName, accountName: 'FHSA', accountType: 'FHSA', maskedAccountNumber: number,
+      currency: 'CAD', cashBalance: 0, totalBalance: 0,
+    });
+    const deposit = (accountId, totalAmount) => ({
+      id: `d-${accountId}`, accountId, transactionType: 'CONTRIBUTION',
+      totalAmount, currency: 'CAD', transactionDate: '2025-05-01', description: 'Contribution',
+    });
+    render(
+      <PreferencesProvider initialCurrency="CAD" initialTheme="dark">
+        <AccountDetailClient
+          accountId="FHSA"
+          accounts={[
+            account('w1', 'Wealthsimple', '****1111'),
+            account('w2', 'Wealthsimple', '****2222'),
+            account('q1', 'Questrade', '****3333'),
+          ]}
+          holdings={[]}
+          transactions={[deposit('w1', 1000), deposit('w2', 2000), deposit('q1', 5500)]}
+          contributionEntries={[{
+            id: 'm1', accountType: 'FHSA', taxYear: 2025, amount: 8000, currency: 'CAD',
+            mode: 'override', source: 'cra_pdf',
+          }]}
+          fxRate={SAMPLE_FX_RATE}
+        />
+      </PreferencesProvider>
+    );
+    const sources = screen.getByRole('group', { name: 'Accounts contributed to for 2025' });
+    expect(Array.from(sources.children).map((row) => row.textContent)).toEqual([
+      'Questrade · FHSA$5,500.00',
+      'Wealthsimple · FHSA (2222)$2,000.00',
+      'Wealthsimple · FHSA (1111)$1,000.00',
+      'Difference from the CRA total-$500.00',
+    ]);
+    expect(within(sources).getAllByRole('link')[0]).toHaveAttribute('href', '/accounts/q1');
+
+    // The tabs at the top narrow the accounts and the contributions, but not the room.
+    const tabs = within(screen.getByRole('tablist', { name: 'Brokerage' }));
+    expect(tabs.getAllByRole('tab').map((tab) => tab.textContent)).toEqual([
+      'All', 'Wealthsimple', 'Questrade',
+    ]);
+    fireEvent.click(tabs.getByRole('tab', { name: 'Questrade' }));
+    const card = screen.getByRole('region', { name: 'FHSA contributions' });
+    expect(within(card).getByText('Total contributed so far').parentElement).toHaveTextContent(
+      '$5,500.00'
+    );
+    expect(
+      Array.from(
+        within(card).getByRole('group', { name: 'Accounts contributed to for 2025' }).children
+      ).map((row) => row.textContent)
+    ).toEqual(['Questrade · FHSA$5,500.00']);
+    expect(card).toHaveTextContent('Room covers all your brokerages');
+    expect(
+      within(screen.getByRole('region', { name: 'FHSA accounts' })).getAllByRole('link')
+    ).toHaveLength(1);
+  });
+
+  it.each([
+    ['mine', 'No contributions made to this account for'],
+    ['TFSA', 'No contributions made for'],
+  ])('says so when nothing went in this year on %s', (accountId, message) => {
+    render(
+      <PreferencesProvider initialCurrency="CAD" initialTheme="dark">
+        <AccountDetailClient
+          accountId={accountId}
+          accounts={[{
+            id: 'mine', brokerageName: 'Wealthsimple', accountName: 'TFSA', accountType: 'TFSA',
+            currency: 'CAD', cashBalance: 0, totalBalance: 100,
+          }]}
+          holdings={[]}
+          transactions={[{
+            id: 'd', accountId: 'mine', transactionType: 'CONTRIBUTION', totalAmount: 900,
+            currency: 'CAD', transactionDate: '2024-05-01', description: 'Contribution',
+          }]}
+          fxRate={SAMPLE_FX_RATE}
+        />
+      </PreferencesProvider>
+    );
+    expect(screen.getByRole('region', { name: 'TFSA contributions' })).toHaveTextContent(
+      `${message} ${new Date().getFullYear()}.`
+    );
+  });
+
+  it('shows only its own contributions on a single account, with the room of all of them', () => {
+    const year = new Date().getFullYear();
+    const account = (id) => ({
+      id, brokerageName: 'Wealthsimple', accountName: id, accountType: 'TFSA',
+      currency: 'CAD', cashBalance: 0, totalBalance: 100,
+    });
+    const deposit = (accountId, totalAmount) => ({
+      id: `d-${accountId}`, accountId, transactionType: 'CONTRIBUTION',
+      totalAmount, currency: 'CAD', transactionDate: `${year}-05-01`, description: 'Contribution',
+    });
+    render(
+      <PreferencesProvider initialCurrency="CAD" initialTheme="dark">
+        <AccountDetailClient
+          accountId="mine"
+          accounts={[account('mine'), account('other')]}
+          holdings={[]}
+          transactions={[deposit('mine', 1000), deposit('other', 2500)]}
+          fxRate={SAMPLE_FX_RATE}
+        />
+      </PreferencesProvider>
+    );
+    const card = screen.getByRole('region', { name: 'TFSA contributions' });
+    const value = (label) => within(card).getByText(label).parentElement;
+    expect(value('Contributed this year')).toHaveTextContent('$1,000.00');
+    expect(value('Total contributed so far')).toHaveTextContent('$1,000.00');
+    expect(value(/^Room remaining/)).toHaveTextContent('$3,500.00');
+    expect(within(card).getAllByRole('listitem').map((row) => row.textContent)).toEqual([
+      `${year}$1,000.00`,
+    ]);
+    expect(within(card).queryByRole('group')).not.toBeInTheDocument();
+    expect(card).toHaveTextContent('Contributions to this account only');
+    expect(card).not.toHaveTextContent('No contributions made');
+    expect(screen.queryByRole('tablist', { name: 'Brokerage' })).not.toBeInTheDocument();
   });
 
   it.each(['TFSA', 'acct-qt-tfsa'])('puts contributions above the holdings on %s', (accountId) => {

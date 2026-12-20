@@ -113,8 +113,8 @@ export function TaxCalculatorClient({
     return map;
   }, [syncedSummary, taxYear, roomOverrides, fxRate]);
 
-  const rrspLimit = Number(roomByType.RRSP?.limit ?? getRrspDollarLimit(taxYear));
-  const fhsaLimit = Number(roomByType.FHSA?.limit ?? FHSA_ANNUAL_LIMIT);
+  const rrspLimit = Number(roomByType.RRSP?.limit ?? roomByType.RRSP?.estimatedLimit ?? getRrspDollarLimit(taxYear));
+  const fhsaLimit = Number(roomByType.FHSA?.limit ?? roomByType.FHSA?.estimatedLimit ?? FHSA_ANNUAL_LIMIT);
 
   const [savedDrafts, setSavedDrafts] = useState(() =>
     mergeDraftStores(initialSavedDrafts, readLocalDrafts())

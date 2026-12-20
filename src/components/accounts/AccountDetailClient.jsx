@@ -11,7 +11,6 @@ import {
   ChevronUp,
   Eye,
   EyeOff,
-  Info,
   PieChart,
   Pencil,
   Settings,
@@ -23,7 +22,7 @@ import { Badge } from '@/components/common/Badge';
 import { Button } from '@/components/common/Button';
 import { Card } from '@/components/common/Card';
 import { EmptyState } from '@/components/common/EmptyState';
-import { FilterPillDropdown } from '@/components/common/FilterPillDropdown';
+import { BrokerageTabs } from '@/components/common/BrokerageTabs';
 import { InstrumentLogo } from '@/components/common/InstrumentLogo';
 import { Modal } from '@/components/common/Modal';
 import { DividendBreakdown } from '@/components/dividends/DividendBreakdown';
@@ -37,6 +36,7 @@ import {
 } from '@/lib/portfolio/calculator';
 import { cleanAccountLabel, getInvestedAccountIds } from '@/lib/portfolio/accountLabel';
 import { ACTIVITY_FILTER_LABELS, classifyActivityFilter } from '@/lib/portfolio/activityFilters';
+import { listBrokerages } from '@/lib/portfolio/brokerages';
 import { maskAccountNumber } from '@/lib/portfolio/accountNumber';
 import { buildDividendAnalytics } from '@/lib/portfolio/dividends';
 import { computeEstimatedHoldingReturn } from '@/lib/portfolio/holdingReturns';
@@ -44,6 +44,7 @@ import {
   buildContributionRoom,
   getRoomOverridesServerSnapshot,
   getRoomOverridesSnapshot,
+  getRoomStatus,
   subscribeRoomOverrides,
 } from '@/lib/portfolio/contributionLimits';
 import {
@@ -52,6 +53,7 @@ import {
   getExcludedTransferIdsSnapshot,
   normalizeRegisteredType,
   REGISTERED_ACCOUNT_TYPES,
+  scopeContributionsToBrokerage,
   subscribeExcludedTransferIds,
   toggleExcludedTransferId,
 } from '@/lib/portfolio/contributions';
@@ -269,11 +271,7 @@ export function AccountDetailClient({
     return [];
   }, [accounts, isTypeView, typeViewMatch]);
 
-  const brokerOptions = useMemo(() => {
-    return Array.from(
-      new Set(aggregateAccounts.map((a) => a.brokerageName).filter(Boolean))
-    ).sort();
-  }, [aggregateAccounts]);
+  const brokerOptions = useMemo(() => listBrokerages(aggregateAccounts), [aggregateAccounts]);
 
   const scopedAccounts = useMemo(() => {
     if (isTypeView) {
@@ -724,17 +722,61 @@ export function AccountDetailClient({
     transferOverrides,
   ]);
 
+  // A single account shows its own contributions, and a combined page those of the chosen
+  // brokerage. The room always covers every account of the type.
+  const shownContribution = useMemo(() => {
+    if (!isTypeView) return accountContribution;
+    if (brokerFilter === 'ALL' || !typeContribution) return typeContribution;
+    const scoped = scopeContributionsToBrokerage(
+      { byType: [typeContribution], cashflowTransactions: [] },
+      brokerFilter
+    );
+    return scoped.byType[0] || null;
+  }, [isTypeView, accountContribution, typeContribution, brokerFilter]);
+
   // Years that only contain transfers or grants are left out.
   const contributionYears = useMemo(() => {
-    const years = (typeContribution?.byYear || []).filter(
+    const years = (shownContribution?.byYear || []).filter(
       (yr) => yr.contributions > 0 || yr.withdrawals > 0
     );
     const largest = Math.max(0, ...years.map((yr) => yr.contributions));
-    return years.map((yr) => ({
-      ...yr,
-      barPct: yr.contributions > 0 ? Math.max(4, (yr.contributions / largest) * 100) : 0,
-    }));
-  }, [typeContribution]);
+    const sources = (shownContribution?.accounts || []).map((source) => {
+      const account = accounts.find((a) => a.id === source.accountId);
+      return {
+        ...source,
+        name: account ? cleanAccountLabel(account) : source.accountName,
+        number: String(account?.maskedAccountNumber || '').slice(-4),
+      };
+    });
+    // Accounts that share a name are told apart by their number.
+    const nameKey = (source) => `${source.brokerageName}::${source.name}`;
+    const labelFor = (source) =>
+      source.number && sources.filter((s) => nameKey(s) === nameKey(source)).length > 1
+        ? `${source.name} (${source.number})`
+        : source.name;
+
+    return years.map((yr) => {
+      const from = sources
+        .map((source) => ({
+          accountId: source.accountId,
+          brokerageName: source.brokerageName,
+          label: labelFor(source),
+          amount: source.byYearMap?.[yr.year]?.contributions || 0,
+        }))
+        .filter((source) => source.amount > 0)
+        .sort((a, b) => b.amount - a.amount);
+      // A CRA total or a manual entry is not tied to an account.
+      const rest = isTypeView
+        ? yr.contributions - from.reduce((sum, source) => sum + source.amount, 0)
+        : 0;
+      return {
+        ...yr,
+        barPct: yr.contributions > 0 ? Math.max(4, (yr.contributions / largest) * 100) : 0,
+        from,
+        rest: Math.abs(rest) >= 0.01 ? rest : 0,
+      };
+    });
+  }, [shownContribution, accounts, isTypeView]);
 
   const handleToggleTransferFlag = async (item) => {
     if (!item?.rawId) return;
@@ -981,41 +1023,78 @@ export function AccountDetailClient({
   // Sits near the top of both combined type pages and single account pages.
   // Savings accounts show it only when they are a TFSA.
   const showsContributions = isStockAccountView || registeredType === 'TFSA';
+  const roomStatus = getRoomStatus(typeRoom);
+  const contributionYear = typeRoom?.year ?? new Date().getFullYear();
+  const contributedThisYear =
+    shownContribution?.byYearMap?.[String(contributionYear)]?.contributions ?? 0;
   const stockContributionCard =
     showsContributions && registeredType && accountContribution ? (
       <section className={styles.stockContributionCard} aria-labelledby="stock-contribution-title">
         <div className={styles.stockContributionHeader}>
           <h2 id="stock-contribution-title">{registeredType} contributions</h2>
-          <span>{typeRoom?.year ?? new Date().getFullYear()}</span>
+          <span>{contributionYear}</span>
         </div>
         <div className={styles.stockContributionValues}>
           <div>
             <span>Contributed this year</span>
             <strong className="tabular-nums">
-              {maskOrFormat(
-                typeRoom?.contributed ??
-                  typeContribution?.byYearMap?.[String(typeRoom?.year ?? new Date().getFullYear())]
-                    ?.contributions ??
-                  0,
-                displayCurrency
-              )}
+              {maskOrFormat(contributedThisYear, displayCurrency)}
             </strong>
           </div>
           <div>
             <span>Total contributed so far</span>
             <strong className="tabular-nums">
-              {maskOrFormat(typeContribution?.totalContributions || 0, displayCurrency)}
+              {maskOrFormat(shownContribution?.totalContributions || 0, displayCurrency)}
             </strong>
           </div>
           <div>
-            <span>{typeRoom?.isPersonal ? 'Room remaining' : 'Estimated room remaining'}</span>
-            <strong className={`${styles.gainPos} tabular-nums`}>
-              {typeRoom
-                ? maskOrFormat(typeRoom.remaining, displayCurrency)
-                : '—'}
-            </strong>
+            <span>
+              {registeredType === 'RESP'
+                ? 'Grant target remaining'
+                : typeRoom?.isEstimate
+                  ? 'Room remaining (estimate)'
+                  : 'Room remaining'}
+            </span>
+            {typeRoom?.remaining != null ? (
+              <strong
+                className={`${styles.roomValue} tabular-nums`}
+                data-status={roomStatus}
+              >
+                {maskOrFormat(typeRoom.remaining, displayCurrency)}
+              </strong>
+            ) : (
+              <strong>
+                <Link href="/accounts?action=cra" className={styles.roomLink}>
+                  Add CRA document
+                </Link>
+              </strong>
+            )}
           </div>
         </div>
+        {contributedThisYear === 0 && (
+          <p className={styles.noContribution}>
+            No contributions made{' '}
+            {!isTypeView
+              ? 'to this account '
+              : brokerFilter === 'ALL'
+                ? ''
+                : `at ${brokerFilter} `}
+            for {contributionYear}.
+          </p>
+        )}
+        {['over', 'full', 'low'].includes(roomStatus) && (
+          <p className={styles.roomWarning} data-status={roomStatus} role="status">
+            {roomStatus === 'over'
+              ? `You are ${maskOrFormat(typeRoom.overContributed, displayCurrency)} over your ${typeRoom.isEstimate ? 'estimated ' : ''}${typeRoom.year} room. Don't add more, and check with the CRA.`
+              : registeredType === 'RESP'
+                ? roomStatus === 'full'
+                  ? `Full grant reached for ${typeRoom.year}. Adding more earns no extra grant.`
+                  : `You are close to the full grant for ${typeRoom.year}.`
+                : roomStatus === 'full'
+                ? `Your ${typeRoom.year} room is full. Don't add more.`
+                : `Your ${typeRoom.year} room is almost full.`}
+          </p>
+        )}
         {contributionYears.length > 0 && (
           <div className={styles.stockContributionYears}>
             <h3>
@@ -1059,13 +1138,52 @@ export function AccountDetailClient({
                       </span>
                     )}
                   </div>
+                  {(yr.from.length > 0 || yr.rest !== 0) && (
+                    <div
+                      className={styles.contribSources}
+                      role="group"
+                      aria-label={`Accounts contributed to for ${yr.year}`}
+                    >
+                      {yr.from.map((source) => (
+                        <Link
+                          key={source.accountId}
+                          href={`/accounts/${encodeURIComponent(source.accountId)}`}
+                          className={styles.contribSource}
+                        >
+                          <span>
+                            {source.brokerageName} · {source.label}
+                          </span>
+                          <span className="tabular-nums">
+                            {maskOrFormat(source.amount, displayCurrency)}
+                          </span>
+                        </Link>
+                      ))}
+                      {yr.rest !== 0 && (
+                        <div className={styles.contribSource}>
+                          <span>
+                            {yr.sourceMode === 'cra' || yr.sourceMode === 'verified'
+                              ? 'Difference from the CRA total'
+                              : 'Added by hand or from a document'}
+                          </span>
+                          <span className="tabular-nums">
+                            {yr.rest < 0 ? '-' : ''}
+                            {maskOrFormat(Math.abs(yr.rest), displayCurrency)}
+                          </span>
+                        </div>
+                      )}
+                    </div>
+                  )}
                 </li>
               ))}
             </ul>
           </div>
         )}
         <p className={styles.stockContributionFootnote}>
-          Combined across all {registeredType} accounts and brokerages
+          {!isTypeView
+            ? `Contributions to this account only. Room covers all your ${registeredType} accounts.`
+            : brokerFilter === 'ALL'
+              ? `Combined across all ${registeredType} accounts and brokerages`
+              : `Contributions at ${brokerFilter} only. Room covers all your brokerages.`}
         </p>
       </section>
     ) : null;
@@ -1167,23 +1285,6 @@ export function AccountDetailClient({
       </Link>
     );
   };
-
-  const brokerageFilterDropdown = brokerOptions.length > 1 && (
-    <FilterPillDropdown
-      prefix="Showing:"
-      ariaLabel={`Filter ${typeViewMatch} by brokerage`}
-      value={brokerFilter}
-      options={[
-        { value: 'ALL', label: 'All Brokerages', count: aggregateAccounts.length },
-        ...brokerOptions.map((b) => ({
-          value: b,
-          label: b,
-          count: aggregateAccounts.filter((a) => a.brokerageName === b).length,
-        })),
-      ]}
-      onChange={setBrokerFilter}
-    />
-  );
 
   const stockSortLabels = {
     today: 'Today',
@@ -1445,6 +1546,10 @@ export function AccountDetailClient({
       </header>}
 
       {/* Account summary */}
+      {isTypeView && (
+        <BrokerageTabs brokerages={brokerOptions} value={brokerFilter} onChange={setBrokerFilter} />
+      )}
+
       <section className={isCompactAccountView ? styles.stockHero : styles.hero}>
         {!isCompactAccountView && <div className={styles.heroMeta}>
           {isTypeView ? (
@@ -1737,17 +1842,6 @@ export function AccountDetailClient({
                 </>
               );
             })()}
-            <span
-              className={styles.stockAvailableInfo}
-              aria-label="Available to trade information"
-              title={
-                isTypeView
-                  ? 'Uninvested cash available across these accounts'
-                  : 'Uninvested cash available in this account'
-              }
-            >
-              <Info size={18} aria-hidden="true" />
-            </span>
           </div>
         </Card>
       )}
@@ -1765,7 +1859,6 @@ export function AccountDetailClient({
               Accounts ({scopedAccounts.length})
             </h2>
             <div className={styles.accountsSectionActions}>
-              {brokerageFilterDropdown}
               <button
                 type="button"
                 className={styles.collapseToggleBtn}
@@ -1876,15 +1969,13 @@ export function AccountDetailClient({
                     );
                   })()}
 
-                  {typeRoom && (
+                  {typeRoom?.limit != null && (
                     <>
                       <div className={styles.contribKpi}>
                         <span className={styles.contribKpiLabel}>
                           {registeredType === 'RESP'
                             ? 'Grant target'
-                            : typeRoom.isPersonal
-                              ? `${typeRoom.year} room limit`
-                              : `${typeRoom.year} estimated room`}
+                            : `${typeRoom.year} ${typeRoom.isEstimate ? 'estimated room' : 'room limit'}`}
                         </span>
                         <span className={`${styles.contribKpiVal} tabular-nums`}>
                           {maskOrFormat(typeRoom.limit, displayCurrency)}
@@ -1894,9 +1985,7 @@ export function AccountDetailClient({
                         <span className={styles.contribKpiLabel}>
                           {registeredType === 'RESP'
                             ? 'Grant remaining'
-                            : `${typeRoom.year} ${
-                                typeRoom.isPersonal ? 'available' : 'estimated remaining'
-                              }`}
+                            : `${typeRoom.year} ${typeRoom.isEstimate ? 'estimated remaining' : 'available'}`}
                         </span>
                         <span className={`${styles.contribKpiVal} ${styles.gainPos} tabular-nums`}>
                           {maskOrFormat(typeRoom.remaining, displayCurrency)}

@@ -4,6 +4,7 @@ import { startTransition, useMemo, useState, useSyncExternalStore } from 'react'
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
+  Check,
   ChevronDown,
   ChevronRight,
   ChevronUp,
@@ -49,9 +50,10 @@ import {
   buildContributionRoom,
   getRoomOverridesServerSnapshot,
   getRoomOverridesSnapshot,
-  setRoomOverride,
+  getRoomStatus,
   subscribeRoomOverrides,
 } from '@/lib/portfolio/contributionLimits';
+import { RoomLeft } from '@/components/common/RoomLeft';
 import { ContributionUploadModal } from './ContributionUploadModal';
 import styles from './AccountsView.module.css';
 
@@ -65,6 +67,8 @@ function statusTone(status) {
 const ACCOUNT_CATEGORY_ORDER = ['TFSA', 'RRSP', 'FHSA', 'RESP', 'Crypto', 'Cash', 'Others'];
 
 export function AccountsView({
+  initialCraUploadOpen = false,
+  onContributionsSaved,
   connections = [],
   accounts = [],
   holdings = [],
@@ -96,9 +100,7 @@ export function AccountsView({
   const [nicknameDraft, setNicknameDraft] = useState('');
   const [savingNickname, setSavingNickname] = useState(false);
   const [savedEntries, setSavedEntries] = useState(contributionEntries);
-  const [contribModalOpen, setContribModalOpen] = useState(false);
-  const [roomEdit, setRoomEdit] = useState(null);
-  const [roomDraft, setRoomDraft] = useState('');
+  const [contribModalOpen, setContribModalOpen] = useState(initialCraUploadOpen);
   const [contribTableCollapsed, setContribTableCollapsed] = useState(false);
   const [collapsedCategories, setCollapsedCategories] = useState({});
   const [activeTab, setActiveTab] = useState(() =>
@@ -394,7 +396,6 @@ export function AccountsView({
 
     const pct =
       room && room.limit > 0 ? Math.min(100, (room.contributed / room.limit) * 100) : 0;
-    const editing = roomEdit?.type === accountType;
 
     return (
       <div className={styles.groupContributionSummary} aria-label={`${accountType} contribution summary`}>
@@ -412,15 +413,19 @@ export function AccountsView({
                   {room.year} {accountType === 'RESP' ? 'grant target' : 'room'}
                 </span>
                 <strong className={`${styles.groupContributionValue} tabular-nums`}>
-                  {maskCurrency(room.limit, displayCurrency)}
+                  {room.limit != null ? maskCurrency(room.limit, displayCurrency) : '—'}
                 </strong>
               </div>
               <div>
                 <span className={styles.statLabel}>
                   {accountType === 'RESP' ? 'Grant left' : 'Available room'}
+                  {room.isEstimate && ' (estimate)'}
                 </span>
-                <strong className={`${styles.groupContributionValue} tabular-nums`}>
-                  {maskCurrency(room.remaining, displayCurrency)}
+                <strong
+                  className={`${styles.groupContributionValue} ${styles.roomValue} tabular-nums`}
+                  data-status={getRoomStatus(room)}
+                >
+                  {room.remaining != null ? maskCurrency(room.remaining, displayCurrency) : '—'}
                 </strong>
               </div>
             </>
@@ -428,91 +433,57 @@ export function AccountsView({
         </div>
         {room && (
           <div className={styles.groupContributionRoom}>
-            <div className={styles.contribBarTrack}>
-              <div
-                className={`${styles.contribBarFill} ${
-                  room.overContributed > 0 ? styles.roomBarOver : ''
-                }`}
-                style={{ width: `${pct}%` }}
-              />
-            </div>
+            {room.limit != null && (
+              <div className={styles.contribBarTrack}>
+                <div
+                  className={`${styles.contribBarFill} ${
+                    ['full', 'over'].includes(getRoomStatus(room))
+                      ? styles.roomBarOver : ''
+                  }`}
+                  style={{ width: `${pct}%` }}
+                />
+              </div>
+            )}
             <div className={styles.groupContributionMeta}>
               <span className={`${styles.contribSubBrokerage} tabular-nums`}>
-                {maskCurrency(room.contributed, displayCurrency)} /{' '}
-                {maskCurrency(room.limit, displayCurrency)} {room.isPersonal ? '(Yours)' : '(CRA)'}
+                {room.limit != null
+                  ? `${maskCurrency(room.contributed, displayCurrency)} / ${maskCurrency(room.limit, displayCurrency)}`
+                  : `${maskCurrency(room.contributed, displayCurrency)} contributed in ${room.year}`}
               </span>
-              {!editing && (
-                <span className={styles.roomInlineActions}>
-                  <button
-                    type="button"
-                    className={styles.roomInlineBtn}
-                    onClick={() => {
-                      setRoomEdit({ type: accountType });
-                      setRoomDraft(
-                        room.isPersonal && displayCurrency === 'CAD' ? String(room.limit) : ''
-                      );
-                    }}
-                  >
-                    {room.isPersonal ? 'Edit room' : 'Set CRA room'}
-                  </button>
-                  {room.isPersonal && (
-                    <button
-                      type="button"
-                      className={styles.roomInlineBtn}
-                      onClick={() => setRoomOverride(room.year, accountType, null)}
-                    >
-                      Reset
-                    </button>
-                  )}
+              {room.isPersonal && accountType !== 'RESP' && (
+                <span className={styles.roomUpdated} title={room.note}>
+                  <Check size={13} aria-hidden="true" />
+                  {room.year} updated from CRA
                 </span>
               )}
+              {!room.isPersonal && accountType !== 'RESP' && (
+                <button
+                  type="button"
+                  className={styles.roomInlineBtn}
+                  title={room.note}
+                  onClick={() => setContribModalOpen(true)}
+                >
+                  Add CRA document
+                </button>
+              )}
             </div>
+            {!room.isPersonal && accountType !== 'RESP' && (
+              <span className={styles.contribSubBrokerage}>{room.note}</span>
+            )}
             {room.lifetimeRemaining != null && (
               <span className={styles.contribSubBrokerage}>
                 Lifetime left: {maskCurrency(room.lifetimeRemaining, displayCurrency)}
               </span>
             )}
-            {room.overContributed > 0 && (
+            {accountType === 'RESP' && getRoomStatus(room) === 'full' && (
               <div className={styles.roomOverWarn}>
-                Over by {maskCurrency(room.overContributed, displayCurrency)} — verify with CRA
+                Full grant reached for {room.year}. Adding more earns no extra grant.
               </div>
             )}
-            {editing && (
-              <form
-                className={styles.renameForm}
-                onSubmit={(event) => {
-                  event.preventDefault();
-                  const value = Number.parseFloat(roomDraft);
-                  setRoomOverride(
-                    room.year,
-                    accountType,
-                    Number.isFinite(value) ? value : null
-                  );
-                  setRoomEdit(null);
-                }}
-              >
-                <input
-                  type="number"
-                  step="0.01"
-                  min="0"
-                  autoFocus
-                  aria-label={`${accountType} CRA room for ${room.year}`}
-                  placeholder="CAD amount"
-                  className={styles.renameInput}
-                  value={roomDraft}
-                  onChange={(event) => setRoomDraft(event.target.value)}
-                />
-                <button type="submit" className={styles.renameSaveBtn}>
-                  Save
-                </button>
-                <button
-                  type="button"
-                  className={styles.renameCancelBtn}
-                  onClick={() => setRoomEdit(null)}
-                >
-                  Cancel
-                </button>
-              </form>
+            {room.overContributed > 0 && (
+              <div className={styles.roomOverWarn}>
+                Over by {maskCurrency(room.overContributed, displayCurrency)} — do not add more, and check with the CRA
+              </div>
             )}
           </div>
         )}
@@ -703,6 +674,12 @@ export function AccountsView({
 
       {errorMsg && <div className={styles.errorBanner}>{errorMsg}</div>}
 
+      <RoomLeft
+        room={contributionRoom}
+        accounts={accounts}
+        onAddDocument={() => setContribModalOpen(true)}
+      />
+
       {connections.length === 0 && (
         <section aria-label="Brokerage connections">
           <Card>
@@ -843,7 +820,16 @@ export function AccountsView({
                                   <span className={styles.contribCellInner}>
                                     <span>{formatCurrency(amt, displayCurrency)}</span>
                                     {tagLabel && (
-                                      <span className={styles.contribSourceTag}>{tagLabel}</span>
+                                      <span
+                                        className={styles.contribSourceTag}
+                                        title={
+                                          bucket.sourceMode === 'cra' && bucket.autoContributions > 0
+                                            ? `Your brokerages show ${formatCurrency(bucket.autoContributions, displayCurrency)}`
+                                            : undefined
+                                        }
+                                      >
+                                        {tagLabel}
+                                      </span>
                                     )}
                                   </span>
                                 ) : (
@@ -1330,7 +1316,10 @@ export function AccountsView({
         fxRate={fxRate}
         displayCurrency={displayCurrency}
         isSample={isSample}
-        onEntriesChange={setSavedEntries}
+        onEntriesChange={(entries) => {
+          setSavedEntries(entries);
+          onContributionsSaved?.();
+        }}
       />
     </div>
   );

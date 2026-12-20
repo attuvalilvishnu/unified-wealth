@@ -92,6 +92,13 @@ export function getRrspDeadlineForTaxYear(taxYear) {
  * - RRSP follows the CRA first-60-days rule (Jan 1 – deadline counts toward prior tax year).
  * - TFSA, FHSA, and RESP use standard calendar years.
  */
+/** A saved total that a CRA document states. It wins over every other figure for its year. */
+export function isCraFinalEntry(entry) {
+  return (
+    entry?.mode === 'override' && (entry.source === 'cra_pdf' || entry.source === 'cra_text')
+  );
+}
+
 export function getContributionYear(dateStr, registeredType) {
   const raw = String(dateStr || '').trim();
   const match = raw.match(/^(\d{4})(?:-(\d{2})-(\d{2}))?/);
@@ -510,7 +517,9 @@ export function buildRegisteredContributions({
   }
 
   for (const item of manualByTypeAndYear.values()) {
-    const { regType, taxYear, entries: entriesForBucket } = item;
+    const { regType, taxYear } = item;
+    const craFinal = item.entries.filter(isCraFinalEntry);
+    const entriesForBucket = craFinal.length > 0 ? craFinal : item.entries;
     if (!typeGroups.has(regType)) {
       typeGroups.set(regType, {
         accountType: regType,
@@ -554,7 +563,11 @@ export function buildRegisteredContributions({
       if (overrideWd > 0) nextWd = overrideWd;
       manualContribSum = overrideContrib;
       sourceMode =
-        autoContrib > 0 && Math.abs(overrideContrib - autoContrib) <= 1.0 ? 'verified' : 'override';
+        autoContrib > 0 && Math.abs(overrideContrib - autoContrib) <= 1.0
+          ? 'verified'
+          : craFinal.length > 0
+            ? 'cra'
+            : 'override';
     }
 
     if (additiveEntries.length > 0) {

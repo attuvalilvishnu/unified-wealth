@@ -1,4 +1,5 @@
 import { getLatestUsdToCadRate } from '@/lib/currency/fx';
+import { sortByBrokerage } from '@/lib/portfolio/brokerages';
 import {
   SAMPLE_ACCOUNTS,
   SAMPLE_CONNECTIONS,
@@ -205,7 +206,7 @@ export async function loadPortalPortfolioData(ctx) {
     }
   }
 
-  const allAccounts = [...accounts, ...Array.from(manualAccountMap.values())];
+  const allAccounts = sortByBrokerage([...accounts, ...Array.from(manualAccountMap.values())]);
   const holdings = [
     ...(rawHoldings || []).map((h) => mapHoldingRow(h, accountMap)),
     ...manualHoldings,

@@ -414,3 +414,15 @@
     gap: 8px;
   }
 }
+
+.craAction {
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.updatedList {
+  margin: 6px 0 0;
+  padding-left: 18px;
+  line-height: 1.6;
+}

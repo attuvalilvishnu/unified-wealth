@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
   buildContributionRoom,
+  getRoomStatus,
   getRrspDollarLimit,
   getTfsaAnnualLimit,
 } from '@/lib/portfolio/contributionLimits';
+import { parseCraDocumentText } from '@/lib/portfolio/craParser';
 import { buildRegisteredContributions } from '@/lib/portfolio/contributions';
 
 const accounts = [
@@ -29,7 +31,7 @@ describe('Contribution room', () => {
     expect(getTfsaAnnualLimit(2030)).toBe(7000);
   });
 
-  it('computes remaining room per account type for the current year', () => {
+  it('estimates TFSA and FHSA room, but not RRSP, until a CRA document states it', () => {
     const contributions = buildRegisteredContributions({
       accounts,
       transactions: [
@@ -48,16 +50,16 @@ describe('Contribution room', () => {
     });
     const by = Object.fromEntries(room.map((r) => [r.accountType, r]));
 
-    expect(by.TFSA).toMatchObject({ year: 2026, limit: 7000, contributed: 3000, remaining: 4000 });
-    expect(by.RRSP).toMatchObject({ year: 2026, limit: 33810, contributed: 6500, remaining: 27310 });
+    expect(by.TFSA).toMatchObject({ year: 2026, limit: 7000, contributed: 3000, remaining: 4000, isEstimate: true });
+    expect(by.RRSP).toMatchObject({ year: 2026, limit: null, contributed: 6500, remaining: null, isEstimate: false, estimatedLimit: 33810 });
     // FHSA opened 2025, fully used that year -> no carry-forward
-    expect(by.FHSA).toMatchObject({ year: 2026, limit: 8000, contributed: 4000, remaining: 4000 });
+    expect(by.FHSA).toMatchObject({ year: 2026, limit: 8000, contributed: 4000, remaining: 4000, isEstimate: true });
     expect(by.FHSA.lifetimeRemaining).toBe(28000);
     expect(by.RESP).toMatchObject({ limit: 2500, contributed: 1000, remaining: 1500 });
     expect(by.RESP.lifetimeRemaining).toBe(49000);
   });
 
-  it('adds FHSA carry-forward and honors personal CRA room overrides', () => {
+  it('uses the room from the CRA and estimates the FHSA carry-forward', () => {
     const contributions = buildRegisteredContributions({
       accounts,
       transactions: [tx('f0', 'fhsa', 2000, '2025-04-01'), tx('t1', 'tfsa', 10000, '2026-02-01')],
@@ -73,6 +75,78 @@ describe('Contribution room', () => {
     expect(by.FHSA.limit).toBe(14000); // 8,000 + 6,000 carry-forward
     expect(by.TFSA).toMatchObject({ limit: 25500, remaining: 15500, isPersonal: true });
     expect(by.RRSP).toMatchObject({ limit: 21400, remaining: 21400, isPersonal: true });
+  });
+
+  it('takes RRSP and FHSA room from a Notice of Assessment and subtracts this year', () => {
+    const noa = parseCraDocumentText(
+      `Notice of assessment
+      Tax year: 2025
+      Equals: RRSP deduction limit for 2026 31,000
+      Your available RRSP contribution room for 2026 30,000
+      Your FHSA participation room for 2025 8,000
+      FHSA participation room for 2025 minus total contributions and transfers (go to 0
+      Your FHSA participation room for 2026 12,000`,
+      { sourceKind: 'cra_pdf' }
+    );
+    const overrides = {};
+    for (const lim of noa.roomLimits) {
+      overrides[lim.year] = { ...overrides[lim.year], [lim.accountType]: lim.amount };
+    }
+    expect(overrides).toEqual({ 2025: { FHSA: 8000 }, 2026: { RRSP: 30000, FHSA: 12000 } });
+
+    const contributions = buildRegisteredContributions({
+      accounts,
+      transactions: [
+        tx('r1', 'rrsp', 6500, '2026-06-01'),
+        tx('r0', 'rrsp', 2000, '2026-02-10'),
+        tx('f1', 'fhsa', 4000, '2026-04-01'),
+      ],
+    });
+    const room = buildContributionRoom({
+      contributions,
+      today: new Date('2026-12-15T12:00:00Z'),
+      overrides,
+    });
+    const by = Object.fromEntries(room.map((r) => [r.accountType, r]));
+    expect(by.RRSP).toMatchObject({ limit: 30000, remaining: 23500 });
+    expect(by.FHSA).toMatchObject({ limit: 12000, remaining: 8000, isEstimate: false });
+  });
+
+  it.each([
+    ['TFSA contribution room on January 1, 2026: $14,500.00', 14500],
+    ['Your 2026 TFSA contribution room: $7,000', 7000],
+    ['2026 TFSA contribution room\n$7,000.00', 7000],
+    ['Available TFSA contribution room for 2026 0', 0],
+  ])('reads TFSA room from pasted CRA text: %s', (text, amount) => {
+    expect(parseCraDocumentText(text).roomLimits).toEqual([
+      { accountType: 'TFSA', year: 2026, amount },
+    ]);
+  });
+
+  it('does not take the room from a year-end amount or a brokerage receipt', () => {
+    expect(
+      parseCraDocumentText('Unused TFSA contribution room at the end of 2025: $7,500.00').roomLimits
+    ).toEqual([]);
+    expect(
+      parseCraDocumentText('Questrade official tax receipt\n2026 TFSA contribution room $7,000.00')
+        .roomLimits
+    ).toEqual([]);
+  });
+
+  it('warns as the room runs out', () => {
+    const at = (contributed) => {
+      const [tfsa] = buildContributionRoom({
+        contributions: buildRegisteredContributions({
+          accounts,
+          transactions: [tx('t', 'tfsa', contributed, '2026-05-01')],
+        }),
+        today: new Date('2026-12-15T12:00:00Z'),
+        overrides: { 2026: { TFSA: 7000 } },
+      });
+      return getRoomStatus(tfsa);
+    };
+    expect([at(3000), at(6300), at(7000), at(7100)]).toEqual(['ok', 'low', 'full', 'over']);
+    expect(getRoomStatus({ limit: null })).toBe('unknown');
   });
 
   it('uses the prior RRSP tax year during the first 60 days', () => {

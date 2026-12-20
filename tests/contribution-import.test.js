@@ -4,6 +4,7 @@ import {
   parseContributionCsv,
   reconcileContributionRows,
 } from '@/lib/portfolio/contributionImport';
+import { parseCraDocumentText } from '@/lib/portfolio/craParser';
 
 describe('Contribution CSV parser and reconciliation', () => {
   it('parses the built-in summary CSV template cleanly', () => {
@@ -85,5 +86,92 @@ describe('Contribution CSV parser and reconciliation', () => {
 
     expect(row2024.status).toBe('new');
     expect(row2024.defaultAction).toBe('additive');
+  });
+
+  describe('totals from a CRA document', () => {
+    const today = new Date('2026-12-20T12:00:00Z');
+    const auto = {
+      byType: [
+        {
+          accountType: 'RRSP',
+          byYear: [
+            { year: '2025', contributions: 20000 },
+            { year: '2026', contributions: 6500 },
+          ],
+        },
+        { accountType: 'FHSA', byYear: [{ year: '2025', contributions: 8000 }] },
+      ],
+    };
+    const noa = (extra = '') =>
+      parseCraDocumentText(
+        `Notice of assessment
+        Tax year: 2025
+        Minus: Allowable RRSP contributions deducted for 2025 12,000
+        FHSA contributions made in 2025 8,000
+        ${extra}`,
+        { sourceKind: 'cra_pdf' }
+      ).rows;
+    const reconcile = (candidateRows, existingManualEntries = []) =>
+      reconcileContributionRows({
+        candidateRows,
+        autoContributions: auto,
+        existingManualEntries,
+        today,
+      }).rows;
+
+    it('always uses them, whether they match or not', () => {
+      const rows = reconcile([
+        ...noa(),
+        { accountType: 'RRSP', taxYear: 2025, amount: 999, source: 'manual', action: 'additive' },
+      ]);
+      expect(rows.find((r) => r.accountType === 'RRSP')).toMatchObject({
+        status: 'mismatch',
+        amount: 12000,
+        diff: -8000,
+        lockedAction: 'override',
+        action: 'override',
+      });
+      expect(rows.find((r) => r.accountType === 'FHSA')).toMatchObject({
+        status: 'matched',
+        action: 'override',
+      });
+    });
+
+    it('shows a total that is already saved as updated', () => {
+      const saved = (amount) => [
+        { accountType: 'RRSP', taxYear: 2025, amount, mode: 'override', source: 'cra_pdf' },
+      ];
+      const rrsp = (entries) => reconcile(noa(), entries).find((r) => r.accountType === 'RRSP');
+      expect(rrsp(saved(12000))).toMatchObject({ alreadySaved: true, action: 'skip' });
+      // A newer notice with another amount still replaces it.
+      expect(rrsp(saved(11000))).toMatchObject({ alreadySaved: false, action: 'override' });
+    });
+
+    it('leaves the choice open when the document is not the whole total', () => {
+      const unused = noa(
+        'Unused RRSP contributions previously reported and available to deduct for 2026 3,000'
+      );
+      expect(reconcile(unused).find((r) => r.accountType === 'RRSP').lockedAction).toBeNull();
+
+      const receipt = parseCraDocumentText(
+        'Wealthsimple RRSP Contribution Receipt\nMarch 2, 2025 to December 31, 2025 Amount contributed: $4,500.00',
+        { sourceKind: 'cra_pdf' }
+      ).rows;
+      expect(receipt).toHaveLength(1);
+      expect(reconcile(receipt)[0].lockedAction).toBeNull();
+      // Nor does it replace a CRA total saved earlier.
+      const saved = [
+        { accountType: 'RRSP', taxYear: 2025, amount: 12000, mode: 'override', source: 'cra_pdf' },
+      ];
+      expect(reconcile(receipt, saved)[0].action).toBe('skip');
+    });
+
+    it('does not freeze a year that is still open', () => {
+      const [row] = reconcile([
+        { accountType: 'RRSP', taxYear: 2026, amount: 5000, source: 'cra_pdf', craFinal: true },
+      ]);
+      expect(row.craFinal).toBe(false);
+      expect(row.lockedAction).toBeNull();
+    });
   });
 });

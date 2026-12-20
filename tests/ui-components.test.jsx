@@ -337,7 +337,7 @@ describe('Responsive UI & financial component rendering', () => {
     const tfsaSummary = screen.getByLabelText('TFSA contribution summary');
     expect(within(tfsaSummary).getByText('Total contributed')).toBeInTheDocument();
     expect(within(tfsaSummary).getByText(/^\d{4} room$/)).toBeInTheDocument();
-    expect(within(tfsaSummary).getByText('Available room')).toBeInTheDocument();
+    expect(within(tfsaSummary).getByText(/^Available room \(estimate\)$/)).toBeInTheDocument();
     expect(screen.getByTitle('View all TFSA accounts')).toHaveAttribute(
       'href',
       '/accounts/TFSA'

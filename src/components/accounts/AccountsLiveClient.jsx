@@ -87,6 +87,9 @@ export function AccountsLiveClient({
         </div>
       )}
       <AccountsView
+        initialCraUploadOpen={searchParams?.get('action') === 'cra'}
+        // Other pages keep a copy of the contributions, so they are loaded again.
+        onContributionsSaved={isSample ? undefined : () => router.refresh()}
         connections={connections}
         accounts={accounts}
         holdings={holdings}

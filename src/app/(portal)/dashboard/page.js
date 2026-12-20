@@ -18,6 +18,7 @@ async function DashboardDataLoader() {
       holdings={data.holdings}
       transactions={data.transactions}
       snapshots={data.snapshots}
+      contributionEntries={data.contributionEntries}
       connections={data.connections}
       fxRate={data.fxRate}
       isSample={data.isSample}

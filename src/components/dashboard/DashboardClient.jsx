@@ -17,6 +17,7 @@ import { Button } from '@/components/common/Button';
 import { Card } from '@/components/common/Card';
 import { EmptyState } from '@/components/common/EmptyState';
 import { RelativeTime } from '@/components/common/RelativeTime';
+import { PortfolioRoomLeft } from '@/components/common/RoomLeft';
 import { usePreferences } from '@/components/layout/PreferencesContext';
 import { sortByBrokerage } from '@/lib/portfolio/brokerages';
 import { useCompactViewport } from '@/lib/hooks/useCompactViewport';
@@ -66,6 +67,7 @@ export function DashboardClient({
   holdings = [],
   transactions = [],
   snapshots = [],
+  contributionEntries = [],
   connections = [],
   fxRate,
   isSample = false,
@@ -405,6 +407,13 @@ export function DashboardClient({
           )}
         </div>
       )}
+
+      <PortfolioRoomLeft
+        accounts={accounts}
+        transactions={transactions}
+        contributionEntries={contributionEntries}
+        fxRate={fxRate}
+      />
 
       <PortfolioValueChart
         snapshots={snapshots}

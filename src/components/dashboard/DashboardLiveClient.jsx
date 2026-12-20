@@ -9,6 +9,7 @@ export function DashboardLiveClient({
   holdings,
   transactions,
   snapshots,
+  contributionEntries = [],
   connections,
   fxRate,
   isSample = false,
@@ -46,6 +47,7 @@ export function DashboardLiveClient({
       holdings={holdings}
       transactions={transactions}
       snapshots={snapshots}
+      contributionEntries={contributionEntries}
       connections={connections}
       fxRate={fxRate}
       isSample={isSample}
