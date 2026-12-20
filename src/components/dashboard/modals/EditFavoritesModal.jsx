@@ -1,120 +1,204 @@
 'use client';
 
 import { useState } from 'react';
-import { GripVertical } from 'lucide-react';
+import { GripVertical, ListChecks, ListX } from 'lucide-react';
+import { createPortal } from 'react-dom';
+import {
+  cleanAccountLabel,
+  formatAccountBrokerLabel,
+} from '@/lib/portfolio/accountLabel';
 import styles from './EditFavoritesModal.module.css';
 
+function getAccountIdsInOrder(accounts, favoriteAccountIds) {
+  const accountIds = accounts.map((account) => account.id);
+  const favoriteIds = Array.isArray(favoriteAccountIds)
+    ? favoriteAccountIds.filter((id) => accountIds.includes(id))
+    : [];
+  return [...favoriteIds, ...accountIds.filter((id) => !favoriteIds.includes(id))];
+}
+
 export function EditFavoritesModal({ isOpen, onClose, accounts, favoriteAccountIds, onSave }) {
-  const [favorites, setFavorites] = useState(() => {
-    if (!favoriteAccountIds || favoriteAccountIds.length === 0) {
-      return accounts.map((a) => a.id);
-    }
-    return favoriteAccountIds;
-  });
+  const [selectedIds, setSelectedIds] = useState(() =>
+    Array.isArray(favoriteAccountIds)
+      ? favoriteAccountIds.filter((id) => accounts.some((account) => account.id === id))
+      : []
+  );
+  const [accountOrder, setAccountOrder] = useState(() =>
+    getAccountIdsInOrder(accounts, favoriteAccountIds)
+  );
+  const [draggedId, setDraggedId] = useState(null);
+  const [saveError, setSaveError] = useState('');
+  const [saving, setSaving] = useState(false);
 
-  const [draggedIdx, setDraggedIdx] = useState(null);
+  if (!isOpen || typeof document === 'undefined') return null;
 
-  if (!isOpen) return null;
+  const orderedAccounts = accountOrder
+    .map((id) => accounts.find((account) => account.id === id))
+    .filter(Boolean);
+  const selectedCount = selectedIds.length;
 
   const toggleFavorite = (id) => {
-    const next = favorites.includes(id)
-      ? favorites.filter((item) => item !== id)
-      : [...favorites, id];
-    setFavorites(next);
-    onSave(next);
+    setSelectedIds((current) =>
+      current.includes(id) ? current.filter((item) => item !== id) : [...current, id]
+    );
+    setSaveError('');
   };
 
-  const handleDragStart = (e, index) => {
-    setDraggedIdx(index);
-    e.dataTransfer.effectAllowed = 'move';
+  const handleDragStart = (event, id) => {
+    setDraggedId(id);
+    event.dataTransfer.effectAllowed = 'move';
   };
 
-  const handleDragOver = (e, index) => {
-    e.preventDefault();
-    if (draggedIdx === null || draggedIdx === index) return;
+  const handleDragOver = (event, targetId) => {
+    event.preventDefault();
+    if (!draggedId || draggedId === targetId) return;
 
-    const newFavs = [...favorites];
-    const draggedItem = newFavs[draggedIdx];
-    newFavs.splice(draggedIdx, 1);
-    newFavs.splice(index, 0, draggedItem);
-
-    setDraggedIdx(index);
-    setFavorites(newFavs);
-    onSave(newFavs);
+    setAccountOrder((current) => {
+      const next = [...current];
+      const sourceIndex = next.indexOf(draggedId);
+      const targetIndex = next.indexOf(targetId);
+      if (sourceIndex === -1 || targetIndex === -1) return current;
+      next.splice(sourceIndex, 1);
+      next.splice(targetIndex, 0, draggedId);
+      return next;
+    });
   };
 
-  const handleDragEnd = () => {
-    setDraggedIdx(null);
+  const handleDone = async () => {
+    setSaving(true);
+    setSaveError('');
+    try {
+      const selectedInOrder = orderedAccounts
+        .filter((account) => selectedIds.includes(account.id))
+        .map((account) => account.id);
+      await onSave(selectedInOrder);
+      onClose();
+    } catch (error) {
+      setSaveError(error?.message || 'Could not save favorite accounts.');
+    } finally {
+      setSaving(false);
+    }
   };
 
-  // Group into ordered favorites list and remaining unselected
-  const orderedFavAccounts = favorites
-    .map((id) => accounts.find((a) => a.id === id))
-    .filter(Boolean);
-
-  const unselectedAccounts = accounts.filter((a) => !favorites.includes(a.id));
-
-  return (
-    <div className={styles.overlay} onClick={onClose}>
-      <div className={styles.modal} onClick={(e) => e.stopPropagation()}>
+  return createPortal(
+    <div className={styles.overlay} onClick={saving ? undefined : onClose}>
+      <div
+        className={styles.modal}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="edit-favorites-title"
+        onClick={(event) => event.stopPropagation()}
+      >
         <div className={styles.header}>
-          <h2 className={styles.title}>Edit account list</h2>
-          <button type="button" className={styles.doneBtn} onClick={onClose}>
-            Done
-          </button>
+          <div className={styles.heading}>
+            <h2 className={styles.title} id="edit-favorites-title">
+              Edit account list
+            </h2>
+            <p className={styles.subtitle}>Choose which accounts to feature on your dashboard.</p>
+          </div>
+          <div className={styles.headerActions}>
+            <button
+              type="button"
+              className={styles.cancelBtn}
+              onClick={onClose}
+              disabled={saving}
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              className={styles.doneBtn}
+              onClick={handleDone}
+              disabled={saving}
+            >
+              {saving ? 'Saving...' : 'Done'}
+            </button>
+          </div>
         </div>
 
-        <div className={styles.sectionTitle}>Favourites</div>
+        {saveError && (
+          <div className={styles.saveError} role="alert">
+            {saveError}
+          </div>
+        )}
+
+        <div className={styles.listToolbar}>
+          <span className={styles.selectionCount}>
+            {selectedCount} of {accounts.length} selected
+          </span>
+          <div className={styles.bulkActions}>
+            <button
+              type="button"
+              className={styles.bulkButton}
+              onClick={() => {
+                setSelectedIds(orderedAccounts.map((account) => account.id));
+                setSaveError('');
+              }}
+              disabled={saving || selectedCount === accounts.length}
+            >
+              <ListChecks size={15} aria-hidden="true" />
+              Select all
+            </button>
+            <button
+              type="button"
+              className={styles.bulkButton}
+              onClick={() => {
+                setSelectedIds([]);
+                setSaveError('');
+              }}
+              disabled={saving || selectedCount === 0}
+            >
+              <ListX size={15} aria-hidden="true" />
+              Deselect all
+            </button>
+          </div>
+        </div>
+
+        {selectedCount === 0 && (
+          <p className={styles.emptyHint}>
+            No favourites selected. The dashboard will show its default account list.
+          </p>
+        )}
 
         <div className={styles.list}>
-          {orderedFavAccounts.map((account, index) => {
-            const label = account.nickname || account.accountName || account.accountType;
+          {orderedAccounts.map((account) => {
+            const label = cleanAccountLabel(account);
+            const checked = selectedIds.includes(account.id);
+
             return (
               <div
                 key={account.id}
                 className={styles.row}
-                draggable
-                onDragStart={(e) => handleDragStart(e, index)}
-                onDragOver={(e) => handleDragOver(e, index)}
-                onDragEnd={handleDragEnd}
+                draggable={checked}
+                onDragStart={(event) => handleDragStart(event, account.id)}
+                onDragOver={(event) => handleDragOver(event, account.id)}
+                onDragEnd={() => setDraggedId(null)}
               >
                 <input
                   type="checkbox"
-                  checked={true}
+                  checked={checked}
                   onChange={() => toggleFavorite(account.id)}
                   className={styles.checkbox}
                   aria-label={`Toggle favorite for ${label}`}
+                  disabled={saving}
                 />
-                <span className={styles.label}>{label}</span>
-                <GripVertical className={styles.dragHandle} size={20} />
+                <span className={styles.accountDetails}>
+                  <span className={styles.label}>{label}</span>
+                  <span className={styles.accountMeta}>{formatAccountBrokerLabel(account)}</span>
+                </span>
+                {checked && (
+                  <GripVertical
+                    className={styles.dragHandle}
+                    size={20}
+                    aria-label={`Reorder ${label}`}
+                  />
+                )}
               </div>
             );
           })}
-
-          {unselectedAccounts.length > 0 && (
-            <>
-              <div className={styles.sectionTitle} style={{ marginTop: 14 }}>
-                More accounts
-              </div>
-              {unselectedAccounts.map((account) => {
-                const label = account.nickname || account.accountName || account.accountType;
-                return (
-                  <div key={account.id} className={styles.row}>
-                    <input
-                      type="checkbox"
-                      checked={false}
-                      onChange={() => toggleFavorite(account.id)}
-                      className={styles.checkbox}
-                      aria-label={`Toggle favorite for ${label}`}
-                    />
-                    <span className={styles.label}>{label}</span>
-                  </div>
-                );
-              })}
-            </>
-          )}
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }

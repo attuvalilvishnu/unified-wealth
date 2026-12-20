@@ -1,11 +1,11 @@
 'use client';
 
 import { DollarSign, Layers, TrendingDown, TrendingUp, Wallet } from 'lucide-react';
-import { formatCurrency, formatPercent, formatSignedCurrency, formatSymbol } from '@/utils/format';
+import { formatPercent, formatSignedCurrency, formatSymbol } from '@/utils/format';
 import { CurrencyValue } from '@/components/common/CurrencyValue';
 import styles from './KpiGrid.module.css';
 
-export function KpiGrid({ summary }) {
+export function KpiGrid({ summary, estimatedTotalReturn = null }) {
   const { totals, displayCurrency, holdings = [] } = summary;
   const uniqueHoldingsCount = new Set(
     holdings.map((h) => formatSymbol(h.ticker)).filter((s) => s && s !== '—')
@@ -42,25 +42,23 @@ export function KpiGrid({ summary }) {
       holdingsUsdNative: totals.holdingsUsdNative ?? 0,
     },
     {
-      id: 'unrealized-gains',
-      label: 'Unrealized Gains',
-      value:
-        totals.unrealizedGainDisplay !== null
-          ? totals.unrealizedGainDisplay
-          : null,
+      id: 'total-return',
+      label: 'Total Return',
+      value: estimatedTotalReturn?.totalReturnValue ?? null,
       valueCurrency: displayCurrency,
-      tone: (totals.unrealizedGainDisplay ?? 0) < 0 ? 'amber' : 'blue',
-      icon: (totals.unrealizedGainDisplay ?? 0) < 0 ? TrendingDown : TrendingUp,
+      signedValue: true,
+      tone: (estimatedTotalReturn?.totalReturnValue ?? 0) < 0 ? 'amber' : 'blue',
+      icon: (estimatedTotalReturn?.totalReturnValue ?? 0) < 0 ? TrendingDown : TrendingUp,
       delta:
-        totals.unrealizedGainPct !== null
-          ? `${totals.unrealizedGainPct >= 0 ? '↑' : '↓'} ${formatPercent(
-              Math.abs(totals.unrealizedGainPct)
+        estimatedTotalReturn !== null
+          ? `${estimatedTotalReturn.totalReturnPct >= 0 ? '↑' : '↓'} ${formatPercent(
+              Math.abs(estimatedTotalReturn.totalReturnPct)
             )}`
           : null,
-      deltaPositive: (totals.unrealizedGainDisplay ?? 0) >= 0,
-      meta: totals.hasIncompleteCostBasis
-        ? `${totals.reliableCostBasisCount}/${totals.totalHoldingsCount} holdings w/ cost basis`
-        : 'All positions cost-basis verified',
+      deltaPositive: (estimatedTotalReturn?.totalReturnValue ?? 0) >= 0,
+      meta: estimatedTotalReturn
+        ? 'Based on synced net cash flows'
+        : 'Transaction history unavailable',
     },
     {
       id: 'invested-capital',
@@ -113,7 +111,11 @@ export function KpiGrid({ summary }) {
             </div>
             <div className={`${styles.primaryValue} tabular-nums`}>
               {card.value !== null && card.value !== undefined ? (
-                <CurrencyValue value={card.value} currency={card.valueCurrency} animate />
+                card.signedValue ? (
+                  formatSignedCurrency(card.value, card.valueCurrency)
+                ) : (
+                  <CurrencyValue value={card.value} currency={card.valueCurrency} animate />
+                )
               ) : (
                 card.value === null ? 'Unavailable' : 'FX Unavailable'
               )}

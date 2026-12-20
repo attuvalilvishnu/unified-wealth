@@ -164,13 +164,98 @@
   line-height: 1.5;
 }
 
+.accountChart {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.accountWrapper {
+  gap: 0;
+}
+
+.accountChartBox {
+  height: 290px;
+}
+
+.accountTimeframes {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 2px;
+  width: 100%;
+}
+
+.accountTimeframe {
+  min-width: 0;
+  padding: 8px 5px;
+  border: 0;
+  border-radius: 999px;
+  color: var(--text-muted);
+  background: transparent;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1;
+  cursor: pointer;
+  transition: color 0.15s ease, background-color 0.15s ease;
+}
+
+.accountTimeframe:not(:disabled):hover {
+  color: var(--text-primary);
+}
+
+.accountTimeframe:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.accountTimeframeActive {
+  color: var(--text-primary);
+  background: var(--bg-surface-elevated);
+}
+
+.accountChartSettings {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  margin-left: 2px;
+  border: 0;
+  border-radius: 50%;
+  color: var(--text-secondary);
+  background: transparent;
+  cursor: pointer;
+}
+
+.accountChartSettings:hover {
+  color: var(--text-primary);
+  background: var(--bg-surface-elevated);
+}
+
 @media (max-width: 640px) {
   .chartBox {
     height: 215px;
   }
 
+  .accountChartBox {
+    height: 270px;
+  }
+
   .tfBtn {
     min-height: 34px;
     padding: 6px 11px;
+  }
+
+  .accountTimeframe {
+    padding: 8px 3px;
+    font-size: 11px;
+  }
+
+  .accountChartSettings {
+    width: 30px;
+    height: 30px;
   }
 }

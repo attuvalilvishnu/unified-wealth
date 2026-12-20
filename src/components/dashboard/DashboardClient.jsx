@@ -24,8 +24,18 @@ import { EmptyState } from '@/components/common/EmptyState';
 import { RelativeTime } from '@/components/common/RelativeTime';
 import { usePreferences } from '@/components/layout/PreferencesContext';
 import { useCompactViewport } from '@/lib/hooks/useCompactViewport';
-import { buildPortfolioSummary } from '@/lib/portfolio/calculator';
+import {
+  cleanAccountLabel,
+  formatAccountBrokerLabel,
+} from '@/lib/portfolio/accountLabel';
+import {
+  buildPortfolioSummary,
+  computeEstimatedAccountReturns,
+  computeEstimatedTotalReturn,
+  convertCurrency,
+} from '@/lib/portfolio/calculator';
 import { buildDividendAnalytics } from '@/lib/portfolio/dividends';
+import { computeEstimatedHoldingReturn } from '@/lib/portfolio/holdingReturns';
 import { computePortfolioSectorBreakdown } from '@/lib/portfolio/sectorBreakdown';
 import {
   formatCurrency,
@@ -43,25 +53,6 @@ function statusTone(status) {
   if (status === 'needs_reauth' || status === 'error') return 'red';
   if (status === 'manual') return 'blue';
   return 'neutral';
-}
-
-function cleanAccountLabel(acct) {
-  if (acct?.nickname && String(acct.nickname).trim()) {
-    return String(acct.nickname).trim();
-  }
-  const rawType = String(acct.accountType || '').trim();
-  const upper = rawType.toUpperCase();
-  if (upper === 'TFSA' || upper === 'RRSP' || upper === 'FHSA' || upper === 'RESP') {
-    return upper;
-  }
-  if (upper === 'PERSONAL') return 'Personal';
-  if (upper === 'MSB') return 'Cash & Save';
-  if (upper === 'CRYPTO') return 'Crypto';
-  const stripped = String(acct.accountName || '')
-    .replace(/^Wealthsimple\s+Trade\s+/i, '')
-    .replace(/^Individual\s+/i, '')
-    .trim();
-  return stripped || rawType || 'Investment';
 }
 
 function MiniAreaSvg({ values = [], stroke = '#4cd964', fillColor = '#4cd964', idSuffix = 'a' }) {
@@ -158,6 +149,17 @@ export function DashboardClient({
     [transactions, holdings, fxRate, displayCurrency]
   );
 
+  const estimatedPortfolioReturn = useMemo(
+    () =>
+      computeEstimatedTotalReturn({
+        transactions,
+        currentValue: summary.totals.totalPortfolioDisplay,
+        currency: displayCurrency,
+        usdToCadRate: fxRate?.rate || null,
+      }),
+    [transactions, summary.totals.totalPortfolioDisplay, displayCurrency, fxRate]
+  );
+
   const maskOrFormat = (val, curr = displayCurrency) => {
     if (hideBalances) return '$••••••';
     return formatCurrency(val, curr);
@@ -197,21 +199,48 @@ export function DashboardClient({
   }, [summary.holdings]);
 
   const topMovers = useMemo(() => {
-    const bySym = new Map();
+    const positionsBySymbol = new Map();
     for (const h of summary.holdings) {
       const sym = formatSymbol(h.ticker);
-      if (!sym || sym === '—' || h.unrealizedGainPct === null || h.unrealizedGainPct === undefined) {
-        continue;
+      if (!sym || sym === '—') continue;
+      const position = positionsBySymbol.get(sym) || {
+        value: 0,
+        costBasis: 0,
+        hasReliableCostBasis: true,
+      };
+      position.value += Number(h.marketValueDisplay || 0);
+      if (h.costBasisReliable && h.costTotalNative !== null) {
+        const costBasisDisplay = convertCurrency(
+          h.costTotalNative,
+          h.currency,
+          displayCurrency,
+          fxRate?.rate || null
+        );
+        if (costBasisDisplay === null) {
+          position.hasReliableCostBasis = false;
+        } else {
+          position.costBasis += costBasisDisplay;
+        }
+      } else {
+        position.hasReliableCostBasis = false;
       }
-      if (!bySym.has(sym)) {
-        bySym.set(sym, {
-          symbol: sym,
-          pct: Number(h.unrealizedGainPct),
-          value: Number(h.marketValueDisplay || 0),
-        });
-      }
+      positionsBySymbol.set(sym, position);
     }
-    const all = Array.from(bySym.values());
+
+    const all = [];
+    for (const [symbol, position] of positionsBySymbol) {
+      const returnEstimate = computeEstimatedHoldingReturn({
+        ticker: symbol,
+        transactions,
+        currentValue: position.value,
+        currentCostBasis: position.hasReliableCostBasis ? position.costBasis : null,
+        currency: displayCurrency,
+        usdToCadRate: fxRate?.rate || null,
+      });
+      if (returnEstimate === null) continue;
+      all.push({ symbol, pct: returnEstimate.totalReturnPct });
+    }
+
     return {
       gainers: all
         .filter((m) => m.pct >= 0)
@@ -222,45 +251,37 @@ export function DashboardClient({
         .sort((a, b) => a.pct - b.pct)
         .slice(0, 3),
     };
-  }, [summary.holdings]);
+  }, [summary.holdings, transactions, displayCurrency, fxRate]);
 
   const activeAccountsWithReturn = useMemo(() => {
-    const gainByAccount = new Map();
-    for (const h of summary.holdings) {
-      if (!h.accountId || !h.costBasisReliable || h.costTotalNative === null) continue;
-      const prev = gainByAccount.get(h.accountId) || { cost: 0, gain: 0 };
-      prev.cost += Number(h.costTotalNative || 0);
-      prev.gain += Number(h.unrealizedGainNative || 0);
-      gainByAccount.set(h.accountId, prev);
-    }
-
-    const allProcessed = accounts.map((acct) => {
-      const perf = gainByAccount.get(acct.id);
-      const returnPct = perf && perf.cost > 0 ? (perf.gain / perf.cost) * 100 : null;
-      return {
-        ...acct,
-        shortLabel: cleanAccountLabel(acct),
-        returnPct,
-      };
-    });
+    const allProcessed = computeEstimatedAccountReturns({
+      accounts,
+      holdings,
+      transactions,
+      fxRate,
+      displayCurrency,
+    }).map((acct) => ({
+      ...acct,
+      shortLabel: cleanAccountLabel(acct),
+    }));
 
     if (favoriteAccounts && favoriteAccounts.length > 0) {
       return favoriteAccounts
-        .map(id => allProcessed.find(a => a.id === id))
+        .map((id) => allProcessed.find((a) => a.id === id))
         .filter(Boolean);
     }
 
     return allProcessed
       .sort((a, b) => Number(b.totalBalance || 0) - Number(a.totalBalance || 0))
       .slice(0, 8);
-  }, [accounts, summary.holdings, favoriteAccounts]);
+  }, [accounts, holdings, transactions, favoriteAccounts, fxRate, displayCurrency]);
 
   const sectorAllocation = useMemo(
     () => computePortfolioSectorBreakdown(summary.holdings),
     [summary.holdings]
   );
 
-  const investReturnPct = summary.totals.unrealizedGainPct;
+  const investReturnPct = estimatedPortfolioReturn?.totalReturnPct ?? null;
 
   return (
     <div className={styles.page}>
@@ -431,8 +452,11 @@ export function DashboardClient({
       </Link>
 
       {(topMovers.gainers.length > 0 || topMovers.losers.length > 0) && (
-        <section className={styles.moversStrip} aria-label="Top positive and negative holdings since purchase">
-          <span className={styles.moversLabel}>Top Movers (Since Buy)</span>
+        <section
+          className={styles.moversStrip}
+          aria-label="Top positive and negative holdings by total return"
+        >
+          <span className={styles.moversLabel}>Top Movers (Holding Return)</span>
           <div className={styles.moversRows}>
             {[
               { key: 'gainers', items: topMovers.gainers },
@@ -469,7 +493,9 @@ export function DashboardClient({
           transactions={transactions}
           fxRate={fxRate}
           currency={displayCurrency}
+          allTimeReturnPct={estimatedPortfolioReturn?.totalReturnPct ?? null}
           isSample={isSample}
+          chartStyle="account"
         />
         {(!isCompact || showMobileAnalytics) && (
           <AllocationDonutChart
@@ -494,22 +520,25 @@ export function DashboardClient({
         </button>
       )}
 
-      {(!isCompact || showMobileAnalytics) && <KpiGrid summary={summary} />}
+      {(!isCompact || showMobileAnalytics) && (
+        <KpiGrid summary={summary} estimatedTotalReturn={estimatedPortfolioReturn} />
+      )}
 
       <section className={styles.wsAccountsSection} aria-label="All accounts">
         <div className={styles.wsSectionHeader}>
-          <Link href="/accounts" className={styles.wsSectionTitleLink}>
+          <Link href="/accounts?tab=accounts" className={styles.wsSectionTitleLink}>
             <span>All accounts</span>
             <ChevronRight size={17} />
           </Link>
 
           <div className={styles.wsAccountControls}>
-            <button 
+            <button
               className={styles.wsAccountFilterPill}
               onClick={() => setIsEditModalOpen(true)}
               aria-label="Edit favorites"
+              title="Edit favorites"
             >
-              <Settings2 size={16} />
+              <Settings2 size={16} aria-hidden="true" />
             </button>
           </div>
         </div>
@@ -530,7 +559,7 @@ export function DashboardClient({
                 <div className={styles.wsAccountLeft}>
                   <span className={styles.wsAccountTitle}>{acct.shortLabel}</span>
                   <span className={styles.wsAccountSub}>
-                    {acct.accountType || acct.brokerageName}
+                    {formatAccountBrokerLabel(acct)}
                   </span>
                 </div>
                 <div className={styles.wsAccountRight}>
@@ -556,13 +585,15 @@ export function DashboardClient({
         </div>
       </section>
 
-      <EditFavoritesModal
-        isOpen={isEditModalOpen}
-        onClose={() => setIsEditModalOpen(false)}
-        accounts={accounts}
-        favoriteAccountIds={favoriteAccounts}
-        onSave={setFavoriteAccounts}
-      />
+      {isEditModalOpen && (
+        <EditFavoritesModal
+          isOpen={isEditModalOpen}
+          onClose={() => setIsEditModalOpen(false)}
+          accounts={accounts}
+          favoriteAccountIds={favoriteAccounts}
+          onSave={setFavoriteAccounts}
+        />
+      )}
 
       <div className={styles.bottomRow}>
         <Card
@@ -584,6 +615,7 @@ export function DashboardClient({
           ) : (
             <ActivityFeed
               transactions={transactions.slice(0, 5)}
+              accounts={accounts}
               hideBalances={hideBalances}
               showAccount
             />

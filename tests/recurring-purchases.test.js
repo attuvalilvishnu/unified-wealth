@@ -1,11 +1,21 @@
 import { describe, expect, it } from 'vitest';
 import {
   detectRecurringPurchases,
+  estimateNextRecurringDate,
   evaluateRecurringFunding,
   roundRecurringBucket,
 } from '@/lib/portfolio/recurringPurchases';
 
 describe('Recurring purchase detection', () => {
+  it('moves an estimated recurring date on the weekend to the next weekday', () => {
+    expect(
+      estimateNextRecurringDate(
+        { isActive: true, lastDate: '2026-12-18', cadence: 'Daily' },
+        new Date('2026-12-19T17:43:45-05:00')
+      )
+    ).toBe('2026-12-21');
+  });
+
   it('snaps fractional-share buy amounts to clean target buckets', () => {
     expect(roundRecurringBucket(-4.98)).toBe(5);
     expect(roundRecurringBucket(-14.99)).toBe(15);

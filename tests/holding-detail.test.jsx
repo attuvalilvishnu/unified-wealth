@@ -116,6 +116,8 @@ describe('Holding Detail & ETF Catalog', () => {
     );
 
     expect(screen.getByRole('heading', { name: 'XEQT' })).toBeInTheDocument();
+    expect(screen.getByText('Current Holding Return')).toBeInTheDocument();
+    expect(screen.queryByText('All-Time Unrealized P&L')).not.toBeInTheDocument();
     expect(screen.getByText('0.20%')).toBeInTheDocument();
     expect(screen.getByText('1.92%')).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: 'Sector & Geography' })).toBeInTheDocument();

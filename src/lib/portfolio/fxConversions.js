@@ -95,6 +95,7 @@ export function buildFxConversionSummary({
           date: neg.dateKey,
           year: neg.dateKey.slice(0, 4),
           month: neg.dateKey.slice(0, 7),
+          accountId: neg.accountId || pos.accountId || null,
           brokerageName: neg.brokerageName || 'Brokerage',
           accountName: neg.accountName || 'Account',
           direction: isCadToUsd ? 'CAD → USD' : 'USD → CAD',

@@ -12,7 +12,14 @@ import {
 } from 'lucide-react';
 import { Badge } from '@/components/common/Badge';
 import { Modal } from '@/components/common/Modal';
-import { formatCurrency, formatQuantity, formatShortDate, formatSignedCurrency, formatSymbol } from '@/utils/format';
+import {
+  formatCurrency,
+  formatQuantity,
+  formatShortDate,
+  formatSignedCurrency,
+  formatSymbol,
+  getAccountDisplayName,
+} from '@/utils/format';
 import styles from './ActivityFeed.module.css';
 
 function formatDateGroupLabel(dateValue) {
@@ -67,21 +74,21 @@ function getActivityMeta(tx) {
     return {
       title: sym ? `Dividend · ${sym}` : cleanLabel(tx.description) || 'Dividend',
       icon: <Coins size={17} />,
-      toneClass: styles.iconDiv,
+      iconTone: 'dividend',
     };
   }
   if (t.includes('BUY') || t.includes('PURCHASE') || t.includes('DRIP')) {
     return {
       title: sym ? `Buy ${sym}` : cleanLabel(tx.description) || 'Buy',
       icon: <ArrowDownLeft size={17} />,
-      toneClass: styles.iconBuy,
+      iconTone: 'buy',
     };
   }
   if (t.includes('SELL')) {
     return {
       title: sym ? `Sell ${sym}` : cleanLabel(tx.description) || 'Sell',
       icon: <ArrowUpRight size={17} />,
-      toneClass: styles.iconSell,
+      iconTone: 'sell',
     };
   }
   if (t.includes('TRANSFER') || desc.includes('INTERNAL_CASH_TRANSFER') || t.includes('FX')) {
@@ -95,21 +102,21 @@ function getActivityMeta(tx) {
     return {
       title: label,
       icon: <ArrowLeftRight size={17} />,
-      toneClass: '',
+      iconTone: 'neutral',
     };
   }
   if (t.includes('CONTRIBUTION') || t.includes('DEPOSIT')) {
     return {
       title: cleanLabel(tx.description) || 'Deposit',
       icon: <Plus size={17} />,
-      toneClass: styles.iconDiv,
+      iconTone: 'dividend',
     };
   }
   if (t.includes('WITHDRAWAL') || t.includes('FEE')) {
     return {
       title: cleanLabel(tx.description || tx.transactionType) || 'Withdrawal',
       icon: <Minus size={17} />,
-      toneClass: '',
+      iconTone: 'neutral',
     };
   }
   return {
@@ -117,14 +124,25 @@ function getActivityMeta(tx) {
       ? `${cleanLabel(tx.transactionType)} ${sym}`
       : cleanLabel(tx.description || tx.transactionType) || 'Activity',
     icon: <ArrowLeftRight size={17} />,
-    toneClass: '',
+    iconTone: 'neutral',
   };
 }
 
-export function TransactionDetailModal({ tx, onClose, hideBalances = false }) {
+export function TransactionDetailModal({
+  tx,
+  accounts = [],
+  onClose,
+  hideBalances = false,
+}) {
   if (!tx) return null;
   const meta = getActivityMeta(tx);
   const isPos = Number(tx.totalAmount) > 0;
+  const account = accounts.find((entry) => entry.id === tx.accountId);
+  const accountDisplayName = account
+    ? getAccountDisplayName(account)
+    : tx.accountName
+      ? getAccountDisplayName(tx.accountName)
+      : '';
 
   return (
     <Modal open={Boolean(tx)} onClose={onClose} title={meta.title}>
@@ -157,7 +175,7 @@ export function TransactionDetailModal({ tx, onClose, hideBalances = false }) {
           <div className={styles.detailRow}>
             <span className={styles.detailKey}>Account</span>
             <span className={styles.detailVal}>
-              {[tx.brokerageName, tx.accountName].filter(Boolean).join(' · ') || '—'}
+              {[tx.brokerageName, accountDisplayName].filter(Boolean).join(' · ') || '—'}
             </span>
           </div>
           {tx.ticker && (
@@ -218,16 +236,70 @@ export function TransactionDetailModal({ tx, onClose, hideBalances = false }) {
   );
 }
 
+export function ActivityFeedRows({ children }) {
+  return <div className={styles.rows}>{children}</div>;
+}
+
+export function ActivityFeedRow({
+  title,
+  subtitle,
+  details,
+  amount,
+  amountSub,
+  icon,
+  iconTone = 'neutral',
+  isPositive = false,
+  onClick,
+  className,
+}) {
+  const Row = onClick ? 'button' : 'div';
+  const iconToneClass = {
+    buy: styles.iconBuy,
+    dividend: styles.iconDiv,
+    sell: styles.iconSell,
+  }[iconTone];
+
+  return (
+    <Row
+      type={onClick ? 'button' : undefined}
+      className={`${styles.row} ${onClick ? '' : styles.rowStatic} ${className || ''}`}
+      onClick={onClick}
+    >
+      <div className={styles.left}>
+        <span className={`${styles.iconBox} ${iconToneClass || ''}`} aria-hidden="true">
+          {icon}
+        </span>
+        <div className={styles.textCol}>
+          <span className={styles.title}>{title}</span>
+          {subtitle && <span className={styles.subtitle}>{subtitle}</span>}
+          {details && <span className={styles.details}>{details}</span>}
+        </div>
+      </div>
+      <div className={styles.right}>
+        <span className={`${styles.amount} ${isPositive ? styles.amountPos : ''} tabular-nums`}>
+          {amount}
+        </span>
+        {amountSub && <span className={`${styles.subAmount} tabular-nums`}>{amountSub}</span>}
+      </div>
+    </Row>
+  );
+}
+
 /**
  * Date-grouped activity list (Wealthsimple-style) with uppercase date headers,
  * left type icon tiles, and right-aligned amounts + unit metadata.
  */
 export function ActivityFeed({
   transactions = [],
+  accounts = [],
   hideBalances = false,
   showAccount = true,
 }) {
   const [selectedTx, setSelectedTx] = useState(null);
+  const accountsById = useMemo(
+    () => new Map(accounts.map((account) => [account.id, account])),
+    [accounts]
+  );
   const groups = useMemo(() => {
     const map = new Map();
     for (const tx of transactions) {
@@ -249,14 +321,17 @@ export function ActivityFeed({
       {groups.map((group) => (
         <section key={group.key} className={styles.dateGroup} aria-label={group.label}>
           <div className={styles.dateHeader}>{group.label}</div>
-          <div className={styles.rows}>
+          <ActivityFeedRows>
             {group.items.map((tx) => {
               const meta = getActivityMeta(tx);
               const isPos = Number(tx.totalAmount) > 0;
               const subParts = [];
-              const cleanAcct = tx.accountName
-                ? String(tx.accountName).replace(/^Wealthsimple\s+Trade\s+/i, '').trim()
-                : '';
+              const account = accountsById.get(tx.accountId);
+              const cleanAcct = account
+                ? getAccountDisplayName(account)
+                : tx.accountName
+                  ? getAccountDisplayName(tx.accountName)
+                  : '';
               if (showAccount && cleanAcct) subParts.push(cleanAcct);
               if (showAccount && tx.brokerageName) subParts.push(tx.brokerageName);
               if (!showAccount && tx.transactionType) subParts.push(tx.transactionType);
@@ -267,43 +342,29 @@ export function ActivityFeed({
                   : tx.currency || '';
 
               return (
-                <button
+                <ActivityFeedRow
                   key={tx.id}
-                  type="button"
-                  className={styles.row}
+                  title={meta.title}
+                  subtitle={subParts.length > 0 ? subParts.join(' · ') : null}
+                  amount={
+                    hideBalances
+                      ? '$••••'
+                      : `${formatSignedCurrency(tx.totalAmount, tx.currency)} ${tx.currency}`
+                  }
+                  amountSub={rightSub}
+                  icon={meta.icon}
+                  iconTone={meta.iconTone}
+                  isPositive={isPos}
                   onClick={() => setSelectedTx(tx)}
-                >
-                  <div className={styles.left}>
-                    <span className={`${styles.iconBox} ${meta.toneClass}`} aria-hidden="true">
-                      {meta.icon}
-                    </span>
-                    <div className={styles.textCol}>
-                      <span className={styles.title}>{meta.title}</span>
-                      {subParts.length > 0 && (
-                        <span className={styles.subtitle}>{subParts.join(' · ')}</span>
-                      )}
-                    </div>
-                  </div>
-                  <div className={styles.right}>
-                    <span
-                      className={`${styles.amount} ${isPos ? styles.amountPos : ''} tabular-nums`}
-                    >
-                      {hideBalances
-                        ? '$••••'
-                        : `${formatSignedCurrency(tx.totalAmount, tx.currency)} ${tx.currency}`}
-                    </span>
-                    {rightSub && (
-                      <span className={`${styles.subAmount} tabular-nums`}>{rightSub}</span>
-                    )}
-                  </div>
-                </button>
+                />
               );
             })}
-          </div>
+          </ActivityFeedRows>
         </section>
       ))}
       <TransactionDetailModal
         tx={selectedTx}
+        accounts={accounts}
         onClose={() => setSelectedTx(null)}
         hideBalances={hideBalances}
       />

@@ -51,6 +51,11 @@
   justify-content: center;
 }
 
+:global(body:has([data-stock-account-view='true'])) .header,
+:global(body:has([data-stock-account-view='true'])) .mobileBottomNav {
+  display: none;
+}
+
 .navList {
   display: flex;
   align-items: center;

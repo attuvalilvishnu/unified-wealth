@@ -8,6 +8,7 @@ import { AccountsView } from './AccountsView';
 export function AccountsLiveClient({
   connections,
   accounts,
+  holdings = [],
   transactions = [],
   contributionEntries = [],
   fxRate = null,
@@ -88,7 +89,9 @@ export function AccountsLiveClient({
       <AccountsView
         connections={connections}
         accounts={accounts}
+        holdings={holdings}
         transactions={transactions}
+        initialTab={searchParams?.get('tab')}
         contributionEntries={contributionEntries}
         fxRate={fxRate}
         isSample={isSample}

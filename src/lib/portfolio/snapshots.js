@@ -4,6 +4,7 @@ import {
   computeNetDepositsInCurrency,
   convertCurrency,
 } from './calculator';
+import { maskAccountNumber } from './accountNumber';
 
 export function mapAccountRow(row, connectionStatusMap = new Map()) {
   const statusMap = connectionStatusMap instanceof Map ? connectionStatusMap : new Map();
@@ -17,11 +18,17 @@ export function mapAccountRow(row, connectionStatusMap = new Map()) {
     accountName: nickname || rawAccountName,
     rawAccountName,
     nickname,
-    maskedAccountNumber: row.masked_account_number || null,
+    maskedAccountNumber: maskAccountNumber(row.masked_account_number),
     accountType: row.account_type || 'Investment',
     currency: row.currency || 'CAD',
     cashBalance: Number(row.cash_balance || 0),
     totalBalance: Number(row.total_balance || 0),
+    brokerAllTimeReturnPct:
+      row.broker_all_time_return_pct !== null &&
+      row.broker_all_time_return_pct !== undefined
+        ? Number(row.broker_all_time_return_pct)
+        : null,
+    brokerReturnAsOf: row.broker_return_as_of || null,
     syncSource: row.sync_source || 'snaptrade',
     connectionStatus: row.brokerage_connection_id
       ? statusMap.get(row.brokerage_connection_id) || row.sync_source || 'connected'

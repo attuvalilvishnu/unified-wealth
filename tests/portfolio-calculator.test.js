@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   buildPortfolioSummary,
+  computeEstimatedTotalReturn,
   computeNetDepositsInCurrency,
   computePerformanceMetrics,
   convertCurrency,
@@ -135,6 +136,43 @@ describe('Portfolio calculation engine', () => {
     expect(metrics.netDeposits).toBe(1500);
     expect(metrics.investmentReturnValue).toBe(2000);
     expect(metrics.investmentReturnPct).toBeCloseTo((2000 / 10750) * 100, 4);
+  });
+
+  it('estimates account total return from synced net cash flows in display currency', () => {
+    const estimate = computeEstimatedTotalReturn({
+      currentValue: 1540,
+      currency: 'CAD',
+      usdToCadRate: 1.4,
+      transactions: [
+        { transactionType: 'DEPOSIT', totalAmount: 1000, currency: 'CAD' },
+        { transactionType: 'TRANSFER_IN', totalAmount: 500, currency: 'CAD' },
+        { transactionType: 'WITHDRAWAL', totalAmount: -100, currency: 'CAD' },
+        { transactionType: 'TRANSFER', totalAmount: -20, currency: 'USD' },
+        { transactionType: 'BUY', totalAmount: -200, currency: 'CAD' },
+      ],
+    });
+
+    expect(estimate.netExternalFlows).toBeCloseTo(1372, 2);
+    expect(estimate.totalReturnValue).toBeCloseTo(168, 2);
+    expect(estimate.totalReturnPct).toBeCloseTo((168 / 1372) * 100, 4);
+  });
+
+  it('does not estimate a return without positive, fully convertible cash flows', () => {
+    expect(
+      computeEstimatedTotalReturn({
+        currentValue: 100,
+        transactions: [{ transactionType: 'BUY', totalAmount: -100, currency: 'CAD' }],
+      })
+    ).toBeNull();
+    expect(
+      computeEstimatedTotalReturn({
+        currentValue: 100,
+        currency: 'CAD',
+        transactions: [
+          { transactionType: 'DEPOSIT', totalAmount: 100, currency: 'USD' },
+        ],
+      })
+    ).toBeNull();
   });
 
   it('reports insufficient historical data when fewer than 2 snapshots exist', () => {

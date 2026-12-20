@@ -34,10 +34,61 @@
 }
 
 .filters {
-  display: grid;
-  grid-template-columns: minmax(180px, 1.4fr) repeat(3, minmax(120px, 1fr)) auto;
+  display: flex;
+  flex-wrap: wrap;
   gap: var(--space-3);
   align-items: center;
+}
+
+.filters > div {
+  flex: 1 1 180px;
+  min-width: 0;
+}
+
+.filters > .searchWrap {
+  flex: 1.4 1 250px;
+}
+
+.filters > .dateRange {
+  flex: 1.3 1 270px;
+}
+
+.filters > div > button {
+  width: 100%;
+  min-width: 0;
+  justify-content: space-between;
+}
+
+.filters > div > button > span:nth-child(2) {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.filters > div > button > svg {
+  flex: 0 0 auto;
+}
+
+.dateRange {
+  display: flex;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.dateControl {
+  display: flex;
+  align-items: center;
+  flex: 1;
+  gap: 6px;
+  min-width: 0;
+  color: var(--text-muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.dateInput {
+  flex: 1;
+  min-width: 0;
 }
 
 .input,
@@ -133,30 +184,6 @@
   display: none;
   flex-direction: column;
   gap: var(--space-3);
-}
-
-.mobileCard {
-  background-color: var(--bg-surface-elevated);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-md);
-  padding: var(--space-4);
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.mobileTop {
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
-  gap: var(--space-2);
-}
-
-.mobileMeta {
-  display: flex;
-  justify-content: space-between;
-  font-size: 12px;
-  color: var(--text-muted);
 }
 
 .viewTabs {
@@ -275,31 +302,8 @@
   font-weight: 600;
 }
 
-.fxMobileCard {
-  padding: 12px;
-  border-radius: var(--radius-md);
-  border: 1px solid var(--border-subtle);
-  background: var(--bg-surface-elevated);
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.fxMobileTop {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  font-size: 13px;
-}
-
-.fxMobileSub {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  font-size: 12px;
-  color: var(--text-muted);
+.recurringLowCashRow {
+  background-color: rgba(239, 68, 68, 0.06);
 }
 
 @media (max-width: 720px) {
@@ -344,12 +348,6 @@
   text-decoration: underline;
 }
 
-@media (max-width: 960px) {
-  .filters {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-
 @media (max-width: 780px) {
   .tableWrap {
     display: none;
@@ -359,7 +357,11 @@
     display: flex;
   }
 
-  .filters {
-    grid-template-columns: 1fr;
+  .filters > div {
+    flex-basis: 100%;
+  }
+
+  .filters > .dateRange {
+    flex-basis: 100%;
   }
 }

@@ -3,7 +3,12 @@
 import { useMemo, useState } from 'react';
 import Link from 'next/link';
 import { ArrowLeftRight, ArrowUpDown, Download, Repeat, Search, Upload } from 'lucide-react';
-import { ActivityFeed, TransactionDetailModal } from '@/components/common/ActivityFeed';
+import {
+  ActivityFeed,
+  ActivityFeedRow,
+  ActivityFeedRows,
+  TransactionDetailModal,
+} from '@/components/common/ActivityFeed';
 import { Badge } from '@/components/common/Badge';
 import { Button } from '@/components/common/Button';
 import { Card } from '@/components/common/Card';
@@ -15,7 +20,10 @@ import { usePreferences } from '@/components/layout/PreferencesContext';
 import { buildFxConversionSummary, isFxConversionTx } from '@/lib/portfolio/fxConversions';
 import {
   detectRecurringPurchases,
+  estimateNextRecurringDate,
   evaluateRecurringFunding,
+  getStockRecurringItems,
+  groupStockRecurringItems,
 } from '@/lib/portfolio/recurringPurchases';
 import { downloadCsv } from '@/utils/csvExport';
 import {
@@ -24,6 +32,7 @@ import {
   formatShortDate,
   formatSignedCurrency,
   formatSymbol,
+  getAccountDisplayName,
 } from '@/utils/format';
 import styles from './TransactionsView.module.css';
 
@@ -35,48 +44,103 @@ function typeTone(type) {
   return 'neutral';
 }
 
+function getTransactionAccountDisplayName(transaction, accountsById) {
+  const account = accountsById.get(transaction.accountId);
+  if (account) return getAccountDisplayName(account);
+  return transaction.accountName ? getAccountDisplayName(transaction.accountName) : '';
+}
+
 export function TransactionsView({
   transactions = [],
   accounts = [],
   fxRate = null,
   isSample = false,
+  initialAccountId = null,
 }) {
   const { hideBalances } = usePreferences();
+  const initialAccount = accounts.find((account) => account.id === initialAccountId);
   const [activeTab, setActiveTab] = useState('all');
-  const [showPausedRecurring, setShowPausedRecurring] = useState(false);
   const [selectedTx, setSelectedTx] = useState(null);
   const [selectedFx, setSelectedFx] = useState(null);
   const [search, setSearch] = useState('');
-  const [brokerageFilter, setBrokerageFilter] = useState('ALL');
+  const [accountFilter, setAccountFilter] = useState(initialAccountId || 'ALL');
+  const [brokerageFilter, setBrokerageFilter] = useState(initialAccount?.brokerageName || 'ALL');
+  const [accountTypeFilter, setAccountTypeFilter] = useState(initialAccount?.accountType || 'ALL');
   const [typeFilter, setTypeFilter] = useState('ALL');
   const [currencyFilter, setCurrencyFilter] = useState('ALL');
+  const [dateFrom, setDateFrom] = useState('');
+  const [dateTo, setDateTo] = useState('');
   const [sortBy, setSortBy] = useState('date');
   const [sortDir, setSortDir] = useState('desc');
 
-  const recurring = useMemo(() => detectRecurringPurchases(transactions), [transactions]);
+  const accountsById = useMemo(
+    () => new Map(accounts.map((account) => [account.id, account])),
+    [accounts]
+  );
+
+  const accountTransactions = useMemo(
+    () =>
+      transactions.filter((transaction) => {
+        if (accountFilter !== 'ALL' && transaction.accountId !== accountFilter) return false;
+        if (
+          accountTypeFilter !== 'ALL' &&
+          accountsById.get(transaction.accountId)?.accountType !== accountTypeFilter
+        ) {
+          return false;
+        }
+        return true;
+      }),
+    [transactions, accountFilter, accountTypeFilter, accountsById]
+  );
+
+  const recurring = useMemo(
+    () => detectRecurringPurchases(accountTransactions),
+    [accountTransactions]
+  );
+  const recurringGroups = useMemo(
+    () =>
+      groupStockRecurringItems(
+        getStockRecurringItems(recurring.allItems),
+        accountTransactions
+      ),
+    [recurring.allItems, accountTransactions]
+  );
+  const visibleRecurringGroups = useMemo(
+    () =>
+      recurringGroups.filter(
+        (group) =>
+          brokerageFilter === 'ALL' ||
+          group.items.some((item) => item.brokerageName === brokerageFilter)
+      ),
+    [recurringGroups, brokerageFilter]
+  );
   const fxSummary = useMemo(
-    () => buildFxConversionSummary({ transactions, fxRate }),
-    [transactions, fxRate]
+    () => buildFxConversionSummary({ transactions: accountTransactions, fxRate }),
+    [accountTransactions, fxRate]
   );
   const recurringFunding = useMemo(
     () =>
       evaluateRecurringFunding({
         items: recurring.allItems,
         accounts,
-        transactions,
+        transactions: accountTransactions,
         fxRate,
       }),
-    [recurring.allItems, accounts, transactions, fxRate]
+    [recurring.allItems, accounts, accountTransactions, fxRate]
   );
 
   const brokerages = useMemo(
     () => Array.from(new Set(transactions.map((t) => t.brokerageName).filter(Boolean))),
     [transactions]
   );
+  const accountTypes = useMemo(
+    () => Array.from(new Set(accounts.map((account) => account.accountType).filter(Boolean))),
+    [accounts]
+  );
 
   const nonFxTransactions = useMemo(
-    () => transactions.filter((t) => !isFxConversionTx(t)),
-    [transactions]
+    () => accountTransactions.filter((t) => !isFxConversionTx(t)),
+    [accountTransactions]
   );
 
   const types = useMemo(
@@ -91,12 +155,15 @@ export function TransactionsView({
         const matches =
           (t.ticker || '').toLowerCase().includes(q) ||
           (t.description || '').toLowerCase().includes(q) ||
-          (t.accountName || '').toLowerCase().includes(q);
+          getTransactionAccountDisplayName(t, accountsById).toLowerCase().includes(q);
         if (!matches) return false;
       }
       if (brokerageFilter !== 'ALL' && t.brokerageName !== brokerageFilter) return false;
       if (typeFilter !== 'ALL' && t.transactionType !== typeFilter) return false;
       if (currencyFilter !== 'ALL' && t.currency !== currencyFilter) return false;
+      const transactionDate = String(t.transactionDate || '').slice(0, 10);
+      if (dateFrom && (!transactionDate || transactionDate < dateFrom)) return false;
+      if (dateTo && (!transactionDate || transactionDate > dateTo)) return false;
       return true;
     });
 
@@ -109,7 +176,18 @@ export function TransactionsView({
         (new Date(a.transactionDate).getTime() - new Date(b.transactionDate).getTime()) * dir
       );
     });
-  }, [nonFxTransactions, search, brokerageFilter, typeFilter, currencyFilter, sortBy, sortDir]);
+  }, [
+    nonFxTransactions,
+    accountsById,
+    search,
+    brokerageFilter,
+    typeFilter,
+    currencyFilter,
+    dateFrom,
+    dateTo,
+    sortBy,
+    sortDir,
+  ]);
 
   const toggleSort = (col) => {
     if (sortBy === col) setSortDir((d) => (d === 'asc' ? 'desc' : 'asc'));
@@ -117,6 +195,13 @@ export function TransactionsView({
       setSortBy(col);
       setSortDir('desc');
     }
+  };
+
+  const handleAccountFilterChange = (nextAccountId) => {
+    const selectedAccount = accountsById.get(nextAccountId);
+    setAccountFilter(nextAccountId);
+    setBrokerageFilter(selectedAccount?.brokerageName || 'ALL');
+    setAccountTypeFilter(selectedAccount?.accountType || 'ALL');
   };
 
   const handleExportCsv = () => {
@@ -127,7 +212,7 @@ export function TransactionsView({
         { label: 'Type', key: 'transactionType' },
         { label: 'Symbol', value: (r) => (r.ticker ? formatSymbol(r.ticker) : '') },
         { label: 'Brokerage', key: 'brokerageName' },
-        { label: 'Account', key: 'accountName' },
+        { label: 'Account', value: (row) => getTransactionAccountDisplayName(row, accountsById) },
         { label: 'Quantity', key: 'quantity' },
         { label: 'Price', key: 'price' },
         { label: 'Fees', key: 'fees' },
@@ -190,7 +275,7 @@ export function TransactionsView({
           onClick={() => setActiveTab('recurring')}
         >
           <Repeat size={13} />
-          <span>Recurring Purchases ({recurring.activeCount})</span>
+          <span>Recurring Purchases ({visibleRecurringGroups.length})</span>
         </button>
         <button
           type="button"
@@ -276,98 +361,34 @@ export function TransactionsView({
                 title="Currency Conversion History"
                 subtitle={`${fxSummary.conversions.length} paired automatic conversions`}
               >
-                <div className={styles.tableWrap}>
-                  <table className={styles.table}>
-                    <thead>
-                      <tr>
-                        <th>Date</th>
-                        <th>Account</th>
-                        <th>Conversion</th>
-                        <th className={styles.num}>CAD</th>
-                        <th className={styles.num}>USD</th>
-                        <th className={styles.num}>Rate Used</th>
-                        <th className={styles.num}>Est. FX Lost</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {fxSummary.conversions.map((c) => (
-                        <tr
-                          key={c.id}
-                          onClick={() => setSelectedFx(c)}
-                          style={{ cursor: 'pointer' }}
-                          title="Click for full conversion details"
-                        >
-                          <td className="tabular-nums">{formatShortDate(c.date)}</td>
-                          <td>
-                            <div>{c.brokerageName}</div>
-                            <div className={styles.muted}>{c.accountName}</div>
-                          </td>
-                          <td>
-                            <Badge tone="neutral">{c.direction}</Badge>
-                          </td>
-                          <td className={`${styles.num} tabular-nums`}>
-                            {hideBalances ? '$••••' : formatCurrency(c.cadAmount, 'CAD')}
-                          </td>
-                          <td className={`${styles.num} tabular-nums`}>
-                            {hideBalances ? '$••••' : formatCurrency(c.usdAmount, 'USD')}
-                          </td>
-                          <td className={`${styles.num} tabular-nums`}>
-                            {c.impliedRate.toFixed(4)}
-                            <div className={styles.muted}>{c.spreadPct.toFixed(2)}% spread</div>
-                          </td>
-                          <td className={`${styles.num} ${styles.fxNegative} tabular-nums`}>
-                            {hideBalances ? '$••••' : `-${formatCurrency(c.costCad, 'CAD')}`}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-
-                <div className={styles.mobileList}>
+                <ActivityFeedRows>
                   {fxSummary.conversions.map((c) => (
-                    <div
-                      key={`m-${c.id}`}
-                      className={styles.fxMobileCard}
-                      role="button"
-                      tabIndex={0}
+                    <ActivityFeedRow
+                      key={c.id}
+                      title={c.direction}
+                      subtitle={`${formatShortDate(c.date)} · ${getTransactionAccountDisplayName(
+                        c,
+                        accountsById
+                      )} · ${c.brokerageName}`}
+                      details={
+                        hideBalances
+                          ? `Rate ${c.impliedRate.toFixed(4)} · Spread ${c.spreadPct.toFixed(2)}%`
+                          : `${formatCurrency(c.cadAmount, 'CAD')} CAD → ${formatCurrency(
+                              c.usdAmount,
+                              'USD'
+                            )} USD · Rate ${c.impliedRate.toFixed(4)} · Spread ${c.spreadPct.toFixed(
+                              2
+                            )}%`
+                      }
+                      amount={
+                        hideBalances ? '$••••' : `-${formatCurrency(c.costCad, 'CAD')} CAD`
+                      }
+                      amountSub="Est. FX cost"
+                      icon={<ArrowLeftRight size={17} />}
                       onClick={() => setSelectedFx(c)}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter' || e.key === ' ') {
-                          e.preventDefault();
-                          setSelectedFx(c);
-                        }
-                      }}
-                      style={{ cursor: 'pointer' }}
-                    >
-                      <div className={styles.fxMobileTop}>
-                        <span>
-                          <strong>{c.direction}</strong> · {formatShortDate(c.date)}
-                        </span>
-                        <span className={`${styles.fxNegative} tabular-nums`}>
-                          {hideBalances ? '$••••' : `-${formatCurrency(c.costCad, 'CAD')}`}
-                        </span>
-                      </div>
-                      <div className={styles.fxMobileSub}>
-                        <span>
-                          {c.brokerageName} · {c.accountName}
-                        </span>
-                        <span className="tabular-nums">
-                          {hideBalances
-                            ? '$••••'
-                            : `${formatCurrency(c.cadAmount, 'CAD')} → ${formatCurrency(
-                                c.usdAmount,
-                                'USD'
-                              )}`}
-                        </span>
-                      </div>
-                      <div className={styles.fxMobileSub}>
-                        <span>Rate: {c.impliedRate.toFixed(4)}</span>
-                        <span>Spread: {c.spreadPct.toFixed(2)}%</span>
-                      </div>
-                    </div>
+                    />
                   ))}
-                </div>
+                </ActivityFeedRows>
               </Card>
             </>
           )}
@@ -376,180 +397,99 @@ export function TransactionsView({
         <div className={styles.recurringSection}>
           <div className={styles.recurringToolbar}>
             <FilterPillDropdown
-              prefix="Showing:"
+              prefix="Account:"
+              ariaLabel="Filter recurring purchases by account"
+              align="left"
+              value={accountFilter}
+              options={[
+                { value: 'ALL', label: 'All Accounts' },
+                ...accounts.map((account) => ({
+                  value: account.id,
+                  label: `${getAccountDisplayName(account)} · ${account.brokerageName}`,
+                })),
+              ]}
+              onChange={handleAccountFilterChange}
+            />
+            <FilterPillDropdown
+              prefix="Brokerage:"
               ariaLabel="Filter recurring purchases by brokerage"
               align="left"
               value={brokerageFilter}
               options={[
-                { value: 'ALL', label: 'All Brokerages', count: recurring.activeCount },
-                ...recurring.byBrokerage.map((b) => ({
-                  value: b.brokerageName,
-                  label: b.brokerageName,
-                  count: b.activeCount,
+                { value: 'ALL', label: 'All Brokerages' },
+                ...Array.from(
+                  new Set(recurringGroups.map((group) => group.items[0]?.brokerageName).filter(Boolean))
+                ).map((brokerageName) => ({
+                  value: brokerageName,
+                  label: brokerageName,
                 })),
               ]}
               onChange={setBrokerageFilter}
             />
-            <button
-              type="button"
-              className={styles.filterPill}
-              onClick={() => setShowPausedRecurring((p) => !p)}
-            >
-              {showPausedRecurring ? 'Hide Paused' : 'Include Paused'}
-            </button>
-            {(() => {
-              const totals = {};
-              for (const b of recurring.byBrokerage) {
-                if (brokerageFilter !== 'ALL' && b.brokerageName !== brokerageFilter) continue;
-                for (const [ccy, amt] of Object.entries(b.monthlyTotalsByCurrency || {})) {
-                  totals[ccy] = (totals[ccy] || 0) + amt;
-                }
-              }
-              const summary = Object.entries(totals)
-                .map(([ccy, amt]) => `~${formatCurrency(amt, ccy)} ${ccy}/mo`)
-                .join(' · ');
-              return summary ? (
-                <span className="tabular-nums" style={{ marginLeft: 'auto', fontSize: 13, color: 'var(--text-secondary)' }}>
-                  Total Est. Monthly: <strong style={{ color: 'var(--text-primary)' }}>{summary}</strong>
-                </span>
-              ) : null;
-            })()}
+            <FilterPillDropdown
+              prefix="Account type:"
+              ariaLabel="Filter recurring purchases by account type"
+              align="left"
+              value={accountTypeFilter}
+              options={[
+                { value: 'ALL', label: 'All Account Types' },
+                ...accountTypes.map((type) => ({ value: type, label: type })),
+              ]}
+              onChange={setAccountTypeFilter}
+            />
           </div>
 
-          {recurring.byBrokerage.length === 0 ? (
+          {visibleRecurringGroups.length === 0 ? (
             <Card>
               <EmptyState
-                title="No recurring purchases detected yet"
-                description="Repeated BUY orders of the same stock/ETF and amount across 2+ dates will appear here automatically."
+                title="No recurring purchases found"
+                description="No active recurring purchase patterns match these account filters."
               />
             </Card>
           ) : (
-            recurring.byBrokerage
-              .filter((b) => brokerageFilter === 'ALL' || b.brokerageName === brokerageFilter)
-              .map((broker) => {
-                const visibleItems = showPausedRecurring
-                  ? broker.items
-                  : broker.items.filter((i) => i.isActive);
-                if (visibleItems.length === 0) return null;
-
-                const monthlySummary = Object.entries(broker.monthlyTotalsByCurrency)
-                  .map(([ccy, amt]) => `~${formatCurrency(amt, ccy)} ${ccy}/mo`)
-                  .join(' · ');
+            Array.from(
+              new Set(visibleRecurringGroups.map((group) => group.items[0]?.brokerageName).filter(Boolean))
+            ).map((brokerageName) => {
+                const visibleItems = visibleRecurringGroups
+                  .filter((group) => group.items[0]?.brokerageName === brokerageName)
+                  .map((group) => ({ group, item: group.items[0] }))
+                  .filter(({ item }) => Boolean(item));
 
                 return (
                   <Card
-                    key={`rec-${broker.brokerageName}`}
-                    title={broker.brokerageName}
-                    subtitle={`${broker.activeCount} active recurring ${
-                      broker.activeCount === 1 ? 'purchase' : 'purchases'
-                    }${monthlySummary ? ` · ${monthlySummary}` : ''}`}
+                    key={`rec-${brokerageName}`}
+                    title={brokerageName}
+                    subtitle={`${visibleItems.length} active recurring ${
+                      visibleItems.length === 1 ? 'purchase' : 'purchases'
+                    }`}
                   >
-                    <div className={styles.tableWrap}>
-                      <table className={styles.table}>
-                        <thead>
-                          <tr>
-                            <th>Symbol</th>
-                            <th>Account</th>
-                            <th>Paid From</th>
-                            <th className={styles.num}>Order Amount</th>
-                            <th>Cadence</th>
-                            <th className={styles.num}>Est. Monthly</th>
-                            <th className={styles.num}>Executions</th>
-                            <th>Last Buy</th>
-                            <th>Balance Check</th>
-                            <th>Status</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {visibleItems.map((item) => {
-                            const f = recurringFunding.byItemId.get(item.id);
-                            return (
-                            <tr
-                              key={item.id}
-                              style={
-                                f?.status === 'insufficient'
-                                  ? { background: 'rgba(239, 68, 68, 0.06)' }
-                                  : undefined
-                              }
-                            >
-                              <td>
-                                <Link
-                                  href={`/holdings/${encodeURIComponent(item.ticker)}`}
-                                  className={styles.symbolLink}
-                                >
-                                  <InstrumentLogo
-                                    symbol={item.ticker}
-                                    securityName={item.symbol}
-                                    size={26}
-                                  />
-                                  <strong>{item.symbol}</strong>
-                                </Link>
-                              </td>
-                              <td>
-                                <Link
-                                  href={`/accounts/${encodeURIComponent(item.accountId)}`}
-                                  className={styles.accountLink}
-                                >
-                                  {item.accountName}
-                                </Link>
-                              </td>
-                              <td>
-                                <span>{f?.paidFromLabel || item.accountName}</span>
-                              </td>
-                              <td className={`${styles.num} tabular-nums`}>
-                                {formatCurrency(item.typicalAmount, item.currency)} {item.currency}
-                              </td>
-                              <td>
-                                <Badge tone="blue">{item.cadence}</Badge>
-                              </td>
-                              <td className={`${styles.num} tabular-nums`}>
-                                ~{formatCurrency(item.estimatedMonthly, item.currency)}/mo
-                              </td>
-                              <td className={`${styles.num} tabular-nums`}>{item.executionCount}</td>
-                              <td className="tabular-nums">{formatShortDate(item.lastDate)}</td>
-                              <td>
-                                {!f?.hasAccountAccess ? (
-                                  <Badge tone="neutral">No account access</Badge>
-                                ) : f.status === 'insufficient' ? (
-                                  <Badge tone="red" dot>
-                                    Low cash ({formatCurrency(f.accountCashNative, f.accountCashCurrency)})
-                                  </Badge>
-                                ) : f.status === 'batch_shortfall' ? (
-                                  <Badge tone="amber" dot>
-                                    Batch short
-                                  </Badge>
-                                ) : f.status === 'paused' ? (
-                                  <Badge tone="neutral">—</Badge>
-                                ) : (
-                                  <Badge tone="emerald">Covered</Badge>
-                                )}
-                              </td>
-                              <td>
-                                <Badge tone={item.isActive ? 'emerald' : 'amber'} dot>
-                                  {item.isActive ? 'Active' : 'Paused'}
-                                </Badge>
-                              </td>
-                            </tr>
-                            );
-                          })}
-                        </tbody>
-                      </table>
-                    </div>
-
-                    <div className={styles.mobileList}>
-                      {visibleItems.map((item) => {
+                    <ActivityFeedRows>
+                      {visibleItems.map(({ group, item }) => {
                         const f = recurringFunding.byItemId.get(item.id);
+                        const fundingStatus = !f?.hasAccountAccess
+                          ? 'No account access'
+                          : f.status === 'insufficient'
+                            ? `Low cash (${hideBalances ? '$••••' : formatCurrency(
+                                f.accountCashNative,
+                                f.accountCashCurrency
+                              )})`
+                            : f.status === 'batch_shortfall'
+                              ? 'Batch short'
+                              : f.status === 'paused'
+                                ? 'Funding paused'
+                                : 'Covered';
+                        const nextDate = estimateNextRecurringDate(item);
+                        const nextDateLabel = nextDate
+                          ? new Intl.DateTimeFormat('en-GB', {
+                                day: 'numeric',
+                                month: 'short',
+                                timeZone: 'UTC',
+                              }).format(new Date(`${nextDate}T00:00:00Z`))
+                          : null;
                         return (
-                          <div
-                            key={`mob-rec-${item.id}`}
-                            className={styles.mobileCard}
-                            style={
-                              f?.status === 'insufficient'
-                                ? { borderColor: 'rgba(239, 68, 68, 0.4)' }
-                                : undefined
-                            }
-                          >
-                            <div className={styles.mobileTop}>
+                          <ActivityFeedRow
+                            key={item.id}
+                            title={
                               <Link
                                 href={`/holdings/${encodeURIComponent(item.ticker)}`}
                                 className={styles.symbolLink}
@@ -557,66 +497,50 @@ export function TransactionsView({
                                 <InstrumentLogo
                                   symbol={item.ticker}
                                   securityName={item.symbol}
-                                  size={26}
+                                  size={24}
                                 />
                                 <strong>{item.symbol}</strong>
                               </Link>
-                              <strong className="tabular-nums">
-                                {formatCurrency(item.typicalAmount, item.currency)} {item.currency}
-                              </strong>
-                            </div>
-                            <div
-                              style={{
-                                display: 'flex',
-                                flexDirection: 'column',
-                                gap: 3,
-                                fontSize: 12,
-                                color: 'var(--text-muted)',
-                              }}
-                            >
-                              <div>
+                            }
+                            subtitle={
+                              <>
                                 <Link
                                   href={`/accounts/${encodeURIComponent(item.accountId)}`}
                                   className={styles.accountLink}
                                 >
-                                  {item.accountName}
-                                </Link>{' '}
-                                · Paid from {f?.paidFromLabel || item.accountName}
-                              </div>
-                              <div className="tabular-nums">
-                                ~{formatCurrency(item.estimatedMonthly, item.currency)}/mo · Last{' '}
-                                {formatShortDate(item.lastDate)}
-                              </div>
-                            </div>
-                            <div className={styles.mobileTop}>
-                              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                                <Badge tone="blue">{item.cadence}</Badge>
-                                <Badge tone={item.isActive ? 'emerald' : 'amber'} dot>
-                                  {item.isActive ? 'Active' : 'Paused'}
-                                </Badge>
-                              </div>
-                              <div>
-                                {!f?.hasAccountAccess ? (
-                                  <Badge tone="neutral">No account access</Badge>
-                                ) : f.status === 'insufficient' ? (
-                                  <Badge tone="red" dot>
-                                    Low cash ({formatCurrency(f.accountCashNative, f.accountCashCurrency)})
-                                  </Badge>
-                                ) : f.status === 'batch_shortfall' ? (
-                                  <Badge tone="amber" dot>
-                                    Batch short
-                                  </Badge>
-                                ) : f.status === 'paused' ? (
-                                  <Badge tone="neutral">—</Badge>
-                                ) : (
-                                  <Badge tone="emerald">Covered</Badge>
+                                  {getTransactionAccountDisplayName(item, accountsById)}
+                                </Link>
+                                {' · Paid from '}
+                                {getAccountDisplayName(
+                                  f?.paidFromLabel ||
+                                    getTransactionAccountDisplayName(item, accountsById)
                                 )}
-                              </div>
-                            </div>
-                          </div>
+                              </>
+                            }
+                            details={`${nextDateLabel ? `Est. ${nextDateLabel}` : `Last buy ${formatShortDate(
+                              item.lastDate
+                            )}`} · ${item.cadence} · ${item.executionCount} executions · ${fundingStatus}`}
+                            amount={
+                              hideBalances
+                                ? '$••••'
+                                : `${formatCurrency(
+                                    group.displayAmount ?? item.typicalAmount,
+                                    item.currency
+                                  )} ${item.currency}`
+                            }
+                            amountSub={
+                              hideBalances
+                                ? 'Est. monthly hidden'
+                                : `~${formatCurrency(item.estimatedMonthly, item.currency)}/mo`
+                            }
+                            icon={<Repeat size={17} />}
+                            className={
+                              f?.status === 'insufficient' ? styles.recurringLowCashRow : undefined
+                            }
+                          />
                         );
                       })}
-                    </div>
+                    </ActivityFeedRows>
                   </Card>
                 );
               })
@@ -639,6 +563,21 @@ export function TransactionsView({
           </div>
 
           <FilterPillDropdown
+            prefix="Account:"
+            ariaLabel="Filter by account"
+            align="left"
+            value={accountFilter}
+            options={[
+              { value: 'ALL', label: 'All Accounts' },
+              ...accounts.map((account) => ({
+                value: account.id,
+                label: `${getAccountDisplayName(account)} · ${account.brokerageName}`,
+              })),
+            ]}
+            onChange={handleAccountFilterChange}
+          />
+
+          <FilterPillDropdown
             prefix="Brokerage:"
             ariaLabel="Filter by brokerage"
             align="left"
@@ -651,8 +590,20 @@ export function TransactionsView({
           />
 
           <FilterPillDropdown
-            prefix="Type:"
-            ariaLabel="Filter by transaction type"
+            prefix="Account type:"
+            ariaLabel="Filter by account type"
+            align="left"
+            value={accountTypeFilter}
+            options={[
+              { value: 'ALL', label: 'All Account Types' },
+              ...accountTypes.map((type) => ({ value: type, label: type })),
+            ]}
+            onChange={setAccountTypeFilter}
+          />
+
+          <FilterPillDropdown
+            prefix="Activity:"
+            ariaLabel="Filter by activity type"
             align="left"
             value={typeFilter}
             options={[
@@ -661,6 +612,31 @@ export function TransactionsView({
             ]}
             onChange={setTypeFilter}
           />
+
+          <div className={styles.dateRange}>
+            <label className={styles.dateControl}>
+              <span>From</span>
+              <input
+                type="date"
+                aria-label="From date"
+                className={`${styles.input} ${styles.dateInput}`}
+                value={dateFrom}
+                max={dateTo || undefined}
+                onChange={(event) => setDateFrom(event.target.value)}
+              />
+            </label>
+            <label className={styles.dateControl}>
+              <span>To</span>
+              <input
+                type="date"
+                aria-label="To date"
+                className={`${styles.input} ${styles.dateInput}`}
+                value={dateTo}
+                min={dateFrom || undefined}
+                onChange={(event) => setDateTo(event.target.value)}
+              />
+            </label>
+          </div>
 
           <FilterPillDropdown
             prefix="Currency:"
@@ -676,17 +652,25 @@ export function TransactionsView({
           />
 
           {(search ||
+            accountFilter !== 'ALL' ||
             brokerageFilter !== 'ALL' ||
+            accountTypeFilter !== 'ALL' ||
             typeFilter !== 'ALL' ||
-            currencyFilter !== 'ALL') && (
+            currencyFilter !== 'ALL' ||
+            dateFrom ||
+            dateTo) && (
             <Button
               variant="ghost"
               size="sm"
               onClick={() => {
                 setSearch('');
+                setAccountFilter('ALL');
                 setBrokerageFilter('ALL');
+                setAccountTypeFilter('ALL');
                 setTypeFilter('ALL');
                 setCurrencyFilter('ALL');
+                setDateFrom('');
+                setDateTo('');
               }}
             >
               Reset
@@ -702,111 +686,126 @@ export function TransactionsView({
             description="No transactions match your filters, or your brokerage did not supply historical activities for this period."
           />
         ) : (
-          <>
-            <div className={styles.tableWrap}>
-              <table className={styles.table}>
-                <thead>
-                  <tr>
-                    <th>
-                      <button
-                        type="button"
-                        className={styles.sortBtn}
-                        onClick={() => toggleSort('date')}
-                      >
-                        Date <ArrowUpDown size={12} />
-                      </button>
-                    </th>
-                    <th>Brokerage / Account</th>
-                    <th>Symbol</th>
-                    <th>Type</th>
-                    <th className={styles.num}>Qty</th>
-                    <th className={styles.num}>Price</th>
-                    <th className={styles.num}>Fees</th>
-                    <th className={styles.num}>
-                      <button
-                        type="button"
-                        className={styles.sortBtn}
-                        onClick={() => toggleSort('amount')}
-                      >
-                        Total <ArrowUpDown size={12} />
-                      </button>
-                    </th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {filtered.map((tx) => {
-                    const isPositive = Number(tx.totalAmount) > 0;
-                    return (
-                      <tr
-                        key={tx.id}
-                        style={{ cursor: 'pointer' }}
-                        onClick={() => setSelectedTx(tx)}
-                      >
-                        <td className="tabular-nums">{formatShortDate(tx.transactionDate)}</td>
-                        <td>
-                          <div>{tx.brokerageName}</div>
-                          <div className={styles.muted}>{tx.accountName}</div>
-                        </td>
-                        <td>
-                          {tx.ticker ? (
-                            <Link
-                              href={`/holdings/${encodeURIComponent(tx.ticker)}`}
-                              className={styles.symbolLink}
-                            >
-                              <InstrumentLogo
-                                symbol={tx.ticker}
-                                securityName={formatSymbol(tx.ticker)}
-                                size={24}
-                              />
-                              <strong>{formatSymbol(tx.ticker)}</strong>
-                            </Link>
-                          ) : (
-                            <strong>—</strong>
-                          )}
-                        </td>
-                        <td>
-                          <Badge tone={typeTone(tx.transactionType)}>{tx.transactionType}</Badge>
-                        </td>
-                        <td className={`${styles.num} tabular-nums`}>
-                          {tx.quantity ? formatQuantity(tx.quantity) : '—'}
-                        </td>
-                        <td className={`${styles.num} tabular-nums`}>
-                          {tx.price ? formatCurrency(tx.price, tx.currency, { showCode: true }) : '—'}
-                        </td>
-                        <td className={`${styles.num} tabular-nums`}>
-                          {tx.fees ? formatCurrency(tx.fees, tx.currency) : '—'}
-                        </td>
-                        <td
-                          className={`${styles.num} tabular-nums ${
-                            isPositive ? styles.positive : ''
-                          }`}
+          accountFilter !== 'ALL' ? (
+            <ActivityFeed
+              transactions={filtered}
+              accounts={accounts}
+              hideBalances={hideBalances}
+            />
+          ) : (
+            <>
+              <div className={styles.tableWrap}>
+                <table className={styles.table}>
+                  <thead>
+                    <tr>
+                      <th>
+                        <button
+                          type="button"
+                          className={styles.sortBtn}
+                          onClick={() => toggleSort('date')}
                         >
-                          {hideBalances ? (
-                            '$••••'
-                          ) : (
-                            <>
-                              {formatSignedCurrency(tx.totalAmount, tx.currency)}{' '}
-                              <span className={styles.muted}>{tx.currency}</span>
-                            </>
-                          )}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
+                          Date <ArrowUpDown size={12} />
+                        </button>
+                      </th>
+                      <th>Brokerage / Account</th>
+                      <th>Symbol</th>
+                      <th>Type</th>
+                      <th className={styles.num}>Qty</th>
+                      <th className={styles.num}>Price</th>
+                      <th className={styles.num}>Fees</th>
+                      <th className={styles.num}>
+                        <button
+                          type="button"
+                          className={styles.sortBtn}
+                          onClick={() => toggleSort('amount')}
+                        >
+                          Total <ArrowUpDown size={12} />
+                        </button>
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {filtered.map((tx) => {
+                      const isPositive = Number(tx.totalAmount) > 0;
+                      return (
+                        <tr
+                          key={tx.id}
+                          style={{ cursor: 'pointer' }}
+                          onClick={() => setSelectedTx(tx)}
+                        >
+                          <td className="tabular-nums">{formatShortDate(tx.transactionDate)}</td>
+                          <td>
+                            <div>{tx.brokerageName}</div>
+                            <div className={styles.muted}>
+                              {getTransactionAccountDisplayName(tx, accountsById)}
+                            </div>
+                          </td>
+                          <td>
+                            {tx.ticker ? (
+                              <Link
+                                href={`/holdings/${encodeURIComponent(tx.ticker)}`}
+                                className={styles.symbolLink}
+                              >
+                                <InstrumentLogo
+                                  symbol={tx.ticker}
+                                  securityName={formatSymbol(tx.ticker)}
+                                  size={24}
+                                />
+                                <strong>{formatSymbol(tx.ticker)}</strong>
+                              </Link>
+                            ) : (
+                              <strong>—</strong>
+                            )}
+                          </td>
+                          <td>
+                            <Badge tone={typeTone(tx.transactionType)}>{tx.transactionType}</Badge>
+                          </td>
+                          <td className={`${styles.num} tabular-nums`}>
+                            {tx.quantity ? formatQuantity(tx.quantity) : '—'}
+                          </td>
+                          <td className={`${styles.num} tabular-nums`}>
+                            {tx.price ? formatCurrency(tx.price, tx.currency, { showCode: true }) : '—'}
+                          </td>
+                          <td className={`${styles.num} tabular-nums`}>
+                            {tx.fees ? formatCurrency(tx.fees, tx.currency) : '—'}
+                          </td>
+                          <td
+                            className={`${styles.num} tabular-nums ${
+                              isPositive ? styles.positive : ''
+                            }`}
+                          >
+                            {hideBalances ? (
+                              '$••••'
+                            ) : (
+                              <>
+                                {formatSignedCurrency(tx.totalAmount, tx.currency)}{' '}
+                                <span className={styles.muted}>{tx.currency}</span>
+                              </>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
 
-            <div className={styles.mobileList}>
-              <ActivityFeed transactions={filtered} hideBalances={hideBalances} />
-            </div>
-          </>
+              <div className={styles.mobileList}>
+                <ActivityFeed
+                  transactions={filtered}
+                  accounts={accounts}
+                  hideBalances={hideBalances}
+                />
+              </div>
+            </>
+          )
         )}
       </Card>
         </>
       )}
       <TransactionDetailModal
         tx={selectedTx}
+        accounts={accounts}
         onClose={() => setSelectedTx(null)}
         hideBalances={hideBalances}
       />
@@ -837,7 +836,10 @@ export function TransactionsView({
               <div>
                 <div className={styles.muted}>Account</div>
                 <div style={{ fontWeight: 600 }}>
-                  {selectedFx.brokerageName} · {selectedFx.accountName}
+                  {selectedFx.brokerageName} · {getTransactionAccountDisplayName(
+                    selectedFx,
+                    accountsById
+                  )}
                 </div>
               </div>
               <div>

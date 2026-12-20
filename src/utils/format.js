@@ -11,6 +11,26 @@ export function formatSymbol(ticker) {
     .replace(/\.(TO|NE|V|CN|TSX|TSXV|TRT)$/i, '');
 }
 
+export function getAccountDisplayName(account) {
+  const isName = typeof account === 'string';
+  const nickname = !isName ? String(account?.nickname || '').trim() : '';
+  if (nickname) return nickname;
+
+  const rawType = !isName ? String(account?.accountType || '').trim() : '';
+  const upper = rawType.toUpperCase();
+  if (['TFSA', 'RRSP', 'FHSA', 'RESP'].includes(upper)) return upper;
+  if (upper === 'PERSONAL') return 'Personal';
+  if (upper === 'MSB') return 'Cash & Save';
+  if (upper === 'CRYPTO') return 'Crypto';
+
+  const accountName = isName ? account : account?.accountName;
+  const stripped = String(accountName || '')
+    .replace(/^Wealthsimple\s+Trade\s+/i, '')
+    .replace(/^Individual\s+/i, '')
+    .trim();
+  return stripped || rawType || 'Investment Account';
+}
+
 export function formatCurrency(value, currency = 'CAD', options = {}) {
   if (value === null || value === undefined || Number.isNaN(Number(value))) {
     return '—';
