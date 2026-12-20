@@ -1,13 +1,11 @@
 'use client';
 
-import { useId, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import {
   ChevronDown,
   ChevronRight,
   ChevronUp,
-  Eye,
-  EyeOff,
   Plus,
   RefreshCw,
   Settings2,
@@ -15,7 +13,6 @@ import {
 } from 'lucide-react';
 import { HoldingsIllustration, TransactionsIllustration } from '@/components/common/EmptyIllustrations';
 import { AllocationDonutChart } from '@/components/charts/AllocationDonutChart';
-import { PerformanceAreaChart } from '@/components/charts/PerformanceAreaChart';
 import { ActivityFeed } from '@/components/common/ActivityFeed';
 import { Badge } from '@/components/common/Badge';
 import { Button } from '@/components/common/Button';
@@ -31,9 +28,8 @@ import {
 import {
   buildPortfolioSummary,
   computeEstimatedAccountReturns,
-  computeEstimatedTotalReturn,
+  computeInvestmentReturn,
   convertCurrency,
-  hasCompleteDepositHistory,
 } from '@/lib/portfolio/calculator';
 import { buildDividendAnalytics } from '@/lib/portfolio/dividends';
 import { computeEstimatedHoldingReturn } from '@/lib/portfolio/holdingReturns';
@@ -47,80 +43,17 @@ import {
   HIDDEN_AMOUNT,
 } from '@/utils/format';
 import { KpiGrid } from './KpiGrid';
+import { PortfolioValueChart } from './PortfolioValueChart';
 import { EditFavoritesModal } from './modals/EditFavoritesModal';
 import styles from './DashboardClient.module.css';
+
+const METRICS_HIDDEN_KEY = 'uw_dashboard_metrics_hidden';
 
 function statusTone(status) {
   if (status === 'connected') return 'emerald';
   if (status === 'needs_reauth' || status === 'error') return 'red';
   if (status === 'manual') return 'blue';
   return 'neutral';
-}
-
-// Cash and investments per day, only for days where the cash amount was recorded.
-function buildSplitHistory(snapshots, currency) {
-  const history = { cash: [], invest: [] };
-  for (const s of snapshots || []) {
-    if (s.totalCashCad === null || s.totalCashCad === undefined) continue;
-    const inUsd = currency === 'USD';
-    if (inUsd && !(Number(s.fxRateUsed) > 0)) continue;
-    const cash = inUsd ? Number(s.totalCashCad) / Number(s.fxRateUsed) : Number(s.totalCashCad);
-    const total = Number(inUsd ? s.totalValueUsd : s.totalValueCad);
-    if (!Number.isFinite(cash) || !Number.isFinite(total)) continue;
-    history.cash.push(cash);
-    history.invest.push(Math.max(0, total - cash));
-  }
-  return { cash: history.cash.slice(-30), invest: history.invest.slice(-30) };
-}
-
-function MiniAreaSvg({ values = [], stroke = '#4cd964', fillColor = '#4cd964', idSuffix = 'a' }) {
-  const gid = useId();
-  const gradId = `${gid}-${idSuffix}`;
-  if (values.length < 2) {
-    return <div className={styles.miniChartEmpty}>Chart appears once there is enough history</div>;
-  }
-  const pts = values;
-  const w = 220;
-  const h = 68;
-  const min = Math.min(...pts);
-  const max = Math.max(...pts);
-  const range = max - min || 1;
-
-  const coords = pts.map((v, i) => {
-    const x = (i / (pts.length - 1)) * w;
-    const y = 8 + (1 - (v - min) / range) * (h - 16);
-    return [x, y];
-  });
-
-  const line = coords
-    .map(([x, y], i) => `${i === 0 ? 'M' : 'L'}${x.toFixed(1)},${y.toFixed(1)}`)
-    .join(' ');
-  const area = `${line} L${w},${h} L0,${h} Z`;
-
-  return (
-    <svg
-      viewBox={`0 0 ${w} ${h}`}
-      preserveAspectRatio="none"
-      className={styles.miniChartSvg}
-      aria-hidden="true"
-    >
-      <defs>
-        <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stopColor={fillColor} stopOpacity="0.28" />
-          <stop offset="100%" stopColor={fillColor} stopOpacity="0.0" />
-        </linearGradient>
-      </defs>
-      <path d={area} fill={`url(#${gradId})`} />
-      <path
-        d={line}
-        fill="none"
-        stroke={stroke}
-        strokeWidth="2"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
-  );
 }
 
 export function DashboardClient({
@@ -138,14 +71,38 @@ export function DashboardClient({
   const { 
     displayCurrency, 
     setDisplayCurrency, 
-    hideBalances, 
-    toggleHideBalances,
+    hideBalances,
     favoriteAccounts,
     setFavoriteAccounts
   } = usePreferences();
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
   const isCompact = useCompactViewport(768);
-  const [showMobileAnalytics, setShowMobileAnalytics] = useState(false);
+  // Open unless it was hidden on an earlier visit.
+  const [showMobileAnalytics, setShowMobileAnalytics] = useState(true);
+  useEffect(() => {
+    let active = true;
+    Promise.resolve().then(() => {
+      try {
+        if (active && window.localStorage.getItem(METRICS_HIDDEN_KEY) === 'true') {
+          setShowMobileAnalytics(false);
+        }
+      } catch {
+        // Ignore storage access errors
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+  const toggleMobileAnalytics = () => {
+    const next = !showMobileAnalytics;
+    setShowMobileAnalytics(next);
+    try {
+      window.localStorage.setItem(METRICS_HIDDEN_KEY, next ? 'false' : 'true');
+    } catch {
+      // Ignore storage access errors
+    }
+  };
 
   const summary = useMemo(
     () =>
@@ -170,58 +127,15 @@ export function DashboardClient({
     [transactions, holdings, fxRate, displayCurrency]
   );
 
-  const estimatedPortfolioReturn = useMemo(
-    () =>
-      computeEstimatedTotalReturn({
-        transactions,
-        currentValue: summary.totals.totalPortfolioDisplay,
-        currency: displayCurrency,
-        usdToCadRate: fxRate?.rate || null,
-      }),
-    [transactions, summary.totals.totalPortfolioDisplay, displayCurrency, fxRate]
+  const investmentReturn = useMemo(
+    () => computeInvestmentReturn({ accounts, holdings, transactions, fxRate, displayCurrency }),
+    [accounts, holdings, transactions, fxRate, displayCurrency]
   );
-
-  const depositHistoryComplete = useMemo(
-    () =>
-      hasCompleteDepositHistory({
-        summary,
-        estimate: estimatedPortfolioReturn,
-        accounts,
-        transactions,
-      }),
-    [summary, estimatedPortfolioReturn, accounts, transactions]
-  );
-  const reliablePortfolioReturn = depositHistoryComplete ? estimatedPortfolioReturn : null;
 
   const maskOrFormat = (val, curr = displayCurrency) => {
     if (hideBalances) return HIDDEN_AMOUNT;
     return formatCurrency(val, curr);
   };
-
-  const investDisplayValue = useMemo(() => {
-    const total = summary.totals.totalPortfolioDisplay;
-    const cash = summary.totals.totalCashDisplay ?? 0;
-    if (total === null || total === undefined) return null;
-    return Math.max(0, total - cash);
-  }, [summary.totals.totalPortfolioDisplay, summary.totals.totalCashDisplay]);
-
-  const splitHistory = useMemo(
-    () => buildSplitHistory(snapshots, displayCurrency),
-    [snapshots, displayCurrency]
-  );
-
-  const distinctSymbols = useMemo(() => {
-    const seen = new Set();
-    const list = [];
-    for (const h of summary.holdings) {
-      const sym = formatSymbol(h.ticker);
-      if (sym && sym !== '—' && !seen.has(sym)) {
-        seen.add(sym);
-        list.push(sym);
-      }
-    }
-    return list;
-  }, [summary.holdings]);
 
   const topMovers = useMemo(() => {
     const positionsBySymbol = new Map();
@@ -306,11 +220,6 @@ export function DashboardClient({
     [summary.holdings]
   );
 
-  // Gain on what is held today, so it matches the tile's value, which leaves out cash.
-  const investReturnPct = summary.totals.unrealizedGainPct;
-  const investReturnScope = summary.totals.hasIncompleteCostBasis
-    ? `on ${summary.totals.reliableCostBasisCount} of ${summary.totals.totalHoldingsCount} positions`
-    : 'on current holdings';
   const accountsWithCash = accounts.filter((a) => Number(a.cashBalance || 0) > 0).length;
   const hasFavorites = favoriteAccounts?.length > 0 && activeAccountsWithReturn.length > 0;
   const accountsHeading =
@@ -320,34 +229,56 @@ export function DashboardClient({
         ? 'Favorite accounts'
         : 'Largest accounts';
 
+  const otherCurrency = displayCurrency === 'CAD' ? 'USD' : 'CAD';
+  const otherTotal =
+    otherCurrency === 'USD' ? summary.totals.totalPortfolioUsd : summary.totals.totalPortfolioCad;
+  const moverGroups = [
+    { key: 'gainers', label: 'Up', items: topMovers.gainers },
+    { key: 'losers', label: 'Down', items: topMovers.losers },
+  ].filter((group) => group.items.length > 0);
+
+  const allocationChart = (
+    <AllocationDonutChart
+      byAssetClass={summary.allocations.byAssetClass}
+      byBrokerage={summary.allocations.byBrokerage}
+      byCurrency={summary.allocations.byCurrency}
+      bySector={sectorAllocation}
+      currency={displayCurrency}
+    />
+  );
+
+  const moversCard = moverGroups.length > 0 && (
+    <Card title="Top movers" subtitle="Total return on each holding">
+      <div className={styles.movers}>
+        {moverGroups.map((group) => (
+          <ul key={group.key} className={styles.moverList} aria-label={group.label}>
+            {group.items.map((m) => (
+              <li key={m.symbol}>
+                <Link href={`/holdings/${encodeURIComponent(m.symbol)}`} className={styles.moverRow}>
+                  <span>{m.symbol}</span>
+                  <span
+                    className={`${m.pct >= 0 ? styles.positive : styles.negative} tabular-nums`}
+                  >
+                    {formatPercent(m.pct, { signed: true, decimals: 1 })}
+                  </span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        ))}
+      </div>
+    </Card>
+  );
+
   return (
     <div className={styles.page}>
       <header className={styles.topUtilityBar}>
         <div className={styles.titleRow}>
-          <h1 className={styles.eyebrowTitle}>Dashboard Overview</h1>
+          <h1 className={styles.eyebrowTitle}>Dashboard</h1>
           {isSample && <Badge tone="amber">Sample Preview</Badge>}
-          <span className={`${styles.fxPill} tabular-nums`}>
-            1 USD = {summary.fxRate.rate ? summary.fxRate.rate.toFixed(4) : 'Unavailable'} CAD
-            {summary.fxRate.stale && summary.fxRate.rate ? ' (Cached)' : ''}
-          </span>
         </div>
 
         <div className={styles.controls}>
-          <div className={styles.currencySwitch} role="group" aria-label="Display currency">
-            {['CAD', 'USD'].map((curr) => (
-              <button
-                key={curr}
-                type="button"
-                className={`${styles.currencyBtn} ${
-                  displayCurrency === curr ? styles.currencyBtnActive : ''
-                }`}
-                onClick={() => setDisplayCurrency(curr)}
-              >
-                {curr}
-              </button>
-            ))}
-          </div>
-
           {!isCompact && (
             <Link href="/accounts?action=csv">
               <Button variant="secondary" size="sm">
@@ -373,196 +304,82 @@ export function DashboardClient({
         </div>
       </header>
 
-      <section className={styles.wsHero} aria-label="Net worth summary">
-        <div className={styles.wsHeroValueRow}>
-          <span className={`${styles.wsHeroAmount} tabular-nums`}>
-            {maskOrFormat(summary.totals.totalPortfolioDisplay)}
-          </span>
-        </div>
-        <Link href="/accounts" className={styles.wsNetWorthLink}>
-          <span>Net worth ({displayCurrency})</span>
-          <ChevronRight size={15} />
+      <section className={styles.hero} aria-label="Net worth summary">
+        <Link href="/accounts" className={styles.heroLabel}>
+          <span>Net worth</span>
+          <ChevronRight size={15} aria-hidden="true" />
         </Link>
+        <div className={styles.heroRow}>
+          <div className={styles.heroAmountRow}>
+            <span className={`${styles.heroAmount} tabular-nums`}>
+              {maskOrFormat(summary.totals.totalPortfolioDisplay)}
+            </span>
+            <span className={styles.heroCurrency}>{displayCurrency}</span>
+          </div>
+          <div className={styles.currencySwitch} role="group" aria-label="Display currency">
+            {['CAD', 'USD'].map((curr) => (
+              <button
+                key={curr}
+                type="button"
+                aria-pressed={displayCurrency === curr}
+                className={`${styles.currencyBtn} ${
+                  displayCurrency === curr ? styles.currencyBtnActive : ''
+                }`}
+                onClick={() => setDisplayCurrency(curr)}
+              >
+                {curr}
+              </button>
+            ))}
+          </div>
+        </div>
+        <p className={`${styles.heroMeta} tabular-nums`}>
+          {otherTotal !== null && `${maskOrFormat(otherTotal, otherCurrency)} ${otherCurrency} · `}
+          {summary.fxRate.rate
+            ? `1 USD = ${summary.fxRate.rate.toFixed(4)} CAD${summary.fxRate.stale ? ' (cached)' : ''}`
+            : 'Exchange rate unavailable'}
+        </p>
       </section>
 
       {syncMessage && <div className={styles.syncNotice}>{syncMessage}</div>}
 
-      <section className={styles.wsSplitGrid} aria-label="Cash and investment overview">
-        <Link href="/accounts/cash" className={styles.wsTile}>
-          <div className={styles.wsTileTop}>
-            <span className={styles.wsTileLabel}>Cash & Save</span>
-            <span className={`${styles.wsTileValue} tabular-nums`}>
-              {maskOrFormat(summary.totals.totalCashDisplay)}
-            </span>
-          </div>
-          <div className={styles.wsTileChart}>
-            <MiniAreaSvg
-              values={splitHistory.cash}
-              stroke="#5b9cf6"
-              fillColor="#5b9cf6"
-              idSuffix="cash"
-            />
-          </div>
-          <div className={styles.wsTileFoot}>
-            {accountsWithCash} {accountsWithCash === 1 ? 'account' : 'accounts'} with cash
-          </div>
-        </Link>
-
-        <Link href="/portfolio" className={styles.wsTile}>
-          <div className={styles.wsTileTop}>
-            <span className={styles.wsTileLabel}>Invest</span>
-            <span className={`${styles.wsTileValue} tabular-nums`}>
-              {maskOrFormat(investDisplayValue)}
-            </span>
-          </div>
-          <div className={styles.wsTileChart}>
-            <MiniAreaSvg
-              values={splitHistory.invest}
-              stroke={investReturnPct !== null && investReturnPct < 0 ? '#f87171' : '#4cd964'}
-              fillColor={investReturnPct !== null && investReturnPct < 0 ? '#f87171' : '#4cd964'}
-              idSuffix="invest"
-            />
-          </div>
-          <div
-            className={`${styles.wsTileFoot} ${
-              investReturnPct !== null && investReturnPct >= 0
-                ? styles.wsPositiveText
-                : investReturnPct !== null && investReturnPct < 0
-                  ? styles.wsAccountGainNeg
-                  : ''
-            } tabular-nums`}
-          >
-            {investReturnPct !== null
-              ? `${formatPercent(investReturnPct, { signed: true, decimals: 2 })} ${investReturnScope}`
-              : `${summary.holdings.length} active positions`}
-          </div>
-        </Link>
-      </section>
-
-      <Link href="/portfolio" className={styles.wsHoldingsBar}>
-        <div className={styles.wsHoldingsLeft}>
-          <div className={styles.wsBadgeStack} aria-hidden="true">
-            {(distinctSymbols.length > 0 ? distinctSymbols.slice(0, 3) : ['ETF']).map(
-              (sym, idx) => (
-                <span
-                  key={sym}
-                  className={`${styles.wsStackChip} ${styles[`wsChipTone${idx}`] || ''}`}
-                >
-                  {sym.slice(0, 4)}
-                </span>
-              )
-            )}
-          </div>
-          <span className={styles.wsHoldingsCount}>
-            {distinctSymbols.length || summary.holdings.length}{' '}
-            {(distinctSymbols.length || summary.holdings.length) === 1
-              ? 'unique holding'
-              : 'unique holdings'}
-            {summary.holdings.length > distinctSymbols.length
-              ? ` (${summary.holdings.length} positions)`
-              : ''}
-          </span>
-        </div>
-        <ChevronRight size={18} className={styles.wsChevron} />
-      </Link>
-
-      <Link href="/dividends" className={styles.wsHoldingsBar}>
-        <div className={styles.wsHoldingsLeft}>
-          <span className={`${styles.wsStackChip} ${styles.wsPositiveText}`} style={{ marginLeft: 0, borderColor: 'var(--accent-emerald-border)' }}>
-            DIV
-          </span>
-          <div>
-            <div className={styles.wsHoldingsCount}>
-              Dividends · {maskOrFormat(dividendSummary.totals.totalEarned)} earned
-            </div>
-            <div className={`${styles.wsAccountSub} tabular-nums`}>
-              Est. {dividendSummary.nextYear}:{' '}
-              <span className={styles.wsPositiveText}>
-                {maskOrFormat(dividendSummary.totals.expectedNextYear)}/yr
-              </span>{' '}
-              (~{maskOrFormat(dividendSummary.totals.expectedNextYearMonthly)}/mo)
-            </div>
-          </div>
-        </div>
-        <ChevronRight size={18} className={styles.wsChevron} />
-      </Link>
-
-      {(topMovers.gainers.length > 0 || topMovers.losers.length > 0) && (
-        <section
-          className={styles.moversStrip}
-          aria-label="Top positive and negative holdings by total return"
-        >
-          <span className={styles.moversLabel}>Top Movers (Holding Return)</span>
-          <div className={styles.moversRows}>
-            {[
-              { key: 'gainers', items: topMovers.gainers },
-              { key: 'losers', items: topMovers.losers },
-            ]
-              .filter((group) => group.items.length > 0)
-              .map((group) => (
-                <div key={group.key} className={styles.moversRow}>
-                  {group.items.map((m) => (
-                    <Link
-                      key={m.symbol}
-                      href={`/holdings/${encodeURIComponent(m.symbol)}`}
-                      className={styles.moverChip}
-                    >
-                      <span className={styles.moverSym}>{m.symbol}</span>
-                      <span
-                        className={`${
-                          m.pct >= 0 ? styles.wsPositiveText : styles.wsNegativeText
-                        } tabular-nums`}
-                      >
-                        {formatPercent(m.pct, { signed: true, decimals: 1 })}
-                      </span>
-                    </Link>
-                  ))}
-                </div>
-              ))}
-          </div>
-        </section>
-      )}
-
       <div className={styles.chartsRow}>
-        <PerformanceAreaChart
+        <PortfolioValueChart
           snapshots={snapshots}
           transactions={transactions}
           fxRate={fxRate}
           currency={displayCurrency}
-          allTimeReturnPct={reliablePortfolioReturn?.totalReturnPct ?? null}
           isSample={isSample}
-          chartStyle="account"
         />
-        {(!isCompact || showMobileAnalytics) && (
-          <AllocationDonutChart
-            byAssetClass={summary.allocations.byAssetClass}
-            byBrokerage={summary.allocations.byBrokerage}
-            byCurrency={summary.allocations.byCurrency}
-            bySector={sectorAllocation}
-            currency={displayCurrency}
-          />
-        )}
+        {!isCompact && allocationChart}
       </div>
 
+      {/* The button stays right above what it opens, so it does not move when pressed. */}
       {isCompact && (
         <button
           type="button"
           className={styles.mobileAnalyticsToggle}
-          onClick={() => setShowMobileAnalytics((v) => !v)}
+          onClick={toggleMobileAnalytics}
           aria-expanded={showMobileAnalytics}
         >
-          <span>{showMobileAnalytics ? 'Hide Portfolio Metrics & Allocation' : 'Show Portfolio Metrics & Allocation'}</span>
-          {showMobileAnalytics ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
+          <span>{showMobileAnalytics ? 'Hide' : 'Show'} portfolio metrics & allocation</span>
+          {showMobileAnalytics ? (
+            <ChevronUp size={15} aria-hidden="true" />
+          ) : (
+            <ChevronDown size={15} aria-hidden="true" />
+          )}
         </button>
       )}
 
       {(!isCompact || showMobileAnalytics) && (
         <KpiGrid
           summary={summary}
-          estimatedTotalReturn={reliablePortfolioReturn}
-          depositHistoryIncomplete={estimatedPortfolioReturn !== null && !depositHistoryComplete}
+          dividends={dividendSummary}
+          accountsWithCash={accountsWithCash}
+          investmentReturn={investmentReturn}
         />
       )}
+
+      {isCompact && showMobileAnalytics && allocationChart}
 
       <section className={styles.wsAccountsSection} aria-label={accountsHeading}>
         <div className={styles.wsSectionHeader}>
@@ -642,32 +459,6 @@ export function DashboardClient({
 
       <div className={styles.bottomRow}>
         <Card
-          title="Recent Transactions"
-          actions={
-            <Link href="/transactions">
-              <Button variant="secondary" size="sm" pill>
-                View All
-              </Button>
-            </Link>
-          }
-        >
-          {transactions.length === 0 ? (
-            <EmptyState
-              title="No transactions yet"
-              illustration={<TransactionsIllustration />}
-              description="Sync a connected brokerage or import a Questrade/Wealthsimple activity CSV."
-            />
-          ) : (
-            <ActivityFeed
-              transactions={transactions.slice(0, 5)}
-              accounts={accounts}
-              hideBalances={hideBalances}
-              showAccount
-            />
-          )}
-        </Card>
-
-        <Card
           title="Top Holdings"
           actions={
             <Link href="/holdings">
@@ -723,50 +514,80 @@ export function DashboardClient({
         </Card>
 
         <Card
-          title="Accounts & Sync Status"
+          title="Recent Transactions"
           actions={
-            <Link href="/accounts">
+            <Link href="/transactions">
               <Button variant="secondary" size="sm" pill>
-                Manage
+                View All
               </Button>
             </Link>
           }
         >
-          {connections.length === 0 ? (
+          {transactions.length === 0 ? (
             <EmptyState
-              title="No brokerages linked"
-              description="Link Questrade or Wealthsimple via SnapTrade or import a CSV."
+              title="No transactions yet"
+              illustration={<TransactionsIllustration />}
+              description="Sync a connected brokerage or import a Questrade/Wealthsimple activity CSV."
             />
           ) : (
-            <div className={styles.listStack}>
-              {connections.map((conn) => (
-                <div key={conn.id} className={styles.syncRow}>
-                  <div className={styles.syncLeft}>
-                    <div>
-                      <div className={styles.syncName}>{conn.brokerageName}</div>
-                      <div className={styles.syncTime}>
-                        Synced <RelativeTime date={conn.lastSyncedAt} /> · {conn.accountCount}{' '}
-                        {conn.accountCount === 1 ? 'account' : 'accounts'}
-                      </div>
-                    </div>
-                  </div>
-                  <Badge tone={statusTone(conn.connectionStatus)} dot>
-                    {conn.connectionStatus === 'needs_reauth'
-                      ? 'Re-auth'
-                      : conn.connectionStatus}
-                  </Badge>
-                </div>
-              ))}
-              <div className={styles.txMeta}>
-                FX source: {summary.fxRate.source}
-                {summary.fxRate.recordedAt
-                  ? ` (${formatShortDate(summary.fxRate.recordedAt)})`
-                  : ''}
-              </div>
-            </div>
+            <ActivityFeed
+              transactions={transactions.slice(0, 5)}
+              accounts={accounts}
+              hideBalances={hideBalances}
+              showAccount
+            />
           )}
         </Card>
+
+        {moversCard}
       </div>
+
+      <Card
+        title="Accounts & Sync Status"
+        actions={
+          <Link href="/accounts">
+            <Button variant="secondary" size="sm" pill>
+              Manage
+            </Button>
+          </Link>
+        }
+      >
+        {connections.length === 0 ? (
+          <EmptyState
+            title="No brokerages linked"
+            description="Link Questrade or Wealthsimple via SnapTrade or import a CSV."
+          />
+        ) : (
+          <>
+            <div className={styles.syncGrid}>
+            {connections.map((conn) => (
+              <div key={conn.id} className={styles.syncRow}>
+                <div className={styles.syncLeft}>
+                  <div>
+                    <div className={styles.syncName}>{conn.brokerageName}</div>
+                    <div className={styles.syncTime}>
+                      Synced <RelativeTime date={conn.lastSyncedAt} /> · {conn.accountCount}{' '}
+                      {conn.accountCount === 1 ? 'account' : 'accounts'}
+                    </div>
+                  </div>
+                </div>
+                <Badge tone={statusTone(conn.connectionStatus)} dot>
+                  {conn.connectionStatus === 'needs_reauth'
+                    ? 'Re-auth'
+                    : conn.connectionStatus}
+                </Badge>
+              </div>
+            ))}
+            </div>
+            <div className={styles.syncSource}>
+              FX source: {summary.fxRate.source}
+              {summary.fxRate.recordedAt
+                ? ` (${formatShortDate(summary.fxRate.recordedAt)})`
+                : ''}
+            </div>
+          </>
+        )}
+      </Card>
     </div>
   );
 }

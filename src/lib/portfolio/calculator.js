@@ -1,3 +1,6 @@
+import { getAccountCategory, getInvestedAccountIds } from './accountLabel';
+import { classifyCashflowTransaction } from './contributions';
+
 /**
  * Core UnifiedWealth Portfolio Calculation Engine.
  * Enforces strict CAD/USD separation & conversion, transparent cost-basis reliability,
@@ -74,16 +77,8 @@ export function computeNetDepositsInCurrency(
   };
 }
 
-export function computeEstimatedTotalReturn({
-  transactions = [],
-  currentValue,
-  currency = 'CAD',
-  usdToCadRate = null,
-} = {}) {
-  if (currentValue === null || currentValue === undefined) return null;
-  const value = Number(currentValue);
-  if (!Number.isFinite(value) || value < 0) return null;
-
+/** Money moved in and out of the portfolio, including cash transfers; own transfers cancel out. */
+export function computeNetExternalFlows(transactions = [], currency = 'CAD', usdToCadRate = null) {
   const inflowTypes = new Set([
     'CONTRIBUTION',
     'DEPOSIT',
@@ -136,7 +131,80 @@ export function computeEstimatedTotalReturn({
     flowCount += 1;
   }
 
-  if (flowCount === 0 || fxMissingForFlow || netExternalFlows <= 0) return null;
+  return { netFlows: netExternalFlows, flowCount, fxMissing: fxMissingForFlow };
+}
+
+const dayNumber = (tx) => Date.parse(`${String(tx.transactionDate || '').slice(0, 10)}T00:00:00Z`) / 864e5;
+const isWithinDays = (a, b, days) => Math.abs(dayNumber(a) - dayNumber(b)) <= days;
+
+const TRANSFER_MATCH_DAYS = 14;
+
+/** Brokerages report a move to another brokerage as a transfer without an amount. */
+const isSentWithoutAmount = (tx) =>
+  String(tx.transactionType || '').toUpperCase() === 'TRANSFER' && Number(tx.totalAmount || 0) === 0;
+
+/** A deposit the receiving brokerage describes as a transfer, e.g. "146.16 TRANSFER". */
+const isReceivedTransfer = (tx) =>
+  ['CONTRIBUTION', 'DEPOSIT', 'TRANSFER_IN'].includes(
+    String(tx.transactionType || '').toUpperCase()
+  ) &&
+  Number(tx.totalAmount || 0) !== 0 &&
+  classifyCashflowTransaction(tx) === 'transfer';
+
+const areTwoSides = (a, b) =>
+  a.accountId !== b.accountId && isWithinDays(a, b, TRANSFER_MATCH_DAYS);
+
+/**
+ * Leaves out transfers between the user's own accounts, which are not new money: those the user
+ * marked, and those the receiving brokerage describes as a transfer when the sending account is
+ * known too. When both amounts are on record they already cancel out, so both stay.
+ */
+export function excludeOwnTransfers(transactions = []) {
+  const sent = transactions.filter(isSentWithoutAmount);
+  return transactions.filter((tx) => {
+    const isOwnTransfer =
+      tx.isTransferExcluded ||
+      (isReceivedTransfer(tx) && sent.some((other) => areTwoSides(other, tx)));
+    if (!isOwnTransfer) return true;
+    const flow = computeNetExternalFlows([tx], tx.currency || 'CAD').netFlows;
+    if (flow === 0) return true;
+    return transactions.some(
+      (other) =>
+        other.accountId !== tx.accountId &&
+        isWithinDays(other, tx, 5) &&
+        Math.abs(computeNetExternalFlows([other], tx.currency || 'CAD').netFlows + flow) <= 0.05
+    );
+  });
+}
+
+/**
+ * Whether money left for another account and the deposit it became is not known. Until then the
+ * same money could count as deposited twice.
+ */
+export function hasUnmarkedTransfer(transactions = []) {
+  const received = transactions.filter((tx) => tx.isTransferExcluded || isReceivedTransfer(tx));
+  return transactions
+    .filter(isSentWithoutAmount)
+    .some((tx) => !received.some((other) => areTwoSides(other, tx)));
+}
+
+export function computeEstimatedTotalReturn({
+  transactions = [],
+  currentValue,
+  currency = 'CAD',
+  usdToCadRate = null,
+} = {}) {
+  if (currentValue === null || currentValue === undefined) return null;
+  const value = Number(currentValue);
+  if (!Number.isFinite(value) || value < 0) return null;
+
+  const {
+    netFlows: netExternalFlows,
+    flowCount,
+    fxMissing,
+  } = computeNetExternalFlows(transactions, currency, usdToCadRate);
+
+  if (flowCount === 0 || fxMissing || netExternalFlows <= 0) return null;
 
   const totalReturnValue = value - netExternalFlows;
   return {
@@ -156,7 +224,7 @@ const MIN_ACCOUNT_SHARE = 0.01;
  * Brokerages often return only recent activity, which would inflate the return.
  */
 export function hasCompleteDepositHistory({ summary, estimate, accounts = [], transactions = [] }) {
-  if (!estimate || !summary) return false;
+  if (!estimate || !summary || hasUnmarkedTransfer(transactions)) return false;
   const { totals, fxRate, displayCurrency } = summary;
   const deployed = Number(totals.investedDisplay || 0) + Number(totals.totalCashDisplay || 0);
   if (estimate.netExternalFlows < deployed * MIN_DEPOSIT_COVERAGE) return false;
@@ -184,6 +252,87 @@ export function hasCompleteDepositHistory({ summary, estimate, accounts = [], tr
     const isSmall = Number(value || 0) <= Number(totals.totalPortfolioDisplay || 0) * MIN_ACCOUNT_SHARE;
     return isSmall || fundedAccountIds.has(account.id);
   });
+}
+
+/**
+ * Whether something was sold that was never bought on record: it was owned before the brokerage's
+ * records begin, so the deposits that paid for it may be missing too.
+ */
+function startsWithOlderHoldings(transactions) {
+  const held = new Map();
+  const sorted = [...transactions].sort((a, b) =>
+    String(a.transactionDate || '').localeCompare(String(b.transactionDate || ''))
+  );
+  // Same-day purchases first, since the order within a day is not known.
+  const bought = new Map();
+  for (const tx of sorted) {
+    const type = String(tx.transactionType || '').toUpperCase();
+    if (!tx.ticker || !['BUY', 'REI'].includes(type)) continue;
+    const key = `${tx.accountId}|${tx.ticker}|${String(tx.transactionDate || '').slice(0, 10)}`;
+    bought.set(key, (bought.get(key) || 0) + Math.abs(Number(tx.quantity || 0)));
+  }
+  for (const tx of sorted) {
+    if (!tx.ticker) continue;
+    const position = `${tx.accountId}|${tx.ticker}`;
+    const day = `${position}|${String(tx.transactionDate || '').slice(0, 10)}`;
+    let quantity = (held.get(position) || 0) + (bought.get(day) || 0);
+    bought.delete(day);
+    if (String(tx.transactionType || '').toUpperCase() === 'SELL') {
+      quantity -= Math.abs(Number(tx.quantity || 0));
+      if (quantity < -0.01) return true;
+    }
+    held.set(position, quantity);
+  }
+  return false;
+}
+
+/**
+ * All-time return of the investment accounts together. Cash accounts are left out; money moved
+ * from them into an investment account counts as a deposit. `status` says why there is no return.
+ */
+export function computeInvestmentReturn({
+  accounts = [],
+  holdings = [],
+  transactions = [],
+  fxRate = null,
+  displayCurrency = 'CAD',
+} = {}) {
+  const investedIds = getInvestedAccountIds(holdings);
+  const cashIds = new Set(
+    accounts.filter((a) => getAccountCategory(a, investedIds) === 'Cash').map((a) => a.id)
+  );
+  const investmentAccounts = accounts.filter((a) => !cashIds.has(a.id));
+  const investmentTransactions = transactions.filter((tx) => !cashIds.has(tx.accountId));
+  const summary = buildPortfolioSummary({
+    holdings: holdings.filter((h) => !cashIds.has(h.accountId)),
+    accounts: investmentAccounts,
+    fxRate,
+    displayCurrency,
+  });
+  const estimate = computeEstimatedTotalReturn({
+    transactions: excludeOwnTransfers(investmentTransactions),
+    currentValue: summary.totals.totalPortfolioDisplay,
+    currency: displayCurrency,
+    usdToCadRate: fxRate?.rate || null,
+  });
+  if (hasUnmarkedTransfer(investmentTransactions)) {
+    return { estimate: null, status: 'unmarked-transfer' };
+  }
+  if (!estimate) return { estimate: null, status: 'no-history' };
+  const isComplete = hasCompleteDepositHistory({
+    summary,
+    estimate,
+    accounts: investmentAccounts,
+    transactions: investmentTransactions,
+  });
+  if (!isComplete) return { estimate: null, status: 'missing-deposits' };
+  const dates = investmentTransactions.map((tx) => tx.transactionDate).filter(Boolean).sort();
+  return {
+    estimate,
+    status: 'ok',
+    since: dates[0] ? String(dates[0]).slice(0, 10) : null,
+    mayMissOlderDeposits: startsWithOlderHoldings(investmentTransactions),
+  };
 }
 
 export function computeEstimatedAccountReturns({

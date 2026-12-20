@@ -70,20 +70,123 @@ describe('Dashboard', () => {
     expect(main.textContent).not.toMatch(/\d @/);
   });
 
-  it('formats the other-currency total', () => {
+  it('shows net worth with its other-currency total', () => {
     renderDashboard();
-    const card = screen.getByText('Total Portfolio Value').closest('article');
-    expect(card.textContent).toMatch(/\$107,454\.86 USD/);
-    expect(card.textContent).not.toMatch(/\d\.\d{3,}/);
+    const hero = screen.getByRole('region', { name: 'Net worth summary' });
+    expect(hero).toHaveTextContent('$153,875.35');
+    expect(hero).toHaveTextContent('$107,454.86 USD · 1 USD = 1.4320 CAD');
   });
 
-  it('draws no chart when there is no recorded history', () => {
+  it('shows each metric once, linked to its page', () => {
+    renderDashboard();
+    const metrics = screen.getByRole('region', { name: 'Portfolio metrics' });
+    const tile = (name) => within(metrics).getByRole('link', { name });
+    expect(tile(/^Investments/)).toHaveTextContent('$144,779.32');
+    expect(tile(/^Investments/)).toHaveAttribute('href', '/portfolio');
+    expect(tile(/^Cash/)).toHaveTextContent('$9,096.03');
+    expect(tile(/^Cash/)).toHaveTextContent('$5,100.75 CAD · $2,790.00 USD');
+    expect(tile(/^Cash/)).toHaveAttribute('href', '/accounts/cash');
+    expect(tile(/^Dividends earned/)).toHaveAttribute('href', '/dividends');
+  });
+
+  it('links to the transfer review when money moved between brokerages is unmarked', () => {
     renderDashboard({
-      snapshots: SAMPLE_SNAPSHOTS.map((s) => ({ ...s, totalCashCad: null })),
+      transactions: [
+        ...SAMPLE_TRANSACTIONS,
+        {
+          id: 'moved', accountId: SAMPLE_ACCOUNTS[0].id, transactionType: 'TRANSFER',
+          totalAmount: 0, currency: 'CAD', transactionDate: '2026-08-12',
+        },
+      ],
     });
-    const tiles = screen.getByRole('region', { name: 'Cash and investment overview' });
-    expect(within(tiles).getAllByText('Chart appears once there is enough history')).toHaveLength(2);
-    expect(tiles.querySelector('svg')).toBeNull();
+    expect(screen.getByText('Total return unavailable')).toBeInTheDocument();
+    const link = screen.getByRole('link', { name: /^Mark the transfer between your accounts/ });
+    expect(link).toHaveAttribute('href', '/accounts?tab=history');
+  });
+
+  describe('portfolio value chart', () => {
+    const day = (snapshotDate, totalValueCad, snapshotSource = 'snaptrade_sync') => ({
+      snapshotDate, totalValueCad, totalValueUsd: totalValueCad / 1.4, fxRateUsed: 1.4, snapshotSource,
+    });
+    const flow = (transactionType, totalAmount, transactionDate) => ({
+      id: `${transactionType}${totalAmount}`, accountId: 'a', transactionType, totalAmount,
+      currency: 'CAD', transactionDate,
+    });
+    const card = () => screen.getByRole('heading', { name: 'Portfolio value' }).closest('section');
+
+    it('uses only recorded days and separates deposits from market gains', () => {
+      renderDashboard({
+        isSample: false,
+        snapshots: [
+          day('2026-11-01', 100, 'tx_backfill'),
+          day('2026-12-08', 900, 'tx_backfill'),
+          day('2026-12-14', 10000),
+          day('2026-12-17', 10100),
+          day('2026-12-20', 11800),
+        ],
+        transactions: [
+          flow('CONTRIBUTION', 5000, '2026-12-01'),
+          flow('CONTRIBUTION', 700, '2026-12-16'),
+          flow('INTERNAL_CASH_TRANSFER_IN', 900, '2026-12-18'),
+          flow('INTERNAL_CASH_TRANSFER_OUT', -100, '2026-12-18'),
+        ],
+      });
+      expect(card()).toHaveTextContent('Recorded since Dec 14, 2026');
+      expect(card()).toHaveTextContent('Change since Dec 14, 2026+$1,800.00');
+      expect(card()).toHaveTextContent('Net deposits+$1,500.00');
+      expect(card()).toHaveTextContent('Market and dividends+$300.00');
+      expect(within(card()).queryByRole('button')).not.toBeInTheDocument();
+    });
+
+    it('offers ranges and a benchmark once there is enough history', () => {
+      renderDashboard();
+      expect(within(card()).getByRole('button', { name: 'Compare with benchmark' })).toBeInTheDocument();
+      const ranges = within(card()).getByRole('group', { name: 'Chart range' });
+      fireEvent.click(within(ranges).getByRole('button', { name: '3M' }));
+      expect(card()).toHaveTextContent('Change since Sep 15, 2026');
+    });
+
+    it('starts at the first brokerage record when past values were rebuilt', () => {
+      const rebuilt = (date, value, netDepositsCad) => ({ ...day(date, value, 'rebuilt'), netDepositsCad });
+      renderDashboard({
+        isSample: false,
+        snapshots: [
+          day('2025-01-01', 50, 'tx_backfill'),
+          rebuilt('2025-02-05', 3000, 3000),
+          rebuilt('2026-12-08', 9000, 8000),
+          day('2026-12-14', 10000),
+        ],
+        transactions: [
+          flow('CONTRIBUTION', 4000, '2026-01-01'),
+          flow('CONTRIBUTION', 700, '2026-12-10'),
+        ],
+      });
+      expect(card()).toHaveTextContent('Since Feb 5, 2025, from your brokerage records');
+      fireEvent.click(within(card()).getByRole('button', { name: 'ALL' }));
+      expect(card()).toHaveTextContent('Change since Feb 5, 2025+$7,000.00');
+      expect(card()).toHaveTextContent('Net deposits+$5,700.00');
+      expect(card()).toHaveTextContent('Market and dividends+$1,300.00');
+    });
+
+    it('labels past values from SnapTrade as estimates', () => {
+      renderDashboard({
+        isSample: false,
+        snapshots: [
+          day('2026-01-10', 800, 'tx_backfill'),
+          day('2026-01-15', 8000, 'snaptrade_history'),
+          day('2026-12-14', 10000),
+        ],
+      });
+      expect(card()).toHaveTextContent(
+        'SnapTrade estimates until Dec 14, 2026, recorded daily since'
+      );
+      expect(card()).toHaveTextContent('Change since Jan 15, 2026+$2,000.00');
+    });
+
+    it('waits for a second recorded day', () => {
+      renderDashboard({ snapshots: [day('2026-12-08', 900, 'tx_backfill'), day('2026-12-14', 1000)] });
+      expect(card()).toHaveTextContent('recorded on two days');
+    });
   });
 
   it('counts accounts holding cash and links top holdings', () => {
@@ -93,6 +196,37 @@ describe('Dashboard', () => {
     expect(
       screen.getAllByRole('link').some((l) => l.getAttribute('href') === '/holdings/XEQT.TO')
     ).toBe(true);
+  });
+
+  it('shows metrics and allocation below their button on phones and remembers hiding them', async () => {
+    const originalMatchMedia = window.matchMedia;
+    window.localStorage.clear();
+    window.matchMedia = () => ({
+      matches: true,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    });
+    try {
+      const { unmount } = renderDashboard();
+      const button = screen.getByRole('button', { name: 'Hide portfolio metrics & allocation' });
+      const comesAfterButton = (element) =>
+        Boolean(button.compareDocumentPosition(element) & Node.DOCUMENT_POSITION_FOLLOWING);
+      expect(comesAfterButton(screen.getByText('Asset Allocation'))).toBe(true);
+      expect(comesAfterButton(screen.getByRole('region', { name: 'Portfolio metrics' }))).toBe(true);
+
+      fireEvent.click(button);
+      expect(screen.queryByText('Asset Allocation')).not.toBeInTheDocument();
+      unmount();
+
+      renderDashboard();
+      fireEvent.click(
+        await screen.findByRole('button', { name: 'Show portfolio metrics & allocation' })
+      );
+      expect(screen.getByText('Asset Allocation')).toBeInTheDocument();
+    } finally {
+      window.matchMedia = originalMatchMedia;
+      window.localStorage.clear();
+    }
   });
 
   it('says when only some accounts are listed', () => {

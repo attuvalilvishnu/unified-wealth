@@ -12,6 +12,7 @@ import { usePreferences } from '@/components/layout/PreferencesContext';
 import { convertCurrency } from '@/lib/portfolio/calculator';
 import { buildDividendAnalytics } from '@/lib/portfolio/dividends';
 import { formatCurrency, formatPercent, formatShortDate, HIDDEN_AMOUNT } from '@/utils/format';
+import { DividendBreakdown } from './DividendBreakdown';
 import styles from './DividendsView.module.css';
 
 const UPCOMING_PREVIEW = 6;
@@ -508,6 +509,12 @@ export function DividendsView({
           </>
         )}
       </section>
+
+      {analytics.topLifetimeSymbols.length > 0 && (
+        <Card title="Top dividend payers" subtitle="Dividends earned for all time">
+          <DividendBreakdown symbols={analytics.topLifetimeSymbols} formatAmount={(value) => maskOrFormat(value)} />
+        </Card>
+      )}
 
       <Card title={`Expected in ${analytics.nextYear}`}>
         <div className={styles.expectedRow}>

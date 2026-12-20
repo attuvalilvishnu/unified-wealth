@@ -26,14 +26,18 @@ import { EmptyState } from '@/components/common/EmptyState';
 import { FilterPillDropdown } from '@/components/common/FilterPillDropdown';
 import { InstrumentLogo } from '@/components/common/InstrumentLogo';
 import { Modal } from '@/components/common/Modal';
+import { DividendBreakdown } from '@/components/dividends/DividendBreakdown';
 import { usePreferences } from '@/components/layout/PreferencesContext';
 import {
   buildPortfolioSummary,
   computeEstimatedTotalReturn,
+  excludeOwnTransfers,
+  hasUnmarkedTransfer,
   convertCurrency,
 } from '@/lib/portfolio/calculator';
 import { cleanAccountLabel } from '@/lib/portfolio/accountLabel';
 import { maskAccountNumber } from '@/lib/portfolio/accountNumber';
+import { buildDividendAnalytics } from '@/lib/portfolio/dividends';
 import { computeEstimatedHoldingReturn } from '@/lib/portfolio/holdingReturns';
 import {
   buildContributionRoom,
@@ -358,6 +362,24 @@ export function AccountDetailClient({
     if (!targetAccount) return [];
     return transactions.filter((tx) => tx.accountId === targetAccount.id);
   }, [transactions, isCashView, isTypeView, brokerFilter, scopedAccounts, targetAccount]);
+
+  // Same calculation as the Dividends page, so the two always agree.
+  const dividends = useMemo(() => {
+    const analyse = (rows) =>
+      buildDividendAnalytics({ transactions: rows, fxRate, displayCurrency });
+    const { totals, topLifetimeSymbols } = analyse(scopedTransactions);
+    return {
+      ...totals,
+      bySymbol: topLifetimeSymbols,
+      byAccountId: new Map(
+        scopedAccounts.map((account) => [
+          account.id,
+          analyse(scopedTransactions.filter((tx) => tx.accountId === account.id)).totals
+            .totalEarned,
+        ])
+      ),
+    };
+  }, [scopedTransactions, scopedAccounts, fxRate, displayCurrency]);
 
   const summary = useMemo(
     () =>
@@ -955,12 +977,16 @@ export function AccountDetailClient({
 
   const gainVal = summary.totals.unrealizedGainDisplay;
   const gainPct = summary.totals.unrealizedGainPct;
-  const estimatedTotalReturn = computeEstimatedTotalReturn({
-    transactions: scopedTransactions,
-    currentValue: summary.totals.totalPortfolioDisplay,
-    currency: displayCurrency,
-    usdToCadRate: fxRate?.rate || null,
-  });
+  // With every account of a type in view, a marked transfer between them is not new money.
+  const showsAllOfType = isTypeView && scopedAccounts.length === aggregateAccounts.length;
+  const estimatedTotalReturn = hasUnmarkedTransfer(scopedTransactions)
+    ? null
+    : computeEstimatedTotalReturn({
+        transactions: showsAllOfType ? excludeOwnTransfers(scopedTransactions) : scopedTransactions,
+        currentValue: summary.totals.totalPortfolioDisplay,
+        currency: displayCurrency,
+        usdToCadRate: fxRate?.rate || null,
+      });
   const brokerAllTimeReturnPct =
     targetAccount?.brokerAllTimeReturnPct !== null &&
     targetAccount?.brokerAllTimeReturnPct !== undefined &&
@@ -1167,6 +1193,38 @@ export function AccountDetailClient({
         </p>
       </section>
     ) : null;
+
+  const dividendsCard = isStockAccountView ? (
+    <section className={styles.dividendsCard} aria-labelledby="account-dividends-title">
+      <h2 id="account-dividends-title" className={styles.dividendsTitle}>
+        <Link href="/dividends">
+          <span>Dividends earned for all time</span>
+          <ChevronRight size={15} aria-hidden="true" />
+        </Link>
+      </h2>
+      <div className={`${styles.dividendsTotal} tabular-nums`}>
+        {maskOrFormat(dividends.totalEarned, displayCurrency)} <span>{displayCurrency}</span>
+      </div>
+      {dividends.bySymbol.length > 0 ? (
+        <>
+          <DividendBreakdown
+            symbols={dividends.bySymbol}
+            max={5}
+            formatAmount={(value) => maskOrFormat(value, displayCurrency)}
+          />
+          <p className={`${styles.stockContributionFootnote} tabular-nums`}>
+            {maskOrFormat(dividends.totalEarnedYtd, displayCurrency)} earned in{' '}
+            {new Date().getUTCFullYear()}
+            {isTypeView && scopedAccounts.length > 1
+              ? ` · Combined across the ${scopedAccounts.length} accounts shown`
+              : ''}
+          </p>
+        </>
+      ) : (
+        <p className={styles.stockContributionFootnote}>No dividends recorded yet</p>
+      )}
+    </section>
+  ) : null;
 
   const recentAccountActivityCard = (
     <Card
@@ -1834,6 +1892,7 @@ export function AccountDetailClient({
       )}
 
       {stockContributionCard}
+      {dividendsCard}
 
       {(isCashView || activeTab === 'overview') && isTypeView && scopedAccounts.length > 0 && (
         <section aria-label={`${typeViewMatch} accounts`} className={styles.listSection}>
@@ -1880,6 +1939,12 @@ export function AccountDetailClient({
                       Cash: {maskOrFormat(acct.cashBalance, acct.currency)}
                     </span>
                   </div>
+                  {isStockAccountView && (
+                    <div className={`${styles.wsRowSub} tabular-nums`}>
+                      Dividends so far:{' '}
+                      {maskOrFormat(dividends.byAccountId.get(acct.id) || 0, displayCurrency)}
+                    </div>
+                  )}
                 </Link>
               ))}
             </div>

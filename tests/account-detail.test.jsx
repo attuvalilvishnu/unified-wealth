@@ -187,6 +187,78 @@ describe('Account detail page', () => {
     expect(totals).toHaveTextContent('All time +$100.00 (+10.00%) on 1 of 2');
   });
 
+  it('shows dividends earned on combined and single account pages', () => {
+    const year = new Date().getUTCFullYear();
+    const account = (id, accountType) => ({
+      id, brokerageName: 'Questrade', accountName: accountType, accountType,
+      currency: 'CAD', cashBalance: 0, totalBalance: 100,
+    });
+    const dividend = (id, accountId, totalAmount, date) => ({
+      id, accountId, ticker: 'XEQT.TO', transactionType: 'DIVIDEND', totalAmount,
+      currency: 'CAD', transactionDate: date,
+    });
+    const page = (accountId) => (
+      <PreferencesProvider initialCurrency="CAD" initialTheme="dark">
+        <AccountDetailClient
+          key={accountId}
+          accountId={accountId}
+          accounts={[account('a', 'FHSA'), account('b', 'FHSA'), account('c', 'Personal')]}
+          holdings={[]}
+          transactions={[
+            dividend('1', 'a', 30, `${year - 1}-01-05`),
+            dividend('2', 'a', 12, `${year}-01-05`),
+            dividend('3', 'b', 5, `${year}-01-05`),
+            dividend('4', 'c', 99, `${year}-01-05`),
+            // A reinvested dividend must not be counted a second time.
+            { ...dividend('5', 'a', -12, `${year}-01-05`), transactionType: 'REI' },
+          ]}
+          fxRate={SAMPLE_FX_RATE}
+          isSample
+        />
+      </PreferencesProvider>
+    );
+    const card = () => screen.getByRole('region', { name: 'Dividends earned for all time' });
+
+    const { rerender } = render(page('FHSA'));
+    expect(card()).toHaveTextContent('$47.00 CAD');
+    expect(card()).toHaveTextContent(`$17.00 earned in ${year}`);
+    const list = screen.getByRole('region', { name: 'FHSA accounts' });
+    expect(within(list).getByText(/Dividends so far: \$42\.00/)).toBeInTheDocument();
+    expect(within(list).getByText(/Dividends so far: \$5\.00/)).toBeInTheDocument();
+
+    rerender(page('a'));
+    expect(card()).toHaveTextContent('$42.00 CAD');
+    rerender(page('c'));
+    expect(card()).toHaveTextContent('$99.00 CAD');
+  });
+
+  it('lists the five biggest dividend payers and groups the rest', () => {
+    const payouts = { YNVD: 101.63, XEQT: 52.38, VFV: 41.09, VDY: 9.02, ENB: 7.93, XEI: 4.88, XIC: 3.41 };
+    render(
+      <PreferencesProvider initialCurrency="CAD" initialTheme="dark">
+        <AccountDetailClient
+          accountId="a"
+          accounts={[{
+            id: 'a', brokerageName: 'Wealthsimple', accountName: 'FHSA', accountType: 'FHSA',
+            currency: 'CAD', cashBalance: 0, totalBalance: 100,
+          }]}
+          holdings={[]}
+          transactions={Object.entries(payouts).map(([ticker, totalAmount]) => ({
+            id: ticker, accountId: 'a', ticker: `${ticker}.TO`, transactionType: 'DIVIDEND',
+            totalAmount, currency: 'CAD', transactionDate: '2026-01-05',
+          }))}
+          fxRate={SAMPLE_FX_RATE}
+          isSample
+        />
+      </PreferencesProvider>
+    );
+    const card = screen.getByRole('region', { name: 'Dividends earned for all time' });
+    expect(card).toHaveTextContent('$220.34 CAD');
+    expect(within(card).getAllByRole('listitem').map((li) => li.textContent)).toEqual([
+      'YNVD$101.63', 'XEQT$52.38', 'VFV$41.09', 'VDY$9.02', 'ENB$7.93', 'Other$8.29',
+    ]);
+  });
+
   it('renders the combined cash page', () => {
     renderAccountPage('cash');
     expect(screen.getByText('Cash balance')).toBeInTheDocument();

@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import {
   buildPortfolioSummary,
   computeEstimatedTotalReturn,
+  computeInvestmentReturn,
+  computeEstimatedAccountReturns,
   computeNetDepositsInCurrency,
   computePerformanceMetrics,
   convertCurrency,
@@ -155,6 +157,114 @@ describe('Portfolio calculation engine', () => {
     expect(estimate.netExternalFlows).toBeCloseTo(1372, 2);
     expect(estimate.totalReturnValue).toBeCloseTo(168, 2);
     expect(estimate.totalReturnPct).toBeCloseTo((168 / 1372) * 100, 4);
+  });
+
+  describe('investment return', () => {
+    const account = (id, accountType, totalBalance, cashBalance = 0) => ({
+      id, accountType, totalBalance, cashBalance, currency: 'CAD', brokerageName: id,
+    });
+    const holding = (accountId, marketValue) => ({
+      id: `h-${accountId}`, accountId, ticker: 'XEQT.TO', assetType: 'ETF', currency: 'CAD',
+      quantity: 1, currentPrice: marketValue, marketValue,
+    });
+    const tx = (accountId, transactionType, totalAmount, transactionDate, extra = {}) => ({
+      id: `${accountId}-${transactionType}-${transactionDate}`, accountId, transactionType,
+      totalAmount, transactionDate, currency: 'CAD', ...extra,
+    });
+
+    it('leaves out cash accounts but keeps uninvested cash in investment accounts', () => {
+      const { estimate, status } = computeInvestmentReturn({
+        accounts: [account('tfsa', 'TFSA', 1100, 100), account('bank', 'MSB', 5000, 5000)],
+        holdings: [holding('tfsa', 1000)],
+        transactions: [
+          tx('bank', 'CONTRIBUTION', 6000, '2026-01-01'),
+          tx('bank', 'INTERNAL_CASH_TRANSFER_OUT', -1000, '2026-01-05'),
+          tx('tfsa', 'INTERNAL_CASH_TRANSFER_IN', 1000, '2026-01-05'),
+        ],
+      });
+      expect(status).toBe('ok');
+      expect(estimate.totalReturnValue).toBeCloseTo(100, 2);
+      expect(estimate.totalReturnPct).toBeCloseTo(10, 2);
+    });
+
+    it('does not count money moved between brokerages twice', () => {
+      const moved = (isTransferExcluded) => ({
+        accounts: [account('old', 'RRSP', 500), account('new', 'RRSP', 1100)],
+        holdings: [holding('old', 500), holding('new', 1100)],
+        transactions: [
+          tx('old', 'CONTRIBUTION', 1500, '2026-01-01'),
+          tx('old', 'TRANSFER', 0, '2026-08-12'),
+          tx('new', 'CONTRIBUTION', 1000, '2026-08-14', { isTransferExcluded }),
+        ],
+      });
+      expect(computeInvestmentReturn(moved(false))).toEqual({
+        estimate: null,
+        status: 'unmarked-transfer',
+      });
+      expect(computeInvestmentReturn(moved(true)).estimate.totalReturnValue).toBeCloseTo(100, 2);
+      const [oldAccount, newAccount] = computeEstimatedAccountReturns(moved(true));
+      expect(oldAccount.returnPct).toBeNull();
+      expect(newAccount.returnPct).toBeCloseTo(10, 2);
+    });
+
+    it('recognises a transfer from the description of the receiving brokerage', () => {
+      const description = 'WEALTHSIMPLE INVESTMENTS INC 146.16 TRANSFER';
+      const received = tx('new', 'CONTRIBUTION', 1000, '2026-08-14', { description });
+      const newMoney = tx('new', 'CONTRIBUTION', 200, '2026-08-15', { description: 'EFT' });
+      const portfolio = {
+        accounts: [account('old', 'RRSP', 500), account('new', 'RRSP', 1300)],
+        holdings: [holding('old', 500), holding('new', 1300)],
+      };
+      const moved = computeInvestmentReturn({
+        ...portfolio,
+        transactions: [
+          tx('old', 'CONTRIBUTION', 1500, '2026-01-01'),
+          tx('old', 'TRANSFER', 0, '2026-08-12'),
+          received,
+          newMoney,
+        ],
+      });
+      expect(moved.status).toBe('ok');
+      expect(moved.estimate.netExternalFlows).toBeCloseTo(1700, 2);
+
+      // Coming from an account that is not connected, it is new money here.
+      const fromOutside = computeInvestmentReturn({
+        ...portfolio,
+        transactions: [tx('old', 'CONTRIBUTION', 500, '2026-01-01'), received, newMoney],
+      });
+      expect(fromOutside.estimate.netExternalFlows).toBeCloseTo(1700, 2);
+    });
+
+    it('gives the start of the records and notices holdings that are older', () => {
+      const trade = (type, quantity, date) => ({
+        ...tx('tfsa', type, 100, date), ticker: 'XEQT.TO', quantity,
+      });
+      const result = (trades) =>
+        computeInvestmentReturn({
+          accounts: [account('tfsa', 'TFSA', 1100)],
+          holdings: [holding('tfsa', 1100)],
+          transactions: [tx('tfsa', 'CONTRIBUTION', 1000, '2025-03-01'), ...trades],
+        });
+      const complete = result([trade('SELL', -2, '2025-03-05'), trade('BUY', 2, '2025-03-05')]);
+      expect(complete.since).toBe('2025-03-01');
+      expect(complete.mayMissOlderDeposits).toBe(false);
+      const older = result([trade('BUY', 1, '2025-02-05'), trade('SELL', -3, '2025-03-05')]);
+      expect(older.since).toBe('2025-02-05');
+      expect(older.mayMissOlderDeposits).toBe(true);
+    });
+
+    it('keeps a marked transfer when its other side is on record', () => {
+      const { estimate } = computeInvestmentReturn({
+        accounts: [account('a', 'RRSP', 600), account('b', 'RRSP', 500)],
+        holdings: [holding('a', 600), holding('b', 500)],
+        transactions: [
+          tx('a', 'CONTRIBUTION', 1000, '2026-01-01'),
+          tx('a', 'WITHDRAWAL', -500, '2026-02-01'),
+          tx('b', 'CONTRIBUTION', 500, '2026-02-02', { isTransferExcluded: true }),
+        ],
+      });
+      expect(estimate.totalReturnValue).toBeCloseTo(100, 2);
+    });
   });
 
   it('does not estimate a return without positive, fully convertible cash flows', () => {

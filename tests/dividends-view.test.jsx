@@ -67,6 +67,20 @@ describe('Dividends page', () => {
     expect(within(section).getAllByRole('listitem')).toHaveLength(7);
   });
 
+  it('shows the eight biggest payers and adds up the rest', () => {
+    renderPage({
+      transactions: Array.from({ length: 10 }, (_, i) => ({
+        ...transactions[0], id: `p${i}`, ticker: `PAY${i}`, totalAmount: 100 - i,
+      })),
+    });
+    const card = screen.getByRole('heading', { name: 'Top dividend payers' }).closest('section');
+    const items = within(card).getAllByRole('listitem').map((li) => li.textContent);
+    expect(items).toHaveLength(9);
+    expect(items[0]).toBe('PAY0$100.00');
+    expect(items[7]).toBe('PAY7$93.00');
+    expect(items[8]).toBe('Other$183.00');
+  });
+
   it('hides every amount when balances are hidden', () => {
     renderPage();
     const main = screen.getByRole('main');

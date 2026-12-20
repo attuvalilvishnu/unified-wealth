@@ -557,6 +557,40 @@ async function fetchYahooIntraday(yahooSymbol, auth = null, retried = false) {
   }
 }
 
+/** Daily closing prices since a day, with the share splits after it. Null when unavailable. */
+export async function fetchDailyCloses(symbol, since) {
+  const period1 = Math.floor(Date.parse(`${since}T00:00:00Z`) / 1000) - 7 * 24 * 60 * 60;
+  const period2 = Math.floor(Date.now() / 1000);
+  const toDay = (seconds) => new Date(seconds * 1000).toISOString().slice(0, 10);
+  try {
+    const res = await fetch(
+      `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(
+        symbol
+      )}?period1=${period1}&period2=${period2}&interval=1d&events=split`,
+      {
+        headers: { 'User-Agent': UA, Accept: 'application/json' },
+        signal: AbortSignal.timeout(CHART_TIMEOUT_MS),
+        cache: 'no-store',
+      }
+    );
+    if (!res.ok) return null;
+    const result = (await res.json())?.chart?.result?.[0];
+    const closes = result?.indicators?.quote?.[0]?.close || [];
+    return {
+      currency: result?.meta?.currency || null,
+      history: (result?.timestamp || [])
+        .map((seconds, i) => ({ date: toDay(seconds), close: Number(closes[i]) }))
+        .filter((point) => point.close > 0),
+      splits: Object.values(result?.events?.splits || {}).map((split) => ({
+        date: toDay(split.date),
+        ratio: split.numerator / split.denominator,
+      })),
+    };
+  } catch {
+    return null;
+  }
+}
+
 async function fetchYahooMaxHistory(yahooSymbol, auth = null, retried = false) {
   const resolvedAuth = auth || (await fetchYahooAuth(retried));
   const controller = new AbortController();

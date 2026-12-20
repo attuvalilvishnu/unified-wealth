@@ -1,0 +1,81 @@
+/* Distinct hues in an order that also stays readable with colour blindness. */
+.breakdown {
+  --payer-1: #338ced;
+  --payer-2: #e76624;
+  --payer-3: #00a888;
+  --payer-4: #d28e05;
+  --payer-5: #e24d8b;
+  --payer-6: #0aac23;
+  --payer-7: #9887ef;
+  --payer-8: #eb6263;
+  --payer-other: #6f6f75;
+}
+
+[data-theme='light'] .breakdown {
+  --payer-1: #257de0;
+  --payer-2: #f47230;
+  --payer-3: #00b894;
+  --payer-4: #f2a600;
+  --payer-5: #ee7fac;
+  --payer-6: #008a17;
+  --payer-7: #6a4ce2;
+  --payer-8: #ec4647;
+  --payer-other: #a3a3a8;
+}
+
+.dividendsBar {
+  display: flex;
+  gap: 2px;
+  height: 8px;
+  margin-bottom: 16px;
+}
+
+.dividendsBar span {
+  flex-basis: 0;
+  min-width: 4px;
+  border-radius: 2px;
+}
+
+.legend {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 24px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.legend li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  font-size: 13px;
+}
+
+.swatch {
+  flex: 0 0 auto;
+  width: 14px;
+  height: 14px;
+  border-radius: 4px;
+}
+
+.symbol {
+  overflow: hidden;
+  color: var(--text-secondary);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.amount {
+  margin-left: auto;
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+@media (min-width: 780px) {
+  .legendWide {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    column-gap: 40px;
+  }
+}

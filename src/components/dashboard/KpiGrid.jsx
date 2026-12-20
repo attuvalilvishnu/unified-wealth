@@ -1,144 +1,123 @@
 'use client';
 
-import { DollarSign, Layers, TrendingDown, TrendingUp, Wallet } from 'lucide-react';
+import Link from 'next/link';
+import { ChevronRight } from 'lucide-react';
 import { usePreferences } from '@/components/layout/PreferencesContext';
-import { formatPercent, formatSignedCurrency, formatSymbol, HIDDEN_AMOUNT } from '@/utils/format';
-import { CurrencyValue } from '@/components/common/CurrencyValue';
+import {
+  formatCurrency,
+  formatPercent,
+  formatShortDate,
+  formatSignedCurrency,
+  formatSymbol,
+  HIDDEN_AMOUNT,
+} from '@/utils/format';
 import styles from './KpiGrid.module.css';
 
-export function KpiGrid({ summary, estimatedTotalReturn = null, depositHistoryIncomplete = false }) {
+const RETURN_UNAVAILABLE_REASONS = {
+  'unmarked-transfer': 'Mark the transfer between your accounts to see this',
+  'missing-deposits': 'Some older deposits are missing',
+  'no-history': 'Transaction history unavailable',
+};
+
+/** One row: investments with their total return, dividends and cash. */
+export function KpiGrid({ summary, dividends, accountsWithCash = 0, investmentReturn }) {
   const { hideBalances } = usePreferences();
   const { totals, displayCurrency, holdings = [] } = summary;
-  const uniqueHoldingsCount = new Set(
+  const money = (value, currency = displayCurrency) =>
+    hideBalances ? HIDDEN_AMOUNT : formatCurrency(value, currency);
+
+  const total = totals.totalPortfolioDisplay;
+  // Same rule as the net worth figure: no total without an exchange rate.
+  const investments =
+    total === null || total === undefined
+      ? null
+      : Math.max(0, total - (totals.totalCashDisplay ?? 0));
+  const holdingsCount = new Set(
     holdings.map((h) => formatSymbol(h.ticker)).filter((s) => s && s !== '—')
   ).size;
-  const secondaryCurrency = displayCurrency === 'CAD' ? 'USD' : 'CAD';
-  const secondaryTotal =
-    secondaryCurrency === 'USD' ? totals.totalPortfolioUsd : totals.totalPortfolioCad;
 
-  const cards = [
+  const { estimate, status, since, mayMissOlderDeposits } = investmentReturn;
+  const holdingsLabel = `${holdingsCount} ${holdingsCount === 1 ? 'holding' : 'holdings'}`;
+  const needsTransferMark = status === 'unmarked-transfer';
+
+  const stats = [
     {
-      id: 'total-value',
-      label: 'Total Portfolio Value',
-      value:
-        totals.totalPortfolioDisplay !== null
-          ? totals.totalPortfolioDisplay
-          : null,
-      valueCurrency: displayCurrency,
-      tone: 'emerald',
-      icon: Wallet,
-      delta:
-        totals.snapshotChangePct !== null
-          ? `${totals.snapshotChangePct >= 0 ? '↑' : '↓'} ${formatPercent(
-              Math.abs(totals.snapshotChangePct)
-            )}`
-          : null,
-      deltaPositive: totals.snapshotChangePct !== null ? totals.snapshotChangePct >= 0 : true,
-      metaAmounts:
-        secondaryTotal !== null ? [{ value: secondaryTotal, currency: secondaryCurrency }] : [],
+      id: 'investments',
+      label: 'Investments',
+      href: '/portfolio',
+      value: investments,
+      detail: estimate ? (
+        <>
+          <span className={estimate.totalReturnValue >= 0 ? styles.pos : styles.neg}>
+            {hideBalances
+              ? HIDDEN_AMOUNT
+              : formatSignedCurrency(estimate.totalReturnValue, displayCurrency)}{' '}
+            ({formatPercent(estimate.totalReturnPct, { signed: true })})
+          </span>{' '}
+          total return{since ? ` since ${formatShortDate(since)}` : ''}
+        </>
+      ) : (
+        'Total return unavailable'
+      ),
+      note: estimate
+        ? `${holdingsLabel} · ${
+            mayMissOlderDeposits
+              ? 'Older deposits may be missing from the return'
+              : 'Return includes sales and dividends'
+          }`
+        : needsTransferMark
+          ? null
+          : RETURN_UNAVAILABLE_REASONS[status],
+      // The transfer can be marked in the transfer review on this tab.
+      action: needsTransferMark
+        ? { href: '/accounts?tab=history', label: RETURN_UNAVAILABLE_REASONS[status] }
+        : null,
     },
     {
-      id: 'total-return',
-      label: 'Total Return',
-      value: estimatedTotalReturn?.totalReturnValue ?? null,
-      valueCurrency: displayCurrency,
-      signedValue: true,
-      tone: (estimatedTotalReturn?.totalReturnValue ?? 0) < 0 ? 'amber' : 'blue',
-      icon: (estimatedTotalReturn?.totalReturnValue ?? 0) < 0 ? TrendingDown : TrendingUp,
-      delta:
-        estimatedTotalReturn !== null
-          ? `${estimatedTotalReturn.totalReturnPct >= 0 ? '↑' : '↓'} ${formatPercent(
-              Math.abs(estimatedTotalReturn.totalReturnPct)
-            )}`
-          : null,
-      deltaPositive: (estimatedTotalReturn?.totalReturnValue ?? 0) >= 0,
-      meta: estimatedTotalReturn
-        ? 'Based on synced net cash flows'
-        : depositHistoryIncomplete
-          ? 'Some older deposits are missing'
-          : 'Transaction history unavailable',
+      id: 'dividends',
+      label: 'Dividends earned',
+      href: '/dividends',
+      value: dividends.totals.totalEarned,
+      detail: (
+        <>
+          <span className={styles.pos}>{money(dividends.totals.expectedNextYear)}</span> expected in{' '}
+          {dividends.nextYear}
+        </>
+      ),
+      note: `About ${money(dividends.totals.expectedNextYearMonthly)} a month`,
     },
     {
-      id: 'invested-capital',
-      label: 'Invested Capital',
-      value:
-        totals.investedDisplay !== null
-          ? totals.investedDisplay
-          : null,
-      valueCurrency: displayCurrency,
-      tone: 'purple',
-      icon: Layers,
-      delta: null,
-      deltaPositive: true,
-      meta:
-        totals.totalHoldingsCount === 0
-          ? 'No holdings imported yet'
-          : uniqueHoldingsCount > 0 && uniqueHoldingsCount !== totals.totalHoldingsCount
-            ? `${uniqueHoldingsCount} unique · ${totals.totalHoldingsCount} active positions`
-            : `${totals.totalHoldingsCount} active positions`,
-    },
-    {
-      id: 'cash-balance',
-      label: 'Cash Balance',
-      value:
-        totals.totalCashDisplay !== null
-          ? totals.totalCashDisplay
-          : null,
-      valueCurrency: displayCurrency,
-      tone: 'amber',
-      icon: DollarSign,
-      delta: null,
-      deltaPositive: true,
-      metaAmounts: [
-        { value: totals.cashCadNative, currency: 'CAD' },
-        { value: totals.cashUsdNative, currency: 'USD' },
-      ],
+      id: 'cash',
+      label: 'Cash',
+      href: '/accounts/cash',
+      value: totals.totalCashDisplay,
+      detail: `${money(totals.cashCadNative, 'CAD')} CAD · ${money(totals.cashUsdNative, 'USD')} USD`,
+      note: `${accountsWithCash} ${accountsWithCash === 1 ? 'account' : 'accounts'} with cash`,
     },
   ];
 
   return (
-    <div className={styles.kpiGrid}>
-      {cards.map((card) => {
-        const Icon = card.icon;
-        return (
-          <article key={card.id} className={styles.kpiCard}>
-            <div className={styles.topRow}>
-              <span className={styles.label}>{card.label}</span>
-              <span className={`${styles.iconBox} ${styles[card.tone]}`} aria-hidden="true">
-                <Icon size={17} />
-              </span>
-            </div>
-            <div className={`${styles.primaryValue} tabular-nums`}>
-              {card.value !== null && card.value !== undefined ? (
-                card.signedValue ? (
-                  hideBalances ? HIDDEN_AMOUNT : formatSignedCurrency(card.value, card.valueCurrency)
-                ) : (
-                  <CurrencyValue value={card.value} currency={card.valueCurrency} animate />
-                )
-              ) : (
-                card.value === null ? 'Unavailable' : 'FX Unavailable'
-              )}
-            </div>
-            <div className={styles.metaRow}>
-              {card.delta && (
-                <span className={`${card.deltaPositive ? styles.pos : styles.neg} tabular-nums`}>
-                  {card.delta}
-                </span>
-              )}
-              {card.meta && <span>{card.meta}</span>}
-              {card.metaAmounts?.map(({ value, currency }) => (
-                <CurrencyValue
-                  key={currency}
-                  value={value}
-                  currency={currency}
-                  options={{ showCode: true }}
-                  className={styles.metaAmount}
-                />
-              ))}
-            </div>
-          </article>
-        );
-      })}
-    </div>
+    <section className={styles.kpiGrid} aria-label="Portfolio metrics">
+      {stats.map((stat) => (
+        <div key={stat.id} className={styles.stat}>
+          <Link href={stat.href} className={`${styles.statLink} tabular-nums`}>
+            <span className={styles.label}>
+              {stat.label}
+              <ChevronRight size={15} aria-hidden="true" />
+            </span>
+            <span className={styles.primaryValue}>
+              {stat.value === null || stat.value === undefined ? 'Unavailable' : money(stat.value)}
+            </span>
+            <span className={styles.detail}>{stat.detail}</span>
+            {stat.note && <span className={styles.note}>{stat.note}</span>}
+          </Link>
+          {stat.action && (
+            <Link href={stat.action.href} className={styles.action}>
+              {stat.action.label}
+            </Link>
+          )}
+        </div>
+      ))}
+    </section>
   );
 }

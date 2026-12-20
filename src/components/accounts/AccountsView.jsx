@@ -31,7 +31,12 @@ import {
   toggleExcludedTransferId,
 } from '@/lib/portfolio/contributions';
 import { computeEstimatedAccountReturns } from '@/lib/portfolio/calculator';
-import { cleanAccountLabel, formatAccountBrokerLabel } from '@/lib/portfolio/accountLabel';
+import {
+  cleanAccountLabel,
+  formatAccountBrokerLabel,
+  getAccountCategory,
+  getInvestedAccountIds,
+} from '@/lib/portfolio/accountLabel';
 import { maskAccountNumber } from '@/lib/portfolio/accountNumber';
 import { formatCurrency, formatShortDate } from '@/utils/format';
 import {
@@ -52,20 +57,6 @@ function statusTone(status) {
 }
 
 const ACCOUNT_CATEGORY_ORDER = ['TFSA', 'RRSP', 'FHSA', 'RESP', 'Crypto', 'Cash', 'Others'];
-
-/**
- * Cash is decided by contents, not by name: Questrade's "Cash" account type can hold
- * stocks. Non-registered accounts that do hold investments fall through to Others.
- */
-function getAccountCategory(acct, investedAccountIds) {
-  const upper = String(acct.accountType || '').trim().toUpperCase();
-  if (upper === 'TFSA' || upper === 'RRSP' || upper === 'FHSA' || upper === 'RESP') {
-    return upper;
-  }
-  if (upper === 'CRYPTO') return 'Crypto';
-  if (upper === 'MSB' || !investedAccountIds.has(acct.id)) return 'Cash';
-  return 'Others';
-}
 
 export function AccountsView({
   connections = [],
@@ -127,11 +118,7 @@ export function AccountsView({
   );
 
   const accountsWithReturn = useMemo(() => {
-    const investedAccountIds = new Set(
-      holdings
-        .filter((h) => h.assetType !== 'Cash' && Number(h.quantity || 0) !== 0)
-        .map((h) => h.accountId)
-    );
+    const investedAccountIds = getInvestedAccountIds(holdings);
     return computeEstimatedAccountReturns({
       accounts: effectiveAccounts,
       holdings,

@@ -48,12 +48,12 @@ describe('Responsive UI & financial component rendering', () => {
       </PreferencesProvider>
     );
 
-    expect(screen.getByText('Dashboard Overview')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Dashboard' })).toBeInTheDocument();
     const editFavoritesButton = screen.getByRole('button', { name: 'Edit favorites' });
     expect(editFavoritesButton.querySelector('svg')).not.toBeNull();
     expect(screen.queryByText('Edit favorites')).not.toBeInTheDocument();
-    expect(screen.getByText('Total Portfolio Value')).toBeInTheDocument();
-    expect(screen.getByText('Total Return')).toBeInTheDocument();
+    expect(screen.getByText('Net worth')).toBeInTheDocument();
+    expect(screen.getByText('Total return unavailable')).toBeInTheDocument();
     expect(screen.getByText('Questrade - TFSA')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: /All accounts/ })).toHaveAttribute(
       'href',
@@ -63,16 +63,12 @@ describe('Responsive UI & financial component rendering', () => {
     expect(screen.getByText(/1 USD = 1\.4320 CAD/)).toBeInTheDocument();
     expect(screen.queryByText(/All-time return:/)).not.toBeInTheDocument();
     expect(screen.getByText('Some older deposits are missing')).toBeInTheDocument();
-    const performanceChart = screen.getByRole('img', {
-      name: 'Portfolio performance area chart',
-    });
-    expect(performanceChart.getAttribute('viewBox')).toMatch(/ 290$/);
-    expect(performanceChart.querySelectorAll('text')).toHaveLength(0);
+    expect(screen.getByRole('img', { name: /^Portfolio value from/ })).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'USD' }));
     expect(screen.getByText(/Total \(USD\)/)).toBeInTheDocument();
 
-    const timeframeGroup = screen.getByRole('group', { name: 'Performance timeframe' });
+    const timeframeGroup = screen.getByRole('group', { name: 'Chart range' });
     fireEvent.click(within(timeframeGroup).getByRole('button', { name: 'ALL' }));
 
     const allocBtn = screen.getByRole('button', { name: 'Allocation breakdown dimension' });
@@ -138,11 +134,14 @@ describe('Responsive UI & financial component rendering', () => {
       </PreferencesProvider>
     );
 
-    expect(screen.getByText('Total Return')).toBeInTheDocument();
-    expect(screen.getByText('+$10.00')).toBeInTheDocument();
-    expect(screen.getByText('+10.00% on current holdings')).toBeInTheDocument();
+    const metrics = screen.getByRole('region', { name: 'Portfolio metrics' });
+    expect(within(metrics).getByRole('link', { name: /^Investments/ })).toHaveTextContent(
+      '+$10.00 (+10.00%) total return'
+    );
+    // Only the total return is shown, not a second percentage for current holdings.
+    expect(metrics.textContent.match(/%/g)).toHaveLength(1);
     expect(screen.getByText('+ 10.00% all time')).toBeInTheDocument();
-    expect(screen.getByText('Top Movers (Holding Return)')).toBeInTheDocument();
+    expect(screen.getByText('Top movers')).toBeInTheDocument();
     expect(screen.getByText('+10.0%')).toBeInTheDocument();
   });
 

@@ -65,17 +65,14 @@ export function PerformanceAreaChart({
   transactions = [],
   fxRate = null,
   currency = 'CAD',
-  allTimeReturnPct = null,
   isSample = false,
   variant = 'default',
-  chartStyle = 'default',
   onOpenAllocation,
 }) {
   const { hideBalances } = usePreferences();
   const formatAmount = (value, options) =>
     hideBalances ? HIDDEN_AMOUNT : formatCurrency(value, currency, options);
   const isAccountVariant = variant === 'account';
-  const usesAccountGraphStyle = isAccountVariant || chartStyle === 'account';
   const [timeframe, setTimeframe] = useState(() => (isAccountVariant ? 'ALL' : '1Y'));
   const [benchmark, setBenchmark] = useState('NONE');
   const [benchmarkCache, setBenchmarkCache] = useState({});
@@ -164,17 +161,7 @@ export function PerformanceAreaChart({
       }),
     [filteredSnapshots, transactions, currency, fxRate]
   );
-  const dashboardAllTimeReturnPct =
-    !isAccountVariant &&
-    allTimeReturnPct !== null &&
-    allTimeReturnPct !== undefined &&
-    Number.isFinite(Number(allTimeReturnPct))
-      ? Number(allTimeReturnPct)
-      : null;
-  const displayedReturnPct =
-    dashboardAllTimeReturnPct !== null
-      ? dashboardAllTimeReturnPct
-      : metrics.investmentReturnPct;
+  const displayedReturnPct = metrics.investmentReturnPct;
 
   const points = useMemo(() => {
     const basePoints = filteredSnapshots.map((item) => ({
@@ -224,11 +211,11 @@ export function PerformanceAreaChart({
     if (points.length < 2) return null;
 
     const width = isCompact ? 380 : 680;
-    const height = usesAccountGraphStyle ? 290 : 220;
-    const padLeft = usesAccountGraphStyle ? 8 : isCompact ? 48 : 58;
-    const padRight = usesAccountGraphStyle ? 8 : isCompact ? 10 : 14;
-    const padTop = usesAccountGraphStyle ? 12 : 16;
-    const padBottom = usesAccountGraphStyle ? 12 : 26;
+    const height = isAccountVariant ? 290 : 220;
+    const padLeft = isAccountVariant ? 8 : isCompact ? 48 : 58;
+    const padRight = isAccountVariant ? 8 : isCompact ? 10 : 14;
+    const padTop = isAccountVariant ? 12 : 16;
+    const padBottom = isAccountVariant ? 12 : 26;
     const plotW = width - padLeft - padRight;
     const plotH = height - padTop - padBottom;
 
@@ -300,7 +287,7 @@ export function PerformanceAreaChart({
       yTicks,
       xTickIndices,
     };
-  }, [points, isCompact, usesAccountGraphStyle]);
+  }, [points, isCompact, isAccountVariant]);
 
   const activeIdx =
     hoverIndex !== null && chartGeometry
@@ -390,7 +377,7 @@ export function PerformanceAreaChart({
         <div className={`${styles.wrapper} ${isAccountVariant ? styles.accountWrapper : ''}`}>
           <div
             className={`${styles.chartBox} ${
-              usesAccountGraphStyle ? styles.accountChartBox : ''
+              isAccountVariant ? styles.accountChartBox : ''
             }`}
           >
             <svg
@@ -470,7 +457,7 @@ export function PerformanceAreaChart({
                  </linearGradient>
                </defs>
 
-              {!usesAccountGraphStyle &&
+              {!isAccountVariant &&
                 chartGeometry.yTicks.map((tick) => (
                 <g key={tick.y}>
                   <line
@@ -493,7 +480,7 @@ export function PerformanceAreaChart({
                 </g>
                 ))}
 
-              {!usesAccountGraphStyle &&
+              {!isAccountVariant &&
                 chartGeometry.xTickIndices.map((idx) => {
                 const pt = chartGeometry.coords[idx];
                 return (
@@ -538,7 +525,7 @@ export function PerformanceAreaChart({
 
               {activePoint && (
                 <g>
-                  {!usesAccountGraphStyle && (
+                  {!isAccountVariant && (
                     <line
                       x1={activePoint.x}
                       y1={chartGeometry.padTop}
@@ -607,9 +594,7 @@ export function PerformanceAreaChart({
                 <>
                   {timeframe} portfolio growth:{' '}
                   <strong>{formatPercent(metrics.portfolioGrowthPct, { signed: true })}</strong> ·{' '}
-                  {dashboardAllTimeReturnPct !== null
-                    ? 'All-time return: '
-                    : 'Est. market return (net of cash flows): '}
+                  Est. market return (net of cash flows):{' '}
                   <strong>{formatPercent(displayedReturnPct, { signed: true })}</strong>
                 </>
               ) : (
