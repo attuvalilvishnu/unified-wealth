@@ -6,9 +6,15 @@ import { AutoSyncGuard } from '@/components/auth/AutoSyncGuard';
 import { BiometricLockGuard } from '@/components/auth/BiometricLockGuard';
 import { IdleLogoutGuard } from '@/components/auth/IdleLogoutGuard';
 import { AssistantDrawer } from '@/components/assistant/AssistantDrawer';
+import { useRememberPreviousPage } from '@/lib/hooks/usePreviousPage';
 import { TopNav } from './TopNav';
 import { PushPromptBanner } from './PushPromptBanner';
 import styles from './AppShell.module.css';
+
+function RememberPreviousPage() {
+  useRememberPreviousPage();
+  return null;
+}
 
 function PageTransition({ children }) {
   const pathname = usePathname();
@@ -34,6 +40,7 @@ export function AppShell({
         <BiometricLockGuard />
         <IdleLogoutGuard />
         <AutoSyncGuard enabled={hasConnectedSnaptrade} lastSyncedAt={lastSyncedAt} />
+        <RememberPreviousPage />
       </Suspense>
       <main className={styles.main}>
         <PushPromptBanner />

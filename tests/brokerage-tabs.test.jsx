@@ -188,15 +188,15 @@ describe('brokerage tabs', () => {
       holdings: [],
       transactions: [],
     });
-    const start = () => Number(screen.getByLabelText('Starting Portfolio Balance').value);
+    const start = () => Number(screen.getByLabelText('Start with').value);
     const typeOptions = () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Projection account type' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Accounts in the plan' }));
       const names = screen.getAllByRole('option').map((option) => option.textContent);
-      fireEvent.click(screen.getByRole('button', { name: 'Projection account type' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Accounts in the plan' }));
       return names.join('|');
     };
     expect(start()).toBe(7000);
-    choose('Projection account type', 'RRSP Accounts');
+    choose('Accounts in the plan', 'RRSP');
     expect(start()).toBe(2000);
     pick('Questrade');
     expect(start()).toBe(2000);

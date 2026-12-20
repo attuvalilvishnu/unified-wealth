@@ -203,3 +203,33 @@ export function deriveCalculatorDefaults({
     currentYearRegistered: Math.round(currentYearRegistered),
   };
 }
+
+/** The first year the projected value reaches `goal`, or null within the years shown. */
+export function yearGoalReached(schedule = [], goal = 0) {
+  if (!(goal > 0)) return null;
+  return schedule.find((row) => row.endingBalance >= goal)?.year ?? null;
+}
+
+/**
+ * What to add each month, with the other assumptions unchanged, to reach `goal` in `years`.
+ * 0 when it is reached without adding anything; null when out of reach.
+ */
+export function monthlyNeededForGoal({ goal = 0, years = 1, ...assumptions } = {}) {
+  if (!(goal > 0)) return null;
+  const valueWith = (monthly) =>
+    buildReturnProjection({ ...assumptions, annualContribution: monthly * 12, maxYears: years })
+      .schedule.at(-1).endingBalance;
+  if (valueWith(0) >= goal) return 0;
+  let low = 0;
+  let high = 1000;
+  while (valueWith(high) < goal) {
+    high *= 4;
+    if (high > 1e8) return null;
+  }
+  for (let i = 0; i < 50; i += 1) {
+    const mid = (low + high) / 2;
+    if (valueWith(mid) >= goal) high = mid;
+    else low = mid;
+  }
+  return Math.ceil(high);
+}

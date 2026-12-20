@@ -1,0 +1,126 @@
+.chart {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0;
+}
+
+.readout {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 16px;
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+
+.readout strong {
+  color: var(--text-primary);
+  font-weight: 700;
+}
+
+.year {
+  color: var(--text-primary);
+  font-weight: 700;
+}
+
+.keyValue,
+.keyPutIn {
+  display: inline-block;
+  width: 10px;
+  height: 3px;
+  margin-right: 6px;
+  vertical-align: middle;
+  border-radius: 2px;
+  background: var(--slice-1);
+}
+
+.keyPutIn {
+  background: var(--slice-other);
+}
+
+.plot {
+  position: relative;
+  height: 200px;
+  touch-action: pan-y;
+  cursor: crosshair;
+}
+
+.svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.grid {
+  stroke: var(--border-subtle);
+  stroke-width: 1;
+  stroke-dasharray: 3 4;
+}
+
+.value,
+.putIn {
+  fill: none;
+  stroke-width: 2;
+  stroke-linejoin: round;
+}
+
+.value {
+  stroke: var(--slice-1);
+}
+
+.putIn {
+  stroke: var(--slice-other);
+}
+
+.goal {
+  stroke: var(--text-muted);
+  stroke-width: 1;
+  stroke-dasharray: 6 4;
+}
+
+.cursor {
+  stroke: var(--border-strong);
+  stroke-width: 1;
+}
+
+.dot {
+  position: absolute;
+  width: 10px;
+  height: 10px;
+  border: 2px solid var(--bg-canvas);
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+
+.dotValue {
+  background: var(--slice-1);
+}
+
+.dotPutIn {
+  background: var(--slice-other);
+}
+
+.gridLabel,
+.goalLabel {
+  position: absolute;
+  left: 0;
+  transform: translateY(-120%);
+  color: var(--text-muted);
+  font-size: 11px;
+  pointer-events: none;
+}
+
+.goalLabel {
+  right: 0;
+  left: auto;
+}
+
+.axis {
+  display: flex;
+  justify-content: space-between;
+  color: var(--text-muted);
+  font-size: 11px;
+}

@@ -3,7 +3,10 @@ import { render, screen, fireEvent } from '@testing-library/react';
 import {
   buildReturnProjection,
   deriveCalculatorDefaults,
+  monthlyNeededForGoal,
+  yearGoalReached,
 } from '@/lib/portfolio/projectionCalculator';
+import { computeYearlyReturnPct } from '@/lib/portfolio/calculator';
 import { CalculatorView } from '@/components/calculator/CalculatorView';
 import { PreferencesProvider } from '@/components/layout/PreferencesContext';
 
@@ -99,59 +102,86 @@ describe('Portfolio Return Projection Calculator', () => {
     expect(defaults.liveExpectedAnnualDividend).toBe(1852.5);
   });
 
-  it('renders CalculatorView with adjustable years, dividend yield, and year-by-year table', () => {
+  it('finds the year a goal is reached and what to add each month to reach it sooner', () => {
+    const plan = { startingBalance: 10000, annualReturnPct: 7, compounding: 'annual' };
+    const { schedule } = buildReturnProjection({ ...plan, annualContribution: 12000, maxYears: 50 });
+    const year = yearGoalReached(schedule, 500000);
+    expect(schedule[year].endingBalance).toBeGreaterThanOrEqual(500000);
+    expect(schedule[year - 1].endingBalance).toBeLessThan(500000);
+    expect(yearGoalReached(schedule, 0)).toBeNull();
+
+    const monthly = monthlyNeededForGoal({ ...plan, goal: 500000, years: 15 });
+    const reached = (m) =>
+      buildReturnProjection({ ...plan, annualContribution: m * 12, maxYears: 15 }).schedule[15].endingBalance;
+    expect(reached(monthly)).toBeGreaterThanOrEqual(500000);
+    expect(reached(monthly - 2)).toBeLessThan(500000);
+    expect(monthlyNeededForGoal({ ...plan, goal: 5000, years: 15 })).toBe(0);
+  });
+
+  it('works out the yearly return from dated deposits, counting each for its own time', () => {
+    const now = Date.parse('2026-12-20T00:00:00Z');
+    const deposit = (date, totalAmount) => ({ transactionType: 'CONTRIBUTION', totalAmount, currency: 'CAD', transactionDate: date });
+    // 1,000 two years ago at 10% a year is 1,210; 1,000 one year ago is 1,100
+    const pct = computeYearlyReturnPct({
+      transactions: [deposit('2024-12-20', 1000), deposit('2025-12-20', 1000)],
+      currentValue: 2310,
+      now,
+    });
+    expect(pct).toBeCloseTo(10, 1);
+    expect(computeYearlyReturnPct({ transactions: [deposit('2026-06-01', 1000)], currentValue: 1300, now })).toBeNull();
+  });
+
+  const account = {
+    id: 'acc-1', brokerageName: 'Wealthsimple', accountName: 'TFSA', accountType: 'TFSA',
+    currency: 'CAD', cashBalance: 1000, totalBalance: 21000,
+  };
+  const holding = {
+    id: 'h-1', accountId: 'acc-1', brokerageName: 'Wealthsimple', accountName: 'TFSA', accountType: 'TFSA',
+    ticker: 'XEQT.TO', quantity: 500, averageCost: 36, currentPrice: 40, currency: 'CAD', marketValue: 20000,
+  };
+  const renderCalculator = () =>
     render(
       <PreferencesProvider>
-        <CalculatorView
-          accounts={[
-            {
-              id: 'acc-1',
-              brokerageName: 'Wealthsimple',
-              accountName: 'TFSA',
-              accountType: 'TFSA',
-              currency: 'CAD',
-              cashBalance: 1000,
-              totalBalance: 21000,
-            },
-          ]}
-          holdings={[
-            {
-              id: 'h-1',
-              accountId: 'acc-1',
-              brokerageName: 'Wealthsimple',
-              accountName: 'TFSA',
-              accountType: 'TFSA',
-              ticker: 'XEQT.TO',
-              quantity: 500,
-              averageCost: 36,
-              currentPrice: 40,
-              currency: 'CAD',
-              marketValue: 20000,
-            },
-          ]}
-          transactions={[]}
-          snapshots={[]}
-          contributionEntries={[]}
-          fxRate={{ rate: 1.4 }}
-        />
+        <CalculatorView accounts={[account]} holdings={[holding]} transactions={[]} contributionEntries={[]} fxRate={{ rate: 1.4 }} />
       </PreferencesProvider>
     );
 
-    expect(screen.getByText('Portfolio Return Calculator')).toBeInTheDocument();
-    expect(screen.getByText('5 Years')).toBeInTheDocument();
-    expect(screen.getAllByText('40 Years').length).toBeGreaterThanOrEqual(1);
+  it('starts from today’s portfolio and answers first: the value in 20 years', () => {
+    renderCalculator();
+    expect(screen.getByRole('heading', { name: 'Calculator', level: 1 })).toBeInTheDocument();
+    expect(screen.getByText('In 20 years')).toBeInTheDocument();
+    expect(screen.getByRole('spinbutton', { name: 'Start with' })).toHaveValue(21000);
+    expect(screen.getByText('Your portfolio today is $21,000')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /7%\s*Balanced/ })).toHaveAttribute('aria-pressed', 'true');
+  });
 
-    const yearsInput = screen.getByLabelText('Projection Horizon Years');
-    fireEvent.change(yearsInput, { target: { value: '15' } });
-    expect(yearsInput).toHaveValue(15);
-    expect(screen.getAllByText('15 Years').length).toBeGreaterThanOrEqual(1);
+  it('updates the answer, the goal and the table as the plan changes', () => {
+    renderCalculator();
+    const value = () => screen.getByText('In 20 years').nextSibling.textContent;
+    const before = value();
+    fireEvent.change(screen.getByRole('spinbutton', { name: 'Add each month' }), { target: { value: '2000' } });
+    expect(value()).not.toBe(before);
 
-    const divInput = screen.getByLabelText('Expected Dividend Yield Percentage');
-    fireEvent.change(divInput, { target: { value: '3.5' } });
-    expect(divInput).toHaveValue(3.5);
+    fireEvent.click(screen.getByRole('button', { name: /^10$/ }));
+    expect(screen.getByText('In 10 years')).toBeInTheDocument();
+    expect(screen.getAllByRole('row')).toHaveLength(3); // the header, year 5 and year 10
+    fireEvent.click(screen.getByRole('button', { name: 'Show every year (10)' }));
+    expect(screen.getAllByRole('row')).toHaveLength(11);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Year by Year (1–15Y)' }));
-    expect(screen.getByText('Year 1')).toBeInTheDocument();
-    expect(screen.getAllByText('Year 15').length).toBeGreaterThanOrEqual(2);
+    fireEvent.change(screen.getByRole('spinbutton', { name: /Goal/ }), { target: { value: '5000000' } });
+    expect(screen.getByText(/^Add \$[\d,]+ a month to reach it in 10 years$/)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Use my numbers' }));
+    expect(screen.getByText('In 20 years')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Use my numbers' })).toBeNull();
+  });
+
+  it('keeps the extra settings folded away until asked', () => {
+    renderCalculator();
+    expect(screen.queryByRole('spinbutton', { name: 'Dividend yield' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'More options' }));
+    expect(screen.getByRole('spinbutton', { name: 'Dividend yield' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('checkbox', { name: /today’s dollars/ }));
+    expect(screen.getByText('In 20 years, in today’s dollars')).toBeInTheDocument();
   });
 });

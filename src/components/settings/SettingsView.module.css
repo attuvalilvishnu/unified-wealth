@@ -12,6 +12,42 @@
   flex-wrap: wrap;
 }
 
+.headerActions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.closeBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 50%;
+  background: var(--bg-surface);
+  color: var(--text-secondary);
+}
+
+.closeBtn:hover {
+  color: var(--text-primary);
+}
+
+/* On a phone the close button sits beside the title, the way a sheet closes. */
+@media (max-width: 640px) {
+  .header {
+    position: relative;
+    padding-right: 52px;
+  }
+
+  .closeBtn {
+    position: absolute;
+    top: 0;
+    right: 0;
+  }
+}
+
 .h1 {
   font-size: 22px;
   font-weight: 600;

@@ -1,59 +1,62 @@
 'use client';
 
 import { useMemo, useState } from 'react';
+import { ChevronDown } from 'lucide-react';
 import { BrokerageTabs } from '@/components/common/BrokerageTabs';
 import { FilterPillDropdown } from '@/components/common/FilterPillDropdown';
 import { usePreferences } from '@/components/layout/PreferencesContext';
 import { listBrokerages } from '@/lib/portfolio/brokerages';
-import { buildPortfolioSummary } from '@/lib/portfolio/calculator';
+import { buildPortfolioSummary, computeInvestmentReturn } from '@/lib/portfolio/calculator';
 import { buildRegisteredContributions } from '@/lib/portfolio/contributions';
 import { buildDividendAnalytics } from '@/lib/portfolio/dividends';
 import { detectRecurringPurchases } from '@/lib/portfolio/recurringPurchases';
 import {
   buildReturnProjection,
   deriveCalculatorDefaults,
+  monthlyNeededForGoal,
+  yearGoalReached,
 } from '@/lib/portfolio/projectionCalculator';
+import { formatCurrency, HIDDEN_AMOUNT } from '@/utils/format';
+import { ProjectionChart } from './ProjectionChart';
 import styles from './CalculatorView.module.css';
+
+const RETURN_PRESETS = [
+  { value: 5, label: 'Careful' },
+  { value: 7, label: 'Balanced' },
+  { value: 9, label: 'Growth' },
+];
+const YEAR_PRESETS = [5, 10, 20, 30, 40];
+const MILESTONES = [5, 10, 20, 30, 40, 50];
+const BALANCED = 7;
 
 function isAccountOfType(account, type) {
   return String(account.accountType || '').toUpperCase().includes(type);
 }
 
-function formatCompactMoney(amount, currency = 'CAD') {
-  const num = Number(amount || 0);
-  const sign = num < 0 ? '-' : '';
-  const abs = Math.abs(num);
-  const suffix = currency ? ` ${currency}` : '';
-  if (abs >= 1_000_000) {
-    return `${sign}$${(abs / 1_000_000).toFixed(2)}M${suffix}`;
-  }
-  return `${sign}$${Math.round(abs).toLocaleString('en-CA')}${suffix}`;
-}
-
-function formatFullMoney(amount, currency = 'CAD') {
-  const num = Number(amount || 0);
-  const sign = num < 0 ? '-' : '';
-  return `${sign}$${Math.abs(num).toLocaleString('en-CA', {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  })} ${currency}`;
+/** A number typed in a box: empty while being typed, never below `min`. */
+function readNumber(text, min = 0) {
+  if (text === '') return '';
+  const value = Number(text);
+  return Number.isFinite(value) ? Math.max(min, value) : '';
 }
 
 export function CalculatorView({
   accounts = [],
   holdings = [],
   transactions = [],
-  snapshots = [],
   contributionEntries = [],
   fxRate = null,
 }) {
-  const { displayCurrency } = usePreferences();
+  const { displayCurrency, hideBalances } = usePreferences();
   const [broker, setBroker] = useState('ALL');
   const [accountType, setAccountType] = useState('ALL');
-  const selectedScope =
-    broker === 'ALL' && accountType === 'ALL' ? 'ALL' : `${broker}:${accountType}`;
-  const [tableMode, setTableMode] = useState('milestones');
-  const [hoverYear, setHoverYear] = useState(null);
+  const [showEveryYear, setShowEveryYear] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
+  const scope = broker === 'ALL' && accountType === 'ALL' ? 'ALL' : `${broker}:${accountType}`;
+
+  const money = (value, options) =>
+    hideBalances ? HIDDEN_AMOUNT : formatCurrency(value, displayCurrency, options);
+  const whole = (value) => money(value, { decimals: 0 });
 
   const brokerages = useMemo(() => listBrokerages(accounts), [accounts]);
   const typesAt = (name) =>
@@ -66,736 +69,488 @@ export function CalculatorView({
     if (accountType !== 'ALL' && !typesAt(name).includes(accountType)) setAccountType('ALL');
   };
 
-  const scopedData = useMemo(() => {
-    if (broker === 'ALL' && accountType === 'ALL') return { accounts, holdings, transactions };
-    const matchingAccounts = accounts.filter(
+  const scoped = useMemo(() => {
+    if (scope === 'ALL') return { accounts, holdings, transactions };
+    const chosen = accounts.filter(
       (a) =>
         (broker === 'ALL' || a.brokerageName === broker) &&
         (accountType === 'ALL' || isAccountOfType(a, accountType))
     );
-    const ids = new Set(matchingAccounts.map((a) => a.id));
-    const inScope = (item) =>
-      ids.has(item.accountId) || (accountType === 'ALL' && item.brokerageName === broker);
+    const ids = new Set(chosen.map((a) => a.id));
+    const inScope = (item) => ids.has(item.accountId);
     return {
-      accounts: matchingAccounts,
+      accounts: chosen,
       holdings: holdings.filter(inScope),
       transactions: transactions.filter(inScope),
     };
-  }, [accounts, holdings, transactions, broker, accountType]);
+  }, [accounts, holdings, transactions, broker, accountType, scope]);
 
-  const defaults = useMemo(() => {
+  // Today's figures the plan starts from
+  const live = useMemo(() => {
     const summary = buildPortfolioSummary({
-      holdings: scopedData.holdings,
-      accounts: scopedData.accounts,
-      snapshots: selectedScope === 'ALL' ? snapshots : [],
+      holdings: scoped.holdings,
+      accounts: scoped.accounts,
       fxRate,
       displayCurrency,
     });
-    const contributions = buildRegisteredContributions({
-      accounts: scopedData.accounts,
-      transactions: scopedData.transactions,
-      manualEntries: selectedScope === 'ALL' ? contributionEntries : [],
-      fxRate,
-      targetCurrency: displayCurrency,
-    });
-    const dividends = buildDividendAnalytics({
-      transactions: scopedData.transactions,
-      holdings: scopedData.holdings,
-      fxRate,
-      displayCurrency,
-    });
-    const recurring = detectRecurringPurchases(scopedData.transactions);
-
-    return deriveCalculatorDefaults({
+    const defaults = deriveCalculatorDefaults({
       summary,
-      snapshots: selectedScope === 'ALL' ? snapshots : [],
-      recurring,
-      contributions,
-      dividends,
+      recurring: detectRecurringPurchases(scoped.transactions),
+      contributions: buildRegisteredContributions({
+        accounts: scoped.accounts,
+        transactions: scoped.transactions,
+        manualEntries: scope === 'ALL' ? contributionEntries : [],
+        fxRate,
+        targetCurrency: displayCurrency,
+      }),
+      dividends: buildDividendAnalytics({
+        transactions: scoped.transactions,
+        holdings: scoped.holdings,
+        fxRate,
+        displayCurrency,
+      }),
     });
-  }, [scopedData, snapshots, contributionEntries, fxRate, displayCurrency, selectedScope]);
+    const { estimate, yearlyPct } = computeInvestmentReturn({
+      accounts: scoped.accounts,
+      holdings: scoped.holdings,
+      transactions: scoped.transactions,
+      fxRate,
+      displayCurrency,
+    });
+    const yours = estimate && Number.isFinite(yearlyPct) ? Number(yearlyPct.toFixed(1)) : null;
+    return {
+      balance: Math.round(defaults.startingBalance),
+      monthly: Math.round(defaults.defaultAnnualContribution / 12),
+      monthlySource:
+        defaults.recurringAnnual > 0
+          ? 'your recurring buys'
+          : defaults.currentYearRegistered > 0
+            ? 'what you added this year'
+            : null,
+      dividendYieldPct: defaults.defaultDividendYieldPct,
+      yearlyReturnPct: yours,
+    };
+  }, [scoped, scope, contributionEntries, fxRate, displayCurrency]);
 
-  const [overrides, setOverrides] = useState({});
-  const overrideKey = `${selectedScope}:${displayCurrency}`;
-  const currentOverride = overrides[overrideKey] || {};
-
-  const projectionYears = currentOverride.projectionYears ?? 40;
-  const startingBalance =
-    currentOverride.startingBalance !== undefined
-      ? currentOverride.startingBalance
-      : defaults.startingBalance;
-  const annualContribution =
-    currentOverride.annualContribution !== undefined
-      ? currentOverride.annualContribution
-      : defaults.defaultAnnualContribution;
-  const annualReturnPct =
-    currentOverride.annualReturnPct !== undefined
-      ? currentOverride.annualReturnPct
-      : defaults.defaultAnnualReturnPct;
-  const dividendYieldPct =
-    currentOverride.dividendYieldPct !== undefined
-      ? currentOverride.dividendYieldPct
-      : defaults.defaultDividendYieldPct;
-  const reinvestDividends = currentOverride.reinvestDividends ?? true;
-  const adjustForInflation = currentOverride.adjustForInflation ?? false;
-  const inflationPct = currentOverride.inflationPct ?? 2.0;
-  const contributionGrowthPct = currentOverride.contributionGrowthPct ?? 0;
-  const compounding = currentOverride.compounding ?? 'monthly';
-
-  const updateField = (field, value) => {
-    setOverrides((prev) => ({
-      ...prev,
-      [overrideKey]: {
-        ...(prev[overrideKey] || {}),
-        [field]: value,
-      },
-    }));
-  };
-
-  const resetToLiveDefaults = () => {
-    setOverrides((prev) => {
+  // What the user changed, kept per accounts shown and currency
+  const [changes, setChanges] = useState({});
+  const key = `${scope}:${displayCurrency}`;
+  const changed = changes[key] || {};
+  const pick = (field, fallback) => (changed[field] !== undefined ? changed[field] : fallback);
+  const set = (field, value) =>
+    setChanges((prev) => ({ ...prev, [key]: { ...(prev[key] || {}), [field]: value } }));
+  const resetPlan = () =>
+    setChanges((prev) => {
       const next = { ...prev };
-      delete next[overrideKey];
+      delete next[key];
       return next;
     });
-    setHoverYear(null);
+
+  const startingBalance = pick('startingBalance', live.balance);
+  const monthly = pick('monthly', live.monthly);
+  const returnPct = pick('returnPct', BALANCED);
+  const years = pick('years', 20);
+  const goal = pick('goal', '');
+  const dividendYieldPct = pick('dividendYieldPct', live.dividendYieldPct);
+  const reinvestDividends = pick('reinvestDividends', true);
+  const raisePct = pick('raisePct', 0);
+  const todaysDollars = pick('todaysDollars', false);
+  const inflationPct = pick('inflationPct', 2);
+  const compounding = pick('compounding', 'monthly');
+
+  // Dividends are part of the expected return, so the price grows by the rest.
+  const assumptions = {
+    startingBalance: Number(startingBalance) || 0,
+    annualReturnPct: (Number(returnPct) || 0) - (reinvestDividends ? Number(dividendYieldPct) || 0 : 0),
+    dividendYieldPct: Number(dividendYieldPct) || 0,
+    reinvestDividends,
+    contributionGrowthPct: Number(raisePct) || 0,
+    adjustForInflation: todaysDollars,
+    inflationPct: Number(inflationPct) || 0,
+    compounding,
   };
-
-  const projection = useMemo(
-    () =>
-      buildReturnProjection({
-        startingBalance,
-        annualContribution,
-        annualReturnPct,
-        dividendYieldPct,
-        reinvestDividends,
-        inflationPct,
-        adjustForInflation,
-        contributionGrowthPct,
-        compounding,
-        maxYears: projectionYears,
-      }),
-    [
-      startingBalance,
-      annualContribution,
-      annualReturnPct,
-      dividendYieldPct,
-      reinvestDividends,
-      inflationPct,
-      adjustForInflation,
-      contributionGrowthPct,
-      compounding,
-      projectionYears,
-    ]
+  const yearsShown = Math.max(1, Math.min(50, Math.round(Number(years) || 1)));
+  const projection = buildReturnProjection({
+    ...assumptions,
+    annualContribution: (Number(monthly) || 0) * 12,
+    maxYears: yearsShown,
+  });
+  const end = projection.schedule[yearsShown];
+  const putIn = end.cumulativeContributions;
+  const growth = end.endingBalance - putIn;
+  const goalAmount = Number(goal) || 0;
+  const goalYear = yearGoalReached(
+    buildReturnProjection({ ...assumptions, annualContribution: (Number(monthly) || 0) * 12, maxYears: 50 })
+      .schedule,
+    goalAmount
   );
+  const goalMonthly =
+    goalAmount > 0 && (goalYear === null || goalYear > yearsShown)
+      ? monthlyNeededForGoal({ ...assumptions, goal: goalAmount, years: yearsShown })
+      : null;
 
-  const yearsCount = projection.maxYears;
-  const chartW = 760;
-  const chartH = 270;
-  const padL = 64;
-  const padR = 16;
-  const padT = 16;
-  const padB = 28;
-  const innerW = chartW - padL - padR;
-  const innerH = chartH - padT - padB;
-
-  const maxY = Math.max(
-    1,
-    ...projection.schedule.map((row) => Math.max(row.endingBalance, row.cumulativeContributions))
-  );
-
-  const xForYear = (yr) => padL + (yr / Math.max(1, yearsCount)) * innerW;
-  const yForVal = (val) => padT + innerH - (Math.max(0, val) / maxY) * innerH;
-
-  const totalLinePath = projection.schedule
-    .map((r, i) => `${i === 0 ? 'M' : 'L'} ${xForYear(r.year).toFixed(1)} ${yForVal(r.endingBalance).toFixed(1)}`)
-    .join(' ');
-  const totalAreaPath = `${totalLinePath} L ${xForYear(yearsCount).toFixed(1)} ${yForVal(0).toFixed(1)} L ${xForYear(0).toFixed(1)} ${yForVal(0).toFixed(1)} Z`;
-
-  const principalLinePath = projection.schedule
-    .map((r, i) => `${i === 0 ? 'M' : 'L'} ${xForYear(r.year).toFixed(1)} ${yForVal(r.cumulativeContributions).toFixed(1)}`)
-    .join(' ');
-  const principalAreaPath = `${principalLinePath} L ${xForYear(yearsCount).toFixed(1)} ${yForVal(0).toFixed(1)} L ${xForYear(0).toFixed(1)} ${yForVal(0).toFixed(1)} Z`;
-
-  const resolvedHoverYear =
-    hoverYear != null && hoverYear >= 0 && hoverYear <= yearsCount ? hoverYear : yearsCount;
-  const activeRow = projection.schedule[resolvedHoverYear] || projection.schedule[yearsCount];
-  const milestoneSet = new Set(projection.milestones.map((m) => m.year));
-
-  const tableRows =
-    tableMode === 'milestones'
-      ? projection.milestones
-      : projection.schedule.slice(1);
-
-  const returnPresets = [
-    ...(defaults.portfolioAvgPct != null
-      ? [{ label: `Portfolio Avg (${defaults.portfolioAvgPct.toFixed(1)}%)`, value: Number(defaults.portfolioAvgPct.toFixed(1)) }]
+  const milestoneRows = showEveryYear
+    ? projection.schedule.slice(1)
+    : projection.schedule.filter(
+        (row) => MILESTONES.includes(row.year) && row.year < yearsShown
+      ).concat(end);
+  const returnChoices = [
+    ...RETURN_PRESETS,
+    ...(live.yearlyReturnPct !== null && live.yearlyReturnPct > 0
+      ? [{ value: live.yearlyReturnPct, label: 'Yours so far' }]
       : []),
-    { label: '5%', value: 5 },
-    { label: '7%', value: 7 },
-    { label: '9%', value: 9 },
-    { label: '11%', value: 11 },
   ];
-
-  const yearPresets = [5, 10, 20, 30, 40, 50];
 
   return (
     <div className={styles.page}>
-      <div className={styles.headerRow}>
-        <div className={styles.titleGroup}>
-          <h1 className={styles.title}>Portfolio Return Calculator</h1>
-          <p className={styles.subtitle}>
-            Estimate compounded portfolio value and expected dividend income over {yearsCount} years using your live holdings, return average, and yearly contributions.
+      <header className={styles.header}>
+        <div>
+          <h1 className={styles.h1}>Calculator</h1>
+          <p className={styles.note}>
+            See what your portfolio could grow to, and what it would pay you each year.
           </p>
         </div>
-
-        <div className={styles.headerControls}>
+        {typesAt(broker).length > 0 && (
           <FilterPillDropdown
             prefix="Accounts:"
             value={accountType}
             options={[
-              { value: 'ALL', label: 'All Accounts' },
-              ...typesAt(broker).map((type) => ({ value: type, label: `${type} Accounts` })),
+              { value: 'ALL', label: 'All' },
+              ...typesAt(broker).map((type) => ({ value: type, label: type })),
             ]}
             onChange={setAccountType}
-            ariaLabel="Projection account type"
+            ariaLabel="Accounts in the plan"
             isActive={accountType !== 'ALL'}
           />
-          <FilterPillDropdown
-            prefix="Compounding:"
-            value={compounding}
-            options={[
-              { value: 'monthly', label: 'Monthly' },
-              { value: 'annual', label: 'Annual' },
-            ]}
-            onChange={(val) => updateField('compounding', val)}
-            ariaLabel="Compounding frequency"
-          />
-        </div>
-      </div>
+        )}
+      </header>
 
       <BrokerageTabs brokerages={brokerages} value={broker} onChange={handleBrokerChange} />
 
-      {/* Milestone cards */}
-      <div className={styles.milestonesGrid}>
-        {projection.milestones.map((m) => (
-          <div
-            key={m.year}
-            className={`${styles.milestoneCard} ${
-              m.year === yearsCount ? styles.milestoneCardFeatured : ''
-            }`}
-          >
-            <div className={styles.milestoneTop}>
-              <span className={styles.milestoneYear}>{m.year} Years</span>
-              <span className={styles.milestoneMultiple}>{m.multiple.toFixed(1)}x</span>
-            </div>
-            <div className={styles.milestoneValue}>
-              {formatCompactMoney(m.endingBalance, displayCurrency)}
-            </div>
-            <div className={styles.milestoneBreakdown}>
-              <span>Principal: {formatCompactMoney(m.cumulativeContributions, displayCurrency)}</span>
-              <span className={styles.growthText}>
-                Growth: +{formatCompactMoney(m.cumulativeGrowth, displayCurrency)} ({m.growthSharePct.toFixed(0)}%)
-              </span>
-              <span className={styles.dividendText}>
-                Est. Dividend: {formatCompactMoney(m.yearlyDividend, displayCurrency)}/yr
-              </span>
-            </div>
-          </div>
-        ))}
-      </div>
-
-      {/* Inputs + Chart */}
-      <div className={styles.topGrid}>
-        <div className={styles.card}>
-          <div className={styles.cardTitleRow}>
-            <h2 className={styles.cardTitle}>Assumptions</h2>
-            <button type="button" className={styles.resetBtn} onClick={resetToLiveDefaults}>
-              Reset to live data
-            </button>
+      <div className={styles.layout}>
+        <section className={styles.plan} aria-label="Your plan">
+          <div className={styles.sectionHead}>
+            <h2 className={styles.sectionTitle}>Your plan</h2>
+            {Object.keys(changed).length > 0 && (
+              <button type="button" className={styles.linkBtn} onClick={resetPlan}>
+                Use my numbers
+              </button>
+            )}
           </div>
 
-          <div className={styles.field}>
-            <div className={styles.fieldHeader}>
-              <span>Projection Horizon</span>
-              <span className={styles.fieldValuePill}>{yearsCount} Years</span>
-            </div>
-            <div className={styles.inputWrap}>
+          <label className={styles.field}>
+            <span className={styles.label}>Start with</span>
+            <span className={styles.inputWrap}>
+              <span className={styles.affix}>$</span>
               <input
+                aria-label="Start with"
+                className={styles.input}
                 type="number"
                 inputMode="decimal"
-                min="1"
-                max="50"
-                step="1"
-                aria-label="Projection Horizon Years"
-                className={styles.numberInput}
-                value={yearsCount}
-                onChange={(e) => {
-                  const val = Math.max(1, Math.min(50, Math.round(Number(e.target.value) || 1)));
-                  updateField('projectionYears', val);
-                  setHoverYear(null);
-                }}
+                min="0"
+                step="100"
+                value={startingBalance}
+                onChange={(e) => set('startingBalance', readNumber(e.target.value))}
               />
-              <span className={styles.inputSuffix}>years</span>
-            </div>
-            <input
-              type="range"
-              min="1"
-              max="50"
-              step="1"
-              aria-label="Projection Years Slider"
-              className={styles.slider}
-              value={yearsCount}
-              onChange={(e) => {
-                updateField('projectionYears', Number(e.target.value));
-                setHoverYear(null);
-              }}
-            />
-            <div className={styles.presetRow}>
-              {yearPresets.map((yr) => (
+            </span>
+            <span className={styles.hint}>Your portfolio today is {whole(live.balance)}</span>
+          </label>
+
+          <label className={styles.field}>
+            <span className={styles.label}>Add each month</span>
+            <span className={styles.inputWrap}>
+              <span className={styles.affix}>$</span>
+              <input
+                aria-label="Add each month"
+                className={styles.input}
+                type="number"
+                inputMode="decimal"
+                min="0"
+                step="50"
+                value={monthly}
+                onChange={(e) => set('monthly', readNumber(e.target.value))}
+              />
+            </span>
+            <span className={styles.hint}>
+              {live.monthlySource
+                ? `About ${whole(live.monthly)} from ${live.monthlySource}`
+                : 'A starting guess, change it to what you plan to add'}
+            </span>
+          </label>
+
+          <div className={styles.field}>
+            <span className={styles.label} id="return-label">
+              Expected return a year
+            </span>
+            <div className={styles.segments} role="group" aria-labelledby="return-label">
+              {returnChoices.map((choice) => (
                 <button
-                  key={yr}
+                  key={choice.label}
                   type="button"
-                  className={`${styles.presetBtn} ${
-                    yearsCount === yr ? styles.presetBtnActive : ''
+                  aria-pressed={Number(returnPct) === choice.value}
+                  className={`${styles.segment} ${
+                    Number(returnPct) === choice.value ? styles.segmentActive : ''
                   }`}
-                  onClick={() => {
-                    updateField('projectionYears', yr);
-                    setHoverYear(null);
-                  }}
+                  onClick={() => set('returnPct', choice.value)}
                 >
-                  {yr}Y
+                  <strong>{choice.value}%</strong>
+                  <span>{choice.label}</span>
                 </button>
               ))}
             </div>
-          </div>
-
-          <div className={styles.field}>
-            <div className={styles.fieldHeader}>
-              <span>Current Portfolio Balance</span>
-              <span className={styles.fieldValuePill}>
-                Live: {formatCompactMoney(defaults.startingBalance, displayCurrency)}
-              </span>
-            </div>
-            <div className={styles.inputWrap}>
-              <span className={styles.inputPrefix}>$</span>
+            <span className={styles.inputWrap}>
               <input
-                type="number"
-                inputMode="decimal"
-                min="0"
-                step="500"
-                aria-label="Starting Portfolio Balance"
-                className={styles.numberInput}
-                value={startingBalance}
-                onChange={(e) => updateField('startingBalance', Math.max(0, Number(e.target.value) || 0))}
-              />
-              <span className={styles.inputSuffix}>{displayCurrency}</span>
-            </div>
-          </div>
-
-          <div className={styles.field}>
-            <div className={styles.fieldHeader}>
-              <span>Expected Yearly Contribution</span>
-              <span className={styles.fieldValuePill}>
-                {formatCompactMoney(annualContribution / 12, displayCurrency)}/mo
-              </span>
-            </div>
-            <div className={styles.inputWrap}>
-              <span className={styles.inputPrefix}>$</span>
-              <input
-                type="number"
-                inputMode="decimal"
-                min="0"
-                step="500"
-                aria-label="Expected Yearly Contribution"
-                className={styles.numberInput}
-                value={annualContribution}
-                onChange={(e) => updateField('annualContribution', Math.max(0, Number(e.target.value) || 0))}
-              />
-              <span className={styles.inputSuffix}>/ yr</span>
-            </div>
-            <input
-              type="range"
-              min="0"
-              max="120000"
-              step="500"
-              aria-label="Yearly Contribution Slider"
-              className={styles.slider}
-              value={Math.min(120000, annualContribution)}
-              onChange={(e) => updateField('annualContribution', Number(e.target.value))}
-            />
-          </div>
-
-          <div className={styles.field}>
-            <div className={styles.fieldHeader}>
-              <span>Expected Annual Growth Return</span>
-              <span className={styles.fieldValuePill}>
-                {Number(annualReturnPct).toFixed(1)}% · Total {projection.totalNominalReturnPct.toFixed(1)}%
-              </span>
-            </div>
-            <div className={styles.inputWrap}>
-              <input
+                className={styles.input}
                 type="number"
                 inputMode="decimal"
                 min="-20"
                 max="40"
                 step="0.5"
-                aria-label="Expected Annual Return Percentage"
-                className={styles.numberInput}
-                value={annualReturnPct}
-                onChange={(e) => updateField('annualReturnPct', Number(e.target.value) || 0)}
+                aria-label="Expected return a year"
+                value={returnPct}
+                onChange={(e) => set('returnPct', readNumber(e.target.value, -20))}
               />
-              <span className={styles.inputSuffix}>%</span>
-            </div>
-            <input
-              type="range"
-              min="0"
-              max="20"
-              step="0.5"
-              aria-label="Annual Return Slider"
-              className={styles.slider}
-              value={Math.max(0, Math.min(20, annualReturnPct))}
-              onChange={(e) => updateField('annualReturnPct', Number(e.target.value))}
-            />
-            <div className={styles.presetRow}>
-              {returnPresets.map((p) => (
+              <span className={styles.affix}>%</span>
+            </span>
+            <span className={styles.hint}>
+              Including dividends.
+              {live.yearlyReturnPct !== null &&
+                ` Your portfolio has made ${live.yearlyReturnPct}% a year so far.`}
+            </span>
+          </div>
+
+          <div className={styles.field}>
+            <span className={styles.label} id="years-label">
+              Years
+            </span>
+            <div className={styles.segments} role="group" aria-labelledby="years-label">
+              {YEAR_PRESETS.map((value) => (
                 <button
-                  key={p.label}
+                  key={value}
                   type="button"
-                  className={`${styles.presetBtn} ${
-                    Math.abs(annualReturnPct - p.value) < 0.05 ? styles.presetBtnActive : ''
-                  }`}
-                  onClick={() => updateField('annualReturnPct', p.value)}
+                  aria-pressed={yearsShown === value}
+                  className={`${styles.segment} ${yearsShown === value ? styles.segmentActive : ''}`}
+                  onClick={() => set('years', value)}
                 >
-                  {p.label}
+                  <strong>{value}</strong>
                 </button>
               ))}
             </div>
+            <input
+              className={styles.slider}
+              type="range"
+              min="1"
+              max="50"
+              aria-label="Years"
+              value={yearsShown}
+              onChange={(e) => set('years', Number(e.target.value))}
+            />
           </div>
 
-          <div className={styles.field}>
-            <div className={styles.fieldHeader}>
-              <span>Expected Dividend Yield</span>
-              <span className={styles.fieldValuePill}>
-                {Number(dividendYieldPct).toFixed(2)}% ({formatCompactMoney((startingBalance * dividendYieldPct) / 100, displayCurrency)}/yr now)
-              </span>
-            </div>
-            <div className={styles.inputWrap}>
+          <label className={styles.field}>
+            <span className={styles.label}>
+              Goal <span className={styles.optional}>optional</span>
+            </span>
+            <span className={styles.inputWrap}>
+              <span className={styles.affix}>$</span>
               <input
+                aria-label="Goal"
+                className={styles.input}
                 type="number"
                 inputMode="decimal"
                 min="0"
-                max="15"
-                step="0.1"
-                aria-label="Expected Dividend Yield Percentage"
-                className={styles.numberInput}
-                value={dividendYieldPct}
-                onChange={(e) => updateField('dividendYieldPct', Math.max(0, Number(e.target.value) || 0))}
+                step="10000"
+                placeholder="e.g. 1000000"
+                value={goal}
+                onChange={(e) => set('goal', readNumber(e.target.value))}
               />
-              <span className={styles.inputSuffix}>%</span>
-            </div>
-            <input
-              type="range"
-              min="0"
-              max="10"
-              step="0.1"
-              aria-label="Dividend Yield Slider"
-              className={styles.slider}
-              value={Math.max(0, Math.min(10, dividendYieldPct))}
-              onChange={(e) => updateField('dividendYieldPct', Number(e.target.value))}
-            />
-          </div>
+            </span>
+          </label>
 
-          <div className={styles.toggleRow}>
-            <label className={styles.toggleLabel}>
-              <input
-                type="checkbox"
-                className={styles.checkbox}
-                checked={reinvestDividends}
-                onChange={(e) => updateField('reinvestDividends', e.target.checked)}
-              />
-              Reinvest dividends (DRIP compounding)
-            </label>
-          </div>
-
-          <div className={styles.field}>
-            <div className={styles.fieldHeader}>
-              <span>Annual Contribution Step-up</span>
-              <span className={styles.fieldValuePill}>{contributionGrowthPct}% / yr</span>
-            </div>
-            <input
-              type="range"
-              min="0"
-              max="10"
-              step="0.5"
-              aria-label="Annual Contribution Step-up Slider"
-              className={styles.slider}
-              value={contributionGrowthPct}
-              onChange={(e) => updateField('contributionGrowthPct', Number(e.target.value))}
-            />
-          </div>
-
-          <div className={styles.toggleRow}>
-            <label className={styles.toggleLabel}>
-              <input
-                type="checkbox"
-                className={styles.checkbox}
-                checked={adjustForInflation}
-                onChange={(e) => updateField('adjustForInflation', e.target.checked)}
-              />
-              Adjust for {inflationPct}% inflation (today&apos;s dollars)
-            </label>
-          </div>
-
-          <div className={styles.metaNote}>
-            {defaults.portfolioAvgPct != null ? (
-              <>
-                Live return: <strong>{defaults.portfolioAvgPct.toFixed(2)}%</strong>
-                {defaults.snapshotAnnualizedPct != null ? ' (snapshot annualized)' : ' (on what you hold now)'}.
-              </>
-            ) : (
-              <>Using 7.0% baseline growth return.</>
-            )}{' '}
-            {defaults.liveExpectedAnnualDividend > 0
-              ? `Forward dividend: ${formatCompactMoney(defaults.liveExpectedAnnualDividend, displayCurrency)}/yr (${defaults.defaultDividendYieldPct.toFixed(2)}%). `
-              : null}
-            {defaults.recurringAnnual > 0
-              ? `Recurring buys: ~${formatCompactMoney(defaults.recurringAnnual, displayCurrency)}/yr.`
-              : defaults.currentYearRegistered > 0
-              ? `Current-year contributions: ${formatCompactMoney(defaults.currentYearRegistered, displayCurrency)}.`
-              : null}
-          </div>
-        </div>
-
-        {/* SVG Chart Card */}
-        <div className={styles.chartCard}>
-          <div className={styles.cardTitleRow}>
-            <h2 className={styles.cardTitle}>{yearsCount}-Year Wealth Trajectory</h2>
-            <div className={styles.chartLegend}>
-              <span className={styles.legendItem}>
-                <span className={styles.legendDotTeal} />
-                Total Projected Value
-              </span>
-              <span className={styles.legendItem}>
-                <span className={styles.legendDotSlate} />
-                Total Principal Contributed
-              </span>
-            </div>
-          </div>
-
-          <div className={styles.chartWrap}>
-            <svg
-              viewBox={`0 0 ${chartW} ${chartH}`}
-              className={styles.chartSvg}
-              role="img"
-              aria-label={`${yearsCount}-year portfolio growth projection chart`}
-            >
-              <defs>
-                <linearGradient id="calcTotalGrad" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stopColor="#2dd4bf" stopOpacity="0.32" />
-                  <stop offset="100%" stopColor="#2dd4bf" stopOpacity="0.02" />
-                </linearGradient>
-                <linearGradient id="calcPrincipalGrad" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stopColor="#64748b" stopOpacity="0.32" />
-                  <stop offset="100%" stopColor="#64748b" stopOpacity="0.06" />
-                </linearGradient>
-              </defs>
-
-              {[0, 0.25, 0.5, 0.75, 1].map((t) => {
-                const val = maxY * t;
-                const y = yForVal(val);
-                return (
-                  <g key={t}>
-                    <line
-                      x1={padL}
-                      y1={y}
-                      x2={chartW - padR}
-                      y2={y}
-                      stroke="rgba(255,255,255,0.07)"
-                      strokeDasharray={t === 0 ? undefined : '3 3'}
-                    />
-                    <text
-                      x={padL - 8}
-                      y={y + 4}
-                      textAnchor="end"
-                      fill="#6b7280"
-                      fontSize="11"
+          <button
+            type="button"
+            className={styles.moreBtn}
+            aria-expanded={moreOpen}
+            onClick={() => setMoreOpen((open) => !open)}
+          >
+            More options
+            <ChevronDown size={16} aria-hidden="true" className={moreOpen ? styles.flip : ''} />
+          </button>
+          {moreOpen && (
+            <div className={styles.more}>
+              <label className={styles.field}>
+                <span className={styles.label}>Dividend yield</span>
+                <span className={styles.inputWrap}>
+                  <input
+                aria-label="Dividend yield"
+                    className={styles.input}
+                    type="number"
+                    inputMode="decimal"
+                    min="0"
+                    max="15"
+                    step="0.1"
+                    value={dividendYieldPct}
+                    onChange={(e) => set('dividendYieldPct', readNumber(e.target.value))}
+                  />
+                  <span className={styles.affix}>%</span>
+                </span>
+                <span className={styles.hint}>
+                  Yours today is {live.dividendYieldPct.toFixed(2)}%
+                </span>
+              </label>
+              <label className={styles.check}>
+                <input
+                  type="checkbox"
+                  checked={reinvestDividends}
+                  onChange={(e) => set('reinvestDividends', e.target.checked)}
+                />
+                Reinvest dividends
+              </label>
+              <label className={styles.field}>
+                <span className={styles.label}>Raise what I add each year by</span>
+                <span className={styles.inputWrap}>
+                  <input
+                aria-label="Raise what I add each year by"
+                    className={styles.input}
+                    type="number"
+                    inputMode="decimal"
+                    min="0"
+                    max="20"
+                    step="0.5"
+                    value={raisePct}
+                    onChange={(e) => set('raisePct', readNumber(e.target.value))}
+                  />
+                  <span className={styles.affix}>%</span>
+                </span>
+              </label>
+              <label className={styles.check}>
+                <input
+                  type="checkbox"
+                  checked={todaysDollars}
+                  onChange={(e) => set('todaysDollars', e.target.checked)}
+                />
+                Show in today’s dollars ({inflationPct}% inflation a year)
+              </label>
+              <div className={styles.field}>
+                <span className={styles.label} id="compound-label">
+                  Growth added
+                </span>
+                <div className={styles.segments} role="group" aria-labelledby="compound-label">
+                  {[
+                    ['monthly', 'Monthly'],
+                    ['annual', 'Yearly'],
+                  ].map(([value, label]) => (
+                    <button
+                      key={value}
+                      type="button"
+                      aria-pressed={compounding === value}
+                      className={`${styles.segment} ${
+                        compounding === value ? styles.segmentActive : ''
+                      }`}
+                      onClick={() => set('compounding', value)}
                     >
-                      {formatCompactMoney(val, '')}
-                    </text>
-                  </g>
-                );
-              })}
+                      <strong>{label}</strong>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+          )}
+        </section>
 
-              {projection.milestones.map((m) => (
-                <g key={m.year}>
-                  <line
-                    x1={xForYear(m.year)}
-                    y1={padT}
-                    x2={xForYear(m.year)}
-                    y2={chartH - padB}
-                    stroke="rgba(255,255,255,0.08)"
-                    strokeDasharray="3 4"
-                  />
-                  <text
-                    x={xForYear(m.year)}
-                    y={chartH - 8}
-                    textAnchor="middle"
-                    fill="#9ca3af"
-                    fontSize="11"
-                  >
-                    {m.year}Y
-                  </text>
-                </g>
-              ))}
-
-              <path d={totalAreaPath} fill="url(#calcTotalGrad)" />
-              <path d={principalAreaPath} fill="url(#calcPrincipalGrad)" />
-              <path
-                d={principalLinePath}
-                fill="none"
-                stroke="#64748b"
-                strokeWidth="2"
-              />
-              <path
-                d={totalLinePath}
-                fill="none"
-                stroke="#2dd4bf"
-                strokeWidth="2.5"
-              />
-
-              <line
-                x1={xForYear(activeRow.year)}
-                y1={padT}
-                x2={xForYear(activeRow.year)}
-                y2={chartH - padB}
-                stroke="rgba(45, 212, 191, 0.55)"
-                strokeWidth="1.5"
-              />
-              <circle
-                cx={xForYear(activeRow.year)}
-                cy={yForVal(activeRow.endingBalance)}
-                r="5"
-                fill="#2dd4bf"
-                stroke="#0d1014"
-                strokeWidth="2"
-              />
-              <circle
-                cx={xForYear(activeRow.year)}
-                cy={yForVal(activeRow.cumulativeContributions)}
-                r="4"
-                fill="#94a3b8"
-                stroke="#0d1014"
-                strokeWidth="2"
-              />
-
-              {projection.schedule.map((row) => {
-                const colW = innerW / Math.max(1, yearsCount);
-                return (
-                  <rect
-                    key={row.year}
-                    x={xForYear(row.year) - colW / 2}
-                    y={padT}
-                    width={colW}
-                    height={innerH}
-                    fill="transparent"
-                    onMouseEnter={() => setHoverYear(row.year)}
-                  />
-                );
-              })}
-            </svg>
-          </div>
-
-          <div className={styles.tooltipBar}>
-            <span>
-              <strong>Year {activeRow.year}</strong>
+        <section className={styles.result} aria-label="Where it could be">
+          <div className={styles.hero}>
+            <span className={styles.heroLabel}>
+              In {yearsShown} {yearsShown === 1 ? 'year' : 'years'}
+              {todaysDollars && ', in today’s dollars'}
             </span>
-            <span>
-              Projected Total:{' '}
-              <strong style={{ color: '#2dd4bf' }}>
-                {formatFullMoney(activeRow.endingBalance, displayCurrency)}
-              </strong>
-            </span>
-            <span>
-              Principal:{' '}
-              <strong>{formatFullMoney(activeRow.cumulativeContributions, displayCurrency)}</strong>
-            </span>
-            <span>
-              Growth:{' '}
-              <strong style={{ color: '#34d399' }}>
-                +{formatFullMoney(activeRow.cumulativeGrowth, displayCurrency)}
-              </strong>
-            </span>
-            <span>
-              Est. Dividend:{' '}
-              <strong className={styles.dividendText}>
-                {formatFullMoney(activeRow.yearlyDividend, displayCurrency)}/yr
-              </strong>
+            <span className={`${styles.heroValue} tabular-nums`}>{whole(end.endingBalance)}</span>
+            <span className={styles.heroSub}>
+              {whole(putIn)} put in · {growth >= 0 ? '+' : ''}
+              {whole(growth)} growth
             </span>
           </div>
-        </div>
-      </div>
 
-      {/* Milestone & Year-by-Year Schedule Table */}
-      <div className={styles.card}>
-        <div className={styles.tableHeader}>
-          <h2 className={styles.cardTitle}>Projection Schedule</h2>
-          <div className={styles.tabGroup}>
-            <button
-              type="button"
-              className={`${styles.tabBtn} ${tableMode === 'milestones' ? styles.tabBtnActive : ''}`}
-              onClick={() => setTableMode('milestones')}
-            >
-              Milestones
-            </button>
-            <button
-              type="button"
-              className={`${styles.tabBtn} ${tableMode === 'yearly' ? styles.tabBtnActive : ''}`}
-              onClick={() => setTableMode('yearly')}
-            >
-              Year by Year (1–{yearsCount}Y)
-            </button>
+          <dl className={styles.stats}>
+            <div>
+              <dt>Dividends a year then</dt>
+              <dd className="tabular-nums">{whole(end.yearlyDividend)}</dd>
+              <span className={styles.hint}>{whole(end.yearlyDividend / 12)} a month</span>
+            </div>
+            <div>
+              <dt>Growth share</dt>
+              <dd className="tabular-nums">
+                {end.endingBalance > 0 ? Math.max(0, Math.round((growth / end.endingBalance) * 100)) : 0}%
+              </dd>
+              <span className={styles.hint}>of the value</span>
+            </div>
+            {goalAmount > 0 && (
+              <div className={styles.goalStat}>
+                <dt>Goal of {whole(goalAmount)}</dt>
+                <dd>
+                  {goalYear === null
+                    ? 'Not within 50 years'
+                    : goalYear === 0
+                      ? 'Reached'
+                      : `In year ${goalYear}`}
+                </dd>
+                <span className={styles.hint}>
+                  {goalMonthly === null
+                    ? goalYear !== null && goalYear <= yearsShown
+                      ? 'At this plan'
+                      : 'Out of reach in these years'
+                    : `Add ${whole(goalMonthly)} a month to reach it in ${yearsShown} years`}
+                </span>
+              </div>
+            )}
+          </dl>
+
+          <ProjectionChart
+            schedule={projection.schedule}
+            goal={goalAmount}
+            formatAmount={whole}
+            hidden={hideBalances}
+          />
+
+          <div className={styles.sectionHead}>
+            <h2 className={styles.sectionTitle}>Year by year</h2>
           </div>
-        </div>
-
-        <div className={styles.tableWrap}>
-          <table className={styles.table}>
-            <thead>
-              <tr>
-                <th>Year</th>
-                <th>Yearly Contribution</th>
-                <th>Total Principal</th>
-                <th>Total Growth</th>
-                <th>Est. Dividend / yr</th>
-                <th>Projected Balance</th>
-              </tr>
-            </thead>
-            <tbody>
-              {tableRows.map((row) => {
-                const isMilestone = milestoneSet.has(row.year);
-                return (
-                  <tr
-                    key={row.year}
-                    className={isMilestone ? styles.milestoneRow : undefined}
-                  >
-                    <td>Year {row.year}</td>
-                    <td>{formatFullMoney(row.yearlyContribution, displayCurrency)}</td>
-                    <td>{formatFullMoney(row.cumulativeContributions, displayCurrency)}</td>
-                    <td className={styles.growthText}>
-                      +{formatFullMoney(row.cumulativeGrowth, displayCurrency)}
-                    </td>
-                    <td className={styles.dividendText}>
-                      {formatFullMoney(row.yearlyDividend, displayCurrency)}
-                    </td>
-                    <td>
-                      <strong>{formatFullMoney(row.endingBalance, displayCurrency)}</strong>
-                    </td>
+          <div className={styles.tableWrap}>
+            <table className={`${styles.table} tabular-nums`}>
+              <thead>
+                <tr>
+                  <th scope="col">Year</th>
+                  <th scope="col">Value</th>
+                  <th scope="col">Put in</th>
+                  <th scope="col">Dividends a year</th>
+                </tr>
+              </thead>
+              <tbody>
+                {milestoneRows.map((row) => (
+                  <tr key={row.year}>
+                    <th scope="row">{row.year}</th>
+                    <td>{whole(row.endingBalance)}</td>
+                    <td>{whole(row.cumulativeContributions)}</td>
+                    <td>{whole(row.yearlyDividend)}</td>
                   </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          {yearsShown > 1 && (
+            <button
+              type="button"
+              className={styles.showAll}
+              aria-expanded={showEveryYear}
+              onClick={() => setShowEveryYear((open) => !open)}
+            >
+              {showEveryYear ? 'Show milestones only' : `Show every year (${yearsShown})`}
+            </button>
+          )}
+          <p className={styles.note}>
+            An estimate with a steady return; real markets go up and down. Not advice.
+          </p>
+        </section>
       </div>
     </div>
   );

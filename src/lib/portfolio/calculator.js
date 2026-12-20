@@ -317,6 +317,41 @@ function startsWithOlderHoldings(transactions) {
  * All-time return of the investment accounts together. Cash accounts are left out; money moved
  * from them into an investment account counts as a deposit. `status` says why there is no return.
  */
+/**
+ * The yearly return that turns the dated deposits and withdrawals into today's value (money
+ * weighted, so money added lately counts for the time it was invested). Only from a year of
+ * history on, as a shorter period says little about a year. Percent, or null.
+ */
+export function computeYearlyReturnPct({
+  transactions = [],
+  currentValue,
+  currency = 'CAD',
+  usdToCadRate = null,
+  now = Date.now(),
+} = {}) {
+  const value = Number(currentValue);
+  if (!Number.isFinite(value) || value <= 0) return null;
+  const flows = [];
+  for (const tx of transactions) {
+    const { netFlows, flowCount, fxMissing } = computeNetExternalFlows([tx], currency, usdToCadRate);
+    if (fxMissing) return null;
+    const at = Date.parse(`${String(tx.transactionDate || '').slice(0, 10)}T00:00:00Z`);
+    if (flowCount && netFlows && Number.isFinite(at)) flows.push({ amount: netFlows, years: (now - at) / 31557600000 });
+  }
+  if (!flows.length || Math.max(...flows.map((f) => f.years)) < 1) return null;
+  // What the deposits would be worth at a yearly rate, less today's value: rises with the rate.
+  const gap = (rate) => flows.reduce((sum, f) => sum + f.amount * (1 + rate) ** Math.max(0, f.years), 0) - value;
+  let low = -0.95;
+  let high = 2;
+  if (gap(low) > 0 || gap(high) < 0) return null;
+  for (let i = 0; i < 80; i += 1) {
+    const mid = (low + high) / 2;
+    if (gap(mid) > 0) high = mid;
+    else low = mid;
+  }
+  return ((low + high) / 2) * 100;
+}
+
 export function computeInvestmentReturn({
   accounts = [],
   holdings = [],
@@ -359,6 +394,12 @@ export function computeInvestmentReturn({
     status: 'ok',
     since: dates[0] ? String(dates[0]).slice(0, 10) : null,
     mayMissOlderDeposits: startsWithOlderHoldings(investmentTransactions),
+    yearlyPct: computeYearlyReturnPct({
+      transactions: excludeOwnTransfers(investmentTransactions),
+      currentValue: summary.totals.totalPortfolioDisplay,
+      currency: displayCurrency,
+      usdToCadRate: fxRate?.rate || null,
+    }),
   };
 }
 

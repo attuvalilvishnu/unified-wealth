@@ -3,7 +3,7 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { Bell, Fingerprint, LogOut, Moon, Sun } from 'lucide-react';
+import { Bell, Fingerprint, LogOut, Moon, Sun, X } from 'lucide-react';
 import { Badge } from '@/components/common/Badge';
 import { Button } from '@/components/common/Button';
 import { Card } from '@/components/common/Card';
@@ -28,6 +28,7 @@ import {
 import { WEALTHSIMPLE_RATES_DATE } from '@/lib/portfolio/wealthsimplePlan';
 import { RelativeTime } from '@/components/common/RelativeTime';
 import { formatShortDate } from '@/utils/format';
+import { previousPage } from '@/lib/hooks/usePreviousPage';
 import styles from './SettingsView.module.css';
 
 const noopSubscribe = () => () => {};
@@ -310,10 +311,21 @@ export function SettingsView({
           </p>
         </div>
 
-        <Button variant="danger" onClick={handleLogout}>
-          <LogOut size={15} />
-          <span>Log out</span>
-        </Button>
+        <div className={styles.headerActions}>
+          <Button variant="danger" onClick={handleLogout}>
+            <LogOut size={15} />
+            <span>Log out</span>
+          </Button>
+          <button
+            type="button"
+            className={styles.closeBtn}
+            aria-label="Close settings"
+            title="Close"
+            onClick={() => router.push(previousPage('/settings'))}
+          >
+            <X size={18} aria-hidden="true" />
+          </button>
+        </div>
       </header>
 
       <div className={styles.grid}>

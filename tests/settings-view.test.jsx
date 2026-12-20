@@ -1,14 +1,38 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { PreferencesProvider } from '@/components/layout/PreferencesContext';
 import { AssistantDrawer } from '@/components/assistant/AssistantDrawer';
 import { listCraImports } from '@/lib/portfolio/contributions';
 import { SettingsView } from '@/components/settings/SettingsView';
 
+const push = vi.hoisted(() => vi.fn());
 vi.mock('next/navigation', () => ({
   usePathname: () => '/settings',
-  useRouter: () => ({ push() {}, refresh() {} }),
+  useRouter: () => ({ push, refresh() {} }),
 }));
+
+describe('Closing Settings', () => {
+  const close = () => {
+    render(
+      <PreferencesProvider>
+        <SettingsView />
+      </PreferencesProvider>
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Close settings' }));
+    return push.mock.calls.at(-1)[0];
+  };
+
+  it('goes back to the page it was opened from, or else to the dashboard', () => {
+    sessionStorage.clear();
+    expect(close()).toBe('/dashboard');
+    cleanup();
+    sessionStorage.setItem('uw_previous_page', '/accounts?tab=accounts');
+    expect(close()).toBe('/accounts?tab=accounts');
+    cleanup();
+    sessionStorage.setItem('uw_previous_page', '/settings');
+    expect(close()).toBe('/dashboard');
+  });
+});
 
 describe('Import history', () => {
   const entry = (accountType, taxYear, createdAt, extra) => ({
