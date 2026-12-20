@@ -1,11 +1,12 @@
-import { describe, expect, it } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { beforeEach, describe, expect, it } from 'vitest';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { parseT4SlipText, parseTaxDocumentText } from '@/lib/tax/t4Parser';
 import { calculateCanadianTax } from '@/lib/tax/canadianTax';
 import { TaxCalculatorClient } from '@/components/tax/TaxCalculatorClient';
 import { SAMPLE_ACCOUNTS, SAMPLE_FX_RATE, SAMPLE_TRANSACTIONS } from '@/lib/sample/portfolioSample';
 
 describe('T4 Slip Parser & Canadian Tax Calculator', () => {
+  beforeEach(() => window.localStorage.clear());
   it('parses standard T4 box values from extracted text', () => {
     const sampleT4 = `
       Statement of Remuneration Paid (T4)
@@ -108,11 +109,24 @@ describe('T4 Slip Parser & Canadian Tax Calculator', () => {
         fxRate={SAMPLE_FX_RATE}
       />
     );
-    expect(screen.getByText(/Canadian Tax & Refund Calculator/i)).toBeTruthy();
+    expect(screen.getByText(/^Tax refund$/i)).toBeTruthy();
+    expect(screen.getByText('RRSP $3,500')).toBeTruthy();
+    const slider = screen.getByRole('slider', { name: /Extra RRSP or FHSA/ });
+    const room = Number(slider.getAttribute('max'));
+    expect(room).toBeGreaterThan(6000);
+    fireEvent.change(slider, { target: { value: '1000' } });
+    expect(screen.getByText('FHSA $3,000')).toBeTruthy();
+    expect(screen.getByText('RRSP $3,500')).toBeTruthy();
+    fireEvent.change(slider, { target: { value: String(room - 30) } });
+    expect(screen.getByText(/\$0 room left/)).toBeTruthy();
+    expect(screen.queryByRole('alert')).toBeNull();
+    fireEvent.change(slider, { target: { value: '0' } });
+    fireEvent.click(screen.getByRole('button', { name: /Edit numbers/ }));
+    expect(screen.getByRole('dialog', { name: 'Your numbers' })).toBeTruthy();
     expect(screen.getByText(/Upload T4 & Tax Receipts \(PDF or TXT\)/i)).toBeTruthy();
     expect(screen.getByText(/RRSP, FHSA & Other Deductions/i)).toBeTruthy();
-    expect(screen.getByDisplayValue('3500')).toBeTruthy();
-    expect(screen.getByDisplayValue('2000')).toBeTruthy();
+    expect(screen.getByDisplayValue('3,500')).toBeTruthy();
+    expect(screen.getByDisplayValue('2,000')).toBeTruthy();
   });
 
   it('restores saved tax calculation values from initialSavedDrafts', () => {
@@ -135,10 +149,11 @@ describe('T4 Slip Parser & Canadian Tax Calculator', () => {
         }}
       />
     );
-    expect(screen.getByDisplayValue('112000')).toBeTruthy();
-    expect(screen.getByDisplayValue('4200')).toBeTruthy();
-    expect(screen.getByDisplayValue('1600')).toBeTruthy();
-    expect(screen.getByDisplayValue('3000')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /Edit numbers/ }));
+    expect(screen.getByDisplayValue('112,000')).toBeTruthy();
+    expect(screen.getByDisplayValue('4,200')).toBeTruthy();
+    expect(screen.getByDisplayValue('1,600')).toBeTruthy();
+    expect(screen.getByDisplayValue('3,000')).toBeTruthy();
   });
 
   it('shows over-contribution alert when RRSP or FHSA exceeds the limit', () => {
@@ -158,8 +173,31 @@ describe('T4 Slip Parser & Canadian Tax Calculator', () => {
         }}
       />
     );
+    fireEvent.click(screen.getByRole('button', { name: /Edit numbers/ }));
     const alert = screen.getByRole('alert');
-    expect(alert.textContent).toMatch(/RRSP Over-Contribution/i);
-    expect(alert.textContent).toMatch(/FHSA Over-Contribution/i);
+    expect(alert.textContent).toMatch(/RRSP over the limit/i);
+    expect(alert.textContent).toMatch(/FHSA over the limit/i);
+  });
+
+  it('shows whole dollars, no minus on zero, and commas in the boxes', () => {
+    const currentYear = new Date().getFullYear();
+    render(
+      <TaxCalculatorClient
+        accounts={[]}
+        transactions={[]}
+        contributionEntries={[]}
+        initialSavedDrafts={{ [String(currentYear)]: { rrspContribution: '0', fhsaContribution: '0', updatedAt: 1 } }}
+      />
+    );
+    const row = screen.getByText(/^Deductions \(RRSP/).parentElement;
+    expect(row.querySelector('strong').textContent).toBe('$0');
+    expect(screen.getAllByText('$95,000').length).toBeGreaterThan(0);
+    fireEvent.click(screen.getByRole('button', { name: /Edit numbers/ }));
+    const income = screen.getByDisplayValue('95,000');
+    fireEvent.focus(income);
+    expect(income.value).toBe('95000');
+    fireEvent.change(income, { target: { value: '100,500.555' } });
+    fireEvent.blur(income);
+    expect(income.value).toBe('100,500.55');
   });
 });

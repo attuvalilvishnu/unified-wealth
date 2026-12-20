@@ -1,18 +1,18 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import {
   AlertTriangle,
   FileText,
   Loader2,
-  RotateCcw,
-  Save,
   ShieldCheck,
+  SlidersHorizontal,
   Sparkles,
   Upload,
 } from 'lucide-react';
 import { Badge } from '@/components/common/Badge';
 import { Button } from '@/components/common/Button';
+import { PlanSheet } from '@/components/calculator/PlanSheet';
 import { createClient } from '@/lib/supabase/client';
 import { buildRegisteredContributions } from '@/lib/portfolio/contributions';
 import {
@@ -68,6 +68,39 @@ function mergeDraftStores(serverDrafts, localDrafts) {
   }
   return merged;
 }
+
+// Money box: shows 95,000 when idle, plain digits while typing
+function MoneyInput({ value, onChange, error = false }) {
+  const [focused, setFocused] = useState(false);
+  const raw = value === null || value === undefined ? '' : String(value);
+  const num = Number(raw);
+  const shown =
+    focused || raw === '' || !Number.isFinite(num)
+      ? raw
+      : num.toLocaleString('en-CA', { maximumFractionDigits: 2 });
+  return (
+    <div className={`${styles.inputWrap} ${error ? styles.inputWrapError : ''}`}>
+      <span className={styles.prefix}>$</span>
+      <input
+        type="text"
+        inputMode="decimal"
+        className={`${styles.numberInput} tabular-nums`}
+        value={shown}
+        onFocus={() => setFocused(true)}
+        onBlur={() => setFocused(false)}
+        onChange={(e) => {
+          const cleaned = e.target.value.replace(/[^0-9.]/g, '');
+          const [whole, ...rest] = cleaned.split('.');
+          onChange(rest.length ? `${whole}.${rest.join('').slice(0, 2)}` : whole);
+        }}
+      />
+    </div>
+  );
+}
+
+// Whole dollars for everything but the refund itself
+const dollars = (v) => formatCurrency(Math.round(Number(v) || 0), 'CAD', { decimals: 0 });
+const minusDollars = (v) => (Math.round(Number(v) || 0) > 0 ? `-${dollars(v)}` : dollars(0));
 
 export function TaxCalculatorClient({
   accounts = [],
@@ -422,6 +455,14 @@ export function TaxCalculatorClient({
     setWhatIfExtraRrsp(0);
   };
 
+  // The slider adds what's left of this year's room: FHSA first, then RRSP
+  const fhsaRoomLeft = Math.max(0, fhsaLimit - (Number(fhsaContribution) || 0));
+  const rrspRoomLeft = Math.max(0, rrspLimit - (Number(rrspContribution) || 0));
+  const roomLeft = Math.floor(fhsaRoomLeft + rrspRoomLeft);
+  const extra = Math.min(whatIfExtraRrsp, roomLeft);
+  const extraFhsa = Math.min(extra, fhsaRoomLeft);
+  const extraRrsp = extra - extraFhsa;
+
   const taxResult = useMemo(
     () =>
       calculateCanadianTax({
@@ -433,8 +474,8 @@ export function TaxCalculatorClient({
         eiPaid: Number(eiPaid) || 0,
         rppContributions: Number(rppContributions) || 0,
         unionDues: Number(unionDues) || 0,
-        rrspContribution: (Number(rrspContribution) || 0) + whatIfExtraRrsp,
-        fhsaContribution: Number(fhsaContribution) || 0,
+        rrspContribution: (Number(rrspContribution) || 0) + extraRrsp,
+        fhsaContribution: (Number(fhsaContribution) || 0) + extraFhsa,
         childCareExpenses: Number(childCareExpenses) || 0,
         wfhExpenses: Number(wfhExpenses) || 0,
         spouseTuitionTransfer: Number(spouseTuitionTransfer) || 0,
@@ -451,7 +492,8 @@ export function TaxCalculatorClient({
       rppContributions,
       unionDues,
       rrspContribution,
-      whatIfExtraRrsp,
+      extraRrsp,
+      extraFhsa,
       fhsaContribution,
       childCareExpenses,
       wfhExpenses,
@@ -461,27 +503,39 @@ export function TaxCalculatorClient({
     ]
   );
 
-  const effectiveRrspTotal = (Number(rrspContribution) || 0) + whatIfExtraRrsp;
-  const effectiveFhsaTotal = Number(fhsaContribution) || 0;
+  const effectiveRrspTotal = (Number(rrspContribution) || 0) + extraRrsp;
+  const effectiveFhsaTotal = (Number(fhsaContribution) || 0) + extraFhsa;
   const rrspOverLimit = Math.max(0, effectiveRrspTotal - rrspLimit);
   const fhsaOverLimit = Math.max(0, effectiveFhsaTotal - fhsaLimit);
 
   const isRefund = taxResult.refundOrOwing >= 0;
+  const refundText = `${isRefund ? '+' : '-'}${formatCurrency(Math.abs(taxResult.refundOrOwing), 'CAD')}`;
+
+
+  const savedDraft = savedDrafts[String(taxYear)] || null;
+  const unsaved = useMemo(() => {
+    if (!savedDraft) return true;
+    return Object.entries(currentDraftPayload).some(
+      ([key, val]) => savedDraft[key] !== undefined && String(savedDraft[key]) !== String(val)
+    );
+  }, [savedDraft, currentDraftPayload]);
+  const [sheetOpen, setSheetOpen] = useState(false);
+  const closeSheet = useCallback(() => setSheetOpen(false), []);
 
   return (
     <div className={styles.page}>
       <header className={styles.header}>
         <div className={styles.titleGroup}>
-          <h1 className={styles.title}>Canadian Tax &amp; Refund Calculator</h1>
+          <h1 className={styles.title}>Tax refund</h1>
           <p className={styles.subtitle}>
-            Estimate your tax refund or balance owing from your T4 slip and current-year RRSP,
-            FHSA, and other deductions.
+            See your refund or what you owe, from your T4 slip, RRSP, FHSA and other
+            deductions.
           </p>
         </div>
 
         <div className={styles.headerControls}>
           <select
-            aria-label="Province or Territory"
+            aria-label="Province or territory"
             className={styles.selectPill}
             value={province}
             onChange={(e) => setProvince(e.target.value)}
@@ -493,71 +547,249 @@ export function TaxCalculatorClient({
             ))}
           </select>
           <select
-            aria-label="Tax Year"
-            className={styles.selectPill}
+            aria-label="Tax year"
+            className={`${styles.selectPill} ${styles.yearPill}`}
             value={taxYear}
             onChange={(e) => handleTaxYearChange(Number(e.target.value))}
           >
-            <option value={2025}>2025 Tax Year</option>
-            <option value={2026}>2026 Tax Year</option>
+            <option value={2025}>2025</option>
+            <option value={2026}>2026</option>
           </select>
-          <Button
-            type="button"
-            variant="primary"
-            size="sm"
-            disabled={saving}
-            onClick={handleSaveDraft}
-          >
-            <Save size={14} />
-            <span>{saving ? 'Saving…' : saveNotice || 'Save'}</span>
-          </Button>
-          {savedDrafts[String(taxYear)] && (
-            <Button
-              type="button"
-              variant="secondary"
-              size="sm"
-              onClick={handleClearSavedDraft}
-            >
-              Reset
-            </Button>
-          )}
         </div>
       </header>
 
-      <div className={styles.grid}>
-        {/* Left Column: T4 Slip Upload + Boxes + Contributions */}
-        <div className={styles.col}>
-          <section className={styles.card} aria-label="T4 slip upload and income">
+      <section
+        className={`${styles.heroCard} ${!isRefund ? styles.heroCardOwing : ''}`}
+        aria-label="Estimated refund or balance owing"
+      >
+            <span className={styles.heroLabel}>
+              {isRefund ? 'Estimated refund' : 'Estimated amount owing'} · {taxYear} · {province}
+            </span>
+            <span
+              className={`${styles.heroValue} tabular-nums ${
+                isRefund ? styles.positive : styles.negative
+              }`}
+            >
+              {refundText}
+            </span>
+            {taxResult.rrspFhsaTaxSavings > 0 && (
+              <div style={{ fontSize: 13, color: 'var(--text-secondary)' }}>
+                Your RRSP &amp; FHSA contributions save an estimated{' '}
+                <strong className={styles.positive}>
+                  {dollars(taxResult.rrspFhsaTaxSavings)}
+                </strong>{' '}
+                in tax.
+              </div>
+            )}
+
+        <button type="button" className={styles.summary} onClick={() => setSheetOpen(true)}>
+          <span className={styles.summaryItems}>
+            {[
+              `Income ${dollars(Number(employmentIncome) + Number(otherIncome || 0))}`,
+              `Tax taken ${dollars(taxDeducted)}`,
+              `RRSP ${dollars(effectiveRrspTotal)}`,
+              `FHSA ${dollars(effectiveFhsaTotal)}`,
+            ].map((item, index) => (
+              <span key={item}>
+                {index > 0 && <span className={styles.dot} aria-hidden="true">·</span>}
+                {item}
+              </span>
+            ))}
+            {employmentIncome === '95000' && taxDeducted === '21500' ? (
+              <span className={styles.stateTemp}>Sample numbers</span>
+            ) : unsaved ? (
+              <span className={styles.stateTemp}>Not saved</span>
+            ) : (
+              <span className={styles.stateSaved}>Saved</span>
+            )}
+          </span>
+          <span className={styles.summaryEdit}>
+            <SlidersHorizontal size={14} aria-hidden="true" />
+            Edit numbers
+          </span>
+        </button>
+      </section>
+
+      <section className={styles.card} aria-label="What-if RRSP/FHSA contribution">
             <div className={styles.cardHeader}>
               <h2 className={styles.cardTitle}>
-                <FileText size={16} />
-                <span>T4 Slip &amp; Income</span>
-                {employmentIncome === '95000' && taxDeducted === '21500' && (
-                  <span
-                    style={{
-                      fontSize: 11,
-                      fontWeight: 600,
-                      padding: '2px 8px',
-                      borderRadius: 999,
-                      background: 'var(--bg-surface-elevated)',
-                      border: '1px solid var(--border-subtle)',
-                      color: 'var(--text-secondary)',
-                    }}
-                  >
-                    Sample Defaults
-                  </span>
-                )}
+                <Sparkles size={16} />
+                <span>What if I add more to RRSP / FHSA?</span>
               </h2>
-              <Button
-                type="button"
-                variant="secondary"
-                size="sm"
-                onClick={() => setShowPaste((v) => !v)}
-              >
-                {showPaste ? 'Hide Paste Text' : 'Paste Slip / Receipt Text'}
-              </Button>
+              <Badge tone="emerald">+{dollars(extra)}</Badge>
             </div>
+            <input
+              type="range"
+              aria-label="Extra RRSP or FHSA contribution"
+              min="0"
+              max={roomLeft}
+              step="1"
+              className={styles.slider}
+              value={extra}
+              disabled={roomLeft === 0}
+              onChange={(e) => {
+                // Moves in $100 steps, but the far end is always the exact room left
+                const v = Number(e.target.value);
+                const stepped = Math.round(v / 100) * 100;
+                setWhatIfExtraRrsp(v >= roomLeft - 50 || stepped >= roomLeft ? roomLeft : stepped);
+              }}
+            />
+            <div className={styles.dropSub}>
+              {roomLeft === 0
+                ? 'No RRSP or FHSA room left this year.'
+                : extra === 0
+                  ? `Drag to add up to ${dollars(roomLeft)}, the room you have left. FHSA fills first, then RRSP.`
+                  : `${[
+                      extraFhsa > 0 && `+${dollars(extraFhsa)} FHSA`,
+                      extraRrsp > 0 && `+${dollars(extraRrsp)} RRSP`,
+                    ]
+                      .filter(Boolean)
+                      .join(' and ')} · ${dollars(roomLeft - extra)} room left`}
+            </div>
+      </section>
 
+      <section className={styles.card} aria-label="Tax rates and summary">
+        <div className={styles.kpiGrid}>
+          <div className={styles.kpiCard}>
+            <span className={styles.kpiLabel}>Marginal tax rate</span>
+            <span className={`${styles.kpiVal} tabular-nums`}>
+              {taxResult.marginalRatePct.toFixed(1)}%
+            </span>
+          </div>
+          <div className={styles.kpiCard}>
+            <span className={styles.kpiLabel}>Effective tax rate</span>
+            <span className={`${styles.kpiVal} tabular-nums`}>
+              {taxResult.effectiveTaxRatePct.toFixed(1)}%
+            </span>
+          </div>
+          <div className={styles.kpiCard}>
+            <span className={styles.kpiLabel}>Taxable income</span>
+            <span className={`${styles.kpiVal} tabular-nums`}>
+              {dollars(taxResult.taxableIncome)}
+            </span>
+          </div>
+          <div className={styles.kpiCard}>
+            <span className={styles.kpiLabel}>Take-home after tax</span>
+            <span className={`${styles.kpiVal} tabular-nums`}>
+              {dollars(taxResult.netAfterTaxIncome)}
+            </span>
+          </div>
+        </div>
+
+        <div className={styles.breakdownList}>
+          <div className={styles.breakdownRow}>
+            <span>Income (T4 + other)</span>
+            <strong className="tabular-nums">
+              {dollars(taxResult.grossIncome)}
+            </strong>
+          </div>
+          <div className={styles.breakdownRow}>
+            <span>Deductions (RRSP, FHSA, child care, RPP, dues)</span>
+            <strong className="tabular-nums">
+              {minusDollars(taxResult.totalDeductions)}
+            </strong>
+          </div>
+          <div className={styles.breakdownRow}>
+            <span>Federal tax (after credits)</span>
+            <strong className="tabular-nums">
+              {dollars(taxResult.federalTax)}
+            </strong>
+          </div>
+          <div className={styles.breakdownRow}>
+            <span>Provincial tax ({province})</span>
+            <strong className="tabular-nums">
+              {dollars(taxResult.provincialTax)}
+            </strong>
+          </div>
+          <div className={styles.breakdownRow}>
+            <span>Total tax</span>
+            <strong className="tabular-nums">
+              {dollars(taxResult.totalTax)}
+            </strong>
+          </div>
+          <div className={styles.breakdownRow}>
+            <span>Already taken from pay (T4 box 22)</span>
+            <strong className="tabular-nums">
+              {minusDollars(taxResult.taxDeducted)}
+            </strong>
+          </div>
+        </div>
+
+        <p className={styles.disclaimer}>
+          An estimate using 2025 federal and provincial tax brackets
+          {taxYear !== 2025 ? ` (${taxYear} brackets are not in yet)` : ''}, the basic personal
+          amount, the Canada employment amount and CPP/EI credits. Check with CRA or a tax
+          professional before you file.
+        </p>
+      </section>
+
+      <PlanSheet
+        open={sheetOpen}
+        onClose={closeSheet}
+        title="Your numbers"
+        closeLabel="Close numbers"
+        action={
+          unsaved ? (
+            <em className={styles.tagTemp}>Not saved</em>
+          ) : (
+            <em className={styles.tagSaved}>Saved</em>
+          )
+        }
+        live={
+          <div className={styles.liveAnswer}>
+            <span className={styles.liveLabel}>
+              {isRefund ? 'Estimated refund' : 'Estimated amount owing'}
+            </span>
+            <span
+              className={`${styles.liveValue} tabular-nums ${isRefund ? styles.positive : styles.negative}`}
+            >
+              {refundText}
+            </span>
+          </div>
+        }
+        footer={
+          <>
+            <p className={styles.saveNote} role="status">
+              {saving
+                ? 'Saving…'
+                : saveNotice ||
+                  (unsaved
+                    ? 'Changes stay on this device until you save.'
+                    : 'Saved. It’s used on all your devices.')}
+            </p>
+            <div className={styles.footButtons}>
+              <button
+                type="button"
+                className={styles.resetBtn}
+                disabled={!savedDraft}
+                onClick={() => {
+                  handleClearSavedDraft();
+                  setSheetOpen(false);
+                }}
+              >
+                Reset
+              </button>
+              <button
+                type="button"
+                className={styles.saveBtn}
+                disabled={saving || !unsaved}
+                onClick={async () => {
+                  await handleSaveDraft();
+                  setSheetOpen(false);
+                }}
+              >
+                Save
+              </button>
+            </div>
+          </>
+        }
+      >
+        <div className={styles.sheetBody}>
+          <section className={styles.sheetSection} aria-label="T4 slip upload and income">
+            <h3 className={styles.sheetHeading}>
+              <FileText size={15} aria-hidden="true" />
+              T4 slip &amp; income
+            </h3>
             <input
               ref={fileInputRef}
               type="file"
@@ -567,6 +799,7 @@ export function TaxCalculatorClient({
               onChange={handleFileChange}
             />
 
+            <div className={styles.dropWrap}>
             <button
               type="button"
               className={styles.dropzone}
@@ -579,12 +812,21 @@ export function TaxCalculatorClient({
                 <Upload size={20} style={{ color: 'var(--accent-emerald)' }} />
               )}
               <span className={styles.dropTitle}>
-                {parsing ? 'Parsing tax documents…' : 'Upload T4 & Tax Receipts (PDF or TXT)'}
+                {parsing ? 'Reading your documents…' : 'Upload T4 & tax receipts (PDF or TXT)'}
               </span>
               <span className={styles.dropSub}>
-                Supports T4, T2200 (WFH), T2202 (Tuition), RRSP, FHSA, Child Care &amp; Donations
+                T4, T2200 (work from home), T2202 (tuition), RRSP, FHSA, child care &amp; donations
               </span>
             </button>
+            <button
+              type="button"
+              className={styles.pasteLink}
+              aria-expanded={showPaste}
+              onClick={() => setShowPaste((v) => !v)}
+            >
+              {showPaste ? 'Hide pasted text' : 'Or paste the text instead'}
+            </button>
+            </div>
 
             {showPaste && (
               <div className={styles.pasteBox}>
@@ -601,7 +843,7 @@ export function TaxCalculatorClient({
                   disabled={!pasteText.trim()}
                   onClick={handleParseText}
                 >
-                  Extract T4 Boxes
+                  Read the boxes
                 </Button>
               </div>
             )}
@@ -617,147 +859,78 @@ export function TaxCalculatorClient({
             <div className={styles.fieldsGrid}>
               <label className={styles.field}>
                 <span className={styles.fieldLabel}>
-                  <span>Employment Income</span>
+                  <span>Employment income</span>
                   <span className={styles.boxTag}>Box 14</span>
                 </span>
-                <div className={styles.inputWrap}>
-                  <span className={styles.prefix}>$</span>
-                  <input
-                    type="number"
-                    inputMode="decimal"
-                    min="0"
-                    step="0.01"
-                    className={`${styles.numberInput} tabular-nums`}
-                    value={employmentIncome}
-                    onChange={(e) => setEmploymentIncome(e.target.value)}
-                  />
-                </div>
+                <MoneyInput value={employmentIncome} onChange={setEmploymentIncome} />
               </label>
 
               <label className={styles.field}>
                 <span className={styles.fieldLabel}>
-                  <span>Income Tax Deducted</span>
+                  <span>Income tax deducted</span>
                   <span className={styles.boxTag}>Box 22</span>
                 </span>
-                <div className={styles.inputWrap}>
-                  <span className={styles.prefix}>$</span>
-                  <input
-                    type="number"
-                    inputMode="decimal"
-                    min="0"
-                    step="0.01"
-                    className={`${styles.numberInput} tabular-nums`}
-                    value={taxDeducted}
-                    onChange={(e) => setTaxDeducted(e.target.value)}
-                  />
-                </div>
+                <MoneyInput value={taxDeducted} onChange={setTaxDeducted} />
               </label>
 
               <label className={styles.field}>
                 <span className={styles.fieldLabel}>
-                  <span>CPP / CPP2 Paid</span>
+                  <span>CPP / CPP2 paid</span>
                   <span className={styles.boxTag}>Box 16/16A</span>
                 </span>
-                <div className={styles.inputWrap}>
-                  <span className={styles.prefix}>$</span>
-                  <input
-                    type="number"
-                    inputMode="decimal"
-                    min="0"
-                    step="0.01"
-                    className={`${styles.numberInput} tabular-nums`}
-                    value={cppPaid}
-                    onChange={(e) => setCppPaid(e.target.value)}
-                  />
-                </div>
+                <MoneyInput value={cppPaid} onChange={setCppPaid} />
               </label>
 
               <label className={styles.field}>
                 <span className={styles.fieldLabel}>
-                  <span>EI Premiums Paid</span>
+                  <span>EI premiums paid</span>
                   <span className={styles.boxTag}>Box 18</span>
                 </span>
-                <div className={styles.inputWrap}>
-                  <span className={styles.prefix}>$</span>
-                  <input
-                    type="number"
-                    inputMode="decimal"
-                    min="0"
-                    step="0.01"
-                    className={`${styles.numberInput} tabular-nums`}
-                    value={eiPaid}
-                    onChange={(e) => setEiPaid(e.target.value)}
-                  />
-                </div>
+                <MoneyInput value={eiPaid} onChange={setEiPaid} />
               </label>
 
               <label className={styles.field}>
                 <span className={styles.fieldLabel}>
-                  <span>RPP Contributions</span>
+                  <span>RPP contributions</span>
                   <span className={styles.boxTag}>Box 20</span>
                 </span>
-                <div className={styles.inputWrap}>
-                  <span className={styles.prefix}>$</span>
-                  <input
-                    type="number"
-                    inputMode="decimal"
-                    min="0"
-                    step="0.01"
-                    className={`${styles.numberInput} tabular-nums`}
-                    value={rppContributions}
-                    onChange={(e) => setRppContributions(e.target.value)}
-                  />
-                </div>
+                <MoneyInput value={rppContributions} onChange={setRppContributions} />
               </label>
 
               <label className={styles.field}>
                 <span className={styles.fieldLabel}>
-                  <span>Union Dues</span>
+                  <span>Union dues</span>
                   <span className={styles.boxTag}>Box 44</span>
                 </span>
-                <div className={styles.inputWrap}>
-                  <span className={styles.prefix}>$</span>
-                  <input
-                    type="number"
-                    inputMode="decimal"
-                    min="0"
-                    step="0.01"
-                    className={`${styles.numberInput} tabular-nums`}
-                    value={unionDues}
-                    onChange={(e) => setUnionDues(e.target.value)}
-                  />
-                </div>
+                <MoneyInput value={unionDues} onChange={setUnionDues} />
               </label>
             </div>
           </section>
 
-          <section className={styles.card} aria-label="Registered contributions and deductions">
-            <div className={styles.cardHeader}>
-              <h2 className={styles.cardTitle}>
-                <ShieldCheck size={16} />
-                <span>RRSP, FHSA &amp; Other Deductions</span>
-              </h2>
-              <Button
+          <section className={styles.sheetSection} aria-label="Registered contributions and deductions">
+            <div className={styles.sheetHeadRow}>
+              <h3 className={styles.sheetHeading}>
+                <ShieldCheck size={15} aria-hidden="true" />
+                RRSP, FHSA &amp; other deductions
+              </h3>
+              <button
                 type="button"
-                variant="secondary"
-                size="sm"
+                className={styles.pasteLink}
                 onClick={handleResetSynced}
                 title="Restore RRSP and FHSA contributions from your synced accounts"
               >
-                <RotateCcw size={13} />
-                <span>Reset to Synced</span>
-              </Button>
+                Use synced amounts
+              </button>
             </div>
-
             <div className={styles.syncedNote}>
-              Pre-filled from your {taxYear} synced accounts &amp; CRA entries:{' '}
-              <strong>RRSP {formatCurrency(syncedByType.RRSP, 'CAD')}</strong> ·{' '}
-              <strong>FHSA {formatCurrency(syncedByType.FHSA, 'CAD')}</strong>
+              Filled in from your {taxYear} accounts and CRA entries:{' '}
+              <strong>RRSP {dollars(syncedByType.RRSP)}</strong> ·{' '}
+              <strong>FHSA {dollars(syncedByType.FHSA)}</strong>
               {(syncedByType.TFSA > 0 || syncedByType.RESP > 0) && (
                 <>
                   {' '}
-                  (TFSA {formatCurrency(syncedByType.TFSA, 'CAD')} &amp; RESP{' '}
-                  {formatCurrency(syncedByType.RESP, 'CAD')} are non-deductible)
+                  (TFSA {dollars(syncedByType.TFSA)} &amp; RESP{' '}
+                  {dollars(syncedByType.RESP)} are non-deductible)
                 </>
               )}
             </div>
@@ -772,7 +945,7 @@ export function TaxCalculatorClient({
                 <div>
                   {rrspOverLimit > 0 && (
                     <div>
-                      <strong>RRSP Over-Contribution:</strong>{' '}
+                      <strong>RRSP over the limit:</strong>{' '}
                       {formatCurrency(effectiveRrspTotal, 'CAD')} exceeds your {taxYear} limit (
                       {formatCurrency(rrspLimit, 'CAD')}) by{' '}
                       <strong>{formatCurrency(rrspOverLimit, 'CAD')}</strong>. CRA charges
@@ -781,7 +954,7 @@ export function TaxCalculatorClient({
                   )}
                   {fhsaOverLimit > 0 && (
                     <div>
-                      <strong>FHSA Over-Contribution:</strong>{' '}
+                      <strong>FHSA over the limit:</strong>{' '}
                       {formatCurrency(effectiveFhsaTotal, 'CAD')} exceeds your {taxYear} limit (
                       {formatCurrency(fhsaLimit, 'CAD')}) by{' '}
                       <strong>{formatCurrency(fhsaOverLimit, 'CAD')}</strong>. CRA charges
@@ -795,301 +968,67 @@ export function TaxCalculatorClient({
             <div className={styles.fieldsGrid}>
               <label className={styles.field}>
                 <span className={styles.fieldLabel}>
-                  <span>RRSP Contributions</span>
-                  {rrspOverLimit > 0 ? (
-                    <Badge tone="red">Over Limit</Badge>
-                  ) : (
-                    <Badge tone="emerald">Deductible</Badge>
-                  )}
+                  <span>RRSP contributions</span>
+                  {rrspOverLimit > 0 && <Badge tone="red">Over limit</Badge>}
                 </span>
-                <div
-                  className={`${styles.inputWrap} ${
-                    rrspOverLimit > 0 ? styles.inputWrapError : ''
-                  }`}
-                >
-                  <span className={styles.prefix}>$</span>
-                  <input
-                    type="number"
-                    inputMode="decimal"
-                    min="0"
-                    step="0.01"
-                    className={`${styles.numberInput} tabular-nums`}
-                    value={rrspContribution}
-                    onChange={(e) => setRrspContribution(e.target.value)}
-                  />
-                </div>
+                <MoneyInput value={rrspContribution} onChange={setRrspContribution} error={rrspOverLimit > 0} />
               </label>
 
               <label className={styles.field}>
                 <span className={styles.fieldLabel}>
-                  <span>FHSA Contributions</span>
-                  {fhsaOverLimit > 0 ? (
-                    <Badge tone="red">Over Limit</Badge>
-                  ) : (
-                    <Badge tone="emerald">Deductible</Badge>
-                  )}
+                  <span>FHSA contributions</span>
+                  {fhsaOverLimit > 0 && <Badge tone="red">Over limit</Badge>}
                 </span>
-                <div
-                  className={`${styles.inputWrap} ${
-                    fhsaOverLimit > 0 ? styles.inputWrapError : ''
-                  }`}
-                >
-                  <span className={styles.prefix}>$</span>
-                  <input
-                    type="number"
-                    inputMode="decimal"
-                    min="0"
-                    step="0.01"
-                    className={`${styles.numberInput} tabular-nums`}
-                    value={fhsaContribution}
-                    onChange={(e) => setFhsaContribution(e.target.value)}
-                  />
-                </div>
+                <MoneyInput value={fhsaContribution} onChange={setFhsaContribution} error={fhsaOverLimit > 0} />
               </label>
 
               <label className={styles.field}>
                 <span className={styles.fieldLabel}>
-                  <span>Child Care Expenses</span>
-                  <Badge tone="emerald">Deductible</Badge>
+                  <span>Child care expenses</span>
                 </span>
-                <div className={styles.inputWrap}>
-                  <span className={styles.prefix}>$</span>
-                  <input
-                    type="number"
-                    inputMode="decimal"
-                    min="0"
-                    step="0.01"
-                    className={`${styles.numberInput} tabular-nums`}
-                    value={childCareExpenses}
-                    onChange={(e) => setChildCareExpenses(e.target.value)}
-                  />
-                </div>
+                <MoneyInput value={childCareExpenses} onChange={setChildCareExpenses} />
               </label>
 
               <label className={styles.field}>
                 <span className={styles.fieldLabel}>
-                  <span>WFH Expenses (T2200)</span>
-                  <Badge tone="emerald">Deductible</Badge>
+                  <span>Work from home (T2200)</span>
                 </span>
-                <div className={styles.inputWrap}>
-                  <span className={styles.prefix}>$</span>
-                  <input
-                    type="number"
-                    inputMode="decimal"
-                    min="0"
-                    step="0.01"
-                    className={`${styles.numberInput} tabular-nums`}
-                    value={wfhExpenses}
-                    onChange={(e) => setWfhExpenses(e.target.value)}
-                  />
-                </div>
+                <MoneyInput value={wfhExpenses} onChange={setWfhExpenses} />
               </label>
 
               <label className={styles.field}>
                 <span className={styles.fieldLabel}>
-                  <span>Spouse Tuition Transfer</span>
-                  <span className={styles.boxTag}>Max $5,000 Fed</span>
+                  <span>Spouse tuition transfer</span>
+                  <span className={styles.boxTag}>Up to $5,000</span>
                 </span>
-                <div className={styles.inputWrap}>
-                  <span className={styles.prefix}>$</span>
-                  <input
-                    type="number"
-                    inputMode="decimal"
-                    min="0"
-                    max="5000"
-                    step="0.01"
-                    className={`${styles.numberInput} tabular-nums`}
-                    value={spouseTuitionTransfer}
-                    onChange={(e) => setSpouseTuitionTransfer(e.target.value)}
-                  />
-                </div>
+                <MoneyInput value={spouseTuitionTransfer} onChange={setSpouseTuitionTransfer} />
               </label>
 
               <label className={styles.field}>
                 <span className={styles.fieldLabel}>
-                  <span>Other Income (Interest/Side)</span>
+                  <span>Other income (interest, side)</span>
                 </span>
-                <div className={styles.inputWrap}>
-                  <span className={styles.prefix}>$</span>
-                  <input
-                    type="number"
-                    inputMode="decimal"
-                    min="0"
-                    step="0.01"
-                    className={`${styles.numberInput} tabular-nums`}
-                    value={otherIncome}
-                    onChange={(e) => setOtherIncome(e.target.value)}
-                  />
-                </div>
+                <MoneyInput value={otherIncome} onChange={setOtherIncome} />
               </label>
 
               <label className={styles.field}>
                 <span className={styles.fieldLabel}>
-                  <span>Other Deductions</span>
+                  <span>Other deductions</span>
                 </span>
-                <div className={styles.inputWrap}>
-                  <span className={styles.prefix}>$</span>
-                  <input
-                    type="number"
-                    inputMode="decimal"
-                    min="0"
-                    step="0.01"
-                    className={`${styles.numberInput} tabular-nums`}
-                    value={otherDeductions}
-                    onChange={(e) => setOtherDeductions(e.target.value)}
-                  />
-                </div>
+                <MoneyInput value={otherDeductions} onChange={setOtherDeductions} />
               </label>
 
               <label className={styles.field}>
                 <span className={styles.fieldLabel}>
-                  <span>Charitable Donations</span>
-                  <span className={styles.boxTag}>Tax Credit</span>
+                  <span>Donations</span>
+                  <span className={styles.boxTag}>Tax credit</span>
                 </span>
-                <div className={styles.inputWrap}>
-                  <span className={styles.prefix}>$</span>
-                  <input
-                    type="number"
-                    inputMode="decimal"
-                    min="0"
-                    step="0.01"
-                    className={`${styles.numberInput} tabular-nums`}
-                    value={donations}
-                    onChange={(e) => setDonations(e.target.value)}
-                  />
-                </div>
+                <MoneyInput value={donations} onChange={setDonations} />
               </label>
             </div>
           </section>
         </div>
-
-        {/* Right Column: Estimated Refund / Owing + Tax Savings + Breakdown */}
-        <div className={styles.col}>
-          <section
-            className={`${styles.heroCard} ${!isRefund ? styles.heroCardOwing : ''}`}
-            aria-label="Estimated refund or balance owing"
-          >
-            <span className={styles.heroLabel}>
-              {isRefund ? 'Estimated Tax Refund' : 'Estimated Balance Owing'} ({taxYear} ·{' '}
-              {province})
-            </span>
-            <span
-              className={`${styles.heroValue} tabular-nums ${
-                isRefund ? styles.positive : styles.negative
-              }`}
-            >
-              {isRefund ? '+' : '-'}
-              {formatCurrency(Math.abs(taxResult.refundOrOwing), 'CAD')}
-            </span>
-            {taxResult.rrspFhsaTaxSavings > 0 && (
-              <div style={{ fontSize: 13, color: 'var(--text-secondary)' }}>
-                Your RRSP &amp; FHSA contributions save an estimated{' '}
-                <strong className={styles.positive}>
-                  {formatCurrency(taxResult.rrspFhsaTaxSavings, 'CAD')}
-                </strong>{' '}
-                in tax.
-              </div>
-            )}
-          </section>
-
-          <section className={styles.card} aria-label="What-if RRSP/FHSA contribution">
-            <div className={styles.cardHeader}>
-              <h2 className={styles.cardTitle}>
-                <Sparkles size={16} />
-                <span>What-If Extra RRSP / FHSA</span>
-              </h2>
-              <Badge tone="emerald">+{formatCurrency(whatIfExtraRrsp, 'CAD')}</Badge>
-            </div>
-            <input
-              type="range"
-              aria-label="Extra RRSP or FHSA contribution"
-              min="0"
-              max="30000"
-              step="250"
-              className={styles.slider}
-              value={whatIfExtraRrsp}
-              onChange={(e) => setWhatIfExtraRrsp(Number(e.target.value))}
-            />
-            <div className={styles.dropSub}>
-              Drag to see how contributing more before the deadline increases your refund.
-            </div>
-          </section>
-
-          <section className={styles.card} aria-label="Tax rates and summary">
-            <div className={styles.kpiGrid}>
-              <div className={styles.kpiCard}>
-                <span className={styles.kpiLabel}>Marginal Tax Rate</span>
-                <span className={`${styles.kpiVal} tabular-nums`}>
-                  {taxResult.marginalRatePct.toFixed(1)}%
-                </span>
-              </div>
-              <div className={styles.kpiCard}>
-                <span className={styles.kpiLabel}>Effective Tax Rate</span>
-                <span className={`${styles.kpiVal} tabular-nums`}>
-                  {taxResult.effectiveTaxRatePct.toFixed(1)}%
-                </span>
-              </div>
-              <div className={styles.kpiCard}>
-                <span className={styles.kpiLabel}>Taxable Income</span>
-                <span className={`${styles.kpiVal} tabular-nums`}>
-                  {formatCurrency(taxResult.taxableIncome, 'CAD')}
-                </span>
-              </div>
-              <div className={styles.kpiCard}>
-                <span className={styles.kpiLabel}>Net After-Tax</span>
-                <span className={`${styles.kpiVal} tabular-nums`}>
-                  {formatCurrency(taxResult.netAfterTaxIncome, 'CAD')}
-                </span>
-              </div>
-            </div>
-
-            <div className={styles.breakdownList}>
-              <div className={styles.breakdownRow}>
-                <span>Gross Income (T4 + Other)</span>
-                <strong className="tabular-nums">
-                  {formatCurrency(taxResult.grossIncome, 'CAD')}
-                </strong>
-              </div>
-              <div className={styles.breakdownRow}>
-                <span>Total Deductions (RRSP, FHSA, Child Care, RPP, Dues)</span>
-                <strong className="tabular-nums">
-                  -{formatCurrency(taxResult.totalDeductions, 'CAD')}
-                </strong>
-              </div>
-              <div className={styles.breakdownRow}>
-                <span>Federal Tax (after credits)</span>
-                <strong className="tabular-nums">
-                  {formatCurrency(taxResult.federalTax, 'CAD')}
-                </strong>
-              </div>
-              <div className={styles.breakdownRow}>
-                <span>Provincial Tax ({province})</span>
-                <strong className="tabular-nums">
-                  {formatCurrency(taxResult.provincialTax, 'CAD')}
-                </strong>
-              </div>
-              <div className={styles.breakdownRow}>
-                <span>Total Estimated Tax</span>
-                <strong className="tabular-nums">
-                  {formatCurrency(taxResult.totalTax, 'CAD')}
-                </strong>
-              </div>
-              <div className={styles.breakdownRow}>
-                <span>Tax Already Deducted (T4 Box 22)</span>
-                <strong className="tabular-nums">
-                  -{formatCurrency(taxResult.taxDeducted, 'CAD')}
-                </strong>
-              </div>
-            </div>
-
-            <p className={styles.disclaimer}>
-              Estimate uses 2025/2026 Canadian federal and provincial brackets, Basic Personal
-              Amount, Canada Employment Amount, and CPP/EI base credits. For official filing,
-              verify with CRA / a tax professional.
-            </p>
-          </section>
-        </div>
-      </div>
+      </PlanSheet>
     </div>
   );
 }

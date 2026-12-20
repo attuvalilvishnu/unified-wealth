@@ -11,7 +11,16 @@ const CLOSE_MS = 220;
  * A panel that slides in from the right, for changing the plan without scrolling.
  * `live` stays at the top so the answer can be watched while typing.
  */
-export function PlanSheet({ open, onClose, title, action, live, footer, children }) {
+export function PlanSheet({
+  open,
+  onClose,
+  title,
+  action,
+  live,
+  footer,
+  closeLabel = 'Close plan',
+  children,
+}) {
   const [shown, setShown] = useState(open);
   const [closing, setClosing] = useState(false);
   const panelRef = useRef(null);
@@ -69,7 +78,7 @@ export function PlanSheet({ open, onClose, title, action, live, footer, children
           <h2 className={styles.title}>{title}</h2>
           <div className={styles.headActions}>
             {action}
-            <button type="button" className={styles.close} onClick={onClose} aria-label="Close plan">
+            <button type="button" className={styles.close} onClick={onClose} aria-label={closeLabel}>
               <X size={18} />
             </button>
           </div>
