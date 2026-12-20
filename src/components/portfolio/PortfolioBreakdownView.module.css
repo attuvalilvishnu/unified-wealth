@@ -23,52 +23,6 @@
   flex: 1 1 auto;
 }
 
-.tabsList {
-  display: flex;
-  align-items: center;
-  gap: 24px;
-  overflow-x: auto;
-  scrollbar-width: none;
-}
-
-.tabsList::-webkit-scrollbar {
-  display: none;
-}
-
-.tabBtn {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 10px 2px 12px;
-  border: none;
-  background: transparent;
-  font-size: 16px;
-  font-weight: 600;
-  color: var(--text-muted);
-  white-space: nowrap;
-  transition: color 0.15s ease;
-}
-
-.tabBtn:hover {
-  color: var(--text-primary);
-}
-
-.tabBtnActive {
-  color: var(--text-primary);
-}
-
-.tabBtnActive::after {
-  content: '';
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  height: 2.5px;
-  border-radius: var(--radius-pill);
-  background-color: #2dd4bf;
-}
-
 .topRightControls {
   display: flex;
   align-items: center;
@@ -277,6 +231,35 @@
   padding: 3px;
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-pill);
+}
+
+.typeFilter {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+  margin-bottom: 12px;
+}
+
+.typeFilter button {
+  padding: 5px 13px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-pill);
+  color: var(--text-secondary);
+  background: transparent;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.typeFilter button:hover {
+  border-color: var(--border-default);
+  color: var(--text-primary);
+}
+
+.typeFilter button[aria-pressed='true'] {
+  border-color: transparent;
+  color: var(--cta-fg);
+  background: var(--cta-bg);
 }
 
 .ringBack {

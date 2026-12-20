@@ -4,11 +4,13 @@ import { useMemo, useState } from 'react';
 import Link from 'next/link';
 import { Download, Pencil } from 'lucide-react';
 import { Badge } from '@/components/common/Badge';
+import { BrokerageTabs } from '@/components/common/BrokerageTabs';
 import { Card } from '@/components/common/Card';
 import { EmptyState } from '@/components/common/EmptyState';
 import { FilterPillDropdown } from '@/components/common/FilterPillDropdown';
 import { InstrumentLogo } from '@/components/common/InstrumentLogo';
 import { usePreferences } from '@/components/layout/PreferencesContext';
+import { listBrokerages } from '@/lib/portfolio/brokerages';
 import { convertCurrency } from '@/lib/portfolio/calculator';
 import { buildDividendAnalytics } from '@/lib/portfolio/dividends';
 import { formatCurrency, formatPercent, formatShortDate, HIDDEN_AMOUNT } from '@/utils/format';
@@ -129,15 +131,7 @@ export function DividendsView({
     setExpanded((prev) => ({ ...prev, [key]: !prev[key] }));
 
   const brokerOptions = useMemo(
-    () =>
-      Array.from(
-        new Set(
-          [
-            ...holdings.map((h) => h.brokerageName),
-            ...transactions.map((t) => t.brokerageName),
-          ].filter(Boolean)
-        )
-      ).sort(),
+    () => listBrokerages([...holdings, ...transactions]),
     [holdings, transactions]
   );
 
@@ -376,22 +370,16 @@ export function DividendsView({
           <h1 className={styles.eyebrow}>Dividends</h1>
           {isSample && <Badge tone="amber">Sample Preview</Badge>}
         </div>
-        {brokerOptions.length > 1 && (
-          <FilterPillDropdown
-            prefix="Showing:"
-            ariaLabel="Filter dividends by brokerage"
-            value={brokerFilter}
-            options={[
-              { value: 'ALL', label: 'All Brokerages' },
-              ...brokerOptions.map((b) => ({ value: b, label: b })),
-            ]}
-            onChange={(val) => {
-              setBrokerFilter(val);
-              setHoverIdx(null);
-            }}
-          />
-        )}
       </header>
+
+      <BrokerageTabs
+        brokerages={brokerOptions}
+        value={brokerFilter}
+        onChange={(name) => {
+          setBrokerFilter(name);
+          setHoverIdx(null);
+        }}
+      />
 
       <section className={styles.hero} aria-label="Dividends earned">
         <div className={styles.heroRow}>

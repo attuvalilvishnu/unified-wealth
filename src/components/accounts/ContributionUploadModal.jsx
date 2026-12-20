@@ -3,8 +3,6 @@
 import { useMemo, useRef, useState } from 'react';
 import {
   Clock,
-  Download,
-  FileSpreadsheet,
   FileText,
   Plus,
   ShieldCheck,
@@ -16,18 +14,13 @@ import { Button } from '@/components/common/Button';
 import { Modal } from '@/components/common/Modal';
 import { parseCraDocumentText } from '@/lib/portfolio/craParser';
 import { setRoomOverride } from '@/lib/portfolio/contributionLimits';
-import {
-  CONTRIBUTION_CSV_TEMPLATE,
-  parseContributionCsv,
-  reconcileContributionRows,
-} from '@/lib/portfolio/contributionImport';
+import { reconcileContributionRows } from '@/lib/portfolio/contributionImport';
 import { formatCurrency, formatShortDate } from '@/utils/format';
 import styles from './ContributionUploadModal.module.css';
 
 const TABS = [
   { id: 'cra_pdf', label: 'CRA Document (PDF)', icon: FileText },
   { id: 'cra_text', label: 'Paste CRA Text', icon: FileText },
-  { id: 'csv', label: 'CSV Upload', icon: FileSpreadsheet },
   { id: 'manual', label: 'Manual Entry', icon: Plus },
   { id: 'history', label: 'Upload History', icon: Clock },
 ];
@@ -56,7 +49,6 @@ export function ContributionUploadModal({
   onEntriesChange,
 }) {
   const pdfInputRef = useRef(null);
-  const csvInputRef = useRef(null);
 
   const [activeTab, setActiveTab] = useState('cra_pdf');
   const [candidateRows, setCandidateRows] = useState([]);
@@ -132,7 +124,7 @@ export function ContributionUploadModal({
 
     try {
       if (isSample && file.name.toLowerCase().endsWith('.pdf')) {
-        throw new Error('Sign in to upload binary PDFs, or use Paste CRA Text / CSV Upload in preview mode.');
+        throw new Error('Sign in to upload binary PDFs, or use Paste CRA Text in preview mode.');
       }
 
       if (file.name.toLowerCase().endsWith('.txt')) {
@@ -186,43 +178,6 @@ export function ContributionUploadModal({
       parsed.previewLines,
       parsed.roomLimits
     );
-  };
-
-  const handleCsvSelect = async (file) => {
-    if (!file) return;
-    setErrorMsg('');
-    setSuccessMsg('');
-    try {
-      const text = await file.text();
-      const parsed = parseContributionCsv(text);
-      if (parsed.errors?.length > 0 && parsed.rows.length === 0) {
-        setErrorMsg(parsed.errors[0]);
-        return;
-      }
-      applyParsedCandidates(
-        parsed.rows,
-        { label: `CSV (${parsed.format})`, fileName: file.name },
-        parsed.warnings || [],
-        []
-      );
-      if (parsed.errors?.length > 0) {
-        setErrorMsg(parsed.errors.slice(0, 3).join(' '));
-      }
-    } catch (err) {
-      setErrorMsg(err?.message || 'Could not read CSV file.');
-    }
-  };
-
-  const handleDownloadTemplate = () => {
-    const blob = new Blob([CONTRIBUTION_CSV_TEMPLATE], { type: 'text/csv;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = 'contribution_history_template.csv';
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    URL.revokeObjectURL(url);
   };
 
   const handleAddManualRow = (e) => {
@@ -407,7 +362,7 @@ export function ContributionUploadModal({
     <Modal
       open={open}
       onClose={onClose}
-      title="Upload CRA Document / Reconcile Contributions"
+      title="Upload a CRA document"
       wide
     >
       <div className={styles.wrap}>
@@ -507,52 +462,6 @@ export function ContributionUploadModal({
               <Button variant="primary" size="sm" onClick={handleParseCraText}>
                 Parse CRA Text
               </Button>
-            </div>
-          </div>
-        )}
-
-        {activeTab === 'csv' && (
-          <div className={styles.wrap}>
-            <div className={styles.rowBetween}>
-              <span className={styles.dropSub}>
-                Upload a contribution summary CSV or Wealthsimple/Questrade brokerage activity CSV.
-              </span>
-              <Button variant="secondary" size="sm" onClick={handleDownloadTemplate}>
-                <Download size={13} />
-                <span>Download CSV Template</span>
-              </Button>
-            </div>
-            <div
-              className={styles.dropzone}
-              role="button"
-              tabIndex={0}
-              onClick={() => csvInputRef.current?.click()}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' || e.key === ' ') csvInputRef.current?.click();
-              }}
-              onDragOver={(e) => e.preventDefault()}
-              onDrop={(e) => {
-                e.preventDefault();
-                const file = e.dataTransfer?.files?.[0];
-                if (file) handleCsvSelect(file);
-              }}
-            >
-              <FileSpreadsheet size={22} />
-              <div className={styles.dropTitle}>Click or drop contribution CSV</div>
-              <div className={styles.dropSub}>
-                Columns: account_type, tax_year, amount, currency, withdrawals, institution, notes
-              </div>
-              <input
-                ref={csvInputRef}
-                type="file"
-                accept=".csv,text/csv"
-                className={styles.fileInput}
-                onChange={(e) => {
-                  const file = e.target.files?.[0];
-                  if (file) handleCsvSelect(file);
-                  e.target.value = '';
-                }}
-              />
             </div>
           </div>
         )}
@@ -987,11 +896,11 @@ export function ContributionUploadModal({
         {activeTab === 'history' && (
           <div className={styles.savedSection}>
             <div className={styles.savedTitle}>
-              Saved CRA, CSV &amp; Manual Entries ({savedEntries.length})
+              Saved CRA &amp; Manual Entries ({savedEntries.length})
             </div>
             {savedEntries.length === 0 ? (
               <div className={styles.warningBanner}>
-                No CRA documents, CSVs, or manual contribution entries saved yet.
+                No CRA documents or manual contribution entries saved yet.
               </div>
             ) : (
               <>

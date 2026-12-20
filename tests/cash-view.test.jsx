@@ -67,8 +67,7 @@ describe('Cash page', () => {
 
   it('filters everything by brokerage', () => {
     renderCash();
-    fireEvent.click(screen.getByRole('button', { name: 'Filter cash by brokerage' }));
-    fireEvent.click(screen.getByRole('option', { name: /Wealthsimple/ }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Wealthsimple' }));
     expect(screen.getByRole('region', { name: 'Cash summary' })).toHaveTextContent('$1,200.00');
     expect(cardLinks()).toEqual(['/accounts/cad']);
     expect(screen.getByRole('link', { name: 'Recent cash activity' })).toHaveAttribute(
@@ -115,7 +114,7 @@ describe('Cash page', () => {
       </PreferencesProvider>
     );
     expect(screen.getByRole('button', { name: 'Filter by activity type' })).toHaveTextContent('Cash activity');
-    expect(screen.getByRole('button', { name: 'Filter by brokerage' })).toHaveTextContent('Wealthsimple');
+    expect(screen.getByRole('tab', { name: 'Wealthsimple' })).toHaveAttribute('aria-selected', 'true');
     expect(screen.getAllByText('T1').length).toBeGreaterThan(0);
     expect(screen.queryByText('T2')).not.toBeInTheDocument();
     expect(screen.queryByText('T3')).not.toBeInTheDocument();

@@ -12,10 +12,60 @@
 
 .header {
   display: flex;
-  align-items: flex-end;
+  align-items: center;
   justify-content: space-between;
   gap: var(--space-4);
+}
+
+.connLine {
+  display: flex;
+  align-items: center;
   flex-wrap: wrap;
+  gap: 4px 16px;
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+
+.connStatus {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.connStatus strong {
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+.connDot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--text-muted);
+}
+
+.connDot[data-tone='emerald'] {
+  background: var(--accent-emerald);
+}
+
+.connDot[data-tone='amber'] {
+  background: var(--accent-amber);
+}
+
+.connDot[data-tone='red'] {
+  background: var(--accent-red);
+}
+
+.connManage {
+  padding: 4px 0;
+  border: 0;
+  color: var(--text-primary);
+  background: transparent;
+  font-size: 13px;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 
 .connectionsSide {

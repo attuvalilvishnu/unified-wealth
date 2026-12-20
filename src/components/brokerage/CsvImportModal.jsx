@@ -5,20 +5,53 @@ import { Upload } from 'lucide-react';
 import { Badge } from '@/components/common/Badge';
 import { Button } from '@/components/common/Button';
 import { Modal } from '@/components/common/Modal';
+import { buildAccountOptions } from '@/lib/portfolio/accountLabel';
+import { sortByBrokerage } from '@/lib/portfolio/brokerages';
+import { formatCurrency, formatShortDate } from '@/utils/format';
 import styles from './CsvImportModal.module.css';
 
-const MAX_BYTES = 2 * 1024 * 1024;
+const NEW_ACCOUNT = 'NEW';
+const FILE_KINDS = {
+  pdf: { label: 'PDF statement', extension: '.pdf', accept: '.pdf,application/pdf', maxMb: 5 },
+  csv: { label: 'CSV file', extension: '.csv', accept: '.csv,text/csv', maxMb: 2 },
+};
 
-export function CsvImportModal({ open, onClose, onImported }) {
+async function readJson(res, fallback) {
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || fallback);
+  return data;
+}
+
+const postJson = (url, body) =>
+  fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+
+/** The one account a statement can belong to, or nothing when that is not certain. */
+function findStatementAccount(accounts, { brokerage, accountType }) {
+  const matches = accounts.filter(
+    (acct) => acct.brokerageName?.startsWith(brokerage) && acct.accountType === accountType
+  );
+  return matches.length === 1 ? matches[0].id : '';
+}
+
+export function CsvImportModal({ open, onClose, onImported, accounts = [] }) {
+  const [fileKind, setFileKind] = useState('pdf');
   const [filename, setFilename] = useState('');
   const [csvText, setCsvText] = useState('');
   const [brokerage, setBrokerage] = useState('Auto');
   const [importType, setImportType] = useState('Auto');
-  const [accountName, setAccountName] = useState('CSV Imported Account');
+  const [accountId, setAccountId] = useState('');
+  const [accountName, setAccountName] = useState('Imported account');
   const [preview, setPreview] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [successMsg, setSuccessMsg] = useState('');
+
+  const kind = FILE_KINDS[fileKind];
+  const accountOptions = buildAccountOptions(sortByBrokerage(accounts));
 
   const invalidatePreview = () => {
     setPreview(null);
@@ -29,48 +62,68 @@ export function CsvImportModal({ open, onClose, onImported }) {
   const resetState = () => {
     setFilename('');
     setCsvText('');
-    setPreview(null);
-    setError('');
-    setSuccessMsg('');
+    setAccountId('');
+    setBrokerage('Auto');
+    setImportType('Auto');
+    invalidatePreview();
   };
 
-  const handleFileChange = async (e) => {
-    const file = e.target.files?.[0];
+  const handleFileChange = async (event) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
     if (!file) return;
-    setError('');
-    setSuccessMsg('');
-    setPreview(null);
+    invalidatePreview();
+    setFilename('');
+    setCsvText('');
 
-    if (!file.name.toLowerCase().endsWith('.csv')) {
-      setError('Please select a valid .csv file.');
+    if (!file.name.toLowerCase().endsWith(kind.extension)) {
+      setError(`Please choose a ${kind.extension} file.`);
       return;
     }
-    if (file.size > MAX_BYTES) {
-      setError('File exceeds the 2 MB CSV upload limit.');
+    if (file.size > kind.maxMb * 1024 * 1024) {
+      setError(`The file is larger than ${kind.maxMb} MB.`);
+      return;
+    }
+    if (fileKind === 'csv') {
+      setCsvText(await file.text());
+      setFilename(file.name);
       return;
     }
 
-    const text = await file.text();
-    setFilename(file.name);
-    setCsvText(text);
+    setLoading(true);
+    try {
+      const body = new FormData();
+      body.append('file', file);
+      const statement = await readJson(
+        await fetch('/api/csv/statement', { method: 'POST', body }),
+        'This statement could not be read.'
+      );
+      setCsvText(statement.csvText);
+      setBrokerage(statement.brokerage);
+      setImportType('transactions');
+      setAccountId(findStatementAccount(accounts, statement));
+      setFilename(file.name);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setLoading(false);
+    }
   };
+
+  const importBody = () => ({
+    filename,
+    csvText,
+    brokerage,
+    importType,
+    accountName,
+    accountId: accountId === NEW_ACCOUNT ? null : accountId,
+  });
 
   const handlePreview = async () => {
-    if (!csvText) {
-      setError('Select a CSV file first.');
-      return;
-    }
     setLoading(true);
     setError('');
     try {
-      const res = await fetch('/api/csv/preview', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ csvText, brokerage, importType, accountName }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Preview failed');
-      setPreview(data);
+      setPreview(await readJson(await postJson('/api/csv/preview', importBody()), 'Preview failed'));
     } catch (err) {
       setError(err.message);
     } finally {
@@ -83,23 +136,12 @@ export function CsvImportModal({ open, onClose, onImported }) {
     setLoading(true);
     setError('');
     try {
-      const res = await fetch('/api/csv/import', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          filename,
-          csvText,
-          brokerage,
-          importType,
-          accountName,
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Import failed');
+      const data = await readJson(await postJson('/api/csv/import', importBody()), 'Import failed');
       setSuccessMsg(
-        `Imported ${data.importedRows} rows (${data.duplicateRows} duplicates skipped, ${data.rejectedRows} invalid rejected).`
+        `Imported ${data.importedRows} rows (${data.duplicateRows} already there, ${data.rejectedRows} left out).`
       );
       setPreview(null);
+      setCsvText('');
       if (onImported) await onImported();
     } catch (err) {
       setError(err.message);
@@ -108,101 +150,165 @@ export function CsvImportModal({ open, onClose, onImported }) {
     }
   };
 
+  const close = () => {
+    resetState();
+    setFileKind('pdf');
+    onClose();
+  };
+
   return (
-    <Modal
-      open={open}
-      onClose={() => {
-        resetState();
-        onClose();
-      }}
-      title="Import Brokerage CSV"
-      wide
-    >
+    <Modal open={open} onClose={close} title="Import a brokerage statement" wide>
       <div className={styles.wrap}>
-        <div className={styles.controls}>
-          <label className={styles.field}>
-            <span className={styles.label}>Brokerage Format</span>
-            <select
-              className={styles.select}
-              value={brokerage}
-              onChange={(e) => {
-                setBrokerage(e.target.value);
-                invalidatePreview();
+        <div className={styles.kinds} role="group" aria-label="File type">
+          {Object.entries(FILE_KINDS).map(([key, { label }]) => (
+            <button
+              key={key}
+              type="button"
+              aria-pressed={fileKind === key}
+              disabled={loading}
+              onClick={() => {
+                resetState();
+                setFileKind(key);
               }}
             >
-              <option value="Auto">Auto-detect</option>
-              <option value="Questrade">Questrade</option>
-              <option value="Wealthsimple">Wealthsimple</option>
-              <option value="Generic">Generic CSV</option>
-            </select>
-          </label>
-
-          <label className={styles.field}>
-            <span className={styles.label}>Import Type</span>
-            <select
-              className={styles.select}
-              value={importType}
-              onChange={(e) => {
-                setImportType(e.target.value);
-                invalidatePreview();
-              }}
-            >
-              <option value="Auto">Auto-detect</option>
-              <option value="holdings">Holdings / Positions</option>
-              <option value="transactions">Activities / Transactions</option>
-            </select>
-          </label>
-
-          <label className={styles.field}>
-            <span className={styles.label}>Fallback Account Name</span>
-            <input
-              className={styles.input}
-              value={accountName}
-              onChange={(e) => {
-                setAccountName(e.target.value);
-                invalidatePreview();
-              }}
-            />
-          </label>
+              {label}
+            </button>
+          ))}
         </div>
 
         <label className={styles.dropzone}>
-          <Upload size={20} />
-          <strong>{filename || 'Choose a Questrade or Wealthsimple .csv file'}</strong>
-          <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-            Max 2 MB · Validated and checked for duplicates before saving
+          <Upload size={20} aria-hidden="true" />
+          <strong>
+            {loading && !csvText
+              ? 'Reading the statement…'
+              : filename || `Choose a Wealthsimple or Questrade ${kind.extension} file`}
+          </strong>
+          <span className={styles.hint}>
+            {fileKind === 'pdf'
+              ? 'Account statements, and Questrade trade confirmations. The file itself is not stored.'
+              : `Max ${kind.maxMb} MB. You check everything before it is saved.`}
           </span>
           <input
             type="file"
-            accept=".csv,text/csv"
+            aria-label={kind.label}
+            accept={kind.accept}
             className={styles.fileInput}
+            disabled={loading}
             onChange={handleFileChange}
           />
         </label>
 
-        {error && <div className={styles.error}>{error}</div>}
-        {successMsg && <div className={styles.success}>{successMsg}</div>}
+        {csvText && (
+          <div className={styles.controls}>
+            <label className={styles.field}>
+              <span className={styles.label}>Account</span>
+              <select
+                className={styles.select}
+                value={accountId}
+                onChange={(event) => {
+                  setAccountId(event.target.value);
+                  invalidatePreview();
+                }}
+              >
+                <option value="">Choose an account</option>
+                {accountOptions.map(({ value, label }) => (
+                  <option key={value} value={value}>
+                    {label}
+                  </option>
+                ))}
+                <option value={NEW_ACCOUNT}>A new account</option>
+              </select>
+            </label>
+
+            {accountId === NEW_ACCOUNT && (
+              <label className={styles.field}>
+                <span className={styles.label}>Name of the new account</span>
+                <input
+                  className={styles.input}
+                  value={accountName}
+                  onChange={(event) => {
+                    setAccountName(event.target.value);
+                    invalidatePreview();
+                  }}
+                />
+              </label>
+            )}
+
+            {fileKind === 'csv' && (
+              <>
+                <label className={styles.field}>
+                  <span className={styles.label}>Brokerage format</span>
+                  <select
+                    className={styles.select}
+                    value={brokerage}
+                    onChange={(event) => {
+                      setBrokerage(event.target.value);
+                      invalidatePreview();
+                    }}
+                  >
+                    <option value="Auto">Auto-detect</option>
+                    <option value="Wealthsimple">Wealthsimple</option>
+                    <option value="Questrade">Questrade</option>
+                    <option value="Generic">Generic CSV</option>
+                  </select>
+                </label>
+                <label className={styles.field}>
+                  <span className={styles.label}>Import type</span>
+                  <select
+                    className={styles.select}
+                    value={importType}
+                    onChange={(event) => {
+                      setImportType(event.target.value);
+                      invalidatePreview();
+                    }}
+                  >
+                    <option value="Auto">Auto-detect</option>
+                    <option value="holdings">Holdings / Positions</option>
+                    <option value="transactions">Activities / Transactions</option>
+                  </select>
+                </label>
+              </>
+            )}
+          </div>
+        )}
+
+        {error && (
+          <div className={styles.error} role="alert">
+            {error}
+          </div>
+        )}
+        {successMsg && (
+          <div className={styles.success} role="status">
+            {successMsg}
+          </div>
+        )}
 
         {preview && (
           <>
             <div className={styles.summaryRow}>
-              <Badge tone="blue">
-                {preview.brokerage} · {preview.importType}
-              </Badge>
-              <Badge tone="emerald">{preview.validRows.length} valid</Badge>
-              <Badge tone="amber">{preview.duplicateRows.length} duplicates skipped</Badge>
-              <Badge tone={preview.invalidRows.length > 0 ? 'red' : 'neutral'}>
-                {preview.invalidRows.length} invalid
-              </Badge>
+              <Badge tone="blue">{preview.brokerage}</Badge>
+              <Badge tone="emerald">{preview.validRows.length} new</Badge>
+              <Badge tone="neutral">{preview.duplicateRows.length} already there</Badge>
+              {preview.invalidRows.length > 0 && (
+                <Badge tone="red">{preview.invalidRows.length} left out</Badge>
+              )}
             </div>
+
+            {preview.validRows.length === 0 && preview.invalidRows.length === 0 && (
+              <p className={styles.hint}>Everything in this file is already in the account.</p>
+            )}
 
             {preview.invalidRows.length > 0 && (
               <div className={styles.previewBox}>
-                <strong>Invalid rows (will be rejected):</strong>
-                {preview.invalidRows.slice(0, 10).map((row) => (
+                <strong>Left out, because these could not be read for certain:</strong>
+                {preview.invalidRows.map((row) => (
                   <div key={row.rowNumber} className={styles.previewRow}>
-                    <span>Row {row.rowNumber}</span>
-                    <span style={{ color: '#f87171' }}>{row.errors.join(', ')}</span>
+                    <span>
+                      {[row.raw?.['Transaction Date'], row.raw?.Action, row.raw?.Symbol]
+                        .filter(Boolean)
+                        .join(' · ') || `Row ${row.rowNumber}`}
+                    </span>
+                    <span className={styles.problem}>{row.errors.join(', ')}</span>
                   </div>
                 ))}
               </div>
@@ -210,16 +316,20 @@ export function CsvImportModal({ open, onClose, onImported }) {
 
             {preview.validRows.length > 0 && (
               <div className={styles.previewBox}>
-                <strong>Ready to import ({preview.validRows.length}):</strong>
-                {preview.validRows.slice(0, 12).map((row) => (
+                <strong>Will be added:</strong>
+                {preview.validRows.map((row) => (
                   <div key={row.rowNumber} className={styles.previewRow}>
                     <span>
-                      {row.ticker || row.transactionType} · {row.accountName}
+                      {preview.importType === 'holdings'
+                        ? row.ticker
+                        : [formatShortDate(row.transactionDate), row.transactionType, row.ticker]
+                            .filter(Boolean)
+                            .join(' · ')}
                     </span>
                     <span className="tabular-nums">
                       {preview.importType === 'holdings'
                         ? `${row.quantity} units (${row.currency})`
-                        : `${row.transactionDate} · ${row.transactionType} (${row.totalAmount} ${row.currency})`}
+                        : `${row.quantity ? `${Math.abs(row.quantity)} shares · ` : ''}${formatCurrency(row.totalAmount, row.currency)} ${row.currency}`}
                     </span>
                   </div>
                 ))}
@@ -229,17 +339,16 @@ export function CsvImportModal({ open, onClose, onImported }) {
         )}
 
         <div className={styles.actions}>
-          <Button variant="secondary" onClick={onClose}>
+          <Button variant="secondary" onClick={close}>
             Close
           </Button>
-          {(preview || successMsg) && (
-            <Button variant="ghost" onClick={resetState} disabled={loading}>
-              Upload Another
-            </Button>
-          )}
           {!preview ? (
-            <Button variant="primary" onClick={handlePreview} disabled={loading || !csvText}>
-              {loading ? 'Validating…' : 'Preview & Validate'}
+            <Button
+              variant="primary"
+              onClick={handlePreview}
+              disabled={loading || !csvText || !accountId}
+            >
+              {loading && csvText ? 'Checking…' : 'Preview'}
             </Button>
           ) : (
             <Button
@@ -247,7 +356,7 @@ export function CsvImportModal({ open, onClose, onImported }) {
               onClick={handleConfirmImport}
               disabled={loading || preview.validRows.length === 0}
             >
-              {loading ? 'Importing…' : `Confirm Import (${preview.validRows.length})`}
+              {loading ? 'Importing…' : `Import ${preview.validRows.length}`}
             </Button>
           )}
         </div>

@@ -3,6 +3,7 @@
 import { useMemo, useState } from 'react';
 import { FilterPillDropdown } from '@/components/common/FilterPillDropdown';
 import { usePreferences } from '@/components/layout/PreferencesContext';
+import { listBrokerages } from '@/lib/portfolio/brokerages';
 import { buildPortfolioSummary } from '@/lib/portfolio/calculator';
 import { buildRegisteredContributions } from '@/lib/portfolio/contributions';
 import { buildDividendAnalytics } from '@/lib/portfolio/dividends';
@@ -47,9 +48,7 @@ export function CalculatorView({
   const [hoverYear, setHoverYear] = useState(null);
 
   const scopeOptions = useMemo(() => {
-    const brokerages = Array.from(
-      new Set((accounts || []).map((a) => a.brokerageName).filter(Boolean))
-    ).sort();
+    const brokerages = listBrokerages(accounts || []);
     const regTypes = ['TFSA', 'FHSA', 'RRSP', 'RESP'].filter((t) =>
       (accounts || []).some((a) => String(a.accountType || '').toUpperCase().includes(t))
     );

@@ -1,0 +1,188 @@
+import { fireEvent, render, screen, within } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
+import { AccountsView } from '@/components/accounts/AccountsView';
+import { CashView } from '@/components/accounts/CashView';
+import { DividendsView } from '@/components/dividends/DividendsView';
+import { HoldingsView } from '@/components/holdings/HoldingsView';
+import { PreferencesProvider } from '@/components/layout/PreferencesContext';
+import { PortfolioBreakdownView } from '@/components/portfolio/PortfolioBreakdownView';
+import { TransactionsView } from '@/components/transactions/TransactionsView';
+import { listBrokerages } from '@/lib/portfolio/brokerages';
+
+vi.mock('next/navigation', () => ({
+  useRouter: () => ({ push: vi.fn(), back: vi.fn(), refresh: vi.fn() }),
+  usePathname: () => '/',
+  useSearchParams: () => new URLSearchParams(),
+}));
+
+const account = (id, brokerageName, accountType) => ({
+  id, brokerageName, accountType, accountName: accountType, currency: 'CAD',
+  cashBalance: 10, totalBalance: 110,
+});
+const accounts = [
+  account('m', 'Manual', 'RESP'),
+  account('q', 'Questrade', 'RRSP'),
+  account('w', 'Wealthsimple', 'TFSA'),
+];
+const own = (a, ticker) => ({
+  accountId: a.id, brokerageName: a.brokerageName, accountName: a.accountName, ticker, currency: 'CAD',
+});
+const TICKERS = ['MMM', 'QQQ', 'WWW'];
+const holdings = accounts.map((a, i) => ({
+  ...own(a, TICKERS[i]), id: `h${i}`, securityName: 'Fund', assetType: 'ETF', quantity: 1,
+  averageCost: 90, currentPrice: 100, marketValue: 100,
+}));
+const transactions = accounts.map((a, i) => ({
+  ...own(a, TICKERS[i]), id: `t${i}`, transactionType: 'DIVIDEND', totalAmount: 5,
+  transactionDate: '2026-12-01',
+}));
+
+const open = (View, props = {}) =>
+  render(
+    <PreferencesProvider initialCurrency="CAD" initialTheme="dark">
+      <View
+        accounts={accounts}
+        holdings={holdings}
+        initialHoldings={holdings}
+        transactions={transactions}
+        fxRate={{ rate: 1.4 }}
+        {...props}
+      />
+    </PreferencesProvider>
+  );
+const tabs = () => screen.getByRole('tablist', { name: 'Brokerage' });
+const pick = (name) => fireEvent.click(within(tabs()).getByRole('tab', { name }));
+const choose = (filter, option) => {
+  fireEvent.click(screen.getByRole('button', { name: filter }));
+  fireEvent.click(screen.getByRole('option', { name: option }));
+};
+
+describe('brokerage tabs', () => {
+  it.each([
+    ['Portfolio', PortfolioBreakdownView],
+    ['Accounts', AccountsView],
+    ['Cash', CashView],
+    ['Positions', HoldingsView],
+    ['Dividends', DividendsView],
+    ['Transactions', TransactionsView],
+  ])('%s lists them in the same order and shows only the chosen one', (_, View) => {
+    const { container } = open(View);
+    expect(within(tabs()).getAllByRole('tab').map((tab) => tab.textContent)).toEqual([
+      'All', 'Wealthsimple', 'Questrade', 'Manual',
+    ]);
+    const shown = () =>
+      [...container.querySelectorAll('a[href^="/positions/"], a[href^="/accounts/"], button')]
+        .map((e) => `${e.getAttribute('href')} ${e.textContent}`)
+        .join('|');
+    const mine = /WWW|\/accounts\/w\b/;
+    const theirs = /QQQ|MMM|\/accounts\/(q|m)\b/;
+    expect(shown()).toMatch(theirs);
+    pick('Wealthsimple');
+    expect(shown()).toMatch(mine);
+    expect(shown()).not.toMatch(theirs);
+    pick('All');
+    expect(shown()).toMatch(theirs);
+    // The filter it replaces is gone.
+    expect(screen.queryByRole('button', { name: /brokerage$/i })).not.toBeInTheDocument();
+  });
+
+  it('shows the connections on one line, and opens them when one needs attention', () => {
+    const conn = (brokerageName, connectionStatus = 'connected') => ({
+      id: brokerageName, brokerageName, provider: 'snaptrade', connectionStatus,
+    });
+    const props = { onConnectBrokerage: vi.fn(), onDisconnect: vi.fn() };
+    const { unmount } = open(AccountsView, {
+      ...props,
+      connections: [conn('Questrade'), conn('Wealthsimple')],
+    });
+    const details = () => screen.queryByRole('region', { name: 'Brokerage connections' });
+    expect(details()).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Manage' }));
+    expect(within(details()).getAllByRole('heading').map((e) => e.textContent)).toEqual([
+      'Wealthsimple', 'Questrade',
+    ]);
+    expect(within(details()).getAllByRole('button', { name: /^Disconnect/ })).toHaveLength(2);
+    fireEvent.click(screen.getByRole('button', { name: 'Hide' }));
+    expect(details()).not.toBeInTheDocument();
+    pick('Questrade');
+    expect(screen.getByRole('tab', { name: 'Accounts (1)' })).toBeInTheDocument();
+    unmount();
+
+    open(AccountsView, { ...props, connections: [conn('Wealthsimple'), conn('Questrade', 'needs_reauth')] });
+    expect(screen.getByText('needs to reconnect')).toBeInTheDocument();
+    expect(within(details()).getByRole('button', { name: 'Reconnect' })).toBeInTheDocument();
+  });
+
+  it('shows the contributions of the chosen brokerage, without transfers between them', () => {
+    const tfsa = [account('qt', 'Questrade', 'TFSA'), account('ws', 'Wealthsimple', 'TFSA'), accounts[0]];
+    const cash = (id, a, transactionType, totalAmount, transactionDate) => ({
+      ...own(a, null), id, transactionType, totalAmount, transactionDate,
+    });
+    open(AccountsView, {
+      accounts: tfsa,
+      initialTab: 'history',
+      transactions: [
+        cash('1', tfsa[0], 'CONTRIBUTION', 3000, '2025-05-01'),
+        cash('2', tfsa[1], 'CONTRIBUTION', 500, '2026-06-01'),
+        // Moved from Questrade to Wealthsimple: not a new contribution.
+        cash('3', tfsa[0], 'WITHDRAWAL', -1000, '2026-07-01'),
+        cash('4', tfsa[1], 'CONTRIBUTION', 1000, '2026-07-02'),
+      ],
+      contributionEntries: [{ id: 'e', accountType: 'TFSA', taxYear: 2024, amount: 700, currency: 'CAD', mode: 'additive' }],
+    });
+    const totals = () => screen.getByRole('row', { name: /^Total Registered/ }).textContent;
+    expect(totals()).toBe('Total Registered$500.00$3,000.00$700.00$4,200.00$4,200.00');
+    pick('Wealthsimple');
+    expect(totals()).toBe('Total Registered$500.00$500.00$500.00');
+    expect(screen.getByText(/only counted under All/)).toBeInTheDocument();
+    pick('Questrade');
+    expect(totals()).toMatch(/\$3,000\.00\$3,000\.00$/);
+    pick('Manual');
+    expect(screen.getByText('No contributions recorded for Manual.')).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: /^Contribution History/ })).toHaveAttribute('aria-selected', 'true');
+  });
+
+  it('keeps the ways to add data of the Accounts page in one menu', () => {
+    const props = { onConnectBrokerage: vi.fn(), onOpenCsvModal: vi.fn(), onSyncAll: vi.fn() };
+    open(AccountsView, props);
+    const menu = () => screen.queryByRole('group', { name: 'Add' });
+    const pickAction = (name) => {
+      fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+      fireEvent.click(within(menu()).getByRole('button', { name }));
+      expect(menu()).not.toBeInTheDocument();
+    };
+    pickAction(/Import a brokerage statement/);
+    expect(props.onOpenCsvModal).toHaveBeenCalledOnce();
+    pickAction(/Upload a CRA document/);
+    expect(screen.getByRole('dialog', { name: 'Upload a CRA document' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(menu()).not.toBeInTheDocument();
+    pickAction(/Connect a brokerage/);
+    expect(props.onConnectBrokerage).toHaveBeenCalledOnce();
+  });
+
+  it('is hidden when there is only one brokerage', () => {
+    open(AccountsView, { accounts: [accounts[2]] });
+    expect(screen.queryByRole('tablist', { name: 'Brokerage' })).not.toBeInTheDocument();
+  });
+
+  it('drops an account filter the chosen brokerage does not have, and keeps one it has', () => {
+    open(TransactionsView);
+    choose('Filter by account', 'RRSP · Questrade');
+    expect(screen.getByRole('tab', { name: 'All Transactions (1)' })).toBeInTheDocument();
+    pick('Questrade');
+    expect(screen.getByRole('button', { name: 'Filter by account' })).toHaveTextContent('RRSP');
+    pick('Wealthsimple');
+    expect(screen.getByRole('button', { name: 'Filter by account' })).toHaveTextContent('All Accounts');
+    expect(screen.getByRole('button', { name: 'Filter by account type' })).toHaveTextContent('All Account Types');
+    expect(screen.getByRole('tab', { name: 'All Transactions (1)' })).toBeInTheDocument();
+  });
+
+  it('puts unknown brokerages last, by name', () => {
+    const names = ['TD', 'Questrade', 'Fidelity', 'Wealthsimple', null];
+    expect(listBrokerages(names.map((brokerageName) => ({ brokerageName })))).toEqual([
+      'Wealthsimple', 'Questrade', 'Fidelity', 'TD',
+    ]);
+  });
+});

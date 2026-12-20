@@ -333,7 +333,7 @@ describe('Responsive UI & financial component rendering', () => {
       </PreferencesProvider>
     );
 
-    expect(screen.getByText('Accounts & Brokerages')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Accounts', level: 1 })).toBeInTheDocument();
     const tfsaSummary = screen.getByLabelText('TFSA contribution summary');
     expect(within(tfsaSummary).getByText('Total contributed')).toBeInTheDocument();
     expect(within(tfsaSummary).getByText(/^\d{4} room$/)).toBeInTheDocument();
@@ -494,9 +494,6 @@ describe('Responsive UI & financial component rendering', () => {
     expect(screen.getByRole('button', { name: 'Filter by account' })).toHaveTextContent(
       'FHSA · Wealthsimple'
     );
-    expect(screen.getByRole('button', { name: 'Filter by brokerage' })).toHaveTextContent(
-      'Wealthsimple'
-    );
     expect(screen.getByRole('button', { name: 'Filter by account type' })).toHaveTextContent(
       'FHSA'
     );
@@ -602,9 +599,6 @@ describe('Responsive UI & financial component rendering', () => {
     expect(screen.getByRole('button', { name: 'Filter recurring purchases by account' })).toHaveTextContent(
       'All Accounts'
     );
-    expect(screen.getByRole('button', { name: 'Filter recurring purchases by brokerage' })).toHaveTextContent(
-      'All Brokerages'
-    );
     expect(screen.getByRole('button', { name: 'Filter recurring purchases by account type' })).toHaveTextContent(
       'All Account Types'
     );
@@ -617,9 +611,6 @@ describe('Responsive UI & financial component rendering', () => {
     expect(screen.getByRole('tab', { name: 'Recurring Purchases (1)' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'My FHSA' })).toBeInTheDocument();
     expect(screen.queryByText('Wealthsimple Trade FHSA')).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Filter recurring purchases by brokerage' })).toHaveTextContent(
-      'Wealthsimple'
-    );
     expect(screen.getByRole('button', { name: 'Filter recurring purchases by account type' })).toHaveTextContent(
       'FHSA'
     );

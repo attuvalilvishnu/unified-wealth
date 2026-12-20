@@ -194,6 +194,75 @@ describe('Portfolio page returns', () => {
     expect(screen.getByRole('img', { name: 'Portfolio breakdown donut chart' })).toBeInTheDocument();
   });
 
+  it('shows only ETFs, equity or the others on the chart and in the list', () => {
+    const own = (ticker, assetType, value) => ({
+      ...holding('q', 'Questrade', 'RRSP', value), id: ticker, ticker, assetType,
+    });
+    const cards = open({
+      accounts: [{ ...account('q', 'Questrade', 'RRSP', 1000), cashBalance: 50 }, account('w', 'Wealthsimple', 'TFSA', 50)],
+      holdings: [
+        own('VFV', 'ETF', 600), own('VOO', 'ETF', 200), own('AAPL', 'Equity', 70), own('BTC', 'Crypto', 30),
+        { ...holding('w', 'Wealthsimple', 'TFSA', 50), id: 'w', ticker: 'VFV' },
+      ],
+    });
+    const before = cards();
+    const group = () => screen.getByRole('group', { name: 'Show on the chart and list' });
+    const pick = (name) => fireEvent.click(within(group()).getByRole('button', { name }));
+    const list = () =>
+      screen.getAllByRole('link', { name: /shares/ }).map((e) => e.textContent.match(/VFV|VOO|AAPL|BTC/)[0]);
+    const ring = () =>
+      screen.getAllByRole('link', { name: /view details/ }).map((e) => e.getAttribute('aria-label').split(' —')[0]);
+
+    const centre = () => document.querySelector('[class*=centerTotal]').textContent;
+    expect(within(group()).getByRole('button', { name: 'All' })).toHaveAttribute('aria-pressed', 'true');
+    expect(centre()).toContain('1,000.00');
+    expect(list()).toHaveLength(4);
+    pick('ETFs');
+    expect(list()).toEqual(['VFV', 'VOO']);
+    expect(ring()).toEqual(['VFV 76.5%', 'VOO 23.5%']);
+    expect(screen.getByText('ETFs · 85.0% of total')).toBeInTheDocument();
+    expect(centre()).toContain('850.00');
+    pick('Equity');
+    expect(list()).toEqual(['AAPL']);
+    expect(ring()).toEqual(['AAPL 100.0%']);
+    expect(centre()).toContain('70.00');
+    pick('Others');
+    expect(list()).toEqual(['BTC']);
+    expect(ring()).toEqual(['BTC 37.5%', 'CASH 62.5%']);
+    expect(centre()).toContain('80.00');
+    // Returns and dividends stay those of the whole portfolio.
+    expect(cards()).toEqual(before);
+    // "By focus" always covers everything.
+    fireEvent.click(screen.getByRole('button', { name: 'By focus' }));
+    expect(list()).toHaveLength(4);
+    fireEvent.click(screen.getByRole('button', { name: 'By investment' }));
+    expect(list()).toEqual(['BTC']);
+    // This account only has ETFs: nothing to choose, so everything shows.
+    fireEvent.click(screen.getByRole('tab', { name: 'Wealthsimple' }));
+    expect(screen.queryByRole('group', { name: 'Show on the chart and list' })).not.toBeInTheDocument();
+    expect(list()).toEqual(['VFV']);
+  });
+
+  it('never reads 0.0%, but still shows a small amount', () => {
+    const own = (ticker, assetType, value) => ({
+      ...holding('q', 'Questrade', 'RRSP', value), id: ticker, ticker, assetType,
+    });
+    open({
+      accounts: [{ ...account('q', 'Questrade', 'RRSP', 18685), cashBalance: 6.95 }],
+      holdings: [own('VFV', 'ETF', 18380), own('VOO', 'ETF', 5), own('AAPL', 'Equity', 300)],
+    });
+    const group = screen.getByRole('group', { name: 'Show on the chart and list' });
+    expect(within(group).getAllByRole('button').map((b) => b.textContent)).toEqual(['All', 'ETFs', 'Equity', 'Others']);
+    expect(screen.queryByText(/(^|[^\d])0\.0%/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /VOO 0\.0%/ })).not.toBeInTheDocument();
+    // It is still in the list.
+    expect(screen.getAllByRole('link', { name: /shares/ })).toHaveLength(3);
+
+    fireEvent.click(within(group).getByRole('button', { name: 'Others' }));
+    expect(document.querySelector('[class*=centerTotal]').textContent).toContain('6.95');
+    expect(document.querySelector('[class*=centerSubLabel]').textContent).toBe('Others');
+  });
+
   it('never applies the whole portfolio return to some of the accounts', () => {
     const cards = open();
     choose('Return timeframe', '1M Return');

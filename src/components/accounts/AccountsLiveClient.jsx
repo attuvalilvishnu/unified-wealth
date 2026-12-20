@@ -104,6 +104,7 @@ export function AccountsLiveClient({
       {!isSample && (
         <CsvImportModal
           open={csvOpen}
+          accounts={accounts}
           onClose={() => setCsvOpen(false)}
           onImported={() => {
             router.refresh();

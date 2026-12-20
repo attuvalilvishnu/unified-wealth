@@ -4,6 +4,7 @@ import { useMemo, useState } from 'react';
 import Link from 'next/link';
 import { Download, Plus, Search, SlidersHorizontal, Trash2 } from 'lucide-react';
 import { Badge } from '@/components/common/Badge';
+import { BrokerageTabs } from '@/components/common/BrokerageTabs';
 import { Button } from '@/components/common/Button';
 import { EmptyState } from '@/components/common/EmptyState';
 import { FilterPillDropdown } from '@/components/common/FilterPillDropdown';
@@ -11,6 +12,7 @@ import { InstrumentLogo } from '@/components/common/InstrumentLogo';
 import { Modal } from '@/components/common/Modal';
 import { usePreferences } from '@/components/layout/PreferencesContext';
 import { buildAccountOptions } from '@/lib/portfolio/accountLabel';
+import { listBrokerages } from '@/lib/portfolio/brokerages';
 import { buildPortfolioSummary } from '@/lib/portfolio/calculator';
 import { downloadCsv } from '@/utils/csvExport';
 import {
@@ -175,7 +177,7 @@ export function HoldingsView({
   );
 
   const brokerages = useMemo(
-    () => Array.from(new Set(summary.holdings.map((h) => h.brokerageName).filter(Boolean))),
+    () => listBrokerages(summary.holdings),
     [summary.holdings]
   );
 
@@ -211,16 +213,16 @@ export function HoldingsView({
 
   const handleBrokerageChange = (nextBrokerage) => {
     setBrokerageFilter(nextBrokerage);
-    if (nextBrokerage !== 'ALL' && accountFilter !== 'ALL') {
-      const valid = summary.holdings.some(
-        (h) => h.brokerageName === nextBrokerage && getHoldingAccountKey(h) === accountFilter
-      );
-      if (!valid) setAccountFilter('ALL');
+    if (nextBrokerage === 'ALL') return;
+    // An account or type of account the brokerage does not have would leave an empty list.
+    const held = summary.holdings.filter((h) => h.brokerageName === nextBrokerage);
+    if (!held.some((h) => getHoldingAccountKey(h) === accountFilter)) setAccountFilter('ALL');
+    if (!held.some((h) => matchesAccountType(h, accountTypeById, accountTypeFilter))) {
+      setAccountTypeFilter('ALL');
     }
   };
 
   const activeFilterCount = [
-    brokerageFilter,
     accountFilter,
     accountTypeFilter,
     currencyFilter,
@@ -230,7 +232,6 @@ export function HoldingsView({
 
   const resetFilters = () => {
     setSearch('');
-    setBrokerageFilter('ALL');
     setAccountFilter('ALL');
     setAccountTypeFilter('ALL');
     setCurrencyFilter('ALL');
@@ -389,7 +390,11 @@ export function HoldingsView({
   };
 
   const accountTypes = ACCOUNT_TYPES.filter((type) =>
-    summary.holdings.some((h) => matchesAccountType(h, accountTypeById, type))
+    summary.holdings.some(
+      (h) =>
+        (brokerageFilter === 'ALL' || h.brokerageName === brokerageFilter) &&
+        matchesAccountType(h, accountTypeById, type)
+    )
   );
   const gainTone =
     totals.filteredGainDisplay > 0
@@ -410,6 +415,12 @@ export function HoldingsView({
           <span>Add position</span>
         </Button>
       </header>
+
+      <BrokerageTabs
+        brokerages={brokerages}
+        value={brokerageFilter}
+        onChange={handleBrokerageChange}
+      />
 
       <section className={styles.hero} aria-label="Positions summary">
         <div className={styles.heroRow}>
@@ -455,7 +466,7 @@ export function HoldingsView({
           </div>
         )}
         <p className={`${styles.heroNote} ${styles.heroMeta} tabular-nums`}>
-          {hasActiveFilters
+          {hasActiveFilters || brokerageFilter !== 'ALL'
             ? `${filtered.length} of ${summary.holdings.length} positions${
                 totals.shareOfAllHoldings !== null
                   ? ` · ${totals.shareOfAllHoldings.toFixed(1)}% of all positions`
@@ -518,17 +529,6 @@ export function HoldingsView({
 
         {filtersOpen && (
           <div id="holdings-filters" className={styles.filters} role="group" aria-label="Filters">
-            <FilterPillDropdown
-              prefix="Brokerage:"
-              ariaLabel="Filter by brokerage"
-              align="left"
-              value={brokerageFilter}
-              options={[
-                { value: 'ALL', label: 'All' },
-                ...brokerages.map((b) => ({ value: b, label: b })),
-              ]}
-              onChange={handleBrokerageChange}
-            />
             {accountTypes.length > 1 && (
               <FilterPillDropdown
                 prefix="Account type:"

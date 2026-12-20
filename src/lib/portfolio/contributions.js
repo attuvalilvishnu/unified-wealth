@@ -697,3 +697,45 @@ export function buildRegisteredContributions({
     },
   };
 }
+
+/**
+ * The part of buildRegisteredContributions' result that went into one brokerage. Taken from the
+ * finished result, because a transfer between two brokerages is only recognised when both sides
+ * are known. CRA and manual entries are not tied to a brokerage, so they are left out.
+ */
+export function scopeContributionsToBrokerage(contributions, brokerageName) {
+  const total = (items) => {
+    const yearMap = {};
+    const sums = { totalContributions: 0, totalWithdrawals: 0, totalGrants: 0, totalTransfers: 0 };
+    for (const item of items) {
+      for (const key of Object.keys(sums)) sums[key] += item[key];
+      for (const [year, bucket] of Object.entries(item.byYearMap)) {
+        yearMap[year] ||= makeEmptyYearBucket(year);
+        for (const key of ['contributions', 'withdrawals', 'grants', 'transfers']) {
+          yearMap[year][key] += bucket[key];
+        }
+      }
+    }
+    return {
+      ...sums,
+      netContributions: sums.totalContributions - sums.totalWithdrawals,
+      ...finalizeYearMap(yearMap),
+    };
+  };
+
+  const byType = contributions.byType.flatMap((group) => {
+    const accounts = group.accounts.filter((acct) => acct.brokerageName === brokerageName);
+    if (accounts.length === 0) return [];
+    return [{ accountType: group.accountType, accounts, manualEntries: [], ...total(accounts) }];
+  });
+  const totals = total(byType);
+
+  return {
+    byType,
+    totals,
+    years: Object.keys(totals.byYearMap).sort((a, b) => Number(b) - Number(a)),
+    cashflowTransactions: contributions.cashflowTransactions.filter(
+      (tx) => tx.brokerageName === brokerageName
+    ),
+  };
+}

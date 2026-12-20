@@ -18,6 +18,7 @@ import { Card } from '@/components/common/Card';
 import { EmptyState } from '@/components/common/EmptyState';
 import { RelativeTime } from '@/components/common/RelativeTime';
 import { usePreferences } from '@/components/layout/PreferencesContext';
+import { sortByBrokerage } from '@/lib/portfolio/brokerages';
 import { useCompactViewport } from '@/lib/hooks/useCompactViewport';
 import {
   cleanAccountLabel,
@@ -317,7 +318,7 @@ export function DashboardClient({
             <Link href="/accounts?action=csv">
               <Button variant="secondary" size="sm">
                 <Upload size={14} />
-                <span>Import CSV</span>
+                <span>Import statement</span>
               </Button>
             </Link>
           )}
@@ -435,7 +436,7 @@ export function DashboardClient({
             <EmptyState
               title="No holdings yet"
               illustration={<HoldingsIllustration />}
-              description="Connect Questrade or Wealthsimple, upload a CSV, or add a manual holding."
+              description="Connect Wealthsimple or Questrade, upload a CSV, or add a manual holding."
             />
           ) : (
             <table className={styles.holdingsTable}>
@@ -579,7 +580,7 @@ export function DashboardClient({
             <EmptyState
               title="No transactions yet"
               illustration={<TransactionsIllustration />}
-              description="Sync a connected brokerage or import a Questrade/Wealthsimple activity CSV."
+              description="Sync a connected brokerage or import a Wealthsimple/Questrade activity CSV."
             />
           ) : (
             <ActivityFeed
@@ -608,11 +609,11 @@ export function DashboardClient({
           {connections.length === 0 ? (
             <EmptyState
               title="No brokerages linked"
-              description="Link Questrade or Wealthsimple via SnapTrade or import a CSV."
+              description="Link Wealthsimple or Questrade via SnapTrade or import a CSV."
             />
           ) : (
             <div className={styles.syncGrid}>
-              {connections.map((conn) => (
+              {sortByBrokerage(connections).map((conn) => (
                 <div key={conn.id} className={styles.syncRow}>
                   <div className={styles.syncLeft}>
                     <div>
@@ -637,7 +638,7 @@ export function DashboardClient({
 
       <footer className={styles.syncLine}>
         {!showSyncCard &&
-          connections.map((conn) => (
+          sortByBrokerage(connections).map((conn) => (
             <span key={conn.id}>
               {conn.brokerageName}{' '}
               {conn.connectionStatus === 'manual' ? 'updated' : 'synced'}{' '}

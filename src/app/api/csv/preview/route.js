@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { createTransactionMatcher, loadImportContext } from '@/lib/csv/existing';
 import { parseAndValidateCsv } from '@/lib/csv/parser';
 import { getAuthenticatedContext } from '@/lib/supabase/server';
 import { checkRateLimit } from '@/lib/validation/rateLimit';
@@ -34,18 +35,21 @@ export async function POST(request) {
       ? body.accountName.trim()
       : 'CSV Imported Account';
 
-  const [{ data: existingTxs }, { data: existingHoldings }] = await Promise.all([
-    ctx.supabase.from('transactions').select('dedup_hash').eq('user_id', ctx.user.id),
-    ctx.supabase
-      .from('holdings')
-      .select('ticker, currency, investment_accounts(account_name)')
-      .eq('user_id', ctx.user.id),
-  ]);
+  const accountId = typeof body.accountId === 'string' && body.accountId ? body.accountId : null;
 
-  const existingTxHashes = new Set((existingTxs || []).map((t) => t.dedup_hash));
+  let context;
+  try {
+    context = await loadImportContext(ctx.supabase, ctx.user.id, accountId);
+  } catch {
+    return NextResponse.json({ error: 'Could not load your transactions.' }, { status: 500 });
+  }
+  if (accountId && !context.account) {
+    return NextResponse.json({ error: 'Account not found.' }, { status: 404 });
+  }
+  const accountNames = new Map(context.accounts.map((a) => [a.id, a.account_name]));
   const existingHoldingKeys = new Set(
-    (existingHoldings || []).map(
-      (h) => `${h.investment_accounts?.account_name || defaultAccountName}:${h.ticker}:${h.currency}`
+    context.holdings.map(
+      (h) => `${accountNames.get(h.account_id) || defaultAccountName}:${h.ticker}:${h.currency}`
     )
   );
 
@@ -55,8 +59,10 @@ export async function POST(request) {
       brokerageOverride,
       importTypeOverride,
       defaultAccountName,
-      existingTxHashes,
+      existingTxHashes: context.existingTxHashes,
       existingHoldingKeys,
+      account: context.account,
+      isAlreadyInAccount: createTransactionMatcher(context.accountTransactions),
     });
     return NextResponse.json(preview);
   } catch (err) {

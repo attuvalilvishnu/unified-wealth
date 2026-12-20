@@ -4,9 +4,40 @@
   gap: var(--space-4);
 }
 
+.kinds {
+  display: flex;
+  gap: 6px;
+}
+
+.kinds button {
+  padding: 7px 15px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-pill);
+  color: var(--text-secondary);
+  background: transparent;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.kinds button[aria-pressed='true'] {
+  border-color: transparent;
+  color: var(--cta-fg);
+  background: var(--cta-bg);
+}
+
+.hint {
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.problem {
+  color: var(--accent-red);
+  text-align: right;
+}
+
 .controls {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
   gap: var(--space-3);
 }
 
@@ -35,6 +66,7 @@
 }
 
 .dropzone {
+  position: relative;
   border: 1px dashed var(--border-strong);
   border-radius: var(--radius-lg);
   background-color: var(--bg-surface-elevated);
@@ -47,12 +79,16 @@
   cursor: pointer;
 }
 
-.dropzone:hover {
+.dropzone:hover,
+.dropzone:focus-within {
   border-color: var(--accent-emerald);
 }
 
 .fileInput {
-  display: none;
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
 }
 
 .summaryRow {
@@ -104,10 +140,4 @@
   display: flex;
   justify-content: flex-end;
   gap: var(--space-2);
-}
-
-@media (max-width: 640px) {
-  .controls {
-    grid-template-columns: 1fr;
-  }
 }

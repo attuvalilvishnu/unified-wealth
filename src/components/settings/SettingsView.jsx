@@ -9,6 +9,7 @@ import { Button } from '@/components/common/Button';
 import { Card } from '@/components/common/Card';
 import { EmptyState } from '@/components/common/EmptyState';
 import { PasswordInput } from '@/components/common/PasswordInput';
+import { sortByBrokerage } from '@/lib/portfolio/brokerages';
 import { createClient } from '@/lib/supabase/client';
 import { clearStoredActivity } from '@/components/auth/IdleLogoutGuard';
 import {
@@ -556,11 +557,11 @@ export function SettingsView({
           {connections.length === 0 ? (
             <EmptyState
               title="No brokerages connected"
-              description="Visit Accounts to link Questrade or Wealthsimple via SnapTrade."
+              description="Visit Accounts to link Wealthsimple or Questrade via SnapTrade."
             />
           ) : (
             <div className={styles.historyList}>
-              {connections.map((c) => (
+              {sortByBrokerage(connections).map((c) => (
                 <div key={c.id} className={styles.historyRow}>
                   <div>
                     <strong>{c.brokerageName}</strong>
@@ -579,19 +580,19 @@ export function SettingsView({
       </div>
 
       <Card
-        title="CSV Import History"
+        title="Import History"
         actions={
           <Link href="/accounts?action=csv">
             <Button variant="secondary" size="sm">
-              Import CSV
+              Import statement
             </Button>
           </Link>
         }
       >
         {csvHistory.length === 0 ? (
           <EmptyState
-            title="No CSV imports recorded"
-            description="Uploaded Questrade and Wealthsimple CSV files and validation summaries appear here."
+            title="No imports recorded"
+            description="Statements and CSV files you import appear here."
           />
         ) : (
           <div className={styles.historyList}>

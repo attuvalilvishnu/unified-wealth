@@ -3,7 +3,7 @@ import './globals.css';
 export const metadata = {
   title: 'UnifiedWealth — Personal Portfolio Management',
   description:
-    'Consolidate Questrade, Wealthsimple, CSV imports, and manual investments into one unified CAD/USD portfolio dashboard.',
+    'Consolidate Wealthsimple, Questrade, CSV imports, and manual investments into one unified CAD/USD portfolio dashboard.',
 };
 
 export const viewport = {

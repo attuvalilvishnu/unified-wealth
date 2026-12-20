@@ -234,7 +234,8 @@ describe('Protected API routes & error handling', () => {
     const mockSupabase = {
       from: vi.fn((table) => {
         if (table === 'transactions') {
-          return { select: () => ({ eq: async () => ({ data: [] }) }) };
+          const query = { eq: () => query, order: () => query, range: async () => ({ data: [] }) };
+          return { select: () => query };
         }
         if (table === 'investment_accounts') {
           return {

@@ -86,6 +86,8 @@ export function parseAndValidateCsv({
   defaultAccountName = 'CSV Imported Account',
   existingTxHashes = new Set(),
   existingHoldingKeys = new Set(),
+  account = null,
+  isAlreadyInAccount = () => false,
 }) {
   if (typeof csvText !== 'string' || csvText.trim().length === 0) {
     throw new Error('CSV file is empty.');
@@ -112,6 +114,7 @@ export function parseAndValidateCsv({
     throw new Error(`CSV exceeds maximum allowed ${MAX_CSV_ROWS} rows.`);
   }
 
+  const hasProblemColumn = headers.includes('Problem');
   const detected = detectCsvPreset(headers);
   const brokerage =
     brokerageOverride && brokerageOverride !== 'Auto' ? brokerageOverride : detected.brokerage;
@@ -130,7 +133,9 @@ export function parseAndValidateCsv({
       const ticker = getField(rawRow, ['Symbol', 'Ticker']).toUpperCase();
       const securityName = getField(rawRow, ['Description', 'Security Name', 'Name']) || ticker;
       const accountName =
-        getField(rawRow, ['Account Name', 'Account', 'Account Type']) || defaultAccountName;
+        account?.account_name ||
+        getField(rawRow, ['Account Name', 'Account', 'Account Type']) ||
+        defaultAccountName;
       const currency = (getField(rawRow, ['Currency']) || 'CAD').toUpperCase();
       const qty = cleanNumber(getField(rawRow, ['Quantity', 'Qty', 'Units']));
       const avgCost = cleanNumber(
@@ -196,7 +201,7 @@ export function parseAndValidateCsv({
       const transactionType = getField(rawRow, ['Action', 'Type', 'Transaction Type']).toUpperCase();
       const ticker = getField(rawRow, ['Symbol', 'Ticker']).toUpperCase() || null;
       const accountName =
-        getField(rawRow, ['Account Name', 'Account']) || defaultAccountName;
+        account?.account_name || getField(rawRow, ['Account Name', 'Account']) || defaultAccountName;
       const currency = (getField(rawRow, ['Currency']) || 'CAD').toUpperCase();
       const qty = cleanNumber(getField(rawRow, ['Quantity', 'Qty', 'Units'])) ?? 0;
       const price = cleanNumber(getField(rawRow, ['Price'])) ?? 0;
@@ -208,6 +213,9 @@ export function parseAndValidateCsv({
         getField(rawRow, ['Description']) || `${transactionType} ${ticker || ''}`.trim();
 
       const errors = [];
+      // Set by the reader of PDF statements, for a row that does not add up.
+      const problem = getField(rawRow, ['Problem']);
+      if (problem) errors.push(problem);
       if (!dateIso) errors.push('Invalid or missing transaction date');
       if (!transactionType) errors.push('Missing transaction action/type');
       if (!VALID_CURRENCIES.has(currency)) errors.push(`Unsupported currency "${currency}"`);
@@ -220,17 +228,30 @@ export function parseAndValidateCsv({
         return;
       }
 
-      const dedupHash = buildCsvTransactionHash({
-        accountName,
+      const identity = {
+        // Two accounts can have the same name.
+        accountName: account?.id || accountName,
         transactionDate: dateIso,
         transactionType,
         ticker: ticker || '',
         quantity: qty,
         totalAmount,
         currency,
-      });
+      };
+      let dedupHash = buildCsvTransactionHash(identity);
+      // Statements do list the same purchase twice when it was made twice.
+      if (hasProblemColumn) {
+        for (let nth = 2; seenFileKeys.has(dedupHash); nth += 1) {
+          dedupHash = buildCsvTransactionHash({ ...identity, currency: `${currency}:${nth}` });
+        }
+      }
 
-      if (seenFileKeys.has(dedupHash) || existingTxHashes.has(dedupHash)) {
+      const inFile = seenFileKeys.has(dedupHash);
+      const known =
+        existingTxHashes.has(dedupHash) ||
+        (!inFile && isAlreadyInAccount({ transactionDate: dateIso, transactionType, ticker, quantity: qty, totalAmount }));
+      if (inFile || known) {
+        seenFileKeys.add(dedupHash);
         duplicateRows.push({
           rowNumber,
           ticker,
@@ -238,9 +259,7 @@ export function parseAndValidateCsv({
           transactionType,
           totalAmount,
           currency,
-          reason: seenFileKeys.has(dedupHash)
-            ? 'Duplicate transaction inside CSV'
-            : 'Transaction already imported',
+          reason: inFile ? 'Duplicate transaction inside CSV' : 'Transaction already imported',
         });
         return;
       }

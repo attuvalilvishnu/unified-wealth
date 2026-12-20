@@ -6,12 +6,13 @@ import { useCallback, useMemo, useState } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { AllocationDonutChart } from '@/components/charts/AllocationDonutChart';
 import { ActivityFeed } from '@/components/common/ActivityFeed';
+import { BrokerageTabs } from '@/components/common/BrokerageTabs';
 import { Card } from '@/components/common/Card';
 import { EmptyState } from '@/components/common/EmptyState';
-import { FilterPillDropdown } from '@/components/common/FilterPillDropdown';
 import { usePreferences } from '@/components/layout/PreferencesContext';
 import { cleanAccountLabel, getInvestedAccountIds } from '@/lib/portfolio/accountLabel';
 import { isCashTransaction } from '@/lib/portfolio/activityFilters';
+import { listBrokerages } from '@/lib/portfolio/brokerages';
 import { buildPortfolioSummary, convertCurrency } from '@/lib/portfolio/calculator';
 import {
   accountInterestRate,
@@ -67,9 +68,7 @@ export function CashView({ accounts = [], holdings = [], transactions = [], fxRa
   );
   const investedCount = cashAccounts.filter((account) => investedAccountIds.has(account.id)).length;
   const hasBothKinds = investedCount > 0 && investedCount < cashAccounts.length;
-  const brokers = Array.from(
-    new Set(cashAccounts.map((account) => account.brokerageName).filter(Boolean))
-  ).sort();
+  const brokers = listBrokerages(cashAccounts);
 
   const rows = useMemo(
     () =>
@@ -188,22 +187,9 @@ export function CashView({ accounts = [], holdings = [], transactions = [], fxRa
           <ChevronLeft size={20} aria-hidden="true" />
         </button>
         <h1 className={styles.title}>Cash</h1>
-        {brokers.length > 1 && (
-          <FilterPillDropdown
-            ariaLabel="Filter cash by brokerage"
-            value={broker}
-            options={[
-              { value: 'ALL', label: 'All brokerages', count: cashAccounts.length },
-              ...brokers.map((name) => ({
-                value: name,
-                label: name,
-                count: cashAccounts.filter((account) => account.brokerageName === name).length,
-              })),
-            ]}
-            onChange={setBroker}
-          />
-        )}
       </header>
+
+      <BrokerageTabs brokerages={brokers} value={broker} onChange={setBroker} />
 
       {hasBothKinds && (
         <div className={styles.kinds} role="group" aria-label="Filter cash by account kind">

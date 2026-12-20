@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { createTransactionMatcher, loadImportContext } from '@/lib/csv/existing';
 import { parseAndValidateCsv } from '@/lib/csv/parser';
 import { getAuthenticatedContext } from '@/lib/supabase/server';
 import { recordPortfolioSnapshot } from '@/lib/portfolio/snapshots';
@@ -39,27 +40,27 @@ export async function POST(request) {
       ? body.accountName.trim()
       : 'CSV Imported Account';
 
-  const [{ data: existingTxs }, { data: existingAccounts }] = await Promise.all([
-    ctx.supabase.from('transactions').select('dedup_hash').eq('user_id', ctx.user.id),
-    ctx.supabase
-      .from('investment_accounts')
-      .select('id, account_name, brokerage_name, currency, sync_source')
-      .eq('user_id', ctx.user.id),
-  ]);
+  const accountId = typeof body.accountId === 'string' && body.accountId ? body.accountId : null;
 
-  const { data: existingHoldings } = await ctx.supabase
-    .from('holdings')
-    .select('ticker, currency, account_id')
-    .eq('user_id', ctx.user.id);
+  let context;
+  try {
+    context = await loadImportContext(ctx.supabase, ctx.user.id, accountId);
+  } catch {
+    // Without them, what is already there would be imported a second time.
+    return NextResponse.json({ error: 'Could not load your transactions.' }, { status: 500 });
+  }
+  if (accountId && !context.account) {
+    return NextResponse.json({ error: 'Account not found.' }, { status: 404 });
+  }
+  const { accounts: existingAccounts, holdings: existingHoldings, existingTxHashes } = context;
 
-  const accountById = new Map((existingAccounts || []).map((a) => [a.id, a]));
+  const accountById = new Map(existingAccounts.map((a) => [a.id, a]));
   const accountByName = new Map(
-    (existingAccounts || []).map((a) => [`${a.brokerage_name}:${a.account_name}`, a])
+    existingAccounts.map((a) => [`${a.brokerage_name}:${a.account_name}`, a])
   );
 
-  const existingTxHashes = new Set((existingTxs || []).map((t) => t.dedup_hash));
   const existingHoldingKeys = new Set(
-    (existingHoldings || []).map((h) => {
+    existingHoldings.map((h) => {
       const acct = accountById.get(h.account_id);
       return `${acct?.account_name || defaultAccountName}:${h.ticker}:${h.currency}`;
     })
@@ -74,6 +75,8 @@ export async function POST(request) {
       defaultAccountName,
       existingTxHashes,
       existingHoldingKeys,
+      account: context.account,
+      isAlreadyInAccount: createTransactionMatcher(context.accountTransactions),
     });
   } catch (err) {
     return NextResponse.json({ error: err.message || 'CSV validation failed.' }, { status: 400 });
@@ -82,7 +85,7 @@ export async function POST(request) {
   // Prevent double-counting SnapTrade-synced holdings via CSV holdings import
   if (parsed.importType === 'holdings') {
     const conflict = parsed.validRows.find((r) => {
-      const match = (existingAccounts || []).find(
+      const match = existingAccounts.find(
         (a) =>
           a.sync_source === 'snaptrade' &&
           a.account_name.toLowerCase() === r.accountName.toLowerCase()
@@ -92,7 +95,7 @@ export async function POST(request) {
     if (conflict) {
       return NextResponse.json(
         {
-          error: `Account "${conflict.accountName}" is already synced via SnapTrade. Use a distinct CSV account name to avoid double-counting positions.`,
+          error: `Account "${conflict.accountName}" is already synced via SnapTrade. Choose "A new account" with another name to avoid counting them twice.`,
         },
         { status: 409 }
       );
@@ -104,6 +107,7 @@ export async function POST(request) {
 
   // Resolve or create CSV accounts cleanly
   const ensureAccount = async (brokerageName, accountName, currency) => {
+    if (context.account) return context.account.id;
     const key = `${brokerageName}:${accountName}`;
     if (accountByName.has(key)) {
       return accountByName.get(key).id;

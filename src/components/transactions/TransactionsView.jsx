@@ -10,6 +10,7 @@ import {
   TransactionDetailModal,
 } from '@/components/common/ActivityFeed';
 import { Badge } from '@/components/common/Badge';
+import { BrokerageTabs } from '@/components/common/BrokerageTabs';
 import { Button } from '@/components/common/Button';
 import { Card } from '@/components/common/Card';
 import { EmptyState } from '@/components/common/EmptyState';
@@ -19,6 +20,7 @@ import { Modal } from '@/components/common/Modal';
 import { usePreferences } from '@/components/layout/PreferencesContext';
 import { buildAccountOptions } from '@/lib/portfolio/accountLabel';
 import { isCashTransaction } from '@/lib/portfolio/activityFilters';
+import { compareBrokerages, listBrokerages } from '@/lib/portfolio/brokerages';
 import { buildFxConversionSummary, isFxConversionTx } from '@/lib/portfolio/fxConversions';
 import {
   detectRecurringPurchases,
@@ -74,7 +76,6 @@ export function TransactionsView({
   const [accountFilter, setAccountFilter] = useState(initialAccountId || 'ALL');
   const [brokerageFilter, setBrokerageFilter] = useState(
     () =>
-      initialAccount?.brokerageName ||
       transactions.find((t) => initialBrokerage && t.brokerageName === initialBrokerage)
         ?.brokerageName ||
       'ALL'
@@ -100,6 +101,9 @@ export function TransactionsView({
   const accountTransactions = useMemo(
     () =>
       transactions.filter((transaction) => {
+        if (brokerageFilter !== 'ALL' && transaction.brokerageName !== brokerageFilter) {
+          return false;
+        }
         if (accountFilter !== 'ALL' && transaction.accountId !== accountFilter) return false;
         if (
           accountTypeFilter !== 'ALL' &&
@@ -109,7 +113,7 @@ export function TransactionsView({
         }
         return true;
       }),
-    [transactions, accountFilter, accountTypeFilter, accountsById]
+    [transactions, brokerageFilter, accountFilter, accountTypeFilter, accountsById]
   );
 
   const recurring = useMemo(
@@ -123,15 +127,6 @@ export function TransactionsView({
         accountTransactions
       ),
     [recurring.allItems, accountTransactions]
-  );
-  const visibleRecurringGroups = useMemo(
-    () =>
-      recurringGroups.filter(
-        (group) =>
-          brokerageFilter === 'ALL' ||
-          group.items.some((item) => item.brokerageName === brokerageFilter)
-      ),
-    [recurringGroups, brokerageFilter]
   );
   const fxSummary = useMemo(
     () => buildFxConversionSummary({ transactions: accountTransactions, fxRate }),
@@ -149,12 +144,22 @@ export function TransactionsView({
   );
 
   const brokerages = useMemo(
-    () => Array.from(new Set(transactions.map((t) => t.brokerageName).filter(Boolean))),
+    () => listBrokerages(transactions),
     [transactions]
   );
+  const brokerageAccounts = useMemo(
+    () =>
+      brokerageFilter === 'ALL'
+        ? accounts
+        : accounts.filter((account) => account.brokerageName === brokerageFilter),
+    [accounts, brokerageFilter]
+  );
   const accountTypes = useMemo(
-    () => Array.from(new Set(accounts.map((account) => account.accountType).filter(Boolean))),
-    [accounts]
+    () =>
+      Array.from(
+        new Set(brokerageAccounts.map((account) => account.accountType).filter(Boolean))
+      ),
+    [brokerageAccounts]
   );
 
   const nonFxTransactions = useMemo(
@@ -177,7 +182,6 @@ export function TransactionsView({
           getTransactionAccountDisplayName(t, accountsById).toLowerCase().includes(q);
         if (!matches) return false;
       }
-      if (brokerageFilter !== 'ALL' && t.brokerageName !== brokerageFilter) return false;
       if (typeFilter === CASH_ACTIVITY) {
         if (!isCashTransaction(t)) return false;
       } else if (typeFilter !== 'ALL' && t.transactionType !== typeFilter) {
@@ -203,7 +207,6 @@ export function TransactionsView({
     nonFxTransactions,
     accountsById,
     search,
-    brokerageFilter,
     typeFilter,
     currencyFilter,
     dateFrom,
@@ -223,8 +226,20 @@ export function TransactionsView({
   const handleAccountFilterChange = (nextAccountId) => {
     const selectedAccount = accountsById.get(nextAccountId);
     setAccountFilter(nextAccountId);
-    setBrokerageFilter(selectedAccount?.brokerageName || 'ALL');
     setAccountTypeFilter(selectedAccount?.accountType || 'ALL');
+  };
+
+  const handleBrokerageChange = (name) => {
+    setBrokerageFilter(name);
+    if (name === 'ALL') return;
+    // An account or type of account the brokerage does not have would leave an empty list.
+    const own = accounts.filter((account) => account.brokerageName === name);
+    if (accountFilter !== 'ALL' && !own.some((account) => account.id === accountFilter)) {
+      setAccountFilter('ALL');
+      setAccountTypeFilter('ALL');
+    } else if (!own.some((account) => account.accountType === accountTypeFilter)) {
+      setAccountTypeFilter('ALL');
+    }
   };
 
   const handleExportCsv = () => {
@@ -267,11 +282,17 @@ export function TransactionsView({
           <Link href="/accounts?action=csv">
             <Button variant="secondary">
               <Upload size={15} />
-              <span>Import Activity CSV</span>
+              <span>Import statement</span>
             </Button>
           </Link>
         </div>
       </header>
+
+      <BrokerageTabs
+        brokerages={brokerages}
+        value={brokerageFilter}
+        onChange={handleBrokerageChange}
+      />
 
       <p className={styles.notice}>
         Transaction coverage depends on your brokerage API retention window or uploaded CSV statements.
@@ -298,7 +319,7 @@ export function TransactionsView({
           onClick={() => setActiveTab('recurring')}
         >
           <Repeat size={13} />
-          <span>Recurring Purchases ({visibleRecurringGroups.length})</span>
+          <span>Recurring Purchases ({recurringGroups.length})</span>
         </button>
         <button
           type="button"
@@ -426,25 +447,9 @@ export function TransactionsView({
               value={accountFilter}
               options={[
                 { value: 'ALL', label: 'All Accounts' },
-                ...buildAccountOptions(accounts),
+                ...buildAccountOptions(brokerageAccounts),
               ]}
               onChange={handleAccountFilterChange}
-            />
-            <FilterPillDropdown
-              prefix="Brokerage:"
-              ariaLabel="Filter recurring purchases by brokerage"
-              align="left"
-              value={brokerageFilter}
-              options={[
-                { value: 'ALL', label: 'All Brokerages' },
-                ...Array.from(
-                  new Set(recurringGroups.map((group) => group.items[0]?.brokerageName).filter(Boolean))
-                ).map((brokerageName) => ({
-                  value: brokerageName,
-                  label: brokerageName,
-                })),
-              ]}
-              onChange={setBrokerageFilter}
             />
             <FilterPillDropdown
               prefix="Account type:"
@@ -459,7 +464,7 @@ export function TransactionsView({
             />
           </div>
 
-          {visibleRecurringGroups.length === 0 ? (
+          {recurringGroups.length === 0 ? (
             <Card>
               <EmptyState
                 title="No recurring purchases found"
@@ -468,9 +473,11 @@ export function TransactionsView({
             </Card>
           ) : (
             Array.from(
-              new Set(visibleRecurringGroups.map((group) => group.items[0]?.brokerageName).filter(Boolean))
-            ).map((brokerageName) => {
-                const visibleItems = visibleRecurringGroups
+              new Set(recurringGroups.map((group) => group.items[0]?.brokerageName).filter(Boolean))
+            )
+              .sort(compareBrokerages)
+              .map((brokerageName) => {
+                const visibleItems = recurringGroups
                   .filter((group) => group.items[0]?.brokerageName === brokerageName)
                   .map((group) => ({ group, item: group.items[0] }))
                   .filter(({ item }) => Boolean(item));
@@ -589,21 +596,9 @@ export function TransactionsView({
             value={accountFilter}
             options={[
               { value: 'ALL', label: 'All Accounts' },
-              ...buildAccountOptions(accounts),
+              ...buildAccountOptions(brokerageAccounts),
             ]}
             onChange={handleAccountFilterChange}
-          />
-
-          <FilterPillDropdown
-            prefix="Brokerage:"
-            ariaLabel="Filter by brokerage"
-            align="left"
-            value={brokerageFilter}
-            options={[
-              { value: 'ALL', label: 'All Brokerages' },
-              ...brokerages.map((b) => ({ value: b, label: b })),
-            ]}
-            onChange={setBrokerageFilter}
           />
 
           <FilterPillDropdown
@@ -671,7 +666,6 @@ export function TransactionsView({
 
           {(search ||
             accountFilter !== 'ALL' ||
-            brokerageFilter !== 'ALL' ||
             accountTypeFilter !== 'ALL' ||
             typeFilter !== 'ALL' ||
             currencyFilter !== 'ALL' ||
@@ -683,7 +677,6 @@ export function TransactionsView({
               onClick={() => {
                 setSearch('');
                 setAccountFilter('ALL');
-                setBrokerageFilter('ALL');
                 setAccountTypeFilter('ALL');
                 setTypeFilter('ALL');
                 setCurrencyFilter('ALL');

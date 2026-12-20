@@ -7,6 +7,7 @@ import {
   ChevronDown,
   ChevronRight,
   ChevronUp,
+  FileText,
   Link2,
   RefreshCw,
   Settings,
@@ -14,6 +15,8 @@ import {
   Unlink,
   Upload,
 } from 'lucide-react';
+import { ActionMenu } from '@/components/common/ActionMenu';
+import { BrokerageTabs } from '@/components/common/BrokerageTabs';
 import { BrokerageIllustration, CsvIllustration } from '@/components/common/EmptyIllustrations';
 import { Badge } from '@/components/common/Badge';
 import { Button } from '@/components/common/Button';
@@ -26,11 +29,13 @@ import { usePreferences } from '@/components/layout/PreferencesContext';
 import {
   REGISTERED_ACCOUNT_TYPES,
   buildRegisteredContributions,
+  scopeContributionsToBrokerage,
   getExcludedTransferIdsServerSnapshot,
   getExcludedTransferIdsSnapshot,
   subscribeExcludedTransferIds,
   toggleExcludedTransferId,
 } from '@/lib/portfolio/contributions';
+import { compareBrokerages, sortByBrokerage } from '@/lib/portfolio/brokerages';
 import { computeEstimatedAccountReturns } from '@/lib/portfolio/calculator';
 import {
   cleanAccountLabel,
@@ -77,6 +82,7 @@ export function AccountsView({
   const maskCurrency = (amount, currency = displayCurrency) =>
     hideBalances ? '$••••••' : formatCurrency(amount, currency);
   const [busyAction, setBusyAction] = useState(null);
+  const [manageChoice, setManageChoice] = useState(null);
   const [errorMsg, setErrorMsg] = useState('');
   const [brokerageFilter, setBrokerageFilter] = useState('ALL');
   const [typeFilter, setTypeFilter] = useState('ALL');
@@ -233,6 +239,14 @@ export function AccountsView({
     ]
   );
 
+  const shownContributions = useMemo(
+    () =>
+      brokerageFilter === 'ALL'
+        ? contributions
+        : scopeContributionsToBrokerage(contributions, brokerageFilter),
+    [contributions, brokerageFilter]
+  );
+
   const roomOverrides = useSyncExternalStore(
     subscribeRoomOverrides,
     getRoomOverridesSnapshot,
@@ -282,18 +296,26 @@ export function AccountsView({
   };
 
   const reviewedCashflows = useMemo(() => {
-    const list = contributions.cashflowTransactions || [];
+    const list = shownContributions.cashflowTransactions || [];
     if (reviewTypeFilter === 'ALL') return list;
     return list.filter((item) => item.accountType === reviewTypeFilter);
-  }, [contributions.cashflowTransactions, reviewTypeFilter]);
+  }, [shownContributions.cashflowTransactions, reviewTypeFilter]);
 
-  const zeroBalanceCount = useMemo(
-    () =>
-      effectiveAccounts.filter(
-        (acct) => Number(acct.totalBalance || 0) === 0 && Number(acct.cashBalance || 0) === 0
-      ).length,
-    [effectiveAccounts]
-  );
+  const isShown = (item) =>
+    brokerageFilter === 'ALL' || (item.brokerageName || 'Other') === brokerageFilter;
+  const sortedConnections = sortByBrokerage(connections);
+  // A connection that stopped working shows its Reconnect button without having to look for it.
+  const manageOpen =
+    manageChoice ??
+    connections.some(
+      (conn) =>
+        conn.lastErrorMessage || !['connected', 'manual'].includes(conn.connectionStatus)
+    );
+  const shownAccounts = effectiveAccounts.filter(isShown);
+
+  const zeroBalanceCount = shownAccounts.filter(
+    (acct) => Number(acct.totalBalance || 0) === 0 && Number(acct.cashBalance || 0) === 0
+  ).length;
 
   const visibleBaseAccounts = useMemo(() => {
     if (!hideZeroBalance) return accountsWithReturn;
@@ -303,14 +325,13 @@ export function AccountsView({
     return nonZero.length > 0 ? nonZero : accountsWithReturn;
   }, [accountsWithReturn, hideZeroBalance]);
 
-  const brokerageOptions = useMemo(() => {
-    const counts = new Map();
-    for (const acct of visibleBaseAccounts) {
-      const name = acct.brokerageName || 'Other';
-      counts.set(name, (counts.get(name) || 0) + 1);
-    }
-    return Array.from(counts.entries()).sort((a, b) => a[0].localeCompare(b[0]));
-  }, [visibleBaseAccounts]);
+  const brokerageNames = useMemo(
+    () =>
+      [...new Set(visibleBaseAccounts.map((acct) => acct.brokerageName || 'Other'))].sort(
+        compareBrokerages
+      ),
+    [visibleBaseAccounts]
+  );
 
   const brokerageScopedAccounts = useMemo(() => {
     if (brokerageFilter === 'ALL') return visibleBaseAccounts;
@@ -318,6 +339,16 @@ export function AccountsView({
       (acct) => (acct.brokerageName || 'Other') === brokerageFilter
     );
   }, [visibleBaseAccounts, brokerageFilter]);
+
+  const handleBrokerageChange = (name) => {
+    setBrokerageFilter(name);
+    // A type of account the brokerage does not have would leave an empty list.
+    const has = visibleBaseAccounts.some(
+      (acct) =>
+        (name === 'ALL' || (acct.brokerageName || 'Other') === name) && acct.category === typeFilter
+    );
+    if (!has) setTypeFilter('ALL');
+  };
 
   const typeOptions = useMemo(() => {
     const counts = new Map();
@@ -506,25 +537,9 @@ export function AccountsView({
     <div className={styles.page}>
       <div className={styles.topRow}>
         <header className={styles.header}>
-          <div>
-            <h1 className={styles.h1}>Accounts & Brokerages</h1>
-            <p className={styles.subtitle}>
-              Read-only SnapTrade connections for Questrade & Wealthsimple, plus CSV/manual accounts
-              {isSample ? ' (Sample Data)' : ''}.
-            </p>
-          </div>
+          <h1 className={styles.h1}>Accounts</h1>
 
           <div className={styles.actions}>
-            <Button variant="secondary" size="sm" onClick={() => setContribModalOpen(true)}>
-              <Upload size={14} />
-              <span>Upload CRA / CSV</span>
-            </Button>
-            {onOpenCsvModal && (
-              <Button variant="secondary" size="sm" onClick={onOpenCsvModal}>
-                <Upload size={14} />
-                <span>Import Brokerage CSV</span>
-              </Button>
-            )}
             {onSyncAll && (
               <Button
                 variant="secondary"
@@ -532,27 +547,85 @@ export function AccountsView({
                 disabled={busyAction !== null}
                 onClick={() => handleAction('sync', onSyncAll)}
               >
-                <RefreshCw size={14} />
-                <span>{busyAction === 'sync' ? 'Syncing…' : 'Sync All'}</span>
+                <RefreshCw size={14} aria-hidden="true" />
+                <span>{busyAction === 'sync' ? 'Syncing…' : 'Sync'}</span>
               </Button>
             )}
-            {onConnectBrokerage && (
-              <Button
-                variant="primary"
-                size="sm"
-                disabled={busyAction !== null}
-                onClick={() => handleAction('connect', () => onConnectBrokerage())}
-              >
-                <Link2 size={14} />
-                <span>{busyAction === 'connect' ? 'Opening Portal…' : 'Connect Brokerage'}</span>
-              </Button>
-            )}
+            <ActionMenu
+              label={busyAction === 'connect' ? 'Opening…' : 'Add'}
+              disabled={busyAction !== null}
+              items={[
+                onConnectBrokerage && {
+                  label: 'Connect a brokerage',
+                  detail: 'Link Wealthsimple or Questrade, read-only',
+                  icon: Link2,
+                  onSelect: () => handleAction('connect', () => onConnectBrokerage()),
+                },
+                onOpenCsvModal && {
+                  label: 'Import a brokerage statement',
+                  detail: 'PDF, or a CSV file',
+                  icon: Upload,
+                  onSelect: onOpenCsvModal,
+                },
+                {
+                  label: 'Upload a CRA document',
+                  detail: 'PDF with your contributions',
+                  icon: FileText,
+                  onSelect: () => setContribModalOpen(true),
+                },
+              ].filter(Boolean)}
+            />
           </div>
         </header>
 
-        {connections.length > 0 && (
-          <section aria-label="Brokerage connections" className={styles.connectionsSide}>
-            {connections.map((conn) => (
+        {connections.length === 0 ? (
+          <p className={styles.subtitle}>
+            Read-only SnapTrade connections for Wealthsimple & Questrade, plus CSV/manual accounts
+            {isSample ? ' (Sample Data)' : ''}.
+          </p>
+        ) : (
+          <div className={styles.connLine}>
+            {isSample && <Badge tone="amber">Sample Data</Badge>}
+            {sortedConnections.map((conn) => (
+              <span key={conn.id} className={styles.connStatus}>
+                <span
+                  className={styles.connDot}
+                  data-tone={statusTone(conn.connectionStatus)}
+                  aria-hidden="true"
+                />
+                <strong>{conn.brokerageName}</strong>
+                <span>
+                  {conn.connectionStatus === 'needs_reauth' ? (
+                    'needs to reconnect'
+                  ) : conn.connectionStatus === 'disconnected' ? (
+                    'disconnected'
+                  ) : (
+                    <>
+                      synced <RelativeTime date={conn.lastSyncedAt} />
+                    </>
+                  )}
+                </span>
+              </span>
+            ))}
+            <button
+              type="button"
+              className={styles.connManage}
+              aria-expanded={manageOpen}
+              aria-controls="brokerage-connections"
+              onClick={() => setManageChoice(!manageOpen)}
+            >
+              {manageOpen ? 'Hide' : 'Manage'}
+            </button>
+          </div>
+        )}
+
+        {connections.length > 0 && manageOpen && (
+          <section
+            id="brokerage-connections"
+            aria-label="Brokerage connections"
+            className={styles.connectionsSide}
+          >
+            {sortedConnections.map((conn) => (
               <Card key={conn.id} className={styles.connCardCompact}>
                 <div className={styles.connCompactRow}>
                   <div className={styles.connCompactLeft}>
@@ -636,7 +709,7 @@ export function AccountsView({
             <EmptyState
               illustration={<BrokerageIllustration />}
               title="No brokerages connected yet"
-              description="Link Questrade or Wealthsimple via SnapTrade read-only portal, or import a CSV export."
+              description="Link Wealthsimple or Questrade via SnapTrade read-only portal, or import a statement."
               actions={
                 <>
                   {onConnectBrokerage && (
@@ -649,7 +722,7 @@ export function AccountsView({
                   )}
                   {onOpenCsvModal && (
                     <Button variant="secondary" onClick={onOpenCsvModal}>
-                      Import CSV
+                      Import a statement
                     </Button>
                   )}
                 </>
@@ -659,6 +732,12 @@ export function AccountsView({
         </section>
       )}
 
+      <BrokerageTabs
+        brokerages={brokerageNames}
+        value={brokerageFilter}
+        onChange={handleBrokerageChange}
+      />
+
       <div className={styles.viewTabs} role="tablist" aria-label="Accounts views">
         <button
           type="button"
@@ -667,7 +746,7 @@ export function AccountsView({
           className={`${styles.viewTab} ${activeTab === 'accounts' ? styles.viewTabActive : ''}`}
           onClick={() => setActiveTab('accounts')}
         >
-          Accounts ({effectiveAccounts.length})
+          Accounts ({shownAccounts.length})
         </button>
         {contributions.years.length > 0 && (
           <button
@@ -677,7 +756,7 @@ export function AccountsView({
             className={`${styles.viewTab} ${activeTab === 'history' ? styles.viewTabActive : ''}`}
             onClick={() => setActiveTab('history')}
           >
-            Contribution History ({contributions.years.length} yrs)
+            Contribution History ({shownContributions.years.length} yrs)
           </button>
         )}
       </div>
@@ -697,7 +776,7 @@ export function AccountsView({
                     >
                       {reviewOpen
                         ? 'Hide Details'
-                        : `Review Transfers (${contributions.cashflowTransactions.length})`}
+                        : `Review Transfers (${shownContributions.cashflowTransactions.length})`}
                     </Button>
                   )}
                   <button
@@ -713,14 +792,17 @@ export function AccountsView({
                 </div>
               }
             >
-              {!contribTableCollapsed && (
+              {!contribTableCollapsed && shownContributions.years.length === 0 && (
+                <p className={styles.contribEmpty}>No contributions recorded for {brokerageFilter}.</p>
+              )}
+              {!contribTableCollapsed && shownContributions.years.length > 0 && (
               <>
               <div className={styles.contribTableWrap}>
                 <table className={styles.contribTable}>
                   <thead>
                     <tr>
                       <th>Account</th>
-                      {contributions.years.map((yr) => (
+                      {shownContributions.years.map((yr) => (
                         <th key={`cth-${yr}`} className={styles.numCol}>
                           {yr}
                         </th>
@@ -730,7 +812,7 @@ export function AccountsView({
                     </tr>
                   </thead>
                   <tbody>
-                    {contributions.byType.flatMap((group) => {
+                    {shownContributions.byType.flatMap((group) => {
                       const rows = [
                         <tr key={`ctr-${group.accountType}`} className={styles.contribGroupRow}>
                           <td>
@@ -742,7 +824,7 @@ export function AccountsView({
                               </span>
                             )}
                           </td>
-                          {contributions.years.map((yr) => {
+                          {shownContributions.years.map((yr) => {
                             const bucket = group.byYearMap[yr];
                             const amt = bucket?.contributions || 0;
                             const tagLabel =
@@ -791,7 +873,7 @@ export function AccountsView({
                                   {acct.brokerageName} · {acct.accountName}
                                 </Link>
                               </td>
-                              {contributions.years.map((yr) => {
+                              {shownContributions.years.map((yr) => {
                                 const amt = acct.byYearMap[yr]?.contributions || 0;
                                 return (
                                   <td
@@ -822,7 +904,7 @@ export function AccountsView({
                                 CRA / Manual Adjustments ({group.manualEntries.length})
                               </span>
                             </td>
-                            {contributions.years.map((yr) => {
+                            {shownContributions.years.map((yr) => {
                               const bucket = group.byYearMap[yr];
                               const amt = bucket?.manualContributions || 0;
                               return (
@@ -848,8 +930,8 @@ export function AccountsView({
                   <tfoot>
                     <tr className={styles.contribTotalRow}>
                       <td>Total Registered</td>
-                      {contributions.years.map((yr) => {
-                        const amt = contributions.totals.byYearMap[yr]?.contributions || 0;
+                      {shownContributions.years.map((yr) => {
+                        const amt = shownContributions.totals.byYearMap[yr]?.contributions || 0;
                         return (
                           <td key={`ctot-${yr}`} className={`${styles.numCol} tabular-nums`}>
                             {amt > 0 ? formatCurrency(amt, displayCurrency) : '—'}
@@ -857,10 +939,10 @@ export function AccountsView({
                         );
                       })}
                       <td className={`${styles.numCol} tabular-nums`}>
-                        {formatCurrency(contributions.totals.totalContributions, displayCurrency)}
+                        {formatCurrency(shownContributions.totals.totalContributions, displayCurrency)}
                       </td>
                       <td className={`${styles.numCol} tabular-nums`}>
-                        {formatCurrency(contributions.totals.netContributions, displayCurrency)}
+                        {formatCurrency(shownContributions.totals.netContributions, displayCurrency)}
                       </td>
                     </tr>
                   </tfoot>
@@ -868,6 +950,8 @@ export function AccountsView({
               </div>
               <p className={styles.contribNote}>
                 RRSP follows the CRA contribution year (first 60 days — e.g. Jan 1 to Mar 2, 2026 — count toward the prior year). Account-to-account transfers (e.g. RRSP-to-RRSP 146(16) transfers, in-kind stock moves, and matched same-type transfers) are automatically excluded from contributions. Use &ldquo;Review Transfers&rdquo; to exclude any other internal transfer.
+                {brokerageFilter !== 'ALL' && savedEntries.length > 0 &&
+                  ' CRA and manual entries are not tied to a brokerage, so they are only counted under All.'}
               </p>
 
               {reviewOpen && (
@@ -993,29 +1077,12 @@ export function AccountsView({
               {filteredAccounts.length} shown
               {hideZeroBalance && zeroBalanceCount > 0
                 ? ` (${zeroBalanceCount} $0.00 hidden)`
-                : ` of ${accounts.length} total`}
+                : ` of ${shownAccounts.length} total`}
             </p>
           </div>
           {accounts.length > 0 && (
             <div className={styles.filtersBar}>
               <div className={styles.filterGroup}>
-                {brokerageOptions.length > 1 && (
-                  <FilterPillDropdown
-                    prefix="Brokerage:"
-                    ariaLabel="Filter accounts by brokerage"
-                    value={brokerageFilter}
-                    options={[
-                      { value: 'ALL', label: 'All Brokerages', count: visibleBaseAccounts.length },
-                      ...brokerageOptions.map(([name, count]) => ({
-                        value: name,
-                        label: name,
-                        count,
-                      })),
-                    ]}
-                    onChange={setBrokerageFilter}
-                    isActive={brokerageFilter !== 'ALL'}
-                  />
-                )}
                 {typeOptions.length > 1 && (
                   <FilterPillDropdown
                     prefix="Type:"

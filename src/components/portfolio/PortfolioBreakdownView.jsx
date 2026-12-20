@@ -11,6 +11,8 @@ import {
   Search,
 } from 'lucide-react';
 import { Badge } from '@/components/common/Badge';
+import { BrokerageTabs } from '@/components/common/BrokerageTabs';
+import { compareBrokerages } from '@/lib/portfolio/brokerages';
 import { EmptyState } from '@/components/common/EmptyState';
 import { FilterPillDropdown } from '@/components/common/FilterPillDropdown';
 import { InstrumentLogo } from '@/components/common/InstrumentLogo';
@@ -92,6 +94,23 @@ function getAccountCategory(accountType) {
   return 'Others';
 }
 
+// Filters of the "By investment" ring. Everything that is not an ETF or a stock, cash
+// included, is in the last one, so the three always add up to the whole portfolio.
+const TYPE_FILTERS = [
+  { key: 'all', label: 'All', of: 'your whole portfolio' },
+  { key: 'etf', label: 'ETFs', of: 'your ETFs' },
+  { key: 'equity', label: 'Equity', of: 'your equity' },
+  { key: 'other', label: 'Others', of: 'your other investments and cash' },
+];
+
+function typeFilterOf(holding) {
+  const type = String(holding.assetType || '').toLowerCase();
+  return type === 'etf' || type === 'equity' ? type : 'other';
+}
+
+// Shares are shown with one decimal. Anything below this would read "0.0%", so it is left out.
+const MIN_SHOWN_PCT = 0.05;
+
 const PILL_NAMES = { OTHER: 'Other', CASH: 'Cash' };
 const FOCUS_COLORS = { cash: 'var(--slice-cash)', other: OTHER_SLICE_COLOR };
 
@@ -134,6 +153,7 @@ export function PortfolioBreakdownView({
       : initialLiveQuotes
   );
   const [returnPeriod, setReturnPeriod] = useState('TODAY');
+  const [typeChoice, setTypeChoice] = useState('all');
   const [sortBy, setSortBy] = useState('value_desc');
   const [search, setSearch] = useState('');
   const [hoveredSlice, setHoveredSlice] = useState(null);
@@ -174,15 +194,7 @@ export function PortfolioBreakdownView({
     for (const h of holdings) {
       if (h.brokerageName) names.add(h.brokerageName);
     }
-    const priority = ['Questrade', 'Wealthsimple'];
-    return Array.from(names).sort((a, b) => {
-      const iA = priority.indexOf(a);
-      const iB = priority.indexOf(b);
-      if (iA !== -1 && iB !== -1) return iA - iB;
-      if (iA !== -1) return -1;
-      if (iB !== -1) return 1;
-      return a.localeCompare(b);
-    });
+    return Array.from(names).sort(compareBrokerages);
   }, [accounts, holdings]);
 
   // Count accounts by category within the selected brokerage for the Showing dropdown
@@ -460,14 +472,33 @@ export function PortfolioBreakdownView({
     return copy.sort((a, b) => b.marketValueDisplay - a.marketValueDisplay);
   }, [consolidatedHoldings, sortBy]);
 
+  const cashTotal = Math.max(0, Number(summary.totals.totalCashDisplay || 0));
+  const wholeTotal =
+    cashTotal + consolidatedHoldings.reduce((sum, h) => sum + Math.max(0, h.marketValueDisplay), 0);
+  const typeFilters = useMemo(() => {
+    const values = { etf: 0, equity: 0, other: cashTotal };
+    for (const h of consolidatedHoldings) {
+      values[typeFilterOf(h)] += Math.max(0, h.marketValueDisplay);
+    }
+    // Less than a cent would read "$0.00".
+    const shown = TYPE_FILTERS.filter(({ key }) => values[key] >= 0.005);
+    return shown.length > 1 ? [TYPE_FILTERS[0], ...shown] : [];
+  }, [consolidatedHoldings, cashTotal]);
+  // Belongs to the "By investment" ring, and an account filter can leave nothing of the type.
+  const typeFilter =
+    (ringView !== 'focus' && typeFilters.find(({ key }) => key === typeChoice)) || TYPE_FILTERS[0];
+  const typeKey = typeFilter.key;
+
   const query = search.trim().toLowerCase();
+  const typeHoldings =
+    typeKey === 'all' ? sortedHoldings : sortedHoldings.filter((h) => typeFilterOf(h) === typeKey);
   const visibleHoldings = query
-    ? sortedHoldings.filter((item) =>
+    ? typeHoldings.filter((item) =>
         [item.symbol, item.rawTicker, item.securityName].some((text) =>
           String(text || '').toLowerCase().includes(query)
         )
       )
-    : sortedHoldings;
+    : typeHoldings;
 
   const focusSlices = useMemo(
     () =>
@@ -486,16 +517,17 @@ export function PortfolioBreakdownView({
   // Build Donut Ring Slices (Top 4 symbols + OTHER + CASH)
   const ringGeometry = useMemo(() => {
     const byValue = [...consolidatedHoldings]
-      .filter((h) => h.marketValueDisplay > 0)
+      .filter((h) => h.marketValueDisplay > 0 && (typeKey === 'all' || typeFilterOf(h) === typeKey))
       .sort((a, b) => b.marketValueDisplay - a.marketValueDisplay);
 
-    const cashDisplay = Math.max(0, Number(summary.totals.totalCashDisplay || 0));
+    const cashDisplay = typeKey === 'all' || typeKey === 'other' ? cashTotal : 0;
     const total =
       byValue.reduce((sum, h) => sum + h.marketValueDisplay, 0) + cashDisplay;
 
     if (total <= 0) return null;
 
-    const MAX_MAIN_SLICES = 4;
+    // A single investment left over is shown itself, not as "Other".
+    const MAX_MAIN_SLICES = byValue.length === 5 ? 5 : 4;
     const rawSlices = [];
     let others = [];
 
@@ -554,7 +586,7 @@ export function PortfolioBreakdownView({
     const r = 122;
 
     let cumulativePct = 0;
-    const slices = rawSlices.map((s, index) => {
+    const slices = rawSlices.filter((s) => s.pct >= MIN_SHOWN_PCT).map((s, index) => {
       const share = s.value / total;
       const midDeg = -90 + (cumulativePct + share / 2) * 360;
       const midRad = (midDeg * Math.PI) / 180;
@@ -584,7 +616,7 @@ export function PortfolioBreakdownView({
       slices,
       others,
     };
-  }, [consolidatedHoldings, summary.totals.totalCashDisplay]);
+  }, [consolidatedHoldings, cashTotal, typeKey]);
 
   const taxAnalysis = useMemo(
     () =>
@@ -610,6 +642,8 @@ export function PortfolioBreakdownView({
     setHoveredSlice(null);
   };
 
+  const typeSharePct = wholeTotal > 0 ? ((ringGeometry?.total || 0) / wholeTotal) * 100 : 0;
+
   const activeSlice =
     hoveredSlice !== null && ringGeometry?.slices[hoveredSlice]
       ? ringGeometry.slices[hoveredSlice]
@@ -617,7 +651,9 @@ export function PortfolioBreakdownView({
 
   const centerAmount = activeSlice
     ? activeSlice.value
-    : summary.totals.totalPortfolioDisplay;
+    : typeKey === 'all'
+      ? summary.totals.totalPortfolioDisplay
+      : ringGeometry?.total || 0;
 
   const activeAccountTypeLabel =
     ACCOUNT_TYPE_OPTIONS.find((opt) => opt.value === selectedAccountType)?.label ||
@@ -633,33 +669,11 @@ export function PortfolioBreakdownView({
       {/* Top Blossom Desktop Filter Bar */}
       <header className={styles.topBar}>
         <div className={styles.tabsCluster}>
-          <div className={styles.tabsList} role="tablist" aria-label="Portfolio brokerage filter">
-            <button
-              type="button"
-              role="tab"
-              aria-selected={selectedBrokerage === 'ALL'}
-              className={`${styles.tabBtn} ${
-                selectedBrokerage === 'ALL' ? styles.tabBtnActive : ''
-              }`}
-              onClick={() => setSelectedBrokerage('ALL')}
-            >
-              All
-            </button>
-            {brokerageTabs.map((bName) => (
-              <button
-                key={bName}
-                type="button"
-                role="tab"
-                aria-selected={selectedBrokerage === bName}
-                className={`${styles.tabBtn} ${
-                  selectedBrokerage === bName ? styles.tabBtnActive : ''
-                }`}
-                onClick={() => setSelectedBrokerage(bName)}
-              >
-                {bName}
-              </button>
-            ))}
-          </div>
+          <BrokerageTabs
+            brokerages={brokerageTabs}
+            value={selectedBrokerage}
+            onChange={setSelectedBrokerage}
+          />
           {isSample && <Badge tone="amber">Sample Preview</Badge>}
         </div>
 
@@ -761,6 +775,23 @@ export function PortfolioBreakdownView({
               ))}
             </div>
           )}
+          {ringView !== 'focus' && typeFilters.length > 0 && (
+            <div className={styles.typeFilter} role="group" aria-label="Show on the chart and list">
+              {typeFilters.map(({ key, label }) => (
+                <button
+                  key={key}
+                  type="button"
+                  aria-pressed={typeKey === key}
+                  onClick={() => {
+                    setTypeChoice(key);
+                    openRing('investment');
+                  }}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          )}
           {!ringGeometry ? (
             <EmptyState
               title="No holdings in this portfolio filter"
@@ -793,7 +824,7 @@ export function PortfolioBreakdownView({
                 slices={ringGeometry.others}
                 title={`${ringGeometry.others.length} other investments`}
                 ariaLabel="Other investments donut chart"
-                note="Percentages are of your whole portfolio."
+                note={`Percentages are of ${typeFilter.of}.`}
                 formatAmount={(value) => maskOrFormat(value)}
               />
             </>
@@ -905,7 +936,11 @@ export function PortfolioBreakdownView({
                 <span className={styles.centerSubLabel}>
                   {activeSlice
                     ? `${activeSlice.label} · ${activeSlice.pct.toFixed(1)}%`
-                    : 'Portfolio Value'}
+                    : typeKey === 'all'
+                      ? 'Portfolio Value'
+                      : typeSharePct < MIN_SHOWN_PCT
+                        ? typeFilter.label
+                        : `${typeFilter.label} · ${typeSharePct.toFixed(1)}% of total`}
                 </span>
               </div>
             </div>
@@ -1125,7 +1160,9 @@ export function PortfolioBreakdownView({
       {/* Holdings Table */}
       <section className={styles.holdingsSection} aria-label="Consolidated holdings">
         <div className={styles.holdingsHeader}>
-          <h2 className={styles.sectionTitle}>Holdings</h2>
+          <h2 className={styles.sectionTitle}>
+            {typeKey === 'all' ? 'Holdings' : `Holdings · ${typeFilter.label}`}
+          </h2>
 
           <div className={styles.searchWrap}>
             <Search size={15} className={styles.searchIcon} aria-hidden="true" />
@@ -1164,7 +1201,9 @@ export function PortfolioBreakdownView({
               description={
                 query && sortedHoldings.length > 0
                   ? `Nothing here matches “${search.trim()}”.`
-                  : 'No positions match the selected brokerage or account type.'
+                  : typeKey !== 'all'
+                    ? 'This group only has cash.'
+                    : 'No positions match the selected brokerage or account type.'
               }
             />
           </div>

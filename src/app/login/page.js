@@ -74,7 +74,7 @@ export default function LoginPage() {
 
         <div>
           <h1 className={styles.heading}>Sign in</h1>
-          <p className={styles.sub}>Access your unified Questrade & Wealthsimple portfolio.</p>
+          <p className={styles.sub}>Access your unified Wealthsimple & Questrade portfolio.</p>
         </div>
 
         <form className={styles.form} method="post" onSubmit={handleSubmit}>
