@@ -305,6 +305,13 @@
   color: var(--text-primary);
 }
 
+.dropdownError {
+  margin: 0;
+  padding: 0 10px 6px;
+  color: var(--accent-red-text);
+  font-size: 12px;
+}
+
 .dropdownDanger {
   color: var(--accent-red-text);
 }

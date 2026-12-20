@@ -283,6 +283,36 @@ describe('Responsive UI & financial component rendering', () => {
     expect(screen.queryByRole('menuitem', { name: /Wealthsimple plan/ })).not.toBeInTheDocument();
   });
 
+  it('closes the profile menu on an outside tap and opens a brokerage connection from it', async () => {
+    const realFetch = globalThis.fetch;
+    const calls = [];
+    globalThis.fetch = async (url, options) => {
+      calls.push([String(url), options?.method]);
+      if (String(url) === '/api/snaptrade/connect') return Response.json({ error: 'Not now' }, { status: 500 });
+      return Response.json({});
+    };
+    try {
+      render(
+        <PreferencesProvider initialCurrency="CAD" initialUser={{ id: 'u', displayName: 'Sam Lee' }}>
+          <TopNav />
+        </PreferencesProvider>
+      );
+      fireEvent.click(screen.getByRole('button', { name: /Sam Lee/ }));
+      expect(screen.getByRole('menu')).toBeInTheDocument();
+      fireEvent.pointerDown(screen.getByRole('menu'));
+      expect(screen.getByRole('menu')).toBeInTheDocument();
+      fireEvent.pointerDown(document.body);
+      expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole('button', { name: /Sam Lee/ }));
+      fireEvent.click(screen.getByRole('menuitem', { name: 'Connect a brokerage' }));
+      expect(await screen.findByRole('alert')).toHaveTextContent('Not now');
+      expect(calls).toContainEqual(['/api/snaptrade/connect', 'POST']);
+    } finally {
+      globalThis.fetch = realFetch;
+    }
+  });
+
   it('keeps notifications read on a new device, and shares what this browser had read', async () => {
     const items = ['old', 'new'].map((id, i) => ({
       id,

@@ -14,6 +14,7 @@ import {
   Eye,
   EyeOff,
   LayoutDashboard,
+  Link2,
   Loader2,
   LogOut,
   Menu,
@@ -142,6 +143,9 @@ export function TopNav({ unreadMessageCount: initialUnreadMessages = 0, onQuickS
   const unreadMessageCount = liveUnreadMessages ?? initialUnreadMessages;
   const moreWrapRef = useRef(null);
   const notifWrapRef = useRef(null);
+  const profileWrapRef = useRef(null);
+  const [connecting, setConnecting] = useState(false);
+  const [connectError, setConnectError] = useState('');
 
   useEffect(() => {
     const onKey = (e) => {
@@ -174,6 +178,37 @@ export function TopNav({ unreadMessageCount: initialUnreadMessages = 0, onQuickS
     document.addEventListener('mousedown', onDocClick);
     return () => document.removeEventListener('mousedown', onDocClick);
   }, [moreMenuOpen]);
+
+  // Tapping or clicking anywhere outside closes the profile menu
+  useEffect(() => {
+    if (!profileMenuOpen) return undefined;
+    const onDocDown = (e) => {
+      if (profileWrapRef.current && !profileWrapRef.current.contains(e.target)) {
+        setProfileMenuOpen(false);
+      }
+    };
+    document.addEventListener('pointerdown', onDocDown);
+    return () => document.removeEventListener('pointerdown', onDocDown);
+  }, [profileMenuOpen]);
+
+  // Opens SnapTrade to link Wealthsimple or Questrade, read-only
+  const handleConnectBrokerage = async () => {
+    setConnectError('');
+    setConnecting(true);
+    try {
+      const res = await fetch('/api/snaptrade/connect', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: '{}',
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.redirectURI) throw new Error(data.error || 'Could not open the connection.');
+      window.location.assign(data.redirectURI);
+    } catch (err) {
+      setConnectError(err.message || 'Could not open the connection.');
+      setConnecting(false);
+    }
+  };
 
   useEffect(() => {
     if (!notifOpen) return;
@@ -570,7 +605,7 @@ export function TopNav({ unreadMessageCount: initialUnreadMessages = 0, onQuickS
               )}
             </div>
 
-            <div className={styles.menuWrap}>
+            <div className={styles.menuWrap} ref={profileWrapRef}>
               <button
                 type="button"
                 className={styles.profileBtn}
@@ -613,6 +648,21 @@ export function TopNav({ unreadMessageCount: initialUnreadMessages = 0, onQuickS
                       <strong>{planLabel}</strong>
                     </Link>
                   )}
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className={styles.dropdownItem}
+                    onClick={handleConnectBrokerage}
+                    disabled={connecting}
+                  >
+                    <span>{connecting ? 'Opening…' : 'Connect a brokerage'}</span>
+                    <Link2 size={14} aria-hidden="true" />
+                  </button>
+                  {connectError && (
+                    <p className={styles.dropdownError} role="alert">
+                      {connectError}
+                    </p>
+                  )}
                   <Link
                     href="/settings"
                     role="menuitem"
@@ -620,6 +670,7 @@ export function TopNav({ unreadMessageCount: initialUnreadMessages = 0, onQuickS
                     onClick={() => setProfileMenuOpen(false)}
                   >
                     <span>Settings</span>
+                    <Settings size={14} aria-hidden="true" />
                   </Link>
                   <button
                     type="button"
