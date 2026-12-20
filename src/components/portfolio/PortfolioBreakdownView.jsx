@@ -1094,7 +1094,7 @@ export function PortfolioBreakdownView({
                 >
                   <div>
                     <strong style={{ color: 'var(--text-primary)' }}>{pos.ticker}</strong>{' '}
-                    <span style={{ color: 'var(--text-muted)' }}>· {pos.accountType}</span>
+                    <span style={{ color: 'var(--text-muted)' }}>· {pos.accountName || pos.accountType}</span>
                     <div style={{ color: 'var(--text-secondary)' }}>
                       {maskOrFormat(pos.marketValueDisplay)}
                     </div>

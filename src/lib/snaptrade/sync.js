@@ -1,5 +1,6 @@
 import { getLatestUsdToCadRate } from '../currency/fx';
 import { convertCurrency } from '../portfolio/calculator';
+import { mapAccountRow } from '../portfolio/snapshots';
 import { sendPushToUser } from '../push/sendPush';
 import { createAdminClient } from '../supabase/admin';
 import { formatCurrency } from '@/utils/format';
@@ -490,7 +491,7 @@ export async function syncSnapTradePortfolio({
                     newDeposits.push({
                       amount: Number(row.total_amount || 0),
                       currency: (row.currency || accountPayload.currency || 'CAD').toUpperCase(),
-                      accountName: accountPayload.account_name || 'Investment Account',
+                      accountId: dbAccount.id,
                     });
                   }
                 }
@@ -651,13 +652,23 @@ export async function syncSnapTradePortfolio({
   if (newDeposits.length > 0) {
     try {
       const first = newDeposits[0];
+      const { data: accountRow } = await supabase
+        .from('investment_accounts')
+        .select('id, brokerage_name, account_name, account_type, nickname')
+        .eq('id', first.accountId)
+        .eq('user_id', userId)
+        .maybeSingle();
+      const account = accountRow ? mapAccountRow(accountRow) : null;
+      const accountLabel = account
+        ? `${account.accountName} (${account.brokerageName})`
+        : 'your account';
       const title =
         newDeposits.length === 1
           ? 'Deposit Received'
           : `${newDeposits.length} Deposits Received`;
       const body =
         newDeposits.length === 1
-          ? `+${formatCurrency(first.amount, first.currency)} deposited into ${first.accountName}`
+          ? `+${formatCurrency(first.amount, first.currency)} deposited into ${accountLabel}`
           : `+${formatCurrency(
               newDeposits.reduce((sum, d) => sum + d.amount, 0),
               first.currency

@@ -142,7 +142,7 @@ export function buildDividendAnalytics({
   const byYearMonthMap = new Map(); // 'YYYY-MM' -> amount
   const bySymbolLifetimeMap = new Map(); // sym -> { symbol, total, count, lastDate }
   const bySymbolTrailingMonths = new Map(); // sym -> Map<'YYYY-MM', amount>
-  const byAccountMap = new Map(); // accountName|brokerage -> { label, brokerageName, total, count }
+  const byAccountMap = new Map(); // accountId (or brokerage|accountName) -> { label, brokerageName, total, count }
 
   for (const tx of transactions) {
     if (!isDividendTransaction(tx)) continue;
@@ -194,7 +194,8 @@ export function buildDividendAnalytics({
     if (dateStr > prevSym.lastDate) prevSym.lastDate = dateStr;
     bySymbolLifetimeMap.set(symbol, prevSym);
 
-    const acctKey = `${tx.brokerageName || 'Brokerage'}|${tx.accountName || 'Account'}`;
+    const acctKey =
+      tx.accountId || `${tx.brokerageName || 'Brokerage'}|${tx.accountName || 'Account'}`;
     const prevAcct = byAccountMap.get(acctKey) || {
       accountName: tx.accountName || 'Account',
       brokerageName: tx.brokerageName || 'Brokerage',

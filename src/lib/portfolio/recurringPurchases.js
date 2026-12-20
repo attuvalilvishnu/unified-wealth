@@ -269,7 +269,9 @@ export function detectRecurringPurchases(transactions = [], { now = new Date() }
 
 function isInternalCashAccount(acct) {
   const t = String(acct?.accountType || '').toUpperCase();
-  const n = String(acct?.nickname || acct?.accountName || '').toUpperCase();
+  const n = String(
+    acct?.nickname || acct?.rawAccountName || acct?.accountName || ''
+  ).toUpperCase();
   return (
     t === 'MSB' ||
     t === 'PERSONAL' ||

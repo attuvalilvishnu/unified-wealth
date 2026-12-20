@@ -177,10 +177,9 @@ describe('Responsive UI & financial component rendering', () => {
       </PreferencesProvider>
     );
 
-    expect(screen.getByRole('link', { name: 'TFSA', exact: true })).toHaveAttribute(
-      'href',
-      `/accounts/${account.id}`
-    );
+    expect(
+      screen.getAllByRole('link', { name: 'TFSA' }).map((link) => link.getAttribute('href'))
+    ).toEqual(['/accounts/TFSA', `/accounts/${account.id}`]);
     expect(screen.getByRole('heading', { name: 'TFSA' })).toBeInTheDocument();
     expect(screen.getByText('Wealthsimple - TFSA')).toBeInTheDocument();
     expect(screen.getByText(/[+-] \d+\.\d{2}% all time/)).toBeInTheDocument();
@@ -259,17 +258,22 @@ describe('Responsive UI & financial component rendering', () => {
     );
 
     expect(screen.getByText('Accounts & Brokerages')).toBeInTheDocument();
-    expect(screen.getByText(/Registered Contributions & \d{4} Room/i)).toBeInTheDocument();
-    expect(screen.getAllByText('Total Contributed').length).toBeGreaterThanOrEqual(1);
+    const tfsaSummary = screen.getByLabelText('TFSA contribution summary');
+    expect(within(tfsaSummary).getByText('Total contributed')).toBeInTheDocument();
+    expect(within(tfsaSummary).getByText(/^\d{4} room$/)).toBeInTheDocument();
+    expect(within(tfsaSummary).getByText('Available room')).toBeInTheDocument();
+    expect(screen.getByTitle('View all TFSA accounts')).toHaveAttribute(
+      'href',
+      '/accounts/TFSA'
+    );
 
     // Account settings show details and allow editing the display name.
     const accountsTabs = within(screen.getByRole('tablist', { name: 'Accounts views' }))
       .getAllByRole('tab')
       .map((tab) => tab.textContent.trim());
-    expect(accountsTabs[0]).toBe('Overview');
-    expect(accountsTabs[1]).toMatch(/^Accounts \(/);
+    expect(accountsTabs[0]).toMatch(/^Accounts \(/);
     if (accountsTabs.some((tab) => tab.startsWith('Contribution History'))) {
-      expect(accountsTabs[2]).toMatch(/^Contribution History/);
+      expect(accountsTabs[1]).toMatch(/^Contribution History/);
     }
 
     fireEvent.click(screen.getByRole('tab', { name: /^Accounts \(/ }));
@@ -289,6 +293,61 @@ describe('Responsive UI & financial component rendering', () => {
     expect(screen.getByText('Transactions')).toBeInTheDocument();
     expect(screen.getByText('Settings')).toBeInTheDocument();
     expect(screen.getByText(/Missing historical transactions are never estimated/i)).toBeInTheDocument();
+  });
+
+  it('groups crypto and cash accounts separately from accounts holding investments', () => {
+    const account = (id, accountType) => ({
+      id,
+      accountType,
+      nickname: id,
+      accountName: id,
+      brokerageName: 'Questrade',
+      currency: 'CAD',
+      totalBalance: 100,
+      cashBalance: 100,
+    });
+    const holding = (accountId, assetType) => ({
+      id: `${accountId}-${assetType}`,
+      accountId,
+      assetType,
+      ticker: 'TEST',
+      quantity: 1,
+      marketValue: 100,
+      currency: 'CAD',
+    });
+    render(
+      <PreferencesProvider initialCurrency="CAD" initialTheme="dark">
+        <AccountsView
+          accounts={[
+            account('coins', 'CRYPTO'),
+            account('savings', 'MSB'),
+            account('idle-personal', 'PERSONAL'),
+            account('cash-position-only', 'PERSONAL'),
+            account('stock-trading', 'Cash'),
+          ]}
+          holdings={[
+            holding('coins', 'Crypto'),
+            holding('cash-position-only', 'Cash'),
+            holding('stock-trading', 'Equity'),
+          ]}
+          fxRate={SAMPLE_FX_RATE}
+          isSample
+        />
+      </PreferencesProvider>
+    );
+
+    const labelsIn = (category) => {
+      const section = screen
+        .getByRole('button', { name: `Collapse ${category} accounts` })
+        .closest('section');
+      return within(section)
+        .getAllByRole('button', { name: /^Account details for / })
+        .map((btn) => btn.getAttribute('aria-label').replace('Account details for ', ''))
+        .sort();
+    };
+    expect(labelsIn('Crypto')).toEqual(['coins']);
+    expect(labelsIn('Cash')).toEqual(['cash-position-only', 'idle-personal', 'savings']);
+    expect(labelsIn('Others')).toEqual(['stock-trading']);
   });
 
   it('filters the Transactions page to the selected account from account activity', () => {

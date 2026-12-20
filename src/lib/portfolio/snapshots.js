@@ -5,6 +5,7 @@ import {
   convertCurrency,
 } from './calculator';
 import { maskAccountNumber } from './accountNumber';
+import { getAccountDisplayName } from '@/utils/format';
 
 export function mapAccountRow(row, connectionStatusMap = new Map()) {
   const statusMap = connectionStatusMap instanceof Map ? connectionStatusMap : new Map();
@@ -15,7 +16,11 @@ export function mapAccountRow(row, connectionStatusMap = new Map()) {
     brokerageConnectionId: row.brokerage_connection_id || null,
     externalAccountId: row.external_account_id || null,
     brokerageName: row.brokerage_name || 'Account',
-    accountName: nickname || rawAccountName,
+    accountName: getAccountDisplayName({
+      nickname,
+      accountType: row.account_type,
+      accountName: rawAccountName,
+    }),
     rawAccountName,
     nickname,
     maskedAccountNumber: maskAccountNumber(row.masked_account_number),
@@ -87,7 +92,10 @@ export function mapManualHoldingRow(row) {
   return {
     id: row.id,
     accountId: `manual:${row.brokerage || 'Manual'}:${row.account_name || 'Manual Account'}`,
-    accountName: row.account_name || 'Manual Account',
+    accountName: getAccountDisplayName({
+      accountType: row.account_type,
+      accountName: row.account_name || 'Manual Account',
+    }),
     brokerageName: row.brokerage || 'Manual',
     accountType: row.account_type || 'Investment',
     ticker: row.ticker,

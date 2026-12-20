@@ -74,11 +74,7 @@ export function HoldingsWatchStrip({ holdings = [] }) {
                     </div>
                     <div className={styles.company}>
                       {item.brokerageName}
-                      {item.accountType
-                        ? ` · ${item.accountType}`
-                        : item.accountName
-                          ? ` · ${item.accountName}`
-                          : ''}
+                      {item.accountName ? ` · ${item.accountName}` : ''}
                     </div>
                   </div>
                 </div>

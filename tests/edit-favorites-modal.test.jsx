@@ -35,7 +35,7 @@ describe('EditFavoritesModal', () => {
   it('shows broker and account type while keeping rows in place when selection changes', () => {
     renderModal();
 
-    expect(screen.getByText('Questrade - tfsa')).toBeInTheDocument();
+    expect(screen.getByText('Questrade - TFSA')).toBeInTheDocument();
     expect(screen.getByText('Wealthsimple - RRSP')).toBeInTheDocument();
 
     const firstCheckbox = screen.getByRole('checkbox', {

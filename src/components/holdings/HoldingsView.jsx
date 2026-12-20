@@ -21,6 +21,7 @@ import { FilterPillDropdown } from '@/components/common/FilterPillDropdown';
 import { InstrumentLogo } from '@/components/common/InstrumentLogo';
 import { Modal } from '@/components/common/Modal';
 import { usePreferences } from '@/components/layout/PreferencesContext';
+import { buildAccountOptions } from '@/lib/portfolio/accountLabel';
 import { buildPortfolioSummary } from '@/lib/portfolio/calculator';
 import { downloadCsv } from '@/utils/csvExport';
 import {
@@ -34,6 +35,16 @@ import {
 import styles from './HoldingsView.module.css';
 
 const ASSET_TYPES = ['Equity', 'ETF', 'Bond', 'Cash', 'Real Estate', 'Crypto', 'Other'];
+
+function getHoldingAccountKey(holding) {
+  return holding.accountId || `${holding.brokerageName}|${holding.accountName}`;
+}
+
+// Nicknamed accounts may not mention their type, so check the type as well as the name.
+function matchesAccountType(holding, accountTypeById, type) {
+  const accountType = accountTypeById.get(holding.accountId) || holding.accountType || '';
+  return `${accountType} ${holding.accountName || ''}`.toUpperCase().includes(type);
+}
 
 const SORT_LABELS = {
   marketValue: 'Market Value',
@@ -100,14 +111,25 @@ export function HoldingsView({
     [summary.holdings]
   );
 
+  const accountTypeById = useMemo(
+    () => new Map(accounts.map((a) => [a.id, a.accountType])),
+    [accounts]
+  );
+
   // Cascade account options based on selected brokerage
-  const accountNames = useMemo(() => {
+  const accountOptions = useMemo(() => {
     const source =
       brokerageFilter === 'ALL'
         ? summary.holdings
         : summary.holdings.filter((h) => h.brokerageName === brokerageFilter);
-    return Array.from(new Set(source.map((h) => h.accountName).filter(Boolean)));
-  }, [summary.holdings, brokerageFilter]);
+    const accountsById = new Map(accounts.map((a) => [a.id, a]));
+    const held = new Map();
+    for (const h of source) {
+      const key = getHoldingAccountKey(h);
+      held.set(key, accountsById.get(key) || { ...h, id: key });
+    }
+    return buildAccountOptions(Array.from(held.values()));
+  }, [summary.holdings, accounts, brokerageFilter]);
 
   // Only show asset types that exist in the user's holdings
   const availableAssetTypes = useMemo(() => {
@@ -123,7 +145,7 @@ export function HoldingsView({
     setBrokerageFilter(nextBrokerage);
     if (nextBrokerage !== 'ALL' && accountFilter !== 'ALL') {
       const valid = summary.holdings.some(
-        (h) => h.brokerageName === nextBrokerage && h.accountName === accountFilter
+        (h) => h.brokerageName === nextBrokerage && getHoldingAccountKey(h) === accountFilter
       );
       if (!valid) setAccountFilter('ALL');
     }
@@ -155,10 +177,10 @@ export function HoldingsView({
         if (!matches) return false;
       }
       if (brokerageFilter !== 'ALL' && h.brokerageName !== brokerageFilter) return false;
-      if (accountFilter !== 'ALL' && h.accountName !== accountFilter) return false;
+      if (accountFilter !== 'ALL' && getHoldingAccountKey(h) !== accountFilter) return false;
       if (
         accountTypeFilter !== 'ALL' &&
-        !String(h.accountName || '').toUpperCase().includes(accountTypeFilter)
+        !matchesAccountType(h, accountTypeById, accountTypeFilter)
       ) {
         return false;
       }
@@ -183,6 +205,7 @@ export function HoldingsView({
     brokerageFilter,
     accountFilter,
     accountTypeFilter,
+    accountTypeById,
     currencyFilter,
     assetFilter,
     sortBy,
@@ -539,9 +562,7 @@ export function HoldingsView({
         <div className={styles.quickTypeChips} role="group" aria-label="Quick account type filter">
           {['ALL', 'TFSA', 'RRSP', 'FHSA', 'RESP', 'PERSONAL'].filter((t) => {
             if (t === 'ALL') return true;
-            return summary.holdings.some((h) =>
-              String(h.accountName || '').toUpperCase().includes(t)
-            );
+            return summary.holdings.some((h) => matchesAccountType(h, accountTypeById, t));
           }).map((t) => (
             <button
               key={t}
@@ -587,7 +608,7 @@ export function HoldingsView({
             value={accountFilter}
             options={[
               { value: 'ALL', label: 'All Accounts' },
-              ...accountNames.map((a) => ({ value: a, label: a })),
+              ...accountOptions,
             ]}
             onChange={setAccountFilter}
           />

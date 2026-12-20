@@ -1,0 +1,151 @@
+import { fireEvent, render, screen, within } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
+
+vi.mock('next/navigation', () => ({
+  useRouter: () => ({ push: vi.fn(), replace: vi.fn(), refresh: vi.fn(), back: vi.fn() }),
+  usePathname: () => '/accounts',
+  useSearchParams: () => new URLSearchParams(),
+}));
+
+import { AccountDetailClient } from '@/components/accounts/AccountDetailClient';
+import { PreferencesProvider } from '@/components/layout/PreferencesContext';
+import {
+  SAMPLE_ACCOUNTS,
+  SAMPLE_FX_RATE,
+  SAMPLE_HOLDINGS,
+  SAMPLE_TRANSACTIONS,
+} from '@/lib/sample/portfolioSample';
+
+const renderAccountPage = (accountId) =>
+  render(
+    <PreferencesProvider initialCurrency="CAD" initialTheme="dark">
+      <AccountDetailClient
+        accountId={accountId}
+        accounts={SAMPLE_ACCOUNTS}
+        holdings={SAMPLE_HOLDINGS}
+        transactions={SAMPLE_TRANSACTIONS}
+        fxRate={SAMPLE_FX_RATE}
+        isSample
+      />
+    </PreferencesProvider>
+  );
+
+describe('Account detail page', () => {
+  it.each(['TFSA', 'RRSP', 'FHSA', 'RESP'])('renders the combined %s page', (type) => {
+    renderAccountPage(type);
+    expect(screen.getByRole('heading', { name: `${type} accounts` })).toBeInTheDocument();
+    expect(screen.getByText('Available to trade')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Recent activity' })).toHaveAttribute(
+      'href',
+      `/transactions?accountType=${type}`
+    );
+    expect(screen.queryByRole('tablist', { name: 'Account sections' })).not.toBeInTheDocument();
+  });
+
+  it('totals cash and lists every account on a combined page', () => {
+    renderAccountPage('TFSA');
+    const list = screen.getByRole('region', { name: 'TFSA accounts' });
+    const tfsaIds = SAMPLE_ACCOUNTS.filter((a) => a.accountType === 'TFSA').map((a) => a.id);
+    expect(tfsaIds.length).toBeGreaterThan(1);
+    expect(
+      within(list).getAllByRole('link').map((link) => link.getAttribute('href'))
+    ).toEqual(tfsaIds.map((id) => `/accounts/${id}`));
+    expect(screen.getByText('$5,100.75')).toBeInTheDocument();
+  });
+
+  it('shows contributions for each year and the total so far', () => {
+    const deposit = (id, transactionDate, totalAmount) => ({
+      id, accountId: 'acct-a', brokerageName: 'Wealthsimple', transactionType: 'CONTRIBUTION',
+      totalAmount, currency: 'CAD', transactionDate, description: 'Contribution',
+    });
+    render(
+      <PreferencesProvider initialCurrency="CAD" initialTheme="dark">
+        <AccountDetailClient
+          accountId="TFSA"
+          accounts={[{
+            id: 'acct-a', brokerageName: 'Wealthsimple', accountName: 'TFSA', accountType: 'TFSA',
+            currency: 'CAD', cashBalance: 0, totalBalance: 0,
+          }]}
+          holdings={[]}
+          transactions={[deposit('d1', '2024-05-01', 1000), deposit('d2', '2025-05-01', 2500)]}
+          contributionEntries={[{ id: 'm1', accountType: 'TFSA', taxYear: 2023, amount: 400, currency: 'CAD' }]}
+          fxRate={SAMPLE_FX_RATE}
+        />
+      </PreferencesProvider>
+    );
+    const card = screen.getByRole('region', { name: 'TFSA contributions' });
+    expect(within(card).getByText('Total contributed so far').parentElement).toHaveTextContent('$3,900.00');
+    const toggle = within(card).getByRole('button', { name: 'Contributions by year' });
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    const years = within(card).getByRole('list', { name: 'Contributions by year' });
+    expect(within(years).getAllByRole('listitem').map((row) => row.textContent)).toEqual([
+      '2025$2,500.00', '2024$1,000.00', '2023$400.00',
+    ]);
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(within(card).queryByRole('list')).not.toBeInTheDocument();
+  });
+
+  it.each(['TFSA', 'acct-qt-tfsa'])('puts contributions above the holdings on %s', (accountId) => {
+    renderAccountPage(accountId);
+    const isBefore = (a, b) =>
+      Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+    const cards = screen.getAllByRole('region', { name: 'TFSA contributions' });
+    expect(cards).toHaveLength(1);
+    expect(isBefore(screen.getByText('Available to trade'), cards[0])).toBe(true);
+    expect(isBefore(cards[0], screen.getByRole('heading', { name: 'Holdings' }))).toBe(true);
+  });
+
+  it('keeps returns separate when two accounts hold the same stock', () => {
+    const account = (id, brokerageName) => ({
+      id, brokerageName, accountName: id, accountType: 'TFSA',
+      currency: 'CAD', cashBalance: 0, totalBalance: 150,
+    });
+    const holding = (accountId, brokerageName) => ({
+      id: `h-${accountId}`, accountId, brokerageName, ticker: 'XEQT.TO', assetType: 'ETF',
+      quantity: 1, currentPrice: 150, marketValue: 150, currency: 'CAD',
+      averageCost: null, costBasisReliable: false,
+    });
+    const transferIn = (accountId, totalAmount) => ({
+      id: `t-${accountId}`, accountId, ticker: 'XEQT.TO', transactionType: 'TRANSFER_IN',
+      totalAmount, currency: 'CAD', transactionDate: '2026-01-05',
+    });
+    render(
+      <PreferencesProvider initialCurrency="CAD" initialTheme="dark">
+        <AccountDetailClient
+          accountId="TFSA"
+          accounts={[account('a', 'Questrade'), account('b', 'Wealthsimple')]}
+          holdings={[holding('a', 'Questrade'), holding('b', 'Wealthsimple')]}
+          transactions={[transferIn('a', 100), transferIn('b', 120)]}
+          fxRate={SAMPLE_FX_RATE}
+          isSample
+        />
+      </PreferencesProvider>
+    );
+    const rows = within(screen.getByRole('region', { name: 'Holdings' })).getAllByRole('link');
+    const row = (broker) => rows.find((el) => el.textContent.includes(broker));
+    expect(row('Questrade')).toHaveTextContent('+$50.00 (+50.00%)');
+    expect(row('Wealthsimple')).toHaveTextContent('+$30.00 (+25.00%)');
+  });
+
+  it('renders the combined cash page', () => {
+    renderAccountPage('cash');
+    expect(screen.getByText('Cash balance')).toBeInTheDocument();
+  });
+
+  it.each(SAMPLE_ACCOUNTS.map((account) => account.id))(
+    'links account %s to its own recent activity',
+    (accountId) => {
+      renderAccountPage(accountId);
+      expect(screen.getByRole('link', { name: 'Recent activity' })).toHaveAttribute(
+        'href',
+        `/transactions?accountId=${encodeURIComponent(accountId)}`
+      );
+    }
+  );
+
+  it('shows a not-found message for an unknown account', () => {
+    renderAccountPage('missing-account');
+    expect(screen.getByText('Account not found')).toBeInTheDocument();
+  });
+});

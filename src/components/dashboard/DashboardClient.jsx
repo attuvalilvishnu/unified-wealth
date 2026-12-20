@@ -651,11 +651,7 @@ export function DashboardClient({
                     </div>
                     <div className={styles.holdingSub}>
                       {item.brokerageName}
-                      {item.accountType
-                        ? ` · ${item.accountType}`
-                        : item.accountName
-                          ? ` · ${item.accountName}`
-                          : ''}{' '}
+                      {item.accountName ? ` · ${item.accountName}` : ''}{' '}
                       · {item.currency}
                     </div>
                   </div>

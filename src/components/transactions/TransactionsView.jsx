@@ -17,6 +17,7 @@ import { FilterPillDropdown } from '@/components/common/FilterPillDropdown';
 import { InstrumentLogo } from '@/components/common/InstrumentLogo';
 import { Modal } from '@/components/common/Modal';
 import { usePreferences } from '@/components/layout/PreferencesContext';
+import { buildAccountOptions } from '@/lib/portfolio/accountLabel';
 import { buildFxConversionSummary, isFxConversionTx } from '@/lib/portfolio/fxConversions';
 import {
   detectRecurringPurchases,
@@ -56,6 +57,7 @@ export function TransactionsView({
   fxRate = null,
   isSample = false,
   initialAccountId = null,
+  initialAccountType = null,
 }) {
   const { hideBalances } = usePreferences();
   const initialAccount = accounts.find((account) => account.id === initialAccountId);
@@ -65,7 +67,12 @@ export function TransactionsView({
   const [search, setSearch] = useState('');
   const [accountFilter, setAccountFilter] = useState(initialAccountId || 'ALL');
   const [brokerageFilter, setBrokerageFilter] = useState(initialAccount?.brokerageName || 'ALL');
-  const [accountTypeFilter, setAccountTypeFilter] = useState(initialAccount?.accountType || 'ALL');
+  const [accountTypeFilter, setAccountTypeFilter] = useState(
+    () =>
+      initialAccount?.accountType ||
+      accounts.find((account) => account.accountType === initialAccountType)?.accountType ||
+      'ALL'
+  );
   const [typeFilter, setTypeFilter] = useState('ALL');
   const [currencyFilter, setCurrencyFilter] = useState('ALL');
   const [dateFrom, setDateFrom] = useState('');
@@ -403,10 +410,7 @@ export function TransactionsView({
               value={accountFilter}
               options={[
                 { value: 'ALL', label: 'All Accounts' },
-                ...accounts.map((account) => ({
-                  value: account.id,
-                  label: `${getAccountDisplayName(account)} · ${account.brokerageName}`,
-                })),
+                ...buildAccountOptions(accounts),
               ]}
               onChange={handleAccountFilterChange}
             />
@@ -569,10 +573,7 @@ export function TransactionsView({
             value={accountFilter}
             options={[
               { value: 'ALL', label: 'All Accounts' },
-              ...accounts.map((account) => ({
-                value: account.id,
-                label: `${getAccountDisplayName(account)} · ${account.brokerageName}`,
-              })),
+              ...buildAccountOptions(accounts),
             ]}
             onChange={handleAccountFilterChange}
           />

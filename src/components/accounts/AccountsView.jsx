@@ -4,6 +4,7 @@ import { useMemo, useState, useSyncExternalStore } from 'react';
 import Link from 'next/link';
 import {
   ChevronDown,
+  ChevronRight,
   ChevronUp,
   Link2,
   RefreshCw,
@@ -22,6 +23,7 @@ import { Modal } from '@/components/common/Modal';
 import { RelativeTime } from '@/components/common/RelativeTime';
 import { usePreferences } from '@/components/layout/PreferencesContext';
 import {
+  REGISTERED_ACCOUNT_TYPES,
   buildRegisteredContributions,
   getExcludedTransferIdsServerSnapshot,
   getExcludedTransferIdsSnapshot,
@@ -49,13 +51,19 @@ function statusTone(status) {
   return 'neutral';
 }
 
-const ACCOUNT_CATEGORY_ORDER = ['TFSA', 'RRSP', 'FHSA', 'RESP', 'Others'];
+const ACCOUNT_CATEGORY_ORDER = ['TFSA', 'RRSP', 'FHSA', 'RESP', 'Crypto', 'Cash', 'Others'];
 
-function getAccountCategory(accountType) {
-  const upper = String(accountType || '').trim().toUpperCase();
+/**
+ * Cash is decided by contents, not by name: Questrade's "Cash" account type can hold
+ * stocks. Non-registered accounts that do hold investments fall through to Others.
+ */
+function getAccountCategory(acct, investedAccountIds) {
+  const upper = String(acct.accountType || '').trim().toUpperCase();
   if (upper === 'TFSA' || upper === 'RRSP' || upper === 'FHSA' || upper === 'RESP') {
     return upper;
   }
+  if (upper === 'CRYPTO') return 'Crypto';
+  if (upper === 'MSB' || !investedAccountIds.has(acct.id)) return 'Cash';
   return 'Others';
 }
 
@@ -92,7 +100,6 @@ export function AccountsView({
   const [contribModalOpen, setContribModalOpen] = useState(false);
   const [roomEdit, setRoomEdit] = useState(null);
   const [roomDraft, setRoomDraft] = useState('');
-  const [collapsedContribCards, setCollapsedContribCards] = useState({});
   const [contribTableCollapsed, setContribTableCollapsed] = useState(false);
   const [collapsedCategories, setCollapsedCategories] = useState({});
   const [activeTab, setActiveTab] = useState(() =>
@@ -109,26 +116,34 @@ export function AccountsView({
         return {
           ...acct,
           nickname: nick,
-          accountName: nick || acct.rawAccountName || acct.accountName,
+          accountName: cleanAccountLabel({
+            ...acct,
+            nickname: nick,
+            accountName: acct.rawAccountName || acct.accountName,
+          }),
         };
       }),
     [accounts, nicknameOverrides]
   );
 
-  const accountsWithReturn = useMemo(
-    () =>
-      computeEstimatedAccountReturns({
-        accounts: effectiveAccounts,
-        holdings,
-        transactions,
-        fxRate,
-        displayCurrency,
-      }).map((acct) => ({
-        ...acct,
-        shortLabel: cleanAccountLabel(acct),
-      })),
-    [effectiveAccounts, holdings, transactions, fxRate, displayCurrency]
-  );
+  const accountsWithReturn = useMemo(() => {
+    const investedAccountIds = new Set(
+      holdings
+        .filter((h) => h.assetType !== 'Cash' && Number(h.quantity || 0) !== 0)
+        .map((h) => h.accountId)
+    );
+    return computeEstimatedAccountReturns({
+      accounts: effectiveAccounts,
+      holdings,
+      transactions,
+      fxRate,
+      displayCurrency,
+    }).map((acct) => ({
+      ...acct,
+      shortLabel: cleanAccountLabel(acct),
+      category: getAccountCategory(acct, investedAccountIds),
+    }));
+  }, [effectiveAccounts, holdings, transactions, fxRate, displayCurrency]);
   const accountDetailsAccount =
     accountsWithReturn.find((acct) => acct.id === accountDetailsId) || null;
 
@@ -236,8 +251,6 @@ export function AccountsView({
       }),
     [contributions, roomOverrides, fxRate, displayCurrency]
   );
-  const currentRoomYear =
-    contributionRoom.find((r) => r.accountType === 'TFSA')?.year ?? contributionRoom[0]?.year;
 
   const handleToggleTransferFlag = async (item) => {
     if (!item?.rawId) return;
@@ -311,7 +324,7 @@ export function AccountsView({
   const typeOptions = useMemo(() => {
     const counts = new Map();
     for (const acct of brokerageScopedAccounts) {
-      const cat = getAccountCategory(acct.accountType);
+      const cat = acct.category;
       counts.set(cat, (counts.get(cat) || 0) + 1);
     }
     return ACCOUNT_CATEGORY_ORDER.filter((cat) => counts.has(cat)).map((cat) => [
@@ -324,9 +337,7 @@ export function AccountsView({
     const list =
       typeFilter === 'ALL'
         ? brokerageScopedAccounts
-        : brokerageScopedAccounts.filter(
-            (acct) => getAccountCategory(acct.accountType) === typeFilter
-          );
+        : brokerageScopedAccounts.filter((acct) => acct.category === typeFilter);
     return [...list].sort(
       (a, b) => Number(b.totalBalance || 0) - Number(a.totalBalance || 0)
     );
@@ -335,7 +346,7 @@ export function AccountsView({
   const groupedAccounts = useMemo(() => {
     const groups = new Map();
     for (const acct of filteredAccounts) {
-      const cat = getAccountCategory(acct.accountType);
+      const cat = acct.category;
       if (!groups.has(cat)) groups.set(cat, []);
       groups.get(cat).push(acct);
     }
@@ -673,288 +684,8 @@ export function AccountsView({
         )}
       </div>
 
-      {(contributions.byType.length > 0 || accounts.length > 0) && (
+      {activeTab === 'history' && contributions.years.length > 0 && (
         <section aria-label="Registered account contributions" className={styles.contribSection}>
-          {activeTab === 'overview' && (
-            <>
-          <div className={styles.sectionToolbar}>
-            <div>
-              <h2 className={styles.sectionHeading}>
-                Registered Contributions &amp; {currentRoomYear} Room
-              </h2>
-              <p className={styles.subtitle}>
-                Annual &amp; cumulative contributions plus remaining CRA room across TFSA, FHSA, RRSP &amp; RESP ({displayCurrency}).
-                {contributions.totals.earliestDate
-                  ? ` Synced history since ${formatShortDate(contributions.totals.earliestDate)}.`
-                  : ''}
-              </p>
-            </div>
-            <div className={styles.contribActionsRow}>
-              <Button
-                variant="secondary"
-                size="sm"
-                onClick={() => {
-                  const types = ['TFSA', 'FHSA', 'RRSP', 'RESP'];
-                  const allCollapsed = types.every((t) => collapsedContribCards[t]);
-                  const next = {};
-                  for (const t of types) next[t] = !allCollapsed;
-                  setCollapsedContribCards(next);
-                }}
-              >
-                {['TFSA', 'FHSA', 'RRSP', 'RESP'].every((t) => collapsedContribCards[t]) ? (
-                  <>
-                    <ChevronDown size={13} />
-                    <span>Expand All</span>
-                  </>
-                ) : (
-                  <>
-                    <ChevronUp size={13} />
-                    <span>Collapse All</span>
-                  </>
-                )}
-              </Button>
-            </div>
-          </div>
-
-          <div className={styles.contribGrid}>
-            {['TFSA', 'FHSA', 'RRSP', 'RESP'].map((regType) => {
-              const room = contributionRoom.find((r) => r.accountType === regType);
-              const row = contributions.byType.find((c) => c.accountType === regType);
-              if (!room && !row) return null;
-
-              const pct =
-                room && room.limit > 0 ? Math.min(100, (room.contributed / room.limit) * 100) : 0;
-              const editing = roomEdit?.type === regType;
-              const maxYrContrib = (row?.byYear || []).reduce(
-                (m, y) => (y.contributions > m ? y.contributions : m),
-                0
-              );
-              const isCardCollapsed = Boolean(collapsedContribCards[regType]);
-
-              return (
-                <Card
-                  key={`contrib-card-${regType}`}
-                  className={`${styles.contribCard} ${
-                    isCardCollapsed ? styles.contribCardCollapsed : ''
-                  }`}
-                >
-                  <div className={styles.contribCardTop}>
-                    <Link
-                      href={`/accounts/${encodeURIComponent(regType)}`}
-                      className={styles.contribTypeLink}
-                      title={`View all ${regType} holdings, contributions & activity`}
-                    >
-                      <Badge tone={room?.overContributed > 0 ? 'red' : 'emerald'}>
-                        {regType}
-                      </Badge>
-                    </Link>
-                    <div className={styles.contribCardTopRight}>
-                      <span className={styles.contribAcctCount}>
-                        {row ? `${row.accountCount} ${row.accountCount === 1 ? 'acct' : 'accts'}` : '0 accts'}
-                        {row?.earliestDate ? ` · Since ${formatShortDate(row.earliestDate)}` : ''}
-                      </span>
-                      <button
-                        type="button"
-                        className={styles.collapseIconBtn}
-                        aria-expanded={!isCardCollapsed}
-                        aria-label={`${isCardCollapsed ? 'Expand' : 'Collapse'} ${regType} details`}
-                        onClick={() =>
-                          setCollapsedContribCards((prev) => ({
-                            ...prev,
-                            [regType]: !prev[regType],
-                          }))
-                        }
-                      >
-                        {isCardCollapsed ? <ChevronDown size={14} /> : <ChevronUp size={14} />}
-                      </button>
-                    </div>
-                  </div>
-
-                  <div>
-                    <div className={styles.statLabel}>Total Contributed</div>
-                    <div className={`${styles.contribTotal} tabular-nums`}>
-                      {maskCurrency(row?.totalContributions || 0, displayCurrency)}
-                    </div>
-                  </div>
-
-                  {room && (
-                    <div className={styles.contribRoomPair}>
-                      <div>
-                        <div className={styles.statLabel}>
-                          {regType === 'RESP' ? 'Grant Target' : `${room.year} Room`}
-                        </div>
-                        <div className={`${styles.contribRoomTotal} tabular-nums`}>
-                          {formatCurrency(room.limit, displayCurrency)}
-                        </div>
-                      </div>
-                      <div className={styles.contribMetricRight}>
-                        <div className={styles.statLabel}>
-                          {regType === 'RESP' ? 'Grant Left' : `${room.year} Available`}
-                        </div>
-                        <div className={`${styles.contribAvail} tabular-nums`}>
-                          {maskCurrency(room.remaining, displayCurrency)}
-                        </div>
-                      </div>
-                    </div>
-                  )}
-
-                  {!isCardCollapsed && room && (
-                    <div className={styles.roomBlock}>
-                      <div className={styles.contribBarTrack}>
-                        <div
-                          className={`${styles.contribBarFill} ${
-                            room.overContributed > 0 ? styles.roomBarOver : ''
-                          }`}
-                          style={{ width: `${pct}%` }}
-                        />
-                      </div>
-                      <div className={styles.roomUsageRow}>
-                        <span className={`${styles.contribSubBrokerage} tabular-nums`}>
-                          {maskCurrency(room.contributed, displayCurrency)} /{' '}
-                          {maskCurrency(room.limit, displayCurrency)}{' '}
-                          {room.isPersonal ? '(Yours)' : '(CRA)'}
-                        </span>
-                        {!editing && (
-                          <span className={styles.roomInlineActions}>
-                            <button
-                              type="button"
-                              className={styles.roomInlineBtn}
-                              onClick={() => {
-                                setRoomEdit({ type: room.accountType });
-                                setRoomDraft(
-                                  room.isPersonal && displayCurrency === 'CAD'
-                                    ? String(room.limit)
-                                    : ''
-                                );
-                              }}
-                            >
-                              {room.isPersonal ? 'Edit room' : 'Set CRA room'}
-                            </button>
-                            {room.isPersonal && (
-                              <button
-                                type="button"
-                                className={styles.roomInlineBtn}
-                                onClick={() => setRoomOverride(room.year, room.accountType, null)}
-                              >
-                                Reset
-                              </button>
-                            )}
-                          </span>
-                        )}
-                      </div>
-                      {room.lifetimeRemaining != null && (
-                        <div className={`${styles.contribSubBrokerage} tabular-nums`}>
-                          Lifetime left: {maskCurrency(room.lifetimeRemaining, displayCurrency)}
-                        </div>
-                      )}
-                      {room.overContributed > 0 && (
-                        <div className={styles.roomOverWarn}>
-                          Over by {maskCurrency(room.overContributed, displayCurrency)} — verify with CRA
-                        </div>
-                      )}
-                      {editing && (
-                        <form
-                          className={styles.renameForm}
-                          onSubmit={(e) => {
-                            e.preventDefault();
-                            const val = Number.parseFloat(roomDraft);
-                            setRoomOverride(
-                              room.year,
-                              room.accountType,
-                              Number.isFinite(val) ? val : null
-                            );
-                            setRoomEdit(null);
-                          }}
-                        >
-                          <input
-                            type="number"
-                            step="0.01"
-                            min="0"
-                            autoFocus
-                            aria-label={`${room.accountType} CRA room for ${room.year}`}
-                            placeholder="CAD amount"
-                            className={styles.renameInput}
-                            value={roomDraft}
-                            onChange={(e) => setRoomDraft(e.target.value)}
-                          />
-                          <button type="submit" className={styles.renameSaveBtn}>
-                            Save
-                          </button>
-                          <button
-                            type="button"
-                            className={styles.renameCancelBtn}
-                            onClick={() => setRoomEdit(null)}
-                          >
-                            Cancel
-                          </button>
-                        </form>
-                      )}
-                    </div>
-                  )}
-
-                  {!isCardCollapsed && (
-                    <div className={styles.contribYears}>
-                      {!row || row.byYear.length === 0 ? (
-                        <div className={styles.contribEmpty}>
-                          {maskCurrency(0, displayCurrency)} recorded
-                        </div>
-                      ) : (
-                        row.byYear.map((yr) => (
-                          <div key={`cy-${regType}-${yr.year}`} className={styles.contribYearRow}>
-                            <span className={`${styles.contribYearLabel} tabular-nums`}>
-                              {yr.year}
-                            </span>
-                            <div className={styles.contribBarTrack}>
-                              <div
-                                className={styles.contribBarFill}
-                                style={{
-                                  width: `${
-                                    maxYrContrib > 0
-                                      ? Math.max(4, Math.min(100, (yr.contributions / maxYrContrib) * 100))
-                                      : 0
-                                  }%`,
-                                }}
-                              />
-                            </div>
-                            <span className={`${styles.contribYearVal} tabular-nums`}>
-                              {maskCurrency(yr.contributions, displayCurrency)}
-                            </span>
-                          </div>
-                        ))
-                      )}
-                    </div>
-                  )}
-
-                  {!isCardCollapsed &&
-                    row &&
-                    (row.totalWithdrawals > 0 || row.totalGrants > 0 || row.totalTransfers > 0) && (
-                    <div className={styles.contribFooter}>
-                      {row.totalWithdrawals > 0 && (
-                        <span className="tabular-nums">
-                          Withdrawals: {maskCurrency(row.totalWithdrawals, displayCurrency)} · Net:{' '}
-                          {maskCurrency(row.netContributions, displayCurrency)}
-                        </span>
-                      )}
-                      {row.totalTransfers > 0 && (
-                        <span className="tabular-nums">
-                          Excl. {maskCurrency(row.totalTransfers, displayCurrency)} transfers
-                        </span>
-                      )}
-                      {row.totalGrants > 0 && (
-                        <span className={`${styles.contribGrantChip} tabular-nums`}>
-                          + {formatCurrency(row.totalGrants, displayCurrency)} RESP Grants
-                        </span>
-                      )}
-                    </div>
-                  )}
-                </Card>
-              );
-            })}
-          </div>
-            </>
-          )}
-
-          {activeTab === 'history' && contributions.years.length > 0 && (
             <Card
               title="Contributions by Year & Account"
               subtitle={`Gross deposits & contributions (${displayCurrency})`}
@@ -1252,7 +983,6 @@ export function AccountsView({
               </>
               )}
             </Card>
-          )}
         </section>
       )}
 
@@ -1333,7 +1063,20 @@ export function AccountsView({
               return (
               <Card
                 key={category}
-                title={category}
+                title={
+                  REGISTERED_ACCOUNT_TYPES.includes(category) ? (
+                    <Link
+                      href={`/accounts/${category}`}
+                      className={styles.categoryLink}
+                      title={`View all ${category} accounts`}
+                    >
+                      {category}
+                      <ChevronRight size={14} aria-hidden="true" />
+                    </Link>
+                  ) : (
+                    category
+                  )
+                }
                 subtitle={`${items.length} ${items.length === 1 ? 'account' : 'accounts'}`}
                 actions={
                   <button
@@ -1385,10 +1128,7 @@ export function AccountsView({
                           </div>
                         </div>
 
-                        <Link
-                          href={`/accounts/${encodeURIComponent(acct.id)}`}
-                          className={styles.acctStats}
-                        >
+                        <div className={styles.acctStats}>
                           <span className={`${styles.acctBalance} tabular-nums`}>
                             {maskCurrency(acct.totalBalance, acct.currency)}
                           </span>
@@ -1404,7 +1144,7 @@ export function AccountsView({
                               {Math.abs(acct.returnPct).toFixed(2)}% all time
                             </span>
                           )}
-                        </Link>
+                        </div>
                       </div>
                     );
                   })}

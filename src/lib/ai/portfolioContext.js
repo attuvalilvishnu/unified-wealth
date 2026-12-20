@@ -4,6 +4,7 @@ import { buildContributionRoom } from '@/lib/portfolio/contributionLimits';
 import { buildDividendAnalytics } from '@/lib/portfolio/dividends';
 import { detectRecurringPurchases } from '@/lib/portfolio/recurringPurchases';
 import { computePortfolioSectorBreakdown } from '@/lib/portfolio/sectorBreakdown';
+import { getAccountDisplayName } from '@/utils/format';
 
 const round2 = (value) => Math.round((Number(value || 0) + Number.EPSILON) * 100) / 100;
 
@@ -66,7 +67,7 @@ export function buildAiPortfolioContext(data, { displayCurrency = 'CAD', craRoom
 
   const accountDetails = accounts.map((acct) => ({
     id: acct.id,
-    name: acct.accountNickname || acct.accountName || acct.accountType || 'Account',
+    name: getAccountDisplayName(acct),
     brokerage: acct.brokerageName || 'Unknown',
     type: acct.accountType || 'Unknown',
     currency: acct.currency || 'CAD',

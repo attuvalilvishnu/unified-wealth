@@ -235,6 +235,7 @@
 }
 
 .acctCard {
+  position: relative;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -275,6 +276,41 @@
   min-width: 0;
 }
 
+/* Stretch the link over the whole card so clicking anywhere opens the account */
+.acctNameLink::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+}
+
+/* The global a[href]:active transform would shrink the stretched area mid-click */
+a.acctNameLink[href]:active {
+  transform: none;
+}
+
+.acctNameLink:focus-visible {
+  outline: none;
+}
+
+.acctNameLink:focus-visible::after {
+  border-radius: var(--radius-md);
+  outline: 2px solid var(--accent-emerald-bright, #34d399);
+  outline-offset: 2px;
+}
+
+.categoryLink {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: inherit;
+  text-decoration: none;
+}
+
+.categoryLink:hover {
+  text-decoration: underline;
+}
+
 .acctNameLink:hover .acctName {
   text-decoration: underline;
 }
@@ -286,6 +322,8 @@
 }
 
 .acctSettingsBtn {
+  position: relative;
+  z-index: 1;
   appearance: none;
   border: none;
   background: transparent;
@@ -517,37 +555,6 @@
   gap: var(--space-4);
 }
 
-.contribGrid {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  align-items: stretch;
-  gap: var(--space-4);
-}
-
-.contribCard {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-}
-
-.contribCardCollapsed {
-  align-self: start;
-}
-
-.contribCardTop {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2);
-}
-
-.contribTypeLink {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  text-decoration: none;
-}
-
 .contribViewHint {
   font-size: 11px;
   font-weight: 500;
@@ -555,46 +562,8 @@
   transition: color 140ms ease;
 }
 
-.contribTypeLink:hover .contribViewHint {
-  color: var(--accent-emerald-bright, #34d399);
-}
-
-.contribAcctCount {
-  font-size: 12px;
-  color: var(--text-secondary);
-}
-
-.contribTotal {
-  margin-top: 2px;
-  font-size: 22px;
-  font-weight: 700;
-  color: var(--text-primary);
-  letter-spacing: -0.02em;
-}
-
-.contribYears {
-  display: flex;
-  flex-direction: column;
-  gap: 7px;
-  padding-top: var(--space-2);
-  border-top: 1px solid var(--border-subtle);
-}
-
 .contribEmpty {
   font-size: 12px;
-  color: var(--text-secondary);
-}
-
-.contribYearRow {
-  display: grid;
-  grid-template-columns: 38px 1fr auto;
-  align-items: center;
-  gap: 8px;
-}
-
-.contribYearLabel {
-  font-size: 12px;
-  font-weight: 600;
   color: var(--text-secondary);
 }
 
@@ -609,28 +578,6 @@
   height: 100%;
   border-radius: 999px;
   background-color: var(--accent-primary, #10b981);
-}
-
-.contribYearVal {
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--text-primary);
-}
-
-.contribFooter {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  margin-top: auto;
-  padding-top: var(--space-2);
-  border-top: 1px solid var(--border-subtle);
-  font-size: 11.5px;
-  color: var(--text-secondary);
-}
-
-.contribGrantChip {
-  color: var(--accent-primary, #10b981);
-  font-weight: 600;
 }
 
 .contribTableWrap {
@@ -752,18 +699,6 @@
   background: var(--bg-surface-hover);
 }
 
-@media (max-width: 1024px) {
-  .contribGrid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-
-@media (max-width: 640px) {
-  .contribGrid {
-    grid-template-columns: 1fr;
-  }
-}
-
 .statLabel {
   display: block;
   font-size: 11px;
@@ -844,47 +779,6 @@
   color: #fca5a5;
 }
 
-.contribRoomPair {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  align-items: end;
-  gap: var(--space-3);
-}
-
-.contribMetricRight {
-  text-align: right;
-}
-
-.contribRoomTotal {
-  margin-top: 2px;
-  font-size: 16px;
-  font-weight: 600;
-  color: var(--text-primary);
-  letter-spacing: -0.015em;
-}
-
-.contribAvail {
-  margin-top: 2px;
-  font-size: 16px;
-  font-weight: 700;
-  color: var(--accent-emerald-bright, #34d399);
-  letter-spacing: -0.015em;
-}
-
-.roomBlock {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.roomUsageRow {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-
 .roomInlineActions {
   display: inline-flex;
   align-items: center;
@@ -904,12 +798,6 @@
 
 .roomInlineBtn:hover {
   text-decoration: underline;
-}
-
-.contribCardTopRight {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
 }
 
 .collapseIconBtn {

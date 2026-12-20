@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { getAuthenticatedContext } from '@/lib/supabase/server';
 import { SAMPLE_CONNECTIONS, SAMPLE_TRANSACTIONS } from '@/lib/sample/portfolioSample';
+import { mapAccountRow } from '@/lib/portfolio/snapshots';
 import { formatCurrency, formatSymbol } from '@/utils/format';
 
 function buildTransactionNotification(tx) {
@@ -19,7 +20,7 @@ function buildTransactionNotification(tx) {
       id: `tx-${tx.id}`,
       category: 'dividend',
       title: ticker ? `${ticker} dividend received` : 'Dividend received',
-      detail: [formattedAmt, tx.account_name || tx.accountName].filter(Boolean).join(' · '),
+      detail: [formattedAmt, tx.accountName].filter(Boolean).join(' · '),
       timestamp: date,
       href: '/dividends',
       priority: 'normal',
@@ -31,7 +32,7 @@ function buildTransactionNotification(tx) {
       id: `tx-${tx.id}`,
       category: 'contribution',
       title: type === 'CONTRIBUTION' ? 'Account contribution' : 'Cash deposit',
-      detail: [formattedAmt, tx.account_name || tx.accountName].filter(Boolean).join(' · '),
+      detail: [formattedAmt, tx.accountName].filter(Boolean).join(' · '),
       timestamp: date,
       href: '/transactions',
       priority: 'normal',
@@ -44,7 +45,7 @@ function buildTransactionNotification(tx) {
       id: `tx-${tx.id}`,
       category: 'trade',
       title: ticker ? `${verb} ${ticker}` : `${verb} position`,
-      detail: [formattedAmt, tx.account_name || tx.accountName].filter(Boolean).join(' · '),
+      detail: [formattedAmt, tx.accountName].filter(Boolean).join(' · '),
       timestamp: date,
       href: tx.ticker ? `/holdings/${encodeURIComponent(tx.ticker)}` : '/transactions',
       priority: 'normal',
@@ -55,11 +56,16 @@ function buildTransactionNotification(tx) {
     id: `tx-${tx.id}`,
     category: 'activity',
     title: tx.description || type || 'Account activity',
-    detail: [formattedAmt, tx.account_name || tx.accountName].filter(Boolean).join(' · '),
+    detail: [formattedAmt, tx.accountName].filter(Boolean).join(' · '),
     timestamp: date,
     href: '/transactions',
     priority: 'normal',
   };
+}
+
+function mapNotificationAccount(row) {
+  const account = mapAccountRow(row);
+  return [account.id, `${account.accountName} · ${account.brokerageName}`];
 }
 
 export async function GET() {
@@ -84,7 +90,7 @@ export async function GET() {
 
     const { supabase, user } = ctx;
 
-    const [{ data: connections }, { data: transactions }, { data: csvImports }, { data: incomingMsgs }] =
+    const [{ data: connections }, { data: transactions }, { data: csvImports }, { data: incomingMsgs }, { data: accountRows }] =
       await Promise.all([
         supabase
           .from('brokerage_connections')
@@ -94,7 +100,7 @@ export async function GET() {
           .limit(10),
         supabase
           .from('transactions')
-          .select('id, transaction_type, ticker, total_amount, currency, transaction_date, description, created_at')
+          .select('id, account_id, transaction_type, ticker, total_amount, currency, transaction_date, description, created_at')
           .eq('user_id', user.id)
           .order('transaction_date', { ascending: false })
           .order('created_at', { ascending: false })
@@ -111,6 +117,10 @@ export async function GET() {
           .eq('recipient_id', user.id)
           .order('created_at', { ascending: false })
           .limit(8),
+        supabase
+          .from('investment_accounts')
+          .select('id, brokerage_name, account_name, account_type, nickname')
+          .eq('user_id', user.id),
       ]);
 
     const items = [];
@@ -173,8 +183,13 @@ export async function GET() {
       });
     }
 
+    const accountNames = new Map(
+      (accountRows || []).map(mapNotificationAccount)
+    );
     for (const tx of transactions || []) {
-      items.push(buildTransactionNotification(tx));
+      items.push(
+        buildTransactionNotification({ ...tx, accountName: accountNames.get(tx.account_id) })
+      );
     }
 
     // Sort high-priority alerts first, then newest timestamp

@@ -15,6 +15,17 @@
   gap: var(--space-5);
 }
 
+/* Long lists scroll in the dialog, so keep the chart level with the first row. */
+.layoutEmbedded {
+  align-items: start;
+}
+
+.embeddedActions {
+  display: flex;
+  justify-content: flex-end;
+  margin-bottom: var(--space-4);
+}
+
 .donutWrap {
   position: relative;
   width: 164px;

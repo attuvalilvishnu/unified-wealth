@@ -617,7 +617,7 @@
 
 .stockContributionValues {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
   gap: 12px;
 }
 
@@ -638,6 +638,43 @@
   color: var(--text-primary);
   font-size: clamp(16px, 4vw, 20px);
   font-weight: 700;
+}
+
+.stockContributionYears {
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.stockContributionYearsToggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  min-height: 28px;
+  padding: 0;
+  border: 0;
+  color: var(--text-primary);
+  background: none;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+/* The global press effect shrinks buttons; on one this wide the edge slips out from
+   under the pointer and the click is lost. */
+.stockContributionYears .stockContributionYearsToggle:active:not(:disabled) {
+  transform: none;
+}
+
+.stockContributionYears ul[hidden] {
+  display: none;
+}
+
+.stockContributionYears ul {
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
 }
 
 .stockContributionFootnote {
@@ -762,10 +799,18 @@
   overflow-wrap: anywhere;
 }
 
+.stockDetailsActions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border-subtle);
+}
+
 .stockDetailsAction {
   display: inline-flex;
   align-items: center;
-  align-self: flex-start;
+  justify-content: center;
   gap: 8px;
   min-height: 36px;
   padding: 7px 10px;
@@ -1034,14 +1079,6 @@
 
 .stockContributionHoldingsGrid {
   grid-template-columns: minmax(0, 1fr);
-}
-
-.stockContributionHoldingsGrid > :first-child {
-  order: 2;
-}
-
-.stockContributionHoldingsGrid > :nth-child(2) {
-  order: 1;
 }
 
 .contribLeftCol {
@@ -1430,6 +1467,12 @@
   align-items: center;
   justify-content: space-between;
   gap: 12px;
+}
+
+.accountsSectionActions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 
 .collapseToggleBtn {

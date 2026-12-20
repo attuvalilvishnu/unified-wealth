@@ -25,6 +25,9 @@ export function AllocationDonutChart({
   byCurrency = [],
   bySector = [],
   currency = 'CAD',
+  assetLabel = 'By Asset Class',
+  // Set when the surrounding dialog already supplies the title and frame.
+  embedded = false,
 }) {
   const [dimension, setDimension] = useState('asset');
   const [activeIndex, setActiveIndex] = useState(null);
@@ -78,7 +81,7 @@ export function AllocationDonutChart({
       isActive={dimension !== 'asset'}
       value={dimension}
       options={[
-        { value: 'asset', label: 'By Asset Class' },
+        { value: 'asset', label: assetLabel },
         ...(bySector.length > 0 ? [{ value: 'sector', label: 'By Sector' }] : []),
         { value: 'brokerage', label: 'By Brokerage' },
         { value: 'currency', label: 'By Currency' },
@@ -90,12 +93,12 @@ export function AllocationDonutChart({
     />
   );
 
-  return (
-    <Card title="Asset Allocation" actions={selector}>
+  const content = (
+    <>
       {segments.length === 0 || total <= 0 ? (
         <div className={styles.empty}>No holdings available to compute allocation.</div>
       ) : (
-        <div className={styles.layout}>
+        <div className={`${styles.layout} ${embedded ? styles.layoutEmbedded : ''}`}>
           <div className={styles.donutWrap}>
             <svg viewBox="0 0 164 164" className={styles.donutSvg} role="img" aria-label="Allocation donut chart">
               <circle
@@ -167,6 +170,21 @@ export function AllocationDonutChart({
           </div>
         </div>
       )}
+    </>
+  );
+
+  if (embedded) {
+    return (
+      <div>
+        <div className={styles.embeddedActions}>{selector}</div>
+        {content}
+      </div>
+    );
+  }
+
+  return (
+    <Card title="Asset Allocation" actions={selector}>
+      {content}
     </Card>
   );
 }
