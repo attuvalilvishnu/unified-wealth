@@ -171,11 +171,11 @@ export function TaxCalculatorClient({
 
   // T4 Slip Fields
   const [employmentIncome, setEmploymentIncome] = useState(
-    initialDraft?.employmentIncome ?? '95000'
+    initialDraft?.employmentIncome ?? ''
   );
-  const [taxDeducted, setTaxDeducted] = useState(initialDraft?.taxDeducted ?? '21500');
-  const [cppPaid, setCppPaid] = useState(initialDraft?.cppPaid ?? '4034');
-  const [eiPaid, setEiPaid] = useState(initialDraft?.eiPaid ?? '1077');
+  const [taxDeducted, setTaxDeducted] = useState(initialDraft?.taxDeducted ?? '');
+  const [cppPaid, setCppPaid] = useState(initialDraft?.cppPaid ?? '');
+  const [eiPaid, setEiPaid] = useState(initialDraft?.eiPaid ?? '');
   const [rppContributions, setRppContributions] = useState(
     initialDraft?.rppContributions ?? '0'
   );
@@ -346,10 +346,10 @@ export function TaxCalculatorClient({
     delete nextDrafts[String(taxYear)];
     setSavedDrafts(nextDrafts);
     writeLocalDrafts(nextDrafts);
-    setEmploymentIncome('95000');
-    setTaxDeducted('21500');
-    setCppPaid('4034');
-    setEiPaid('1077');
+    setEmploymentIncome('');
+    setTaxDeducted('');
+    setCppPaid('');
+    setEiPaid('');
     setRppContributions('0');
     setUnionDues('0');
     setChildCareExpenses('0');
@@ -520,6 +520,7 @@ export function TaxCalculatorClient({
     );
   }, [savedDraft, currentDraftPayload]);
   const [sheetOpen, setSheetOpen] = useState(false);
+  const hasIncome = Number(employmentIncome) > 0 || Number(otherIncome) > 0;
   const closeSheet = useCallback(() => setSheetOpen(false), []);
 
   return (
@@ -585,8 +586,12 @@ export function TaxCalculatorClient({
         <button type="button" className={styles.summary} onClick={() => setSheetOpen(true)}>
           <span className={styles.summaryItems}>
             {[
-              `Income ${dollars(Number(employmentIncome) + Number(otherIncome || 0))}`,
-              `Tax taken ${dollars(taxDeducted)}`,
+              ...(hasIncome
+                ? [
+                    `Income ${dollars(Number(employmentIncome) + Number(otherIncome || 0))}`,
+                    `Tax taken ${dollars(taxDeducted)}`,
+                  ]
+                : ['Add your T4 to see your refund']),
               `RRSP ${dollars(effectiveRrspTotal)}`,
               `FHSA ${dollars(effectiveFhsaTotal)}`,
             ].map((item, index) => (
@@ -595,9 +600,7 @@ export function TaxCalculatorClient({
                 {item}
               </span>
             ))}
-            {employmentIncome === '95000' && taxDeducted === '21500' ? (
-              <span className={styles.stateTemp}>Sample numbers</span>
-            ) : unsaved ? (
+            {!hasIncome ? null : unsaved ? (
               <span className={styles.stateTemp}>Not saved</span>
             ) : (
               <span className={styles.stateSaved}>Saved</span>

@@ -179,6 +179,14 @@ describe('T4 Slip Parser & Canadian Tax Calculator', () => {
     expect(alert.textContent).toMatch(/FHSA over the limit/i);
   });
 
+  it('starts empty, with no sample numbers', () => {
+    render(<TaxCalculatorClient accounts={[]} transactions={[]} contributionEntries={[]} />);
+    expect(screen.getByText(/Add your T4 to see your refund/)).toBeTruthy();
+    expect(screen.queryByText(/Sample numbers/)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /Edit numbers/ }));
+    expect(screen.queryByDisplayValue('95,000')).toBeNull();
+  });
+
   it('shows whole dollars, no minus on zero, and commas in the boxes', () => {
     const currentYear = new Date().getFullYear();
     render(
@@ -186,7 +194,9 @@ describe('T4 Slip Parser & Canadian Tax Calculator', () => {
         accounts={[]}
         transactions={[]}
         contributionEntries={[]}
-        initialSavedDrafts={{ [String(currentYear)]: { rrspContribution: '0', fhsaContribution: '0', updatedAt: 1 } }}
+        initialSavedDrafts={{
+          [String(currentYear)]: { employmentIncome: '95000', rrspContribution: '0', fhsaContribution: '0', updatedAt: 1 },
+        }}
       />
     );
     const row = screen.getByText(/^Deductions \(RRSP/).parentElement;
