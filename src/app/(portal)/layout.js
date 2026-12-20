@@ -3,6 +3,7 @@ import { redirect } from 'next/navigation';
 import { PageSkeleton } from '@/components/common/PageSkeleton';
 import { AppShell } from '@/components/layout/AppShell';
 import { PreferencesProvider } from '@/components/layout/PreferencesContext';
+import { loadWealthsimpleRates } from '@/lib/market/wealthsimpleRates';
 import { getAuthenticatedContext } from '@/lib/supabase/server';
 
 async function PortalSessionShell({ children }) {
@@ -11,6 +12,8 @@ async function PortalSessionShell({ children }) {
   if (ctx.configured && !ctx.user) {
     redirect('/login');
   }
+
+  const ratesPromise = loadWealthsimpleRates();
 
   const initialUser = ctx.user
     ? {
@@ -64,6 +67,7 @@ async function PortalSessionShell({ children }) {
       initialCurrency={ctx.profile?.preferred_currency || 'CAD'}
       initialTheme={ctx.profile?.theme_preference || 'dark'}
       initialUser={initialUser}
+      wealthsimpleRates={await ratesPromise}
     >
       <AppShell
         alertCount={alertCount}

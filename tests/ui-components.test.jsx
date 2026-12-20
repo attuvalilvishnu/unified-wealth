@@ -242,6 +242,73 @@ describe('Responsive UI & financial component rendering', () => {
     expect(screen.getByLabelText('Mobile navigation')).toBeInTheDocument();
   });
 
+  it('shows the Wealthsimple plan in the profile menu once it is set', () => {
+    const renderNav = (wealthsimplePlan) =>
+      render(
+        <PreferencesProvider initialCurrency="CAD" initialUser={{ id: 'u', displayName: 'Sam Lee', wealthsimplePlan }}>
+          <TopNav />
+        </PreferencesProvider>
+      );
+    const { unmount } = renderNav({ plan: 'premium', setOn: '2026-12-01T00:00:00Z' });
+    fireEvent.click(screen.getByRole('button', { name: /Sam Lee.*CAD View · Premium/ }));
+    expect(screen.getByRole('menuitem', { name: /Wealthsimple plan\s*Premium/ })).toHaveAttribute(
+      'href',
+      '/settings#wealthsimple-plan'
+    );
+    unmount();
+
+    renderNav(null);
+    fireEvent.click(screen.getByRole('button', { name: /Sam Lee/ }));
+    expect(screen.queryByRole('menuitem', { name: /Wealthsimple plan/ })).not.toBeInTheDocument();
+  });
+
+  it('keeps notifications read on a new device, and shares what this browser had read', async () => {
+    const items = ['old', 'new'].map((id, i) => ({
+      id,
+      category: 'trade',
+      title: `Bought ${id}`,
+      timestamp: `2026-12-1${8 + i}T12:00:00Z`,
+      priority: 'normal',
+    }));
+    const saved = [];
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = async (url, options) => {
+      if (String(url) !== '/api/notifications') return Response.json({});
+      if (options?.method === 'PATCH') {
+        saved.push(JSON.parse(options.body));
+        return Response.json({});
+      }
+      return Response.json({ items, read: { seenAt: Date.parse('2026-12-18T13:00:00Z'), ids: [] } });
+    };
+    const open = async () => {
+      const view = render(
+        <PreferencesProvider initialUser={{ id: 'u', displayName: 'Sam Lee' }}>
+          <TopNav alertCount={0} />
+        </PreferencesProvider>
+      );
+      fireEvent.click(view.container.querySelector('[class*=notifBtn], [aria-label*="otification"]'));
+      return view;
+    };
+    window.localStorage.clear();
+    try {
+      const { unmount } = await open();
+      expect(await screen.findByText('Bought new')).toBeInTheDocument();
+      expect(screen.queryByText('Bought old')).not.toBeInTheDocument();
+      expect(saved).toEqual([]);
+      fireEvent.click(screen.getByRole('button', { name: 'Mark all read' }));
+      expect(saved).toHaveLength(1);
+      unmount();
+
+      // The login did not get it (offline), so the next visit sends it again.
+      await open();
+      expect(await screen.findByText('All caught up — no unread updates.')).toBeInTheDocument();
+      expect(saved.length).toBeGreaterThan(1);
+    } finally {
+      globalThis.fetch = realFetch;
+      window.localStorage.clear();
+    }
+  });
+
   it('renders AccountsView, TransactionsView, and SettingsView cleanly', () => {
     render(
       <PreferencesProvider initialCurrency="CAD" initialTheme="dark">

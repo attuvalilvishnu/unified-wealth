@@ -5,20 +5,8 @@ import { Card } from '@/components/common/Card';
 import { FilterPillDropdown } from '@/components/common/FilterPillDropdown';
 import { usePreferences } from '@/components/layout/PreferencesContext';
 import { formatCurrency, formatPercent, HIDDEN_AMOUNT } from '@/utils/format';
+import { RingSlices, sliceColor } from './RingSlices';
 import styles from './AllocationDonutChart.module.css';
-
-const PALETTE = [
-  '#10b981', // Emerald
-  '#3b82f6', // Blue
-  '#8b5cf6', // Purple
-  '#f59e0b', // Amber
-  '#06b6d4', // Cyan
-  '#ec4899', // Rose
-  '#4cd964', // Lime
-  '#f97316', // Orange
-  '#a5b4fc', // Indigo
-  '#64748b', // Slate
-];
 
 export function AllocationDonutChart({
   byAssetClass = [],
@@ -47,9 +35,6 @@ export function AllocationDonutChart({
 
   const total = activeItems.reduce((sum, item) => sum + Number(item.value || 0), 0);
 
-  const radius = 62;
-  const circumference = 2 * Math.PI * radius;
-
   const rawTenths = activeItems.map((item) =>
     total > 0 ? (Number(item.value || 0) / total) * 1000 : 0
   );
@@ -63,21 +48,13 @@ export function AllocationDonutChart({
     remTenths -= 1;
   }
 
-  const segments = activeItems.reduce((acc, item, index) => {
-    const share = total > 0 ? Number(item.value || 0) / total : 0;
-    const prevOffset = acc.length > 0 ? acc[acc.length - 1].nextOffset : 0;
-    const strokeLength = share * circumference;
-    acc.push({
-      ...item,
-      index,
-      sharePct: floorTenths[index] / 10,
-      color: PALETTE[index % PALETTE.length],
-      strokeLength,
-      dashOffset: -prevOffset,
-      nextOffset: prevOffset + strokeLength,
-    });
-    return acc;
-  }, []);
+  const segments = activeItems.map((item, index) => ({
+    ...item,
+    index,
+    share: total > 0 ? Number(item.value || 0) / total : 0,
+    sharePct: floorTenths[index] / 10,
+    color: sliceColor(index),
+  }));
 
   const selector = (
     <FilterPillDropdown
@@ -105,29 +82,14 @@ export function AllocationDonutChart({
         <div className={`${styles.layout} ${embedded ? styles.layoutEmbedded : ''}`}>
           <div className={styles.donutWrap}>
             <svg viewBox="0 0 164 164" className={styles.donutSvg} role="img" aria-label="Allocation donut chart">
-              <circle
-                cx="82"
-                cy="82"
-                r={radius}
-                fill="none"
-                stroke="var(--bg-surface-subtle)"
-                strokeWidth="18"
+              <RingSlices
+                slices={segments}
+                cx={82}
+                cy={82}
+                radius={62}
+                activeIndex={activeIndex}
+                onActiveChange={setActiveIndex}
               />
-              {segments.map((seg) => (
-                <circle
-                  key={`${seg.label}-${seg.index}`}
-                  cx="82"
-                  cy="82"
-                  r={radius}
-                  fill="none"
-                  stroke={seg.color}
-                  strokeWidth={activeIndex === seg.index ? 22 : 18}
-                  strokeDasharray={`${seg.strokeLength} ${circumference}`}
-                  strokeDashoffset={seg.dashOffset}
-                  onMouseEnter={() => setActiveIndex(seg.index)}
-                  onMouseLeave={() => setActiveIndex(null)}
-                />
-              ))}
             </svg>
             <div className={styles.centerLabel}>
               <span className={`${styles.centerAmount} tabular-nums`}>

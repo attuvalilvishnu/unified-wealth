@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { getAuthenticatedContext } from '@/lib/supabase/server';
 import { SAMPLE_CONNECTIONS, SAMPLE_TRANSACTIONS } from '@/lib/sample/portfolioSample';
+import { mergeReadStates, normalizeReadState } from '@/lib/notifications/readState';
 import { mapAccountRow } from '@/lib/portfolio/snapshots';
 import { normalizePlan, PLAN_ALERT_ID, usesPlanRate } from '@/lib/portfolio/wealthsimplePlan';
 import { formatCurrency, formatSymbol } from '@/utils/format';
@@ -242,9 +243,37 @@ export async function GET() {
       return tb - ta;
     });
 
-    return NextResponse.json({ items: items.slice(0, 14) });
+    return NextResponse.json({
+      items: items.slice(0, 14),
+      read: normalizeReadState(user.user_metadata?.notifications_read),
+    });
   } catch (err) {
     console.error('[api/notifications] GET error:', err);
     return NextResponse.json({ items: [] }, { status: 200 });
   }
+}
+
+/** Saves what was read with the login, so it stays read on every device. */
+export async function PATCH(request) {
+  const ctx = await getAuthenticatedContext();
+  if (!ctx.configured) {
+    return NextResponse.json({ error: 'Supabase is not configured.' }, { status: 503 });
+  }
+  if (!ctx.user) {
+    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  }
+
+  let body;
+  try {
+    body = await request.json();
+  } catch {
+    return NextResponse.json({ error: 'Invalid JSON payload' }, { status: 400 });
+  }
+
+  const read = mergeReadStates(ctx.user.user_metadata?.notifications_read, body);
+  const { error } = await ctx.supabase.auth.updateUser({ data: { notifications_read: read } });
+  if (error) {
+    return NextResponse.json({ error: 'Failed to save read notifications' }, { status: 500 });
+  }
+  return NextResponse.json({ read });
 }

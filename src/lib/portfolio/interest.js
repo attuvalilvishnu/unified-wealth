@@ -88,8 +88,8 @@ export function ratesFromPayments({ transactions = [], balance = 0, currency = '
  * The rate of one cash account: the published one for the user's plan, until a payment covers
  * a whole month after the plan was chosen. That way a plan change shows up by itself.
  */
-export function accountInterestRate({ account, transactions, plan }) {
-  const chosen = planRateFor(account, plan);
+export function accountInterestRate({ account, transactions, plan, plans }) {
+  const chosen = planRateFor(account, plan, plans);
   const paid = ratesFromPayments({
     transactions,
     balance: Number(account.cashBalance || 0),
@@ -104,7 +104,7 @@ export function accountInterestRate({ account, transactions, plan }) {
   const changed = before !== null && Math.abs(before - latest.rate) > MAX_ROUNDING_ERROR_PCT;
   return {
     rate: latest.rate,
-    plan: null,
+    plan: chosen?.plan ?? null,
     paidOn: latest.paidOn,
     previous: changed ? before : null,
   };

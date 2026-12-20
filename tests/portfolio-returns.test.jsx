@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('next/navigation', () => ({
@@ -85,9 +85,13 @@ describe('Portfolio page returns', () => {
     expect(card()).toHaveTextContent('$47.00');
     expect(card()).toHaveTextContent('Includes $5.00 from investments you no longer hold');
     expect(row()).toHaveTextContent('Dividends earned$42.00');
+    // The same breakdown by investment as on the Dividends page.
+    const payers = () => within(card()).getAllByRole('listitem').map((e) => e.textContent);
+    expect(payers()).toEqual(['ABC$42.00', 'SOLD$5.00']);
     fireEvent.click(screen.getByRole('tab', { name: 'Wealthsimple' }));
     expect(card()).toHaveTextContent('$12.00');
     expect(card()).not.toHaveTextContent('no longer hold');
+    expect(payers()).toEqual(['ABC$12.00']);
     expect(row()).toHaveTextContent('Dividends earned$12.00');
     expect(screen.queryByText('Edit Portfolio')).not.toBeInTheDocument();
   });
@@ -111,6 +115,29 @@ describe('Portfolio page returns', () => {
     expect(order()).toEqual(['UP', 'MID', 'NOQ']);
     choose('Sort holdings', "Today's return (%)");
     expect(order()).toEqual(['MID', 'UP', 'NOQ']);
+  });
+
+  it('searches holdings by symbol or name', () => {
+    const named = (ticker, securityName) => ({
+      ...holding('q', 'Questrade', 'RRSP', 100), id: ticker, ticker, securityName,
+    });
+    const cards = open({ holdings: [named('VFV.TO', 'Vanguard S&P 500'), named('SHOP.TO', 'Shopify Inc.')] });
+    const totals = cards();
+    const rows = () =>
+      screen.queryAllByRole('link', { name: /shares/ }).map((e) => e.textContent.match(/VFV|SHOP/)[0]);
+    const type = (value) =>
+      fireEvent.change(screen.getByRole('searchbox', { name: 'Search holdings' }), { target: { value } });
+    type(' vfv ');
+    expect(rows()).toEqual(['VFV']);
+    type('shopify');
+    expect(rows()).toEqual(['SHOP']);
+    // Searching the list leaves the totals alone.
+    expect(cards()).toEqual(totals);
+    type('zzz');
+    expect(rows()).toEqual([]);
+    expect(screen.getByText('Nothing here matches “zzz”.')).toBeInTheDocument();
+    type('');
+    expect(rows()).toHaveLength(2);
   });
 
   it('never applies the whole portfolio return to some of the accounts', () => {

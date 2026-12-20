@@ -86,8 +86,8 @@ describe('Account interest', () => {
       accountInterestRate({
         account: SAVINGS, transactions: history(8.48, 4.6), plan: { plan: 'premium', setOn },
       });
-    expect(at('2026-01-20T10:00:00Z')).toMatchObject({ rate: 1.5, plan: null, previous: 2.5 });
-    expect(at('2026-02-10T10:00:00Z')).toMatchObject({ rate: 2.5, plan: 'Premium', previous: null });
+    expect(at('2026-01-20T10:00:00Z')).toMatchObject({ rate: 1.5, paidOn: '2026-03-01', previous: 2.5 });
+    expect(at('2026-02-10T10:00:00Z')).toMatchObject({ rate: 2.5, plan: 'Premium', paidOn: null, previous: null });
   });
 
   it('gives each Wealthsimple account the rate of the plan', () => {
@@ -110,7 +110,7 @@ describe('Account interest', () => {
     });
     expect(card()).toHaveTextContent('$60.00About $5.00 a month');
     expect(card()).toHaveTextContent('From your Mar 1, 2026 payment');
-    expect(screen.getByRole('status')).toHaveTextContent('Your rate went down from 2.5% to 1.5%.');
+    expect(screen.getByRole('status')).toHaveTextContent('Your last payment worked out to 1.5%, not the 2.5% of the Premium plan.');
   });
 
   it('uses the rate of the plan', () => {

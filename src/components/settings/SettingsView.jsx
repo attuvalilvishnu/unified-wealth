@@ -24,7 +24,7 @@ import {
   subscribeToPush,
   unsubscribeFromPush,
 } from '@/lib/push/client';
-import { WEALTHSIMPLE_PLANS } from '@/lib/portfolio/wealthsimplePlan';
+import { WEALTHSIMPLE_RATES_DATE } from '@/lib/portfolio/wealthsimplePlan';
 import { RelativeTime } from '@/components/common/RelativeTime';
 import { formatShortDate } from '@/utils/format';
 import styles from './SettingsView.module.css';
@@ -38,7 +38,7 @@ export function SettingsView({
   onSavePreferences,
 }) {
   const router = useRouter();
-  const { displayCurrency, setDisplayCurrency, theme, setTheme, user, wealthsimplePlan, setWealthsimplePlan } =
+  const { displayCurrency, setDisplayCurrency, theme, setTheme, user, wealthsimplePlan, setWealthsimplePlan, wealthsimpleRates } =
     usePreferences();
   const [planBusy, setPlanBusy] = useState(false);
   const [planMsg, setPlanMsg] = useState('');
@@ -188,7 +188,7 @@ export function SettingsView({
       setPlanBusy(false);
     }
   };
-  const planRates = WEALTHSIMPLE_PLANS[wealthsimplePlan?.plan];
+  const planRates = wealthsimpleRates.plans[wealthsimplePlan?.plan];
 
   const handleLogout = async () => {
     clearStoredActivity();
@@ -373,7 +373,7 @@ export function SettingsView({
               needs $100,000 in assets or $4,000+ a month in direct deposits.
             </p>
             <div className={styles.segmented} role="group" aria-label="Wealthsimple plan">
-              {Object.entries(WEALTHSIMPLE_PLANS).map(([key, { label }]) => (
+              {Object.entries(wealthsimpleRates.plans).map(([key, { label }]) => (
                 <button
                   key={key}
                   type="button"
@@ -392,6 +392,11 @@ export function SettingsView({
               {planRates
                 ? `Registered savings ${planRates.registered}% · Savings ${planRates.savings}% · Chequing ${planRates.chequing}%`
                 : 'Not set yet'}
+            </p>
+            <p className={styles.muted}>
+              {wealthsimpleRates.live
+                ? 'Rates are checked with Wealthsimple every day.'
+                : `Wealthsimple’s rates as of ${formatShortDate(WEALTHSIMPLE_RATES_DATE)}.`}
             </p>
             {planMsg && (
               <p className={styles.statusMsg} role="status">

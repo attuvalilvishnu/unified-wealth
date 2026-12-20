@@ -31,7 +31,14 @@ import {
   X,
 } from 'lucide-react';
 import { clearStoredActivity } from '@/components/auth/IdleLogoutGuard';
-import { PLAN_ALERT_ID } from '@/lib/portfolio/wealthsimplePlan';
+import {
+  isNotificationUnread,
+  loadLocalReadState,
+  mergeReadStates,
+  saveLocalReadState,
+  shortNotificationId,
+} from '@/lib/notifications/readState';
+import { PLAN_ALERT_ID, WEALTHSIMPLE_PLANS } from '@/lib/portfolio/wealthsimplePlan';
 import { usePreferences } from './PreferencesContext';
 import { SymbolSearchModal } from './SymbolSearchModal';
 import styles from './TopNav.module.css';
@@ -60,8 +67,15 @@ const PRIMARY_DESKTOP_HREFS = new Set([
   '/messages',
 ]);
 
-const SEEN_STORAGE_KEY = 'uw_notifications_seen_at';
-const SEEN_IDS_STORAGE_KEY = 'uw_notifications_seen_ids';
+
+function saveReadState(read) {
+  fetch('/api/notifications', {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(read),
+    keepalive: true,
+  }).catch(() => {});
+}
 
 function formatNotifTime(iso) {
   if (!iso) return '';
@@ -113,20 +127,7 @@ export function TopNav({ alertCount = 0, unreadMessageCount = 0, onQuickSearch }
   const [notifItems, setNotifItems] = useState([]);
   const [notifLoading, setNotifLoading] = useState(false);
   const [notifLoaded, setNotifLoaded] = useState(false);
-  const [seenAt, setSeenAt] = useState(() => {
-    if (typeof window === 'undefined') return 0;
-    const raw = window.localStorage.getItem(SEEN_STORAGE_KEY);
-    return raw ? Number(raw) || 0 : 0;
-  });
-  const [seenIds, setSeenIds] = useState(() => {
-    if (typeof window === 'undefined') return new Set();
-    try {
-      const raw = window.localStorage.getItem(SEEN_IDS_STORAGE_KEY);
-      return raw ? new Set(JSON.parse(raw)) : new Set();
-    } catch {
-      return new Set();
-    }
-  });
+  const [readState, setReadState] = useState(loadLocalReadState);
   const moreWrapRef = useRef(null);
   const notifWrapRef = useRef(null);
 
@@ -167,15 +168,28 @@ export function TopNav({ alertCount = 0, unreadMessageCount = 0, onQuickSearch }
     return () => document.removeEventListener('mousedown', onDocClick);
   }, [notifOpen]);
 
+  const applyNotifications = (data) => {
+    const items = Array.isArray(data.items) ? data.items : [];
+    setNotifItems(items);
+    setNotifLoaded(true);
+    // Sample data has no login to keep this with.
+    if (!data.read) return;
+    const local = loadLocalReadState();
+    const merged = mergeReadStates(data.read, local);
+    setReadState(merged);
+    saveLocalReadState(merged);
+    // Read here before it was saved with the login, or while offline.
+    if (items.some((item) => isNotificationUnread(item, data.read) && !isNotificationUnread(item, merged))) {
+      saveReadState(local);
+    }
+  };
+
   useEffect(() => {
     let cancelled = false;
     fetch('/api/notifications')
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
-        if (!cancelled && data) {
-          setNotifItems(Array.isArray(data.items) ? data.items : []);
-          setNotifLoaded(true);
-        }
+        if (!cancelled && data) applyNotifications(data);
       })
       .catch(() => {});
     return () => {
@@ -187,10 +201,7 @@ export function TopNav({ alertCount = 0, unreadMessageCount = 0, onQuickSearch }
     setNotifLoading(true);
     try {
       const res = await fetch('/api/notifications');
-      if (res.ok) {
-        const data = await res.json();
-        setNotifItems(Array.isArray(data.items) ? data.items : []);
-      }
+      if (res.ok) applyNotifications(await res.json());
     } catch {
       // Ignore transient errors
     } finally {
@@ -208,41 +219,29 @@ export function TopNav({ alertCount = 0, unreadMessageCount = 0, onQuickSearch }
     }
   };
 
+  const markRead = (change) => {
+    // Starts from what is stored, as another tab may have marked more since.
+    const next = mergeReadStates(mergeReadStates(loadLocalReadState(), readState), change);
+    setReadState(next);
+    saveLocalReadState(next);
+    if (user?.id) saveReadState(next);
+  };
+
   const markAllRead = () => {
-    let maxTs = Date.now();
-    const nextIds = new Set(seenIds);
-    for (const item of notifItems) {
-      if (item.id) nextIds.add(item.id);
-      if (item.timestamp) {
-        const t = new Date(item.timestamp).getTime();
-        if (Number.isFinite(t) && t > maxTs) maxTs = t;
-      }
-    }
-    setSeenAt(maxTs);
-    setSeenIds(nextIds);
-    if (typeof window !== 'undefined') {
-      window.localStorage.setItem(SEEN_STORAGE_KEY, String(maxTs));
-      window.localStorage.setItem(SEEN_IDS_STORAGE_KEY, JSON.stringify(Array.from(nextIds)));
-    }
+    const times = notifItems
+      .map((item) => new Date(item.timestamp || 0).getTime())
+      .filter(Number.isFinite);
+    markRead({
+      seenAt: Math.max(Date.now(), ...times),
+      ids: notifItems.map((item) => item.id).filter(Boolean).map(shortNotificationId),
+    });
   };
 
   const markItemRead = (item) => {
-    if (!item?.id) return;
-    const nextIds = new Set(seenIds);
-    nextIds.add(item.id);
-    setSeenIds(nextIds);
-    if (typeof window !== 'undefined') {
-      window.localStorage.setItem(SEEN_IDS_STORAGE_KEY, JSON.stringify(Array.from(nextIds)));
-    }
+    if (item?.id) markRead({ seenAt: 0, ids: [item.id] });
   };
 
-  const isItemUnread = (item) => {
-    if (item.id && seenIds.has(item.id)) return false;
-    if (item.priority === 'high') return true;
-    if (!item.timestamp) return false;
-    const t = new Date(item.timestamp).getTime();
-    return Number.isFinite(t) && t > seenAt;
-  };
+  const isItemUnread = (item) => isNotificationUnread(item, readState);
 
   const visibleNotifItems = notifItems.filter(
     (item) => isItemUnread(item) && !(item.id === PLAN_ALERT_ID && wealthsimplePlan)
@@ -250,10 +249,11 @@ export function TopNav({ alertCount = 0, unreadMessageCount = 0, onQuickSearch }
 
   const unreadCount = notifLoaded
     ? visibleNotifItems.length
-    : seenAt > 0
+    : readState.seenAt > 0
       ? 0
       : alertCount;
 
+  const planLabel = WEALTHSIMPLE_PLANS[wealthsimplePlan?.plan]?.label;
   const displayName =
     user?.displayName || user?.email?.split('@')[0] || 'Personal Portfolio';
   const initials = displayName
@@ -551,7 +551,7 @@ export function TopNav({ alertCount = 0, unreadMessageCount = 0, onQuickSearch }
                 <span className={styles.avatar}>{userLoading ? '' : initials}</span>
                 <span className={styles.profileMeta}>
                   <span className={styles.profileName}>{userLoading ? '\u00a0' : displayName}</span>
-                  <span className={styles.profileSub}>{userLoading ? '\u00a0' : `${displayCurrency} View`}</span>
+                  <span className={styles.profileSub}>{userLoading ? '\u00a0' : `${displayCurrency} View${planLabel ? ` · ${planLabel}` : ''}`}</span>
                 </span>
                 <ChevronDown size={14} className={styles.profileMeta} />
               </button>
@@ -570,6 +570,17 @@ export function TopNav({ alertCount = 0, unreadMessageCount = 0, onQuickSearch }
                     <span>Display Currency</span>
                     <strong>{displayCurrency === 'CAD' ? 'Switch to USD' : 'Switch to CAD'}</strong>
                   </button>
+                  {planLabel && (
+                    <Link
+                      href="/settings#wealthsimple-plan"
+                      role="menuitem"
+                      className={styles.dropdownItem}
+                      onClick={() => setProfileMenuOpen(false)}
+                    >
+                      <span>Wealthsimple plan</span>
+                      <strong>{planLabel}</strong>
+                    </Link>
+                  )}
                   <Link
                     href="/settings"
                     role="menuitem"

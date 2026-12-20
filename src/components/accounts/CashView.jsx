@@ -43,7 +43,8 @@ function groupByLabel(rows, labelOf) {
 /** Uninvested cash across every account. */
 export function CashView({ accounts = [], holdings = [], transactions = [], fxRate = null }) {
   const router = useRouter();
-  const { displayCurrency, setDisplayCurrency, hideBalances, wealthsimplePlan } = usePreferences();
+  const { displayCurrency, setDisplayCurrency, hideBalances, wealthsimplePlan, wealthsimpleRates } =
+    usePreferences();
   const [broker, setBroker] = useState('ALL');
   const [kind, setKind] = useState('ALL');
 
@@ -113,11 +114,12 @@ export function CashView({ accounts = [], holdings = [], transactions = [], fxRa
         account,
         transactions: transactions.filter((tx) => tx.accountId === account.id),
         plan: wealthsimplePlan,
+        plans: wealthsimpleRates.plans,
       });
       if (rate !== null) byAccount.set(account.id, rate);
     }
     return byAccount;
-  }, [cashAccounts, investedAccountIds, transactions, wealthsimplePlan]);
+  }, [cashAccounts, investedAccountIds, transactions, wealthsimplePlan, wealthsimpleRates]);
   const ratedRows = rows.filter(({ account }) => rates.has(account.id));
   const yearlyInterest = ratedRows.some((row) => row.value === null)
     ? null

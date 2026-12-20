@@ -15,11 +15,17 @@ import styles from './InterestCard.module.css';
 
 /** Interest paid so far and, when the rate is known, what the balance should earn. */
 export function InterestCard({ account, transactions, fxRate }) {
-  const { displayCurrency, hideBalances, wealthsimplePlan } = usePreferences();
+  const { displayCurrency, hideBalances, wealthsimplePlan, wealthsimpleRates } = usePreferences();
   const usdToCadRate = fxRate?.rate || null;
   const { rate, plan, paidOn, previous } = useMemo(
-    () => accountInterestRate({ account, transactions, plan: wealthsimplePlan }),
-    [account, transactions, wealthsimplePlan]
+    () =>
+      accountInterestRate({
+        account,
+        transactions,
+        plan: wealthsimplePlan,
+        plans: wealthsimpleRates.plans,
+      }),
+    [account, transactions, wealthsimplePlan, wealthsimpleRates]
   );
   const earned = useMemo(
     () => summarizeInterest({ transactions, displayCurrency, usdToCadRate }),
@@ -59,9 +65,9 @@ export function InterestCard({ account, transactions, fxRate }) {
       {
         label: 'Interest rate',
         value: `${rate}%`,
-        detail: plan
-          ? `Your Wealthsimple ${plan} plan`
-          : `From your ${formatShortDate(paidOn)} payment`,
+        detail: paidOn
+          ? `From your ${formatShortDate(paidOn)} payment`
+          : `Your Wealthsimple ${plan} plan`,
       }
     );
   }
@@ -82,7 +88,9 @@ export function InterestCard({ account, transactions, fxRate }) {
       </div>
       {previous !== null && (
         <p className={rate < previous ? styles.drop : styles.rise} role="status">
-          Your rate went {rate < previous ? 'down' : 'up'} from {previous}% to {rate}%.
+          {plan
+            ? `Your last payment worked out to ${rate}%, not the ${previous}% of the ${plan} plan.`
+            : `Your rate went ${rate < previous ? 'down' : 'up'} from ${previous}% to ${rate}%.`}
           {usesPlanRate(account) && (
             <>
               {' '}

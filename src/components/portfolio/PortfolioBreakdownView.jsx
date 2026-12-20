@@ -7,6 +7,7 @@ import {
   Check,
   ChevronDown,
   ChevronRight,
+  Search,
 } from 'lucide-react';
 import { Badge } from '@/components/common/Badge';
 import { EmptyState } from '@/components/common/EmptyState';
@@ -36,10 +37,9 @@ import {
   formatSymbol,
 } from '@/utils/format';
 import { RETURN_UNAVAILABLE_REASONS } from '@/components/dashboard/KpiGrid';
+import { DividendBreakdown } from '@/components/dividends/DividendBreakdown';
+import { OTHER_SLICE_COLOR, RingSlices, sliceColor } from '@/components/charts/RingSlices';
 import styles from './PortfolioBreakdownView.module.css';
-
-// The four largest investments; defined for both themes in the stylesheet.
-const RING_PALETTE = ['var(--slice-1)', 'var(--slice-2)', 'var(--slice-3)', 'var(--slice-4)'];
 
 const ACCOUNT_TYPE_OPTIONS = [
   { value: 'ALL', label: 'All Accounts' },
@@ -129,6 +129,7 @@ export function PortfolioBreakdownView({
   );
   const [returnPeriod, setReturnPeriod] = useState('TODAY');
   const [sortBy, setSortBy] = useState('value_desc');
+  const [search, setSearch] = useState('');
   const [hoveredSlice, setHoveredSlice] = useState(null);
   const accountMenuRef = useRef(null);
 
@@ -274,7 +275,7 @@ export function PortfolioBreakdownView({
 
   // Same calculation as the Dividends page, so the two always agree.
   const dividends = useMemo(() => {
-    const { totals, currentYear, nextYear, payouts } = buildDividendAnalytics({
+    const { totals, currentYear, nextYear, payouts, topLifetimeSymbols } = buildDividendAnalytics({
       transactions: isFiltered
         ? transactions.filter((tx) => scopedAccountIds.has(tx.accountId))
         : transactions,
@@ -287,7 +288,7 @@ export function PortfolioBreakdownView({
       if (!payout.rawTicker) continue;
       bySymbol.set(payout.symbol, (bySymbol.get(payout.symbol) || 0) + payout.displayAmount);
     }
-    return { ...totals, currentYear, nextYear, bySymbol };
+    return { ...totals, currentYear, nextYear, bySymbol, payers: topLifetimeSymbols };
   }, [transactions, isFiltered, scopedAccountIds, scopedHoldings, fxRate, displayCurrency]);
 
   const allTimeReturn = useMemo(() => {
@@ -452,6 +453,15 @@ export function PortfolioBreakdownView({
     return copy.sort((a, b) => b.marketValueDisplay - a.marketValueDisplay);
   }, [consolidatedHoldings, sortBy]);
 
+  const query = search.trim().toLowerCase();
+  const visibleHoldings = query
+    ? sortedHoldings.filter((item) =>
+        [item.symbol, item.rawTicker, item.securityName].some((text) =>
+          String(text || '').toLowerCase().includes(query)
+        )
+      )
+    : sortedHoldings;
+
   // Build Donut Ring Slices (Top 4 symbols + OTHER + CASH)
   const ringGeometry = useMemo(() => {
     const byValue = [...consolidatedHoldings]
@@ -475,7 +485,7 @@ export function PortfolioBreakdownView({
         securityName: h.securityName,
         value: h.marketValueDisplay,
         pct: (h.marketValueDisplay / total) * 100,
-        color: RING_PALETTE[idx % RING_PALETTE.length],
+        color: sliceColor(idx),
         gainDisplay: h.hasDisplayPnl ? h.gainDisplay : null,
         gainPct: h.gainPct,
       });
@@ -489,7 +499,7 @@ export function PortfolioBreakdownView({
           label: 'OTHER',
           value: otherVal,
           pct: (otherVal / total) * 100,
-          color: 'var(--slice-other)',
+          color: OTHER_SLICE_COLOR,
           gainDisplay: null,
           gainPct: null,
         });
@@ -510,19 +520,12 @@ export function PortfolioBreakdownView({
     const cx = 200;
     const cy = 190;
     const r = 122;
-    const circumference = 2 * Math.PI * r;
-    const gapDeg = rawSlices.length > 1 ? 2.4 : 0;
-    const gapLen = (gapDeg / 360) * circumference;
 
     let cumulativePct = 0;
     const slices = rawSlices.map((s, index) => {
       const share = s.value / total;
-      const rawLen = share * circumference;
-      const strokeLength = Math.max(2, rawLen - gapLen);
-      const startDeg = -90 + cumulativePct * 360 + gapDeg / 2;
       const midDeg = -90 + (cumulativePct + share / 2) * 360;
       const midRad = (midDeg * Math.PI) / 180;
-      const dashOffset = -cumulativePct * circumference - gapLen / 2;
       cumulativePct += share;
 
       const pillRadius = r + 24;
@@ -534,10 +537,7 @@ export function PortfolioBreakdownView({
       return {
         ...s,
         index,
-        strokeLength,
-        dashOffset,
-        startDeg,
-        midDeg,
+        share,
         pillLeftPct: (pillX / 400) * 100,
         pillShift,
         pillTopPct: (pillY / 380) * 100,
@@ -548,7 +548,6 @@ export function PortfolioBreakdownView({
       cx,
       cy,
       r,
-      circumference,
       total,
       slices,
     };
@@ -718,32 +717,22 @@ export function PortfolioBreakdownView({
                 role="img"
                 aria-label="Portfolio breakdown donut chart"
               >
-                <g transform={`rotate(-90 ${ringGeometry.cx} ${ringGeometry.cy})`}>
-                  {ringGeometry.slices.map((slice) => (
-                    <circle
-                      key={`${slice.label}-${slice.index}`}
-                      cx={ringGeometry.cx}
-                      cy={ringGeometry.cy}
-                      r={ringGeometry.r}
-                      fill="none"
-                      stroke={slice.color}
-                      strokeWidth={hoveredSlice === slice.index ? 26 : 22}
-                      strokeDasharray={`${slice.strokeLength} ${ringGeometry.circumference}`}
-                      strokeDashoffset={slice.dashOffset}
-                      className={styles.ringSegment}
-                      onMouseEnter={() => setHoveredSlice(slice.index)}
-                      onMouseLeave={() => setHoveredSlice(null)}
-                      onClick={() => {
-                        const href = getSliceHref(slice);
-                        if (href) {
-                          router.push(href);
-                        } else {
-                          setHoveredSlice((prev) => (prev === slice.index ? null : slice.index));
-                        }
-                      }}
-                    />
-                  ))}
-                </g>
+                <RingSlices
+                  slices={ringGeometry.slices}
+                  cx={ringGeometry.cx}
+                  cy={ringGeometry.cy}
+                  radius={ringGeometry.r}
+                  activeIndex={hoveredSlice}
+                  onActiveChange={setHoveredSlice}
+                  onSelect={(slice) => {
+                    const href = getSliceHref(slice);
+                    if (href) {
+                      router.push(href);
+                    } else {
+                      setHoveredSlice((prev) => (prev === slice.index ? null : slice.index));
+                    }
+                  }}
+                />
               </svg>
 
               {/* Floating Callout Pill Badges around the Ring */}
@@ -916,6 +905,13 @@ export function PortfolioBreakdownView({
             <span className={`${styles.kpiValue} ${styles.dividendsValue}`}>
               {maskOrFormat(dividends.totalEarned)}
             </span>
+            <div className={styles.dividendsChart}>
+              <DividendBreakdown
+                symbols={dividends.payers}
+                max={5}
+                formatAmount={(value) => maskOrFormat(value)}
+              />
+            </div>
             <span className={styles.kpiSubMuted}>
               {maskOrFormat(dividends.totalEarnedYtd)} in {dividends.currentYear} ·{' '}
               {maskOrFormat(dividends.expectedNextYear)} expected in {dividends.nextYear}
@@ -1040,6 +1036,17 @@ export function PortfolioBreakdownView({
         <div className={styles.holdingsHeader}>
           <h2 className={styles.sectionTitle}>Holdings</h2>
 
+          <div className={styles.searchWrap}>
+            <Search size={15} className={styles.searchIcon} aria-hidden="true" />
+            <input
+              type="search"
+              aria-label="Search holdings"
+              placeholder="Search symbol or name"
+              className={styles.searchInput}
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+            />
+          </div>
           <FilterPillDropdown
             prefix="Sort:"
             ariaLabel="Sort holdings"
@@ -1059,11 +1066,15 @@ export function PortfolioBreakdownView({
           />
         </div>
 
-        {sortedHoldings.length === 0 ? (
+        {visibleHoldings.length === 0 ? (
           <div className={styles.emptyCard}>
             <EmptyState
               title="No ETFs or stocks found"
-              description="No positions match the selected brokerage or account type."
+              description={
+                query && sortedHoldings.length > 0
+                  ? `Nothing here matches “${search.trim()}”.`
+                  : 'No positions match the selected brokerage or account type.'
+              }
             />
           </div>
         ) : (
@@ -1078,7 +1089,7 @@ export function PortfolioBreakdownView({
             </div>
 
             <div className={styles.tableBody}>
-              {sortedHoldings.map((item) => {
+              {visibleHoldings.map((item) => {
                 const showSecurityName =
                   item.securityName &&
                   item.securityName.trim().toUpperCase() !== item.symbol.toUpperCase();

@@ -14,6 +14,11 @@ vi.mock('@/lib/portfolio/snapshots', async (importOriginal) => {
   };
 });
 
+vi.mock('@/lib/market/wealthsimpleRates', async () => {
+  const { WEALTHSIMPLE_PLANS } = await import('@/lib/portfolio/wealthsimplePlan');
+  return { loadWealthsimpleRates: async () => ({ plans: WEALTHSIMPLE_PLANS, live: true }) };
+});
+
 vi.mock('@/lib/snaptrade/sync', () => ({
   createBrokeragePortalUrl: vi.fn().mockResolvedValue('https://app.snaptrade.com/portal'),
   syncSnapTradePortfolio: vi.fn().mockResolvedValue({
@@ -120,7 +125,11 @@ describe('Protected API routes & error handling', () => {
     const res = await save('premium');
     expect(res.status).toBe(200);
     const { wealthsimplePlan } = await res.json();
-    expect(wealthsimplePlan).toEqual({ plan: 'premium', setOn: expect.any(String) });
+    expect(wealthsimplePlan).toEqual({
+      plan: 'premium',
+      setOn: expect.any(String),
+      ratesKey: '2.5/3/1.25',
+    });
     expect(updateUser).toHaveBeenCalledWith({ data: { wealthsimple_plan: wealthsimplePlan } });
 
     updateUser.mockResolvedValue({ error: { message: 'nope' } });

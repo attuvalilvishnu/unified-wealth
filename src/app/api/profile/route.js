@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
-import { normalizePlan } from '@/lib/portfolio/wealthsimplePlan';
+import { loadWealthsimpleRates } from '@/lib/market/wealthsimpleRates';
+import { normalizePlan, ratesKeyOf } from '@/lib/portfolio/wealthsimplePlan';
 import { getAuthenticatedContext } from '@/lib/supabase/server';
 
 export async function GET() {
@@ -35,6 +36,10 @@ export async function PATCH(request) {
     const plan = normalizePlan({ plan: body.wealthsimplePlan, setOn: new Date().toISOString() });
     if (body.wealthsimplePlan !== null && !plan) {
       return NextResponse.json({ error: 'Unknown Wealthsimple plan' }, { status: 400 });
+    }
+    if (plan) {
+      const { plans, live } = await loadWealthsimpleRates();
+      if (live) plan.ratesKey = ratesKeyOf(plan.plan, plans);
     }
     const { error } = await ctx.supabase.auth.updateUser({ data: { wealthsimple_plan: plan } });
     if (error) {

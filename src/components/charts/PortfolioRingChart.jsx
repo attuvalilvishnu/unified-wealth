@@ -2,15 +2,8 @@
 
 import { useMemo, useState } from 'react';
 import { InstrumentLogo } from '@/components/common/InstrumentLogo';
+import { OTHER_SLICE_COLOR, RingSlices, sliceColor } from './RingSlices';
 import styles from './PortfolioRingChart.module.css';
-
-const RING_PALETTE = [
-  '#2dd4bf', // Teal
-  '#38bdf8', // Sky Blue
-  '#818cf8', // Indigo
-  '#fbbf24', // Amber
-  '#b197fc', // Lavender
-];
 
 /**
  * Portfolio-style Donut Ring with floating callout pills (Top 4 + OTHER).
@@ -45,7 +38,7 @@ export function PortfolioRingChart({
     const rawSlices = cleaned.slice(0, MAX_MAIN_SLICES).map((item, idx) => ({
       ...item,
       sharePct: (item.pct / total) * 100,
-      color: RING_PALETTE[idx % RING_PALETTE.length],
+      color: sliceColor(idx),
     }));
 
     if (cleaned.length > MAX_MAIN_SLICES) {
@@ -60,7 +53,7 @@ export function PortfolioRingChart({
           securityName: 'Other',
           pct: otherPct,
           sharePct: (otherPct / total) * 100,
-          color: '#b197fc',
+          color: OTHER_SLICE_COLOR,
           isOther: true,
         });
       }
@@ -69,22 +62,15 @@ export function PortfolioRingChart({
     const cx = 200;
     const cy = 190;
     const r = 122;
-    const circumference = 2 * Math.PI * r;
-    const gapDeg = rawSlices.length > 1 ? 2.4 : 0;
-    const gapLen = (gapDeg / 360) * circumference;
 
     const { items: baseSlices } = rawSlices.reduce(
       (acc, s, index) => {
         const share = s.pct / total;
-        const rawLen = share * circumference;
-        const strokeLength = Math.max(2, rawLen - gapLen);
         const midDeg = -90 + (acc.cum + share / 2) * 360;
-        const dashOffset = -acc.cum * circumference - gapLen / 2;
         acc.items.push({
           ...s,
           index,
-          strokeLength,
-          dashOffset,
+          share,
           midDeg,
         });
         acc.cum += share;
@@ -119,7 +105,6 @@ export function PortfolioRingChart({
       cx,
       cy,
       r,
-      circumference,
       slices,
     };
   }, [items]);
@@ -134,84 +119,77 @@ export function PortfolioRingChart({
       : null;
 
   return (
-    <div className={styles.ringContainer}>
-      <svg
-        viewBox="0 0 400 380"
-        className={styles.ringSvg}
-        role="img"
-        aria-label={ariaLabel}
-      >
-        <g transform={`rotate(-90 ${ringGeometry.cx} ${ringGeometry.cy})`}>
-          {ringGeometry.slices.map((slice) => (
-            <circle
-              key={`${slice.label}-${slice.index}`}
-              cx={ringGeometry.cx}
-              cy={ringGeometry.cy}
-              r={ringGeometry.r}
-              fill="none"
-              stroke={slice.color}
-              strokeWidth={hoveredSlice === slice.index ? 26 : 22}
-              strokeDasharray={`${slice.strokeLength} ${ringGeometry.circumference}`}
-              strokeDashoffset={slice.dashOffset}
-              className={styles.ringSegment}
-              onMouseEnter={() => setHoveredSlice(slice.index)}
-              onMouseLeave={() => setHoveredSlice(null)}
-              onClick={() =>
-                setHoveredSlice((prev) => (prev === slice.index ? null : slice.index))
-              }
-            />
-          ))}
-        </g>
-      </svg>
-
-      {showFloatingPills &&
-        ringGeometry.slices.map((slice) => (
-        <button
-          key={`pill-${slice.label}-${slice.index}`}
-          type="button"
-          className={`${styles.floatingPill} ${
-            hoveredSlice === slice.index ? styles.floatingPillActive : ''
-          }`}
-          style={{
-            left: `${slice.pillLeftPct}%`,
-            top: `${slice.pillTopPct}%`,
-          }}
-          onMouseEnter={() => setHoveredSlice(slice.index)}
-          onMouseLeave={() => setHoveredSlice(null)}
-          onClick={() =>
-            setHoveredSlice((prev) => (prev === slice.index ? null : slice.index))
-          }
+    <div className={styles.layout}>
+      <div className={styles.ringContainer}>
+        <svg
+          viewBox="0 0 400 380"
+          className={styles.ringSvg}
+          role="img"
+          aria-label={ariaLabel}
         >
-          {showInstrumentLogos && !slice.isOther ? (
-            <InstrumentLogo
-              symbol={slice.rawTicker || slice.label}
-              assetType={slice.assetType}
-              securityName={slice.securityName || slice.label}
-              size={24}
-              className={styles.pillAvatar}
-            />
-          ) : (
-            <span
-              className={styles.pillAvatar}
-              style={{
-                backgroundColor: `${slice.color}22`,
-                color: slice.color,
-              }}
-            >
-              {slice.label.slice(0, 4).toUpperCase()}
-            </span>
-          )}
-          <span className="tabular-nums">{slice.pct.toFixed(1)}%</span>
-        </button>
-      ))}
+          <RingSlices
+            slices={ringGeometry.slices}
+            cx={ringGeometry.cx}
+            cy={ringGeometry.cy}
+            radius={ringGeometry.r}
+            activeIndex={hoveredSlice}
+            onActiveChange={setHoveredSlice}
+            onSelect={(slice) =>
+              setHoveredSlice((prev) => (prev === slice.index ? null : slice.index))
+            }
+          />
+        </svg>
 
-      <div className={styles.ringCenter}>
-        <span className={`${styles.centerTotal} tabular-nums`}>
-          {activeSlice ? `${activeSlice.pct.toFixed(1)}%` : centerTitle}
-        </span>
-        <span className={styles.centerSubLabel}>
-          {activeSlice ? activeSlice.label : centerSubtitle}
-        </span>
+        {showFloatingPills &&
+          ringGeometry.slices.map((slice) => (
+          <button
+            key={`pill-${slice.label}-${slice.index}`}
+            type="button"
+            className={`${styles.floatingPill} ${
+              hoveredSlice === slice.index ? styles.floatingPillActive : ''
+            }`}
+            style={{
+              left: `${slice.pillLeftPct}%`,
+              top: `${slice.pillTopPct}%`,
+            }}
+            onMouseEnter={() => setHoveredSlice(slice.index)}
+            onMouseLeave={() => setHoveredSlice(null)}
+            onClick={() =>
+              setHoveredSlice((prev) => (prev === slice.index ? null : slice.index))
+            }
+          >
+            {showInstrumentLogos && !slice.isOther ? (
+              <InstrumentLogo
+                symbol={slice.rawTicker || slice.label}
+                assetType={slice.assetType}
+                securityName={slice.securityName || slice.label}
+                size={24}
+                className={styles.pillAvatar}
+              />
+            ) : (
+              <span
+                className={styles.pillAvatar}
+                style={{
+                  backgroundColor: `color-mix(in srgb, ${slice.color} 14%, transparent)`,
+                  color: slice.color,
+                }}
+              >
+                {slice.label.slice(0, 4).toUpperCase()}
+              </span>
+            )}
+            <span className="tabular-nums">{slice.pct.toFixed(1)}%</span>
+          </button>
+        ))}
+
+        <div className={styles.ringCenter}>
+          <span className={`${styles.centerTotal} tabular-nums`}>
+            {activeSlice ? `${activeSlice.pct.toFixed(1)}%` : centerTitle}
+          </span>
+          <span className={styles.centerSubLabel}>
+            {activeSlice ? activeSlice.label : centerSubtitle}
+          </span>
+        </div>
+
       </div>
 
       {!showFloatingPills && (

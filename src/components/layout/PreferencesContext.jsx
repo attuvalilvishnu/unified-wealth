@@ -1,10 +1,12 @@
 'use client';
 
-import { createContext, useContext, useEffect, useState } from 'react';
-import { normalizePlan } from '@/lib/portfolio/wealthsimplePlan';
+import { createContext, useContext, useEffect, useRef, useState } from 'react';
+import { normalizePlan, ratesKeyOf, WEALTHSIMPLE_PLANS } from '@/lib/portfolio/wealthsimplePlan';
 import { hydrateRoomOverridesFromServer } from '@/lib/portfolio/contributionLimits';
 
 const HIDE_BALANCES_KEY = 'uw_hide_balances';
+
+const BUILT_IN_RATES = { plans: WEALTHSIMPLE_PLANS, live: false };
 
 const PreferencesContext = createContext({
   displayCurrency: 'CAD',
@@ -14,6 +16,7 @@ const PreferencesContext = createContext({
   hideBalances: false,
   setHideBalances: () => {},
   toggleHideBalances: () => {},
+  wealthsimpleRates: BUILT_IN_RATES,
   wealthsimplePlan: null,
   setWealthsimplePlan: async () => {},
   user: null,
@@ -24,6 +27,7 @@ export function PreferencesProvider({
   initialCurrency = 'CAD',
   initialTheme = 'dark',
   initialUser = null,
+  wealthsimpleRates = BUILT_IN_RATES,
   userLoading = false,
   children,
 }) {
@@ -137,6 +141,17 @@ export function PreferencesProvider({
     setWealthsimplePlanState(normalizePlan(data.wealthsimplePlan));
   };
 
+  // When Wealthsimple changes the rates, save the plan again: the new rates then count from
+  // today, rather than after the next payments.
+  const resavedRates = useRef(null);
+  useEffect(() => {
+    if (!initialUser?.id || !wealthsimplePlan || !wealthsimpleRates.live) return;
+    const ratesKey = ratesKeyOf(wealthsimplePlan.plan, wealthsimpleRates.plans);
+    if (wealthsimplePlan.ratesKey === ratesKey || resavedRates.current === ratesKey) return;
+    resavedRates.current = ratesKey;
+    setWealthsimplePlan(wealthsimplePlan.plan).catch(() => {});
+  });
+
   const setTheme = (nextTheme) => {
     const normalized = nextTheme === 'light' ? 'light' : 'dark';
     setThemeState(normalized);
@@ -183,6 +198,7 @@ export function PreferencesProvider({
         hideBalances,
         setHideBalances,
         toggleHideBalances,
+        wealthsimpleRates,
         wealthsimplePlan,
         setWealthsimplePlan,
         user: initialUser,

@@ -1,0 +1,17 @@
+.slices circle {
+  cursor: pointer;
+}
+
+.slices circle,
+.sheen circle {
+  transition: stroke-width 0.18s ease, opacity 0.18s ease;
+}
+
+.glow {
+  opacity: var(--slice-glow);
+  pointer-events: none;
+}
+
+.sheen {
+  pointer-events: none;
+}

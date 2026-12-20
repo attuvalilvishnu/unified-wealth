@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { usePathname } from 'next/navigation';
 import { usePreferences } from '@/components/layout/PreferencesContext';
+import { clearLocalReadState } from '@/lib/notifications/readState';
 import { createClient } from '@/lib/supabase/client';
 
 export const ACTIVITY_STORAGE_KEY = 'uw_last_activity_at';
@@ -40,8 +41,10 @@ function writeStoredActivity(ts) {
   }
 }
 
+/** Call on every log out. */
 export function clearStoredActivity() {
   if (typeof window === 'undefined') return;
+  clearLocalReadState();
   try {
     window.localStorage.removeItem(ACTIVITY_STORAGE_KEY);
   } catch {

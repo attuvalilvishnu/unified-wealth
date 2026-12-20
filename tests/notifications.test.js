@@ -6,7 +6,8 @@ vi.mock('@/lib/supabase/server', () => ({
 }));
 vi.mock('@/lib/supabase/admin', () => ({ createAdminClient: () => null }));
 
-import { GET } from '@/app/api/notifications/route';
+import { GET, PATCH } from '@/app/api/notifications/route';
+import { isNotificationUnread, normalizeReadState } from '@/lib/notifications/readState';
 import { findSettledOrderIds } from '@/lib/snaptrade/sync';
 
 const trade = (id, created_at, overrides = {}) => ({
@@ -109,5 +110,49 @@ describe('findSettledOrderIds', () => {
       trade('s2', null, { ticker: 'SHOP.TO', transaction_type: 'SELL', quantity: -5 }),
     ];
     expect(findSettledOrderIds(orders, settled)).toEqual(['o1', 'o4']);
+  });
+});
+
+describe('Read notifications', () => {
+  const save = (body) =>
+    PATCH(new Request('http://localhost/api/notifications', { method: 'PATCH', body: JSON.stringify(body) }));
+
+  it('keeps what any device marked as read with the login', async () => {
+    mockTransactions([trade('a', '2026-12-18T18:00:00Z'), trade('b', '2026-12-19T18:00:00Z', { quantity: 3 })]);
+    const { user } = context.current;
+    context.current.supabase.auth = {
+      updateUser: vi.fn(async ({ data }) => {
+        Object.assign(user.user_metadata, data);
+        return {};
+      }),
+    };
+    const unread = async () => {
+      const { items, read } = await (await GET()).json();
+      return items.filter((item) => isNotificationUnread(item, read)).length;
+    };
+    const [newest] = await loadItems();
+
+    expect(await unread()).toBe(2);
+    expect((await save({ seenAt: 0, ids: [newest.id] })).status).toBe(200);
+    expect(await unread()).toBe(1);
+    // A second device that knows nothing about the first one.
+    await save({ seenAt: Date.parse('2026-12-18T19:00:00Z'), ids: [] });
+    expect(await unread()).toBe(0);
+  });
+
+  it('requires a login', async () => {
+    context.current = { configured: true, user: null };
+    expect((await save({ seenAt: 1, ids: [] })).status).toBe(401);
+  });
+
+  it('stays small and ignores bad values', () => {
+    const ids = Array.from({ length: 200 }, (_, i) => `trade-${'x'.repeat(80)}-${i}`);
+    const read = normalizeReadState({ seenAt: 9e15, ids: [null, 5, ...ids] });
+    expect(read.ids).toHaveLength(60);
+    expect(new Set(read.ids).size).toBe(60);
+    expect(JSON.stringify(read).length).toBeLessThan(1000);
+    expect(read.seenAt).toBeLessThan(Date.now() + 2 * 86400000);
+    expect(normalizeReadState({ seenAt: 'x', ids: 'y' })).toEqual({ seenAt: 0, ids: [] });
+    expect(normalizeReadState(read).ids).toEqual(read.ids);
   });
 });

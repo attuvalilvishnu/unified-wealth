@@ -1,9 +1,12 @@
-.ringContainer {
-  position: relative;
+.layout {
   width: 100%;
   max-width: 300px;
-  aspect-ratio: 400 / 380;
   margin: 4px auto;
+}
+
+.ringContainer {
+  position: relative;
+  aspect-ratio: 400 / 380;
 }
 
 .ringSvg {
@@ -11,11 +14,6 @@
   height: 100%;
   display: block;
   overflow: visible;
-}
-
-.ringSegment {
-  cursor: pointer;
-  transition: stroke-width 0.18s ease, opacity 0.18s ease;
 }
 
 .floatingPill {
