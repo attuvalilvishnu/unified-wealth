@@ -14,7 +14,7 @@ describe('Auth proxy & route protection', () => {
     expect(isProtectedPath('/dashboard')).toBe(true);
     expect(isProtectedPath('/portfolio')).toBe(true);
     expect(isProtectedPath('/analyse')).toBe(true);
-    expect(isProtectedPath('/holdings')).toBe(true);
+    expect(isProtectedPath('/positions')).toBe(true);
     expect(isProtectedPath('/dividends')).toBe(true);
     expect(isProtectedPath('/accounts')).toBe(true);
     expect(isProtectedPath('/transactions')).toBe(true);
@@ -46,13 +46,13 @@ describe('Auth proxy & route protection', () => {
       },
     }));
 
-    const req = new NextRequest('http://localhost:3000/holdings');
+    const req = new NextRequest('http://localhost:3000/positions');
     const res = await handleAuthProxy(req, mockSupabaseFactory);
 
     expect(res.status).toBe(307);
     const location = res.headers.get('location');
     expect(location).toContain('/login');
-    expect(location).toContain('next=%2Fholdings');
+    expect(location).toContain('next=%2Fpositions');
   });
 
   it('redirects authenticated users away from /login to /dashboard', async () => {

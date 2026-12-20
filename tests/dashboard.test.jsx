@@ -235,7 +235,7 @@ describe('Dashboard', () => {
     const withCash = SAMPLE_ACCOUNTS.filter((a) => a.cashBalance > 0).length;
     expect(screen.getByText(`${withCash} accounts with cash`)).toBeInTheDocument();
     expect(
-      screen.getAllByRole('link').some((l) => l.getAttribute('href') === '/holdings/XEQT.TO')
+      screen.getAllByRole('link').some((l) => l.getAttribute('href') === '/positions/XEQT.TO')
     ).toBe(true);
   });
 

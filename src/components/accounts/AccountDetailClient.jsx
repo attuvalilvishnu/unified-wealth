@@ -1131,7 +1131,7 @@ export function AccountDetailClient({
     return (
       <Link
         key={group.id}
-        href={`/holdings/${encodeURIComponent(group.ticker)}`}
+        href={`/positions/${encodeURIComponent(group.ticker)}`}
         className={styles.stockRecurringCard}
       >
         <div className={styles.stockRecurringTop}>
@@ -1220,7 +1220,7 @@ export function AccountDetailClient({
       {(isStockAccountView ? sortedStockHoldings : summary.holdings).map((holding) => (
           <Link
             key={holding.id}
-            href={`/holdings/${encodeURIComponent(holding.ticker)}`}
+            href={`/positions/${encodeURIComponent(holding.ticker)}`}
             className={`${styles.holdingItem} ${
               isStockAccountView ? styles.stockHoldingItem : ''
             }`}
@@ -1612,7 +1612,7 @@ export function AccountDetailClient({
                 className={`${gainVal >= 0 ? styles.gainPos : styles.gainNeg
                   } tabular-nums`}
               >
-                Unrealized P&amp;L: {formatSignedCurrency(gainVal, displayCurrency)}
+                {gainVal < 0 ? 'Loss' : 'Gain'} on what you hold now: {formatSignedCurrency(gainVal, displayCurrency)}
                 {gainPct !== null
                   ? ` (${formatPercent(gainPct, { signed: true, decimals: 2 })})`
                   : ''}
@@ -2165,7 +2165,7 @@ export function AccountDetailClient({
               summary.holdings.map((h) => (
                 <Link
                   key={`tab-h-${h.id}`}
-                  href={`/holdings/${encodeURIComponent(h.ticker)}`}
+                  href={`/positions/${encodeURIComponent(h.ticker)}`}
                   className={styles.holdingItem}
                 >
                   <div className={styles.holdingLeft}>
@@ -2409,7 +2409,7 @@ export function AccountDetailClient({
                                 >
                                   <td>
                                     <Link
-                                      href={`/holdings/${encodeURIComponent(item.ticker)}`}
+                                      href={`/positions/${encodeURIComponent(item.ticker)}`}
                                       className={styles.recurringSymbolLink}
                                     >
                                       <InstrumentLogo
@@ -2479,7 +2479,7 @@ export function AccountDetailClient({
                             >
                               <div className={styles.recurringMobileTop}>
                                 <Link
-                                  href={`/holdings/${encodeURIComponent(item.ticker)}`}
+                                  href={`/positions/${encodeURIComponent(item.ticker)}`}
                                   className={styles.recurringSymbolLink}
                                 >
                                   <InstrumentLogo

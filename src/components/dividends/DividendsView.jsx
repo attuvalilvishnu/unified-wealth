@@ -361,7 +361,7 @@ export function DividendsView({
 
   const { totals } = analytics;
   const limitTo = (items, key, limit) => (expanded[key] ? items : items.slice(0, limit));
-  const holdingHref = (item) => `/holdings/${encodeURIComponent(item.rawTicker || item.symbol)}`;
+  const holdingHref = (item) => `/positions/${encodeURIComponent(item.rawTicker || item.symbol)}`;
   const periods = [
     { value: '12M', label: '12M' },
     ...analytics.availableYears.map((yr) => ({ value: String(yr), label: String(yr) })),

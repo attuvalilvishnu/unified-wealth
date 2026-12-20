@@ -55,7 +55,7 @@ export function HoldingsWatchStrip({ holdings = [] }) {
           return (
             <Link
               key={item.id}
-              href={`/holdings/${encodeURIComponent(item.ticker)}`}
+              href={`/positions/${encodeURIComponent(item.ticker)}`}
               className={styles.tickerTile}
             >
               <div className={styles.tileTop}>

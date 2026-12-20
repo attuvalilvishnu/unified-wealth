@@ -83,7 +83,7 @@ function HoldingRow({
 
   return (
     <li className={styles.item}>
-      <Link href={`/holdings/${encodeURIComponent(item.ticker)}`} className={styles.row}>
+      <Link href={`/positions/${encodeURIComponent(item.ticker)}`} className={styles.row}>
         <div className={styles.rowLeft}>
           <InstrumentLogo
             symbol={item.ticker}
@@ -139,7 +139,6 @@ export function HoldingsView({
   onDeleteManualHolding,
 }) {
   const { displayCurrency, setDisplayCurrency, hideBalances } = usePreferences();
-  const [viewMode, setViewMode] = useState('positions'); // 'positions' | 'consolidated'
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [search, setSearch] = useState('');
   const [brokerageFilter, setBrokerageFilter] = useState('ALL');
@@ -274,61 +273,6 @@ export function HoldingsView({
     sortBy,
   ]);
 
-  // Consolidated by symbol (maintains currency when uniform)
-  const consolidated = useMemo(() => {
-    const map = new Map();
-    for (const h of filtered) {
-      const key = `${(h.ticker || '').toUpperCase()}::${h.currency}`;
-      if (!map.has(key)) {
-        map.set(key, {
-          key,
-          ticker: h.ticker,
-          securityName: h.securityName,
-          currency: h.currency,
-          assetType: h.assetType || 'Other',
-          quantity: 0,
-          marketValueDisplay: 0,
-          currentPrice: h.currentPrice,
-          costTotalNative: 0,
-          unrealizedGainNative: 0,
-          unrealizedGainDisplay: 0,
-          hasReliableGain: false,
-          rows: [],
-        });
-      }
-      const g = map.get(key);
-      g.rows.push(h);
-      g.quantity += Number(h.quantity || 0);
-      g.marketValueDisplay += Number(h.marketValueDisplay || 0);
-      if (g.currentPrice === null && h.currentPrice !== null) {
-        g.currentPrice = h.currentPrice;
-      }
-      if (!g.securityName && h.securityName) {
-        g.securityName = h.securityName;
-      }
-      if (h.costBasisReliable && h.costTotalNative !== null && h.unrealizedGainNative !== null) {
-        g.hasReliableGain = true;
-        g.costTotalNative += Number(h.costTotalNative || 0);
-        g.unrealizedGainNative += Number(h.unrealizedGainNative || 0);
-        g.unrealizedGainDisplay += Number(h.unrealizedGainDisplay || 0);
-      }
-    }
-
-    const groups = Array.from(map.values()).map((g) => {
-      const unrealizedGainPct =
-        g.hasReliableGain && g.costTotalNative > 0
-          ? (g.unrealizedGainNative / g.costTotalNative) * 100
-          : null;
-      return {
-        ...g,
-        unrealizedGainDisplay: g.hasReliableGain ? g.unrealizedGainDisplay : null,
-        unrealizedGainPct,
-      };
-    });
-
-    return groups.sort(SORTS[sortBy].compare);
-  }, [filtered, sortBy]);
-
   // Totals for the positions currently shown
   const totals = useMemo(() => {
     const allHoldingsValue = summary.holdings.reduce(
@@ -426,7 +370,7 @@ export function HoldingsView({
 
   const handleExportCsv = () => {
     downloadCsv(
-      `holdings-${new Date().toISOString().slice(0, 10)}.csv`,
+      `positions-${new Date().toISOString().slice(0, 10)}.csv`,
       [
         { label: 'Symbol', value: (r) => formatSymbol(r.ticker) },
         { label: 'Security Name', key: 'securityName' },
@@ -438,14 +382,12 @@ export function HoldingsView({
         { label: 'Avg Cost', key: 'averageCost' },
         { label: 'Price', key: 'currentPrice' },
         { label: `Market Value (${displayCurrency})`, key: 'marketValueDisplay' },
-        { label: 'Unrealized P/L (Native)', key: 'unrealizedGainNative' },
+        { label: 'Gain or Loss (Native)', key: 'unrealizedGainNative' },
       ],
       filtered
     );
   };
 
-  const isGrouped = viewMode === 'consolidated';
-  const rows = isGrouped ? consolidated : filtered;
   const accountTypes = ACCOUNT_TYPES.filter((type) =>
     summary.holdings.some((h) => matchesAccountType(h, accountTypeById, type))
   );
@@ -460,16 +402,16 @@ export function HoldingsView({
     <div className={styles.page}>
       <header className={styles.topBar}>
         <div className={styles.titleGroup}>
-          <h1 className={styles.eyebrow}>Holdings</h1>
+          <h1 className={styles.eyebrow}>Positions</h1>
           {isSample && <Badge tone="amber">Sample Preview</Badge>}
         </div>
         <Button variant="primary" size="sm" pill onClick={() => setModalOpen(true)}>
           <Plus size={14} aria-hidden="true" />
-          <span>Add holding</span>
+          <span>Add position</span>
         </Button>
       </header>
 
-      <section className={styles.hero} aria-label="Holdings summary">
+      <section className={styles.hero} aria-label="Positions summary">
         <div className={styles.heroRow}>
           <div className={styles.heroAmountRow}>
             <span className={`${styles.heroAmount} tabular-nums`}>
@@ -506,9 +448,9 @@ export function HoldingsView({
             </span>
             <span className={styles.heroNote}>
               {' '}
-              unrealized gain
+              {totals.filteredGainDisplay < 0 ? 'loss' : 'gain'} on what you hold now
               {totals.reliableCount < filtered.length &&
-                ` on ${totals.reliableCount} of ${filtered.length} positions`}
+                ` · cost known for ${totals.reliableCount} of ${filtered.length} positions`}
             </span>
           </div>
         )}
@@ -516,7 +458,7 @@ export function HoldingsView({
           {hasActiveFilters
             ? `${filtered.length} of ${summary.holdings.length} positions${
                 totals.shareOfAllHoldings !== null
-                  ? ` · ${totals.shareOfAllHoldings.toFixed(1)}% of all holdings`
+                  ? ` · ${totals.shareOfAllHoldings.toFixed(1)}% of all positions`
                   : ''
               }`
             : `${filtered.length} ${filtered.length === 1 ? 'position' : 'positions'} across ${
@@ -527,27 +469,7 @@ export function HoldingsView({
 
       <section className={styles.listSection} aria-labelledby="holdings-list">
         <div className={styles.sectionHeading}>
-          <h2 id="holdings-list">
-            {isGrouped ? 'Symbols' : 'Positions'} ({rows.length})
-          </h2>
-          <div className={styles.viewToggle} role="group" aria-label="Holdings view mode">
-            {[
-              ['positions', 'All positions'],
-              ['consolidated', 'By symbol'],
-            ].map(([mode, label]) => (
-              <button
-                key={mode}
-                type="button"
-                className={`${styles.viewToggleBtn} ${
-                  viewMode === mode ? styles.viewToggleBtnActive : ''
-                }`}
-                aria-pressed={viewMode === mode}
-                onClick={() => setViewMode(mode)}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
+          <h2 id="holdings-list">All positions ({filtered.length})</h2>
         </div>
 
         <div className={styles.toolbar}>
@@ -555,7 +477,7 @@ export function HoldingsView({
             <Search size={15} className={styles.searchIcon} aria-hidden="true" />
             <input
               type="search"
-              aria-label="Search holdings"
+              aria-label="Search positions"
               placeholder="Search symbol, name or account"
               className={styles.searchInput}
               value={search}
@@ -574,7 +496,7 @@ export function HoldingsView({
           </button>
           <FilterPillDropdown
             prefix="Sort:"
-            ariaLabel="Sort holdings"
+            ariaLabel="Sort positions"
             value={sortBy}
             options={Object.entries(SORTS).map(([value, { label }]) => ({ value, label }))}
             onChange={setSortBy}
@@ -662,47 +584,40 @@ export function HoldingsView({
           </button>
         )}
 
-        {rows.length === 0 ? (
+        {filtered.length === 0 ? (
           <EmptyState
-            title={hasActiveFilters ? 'No matching holdings' : 'No holdings yet'}
+            title={hasActiveFilters ? 'No matching positions' : 'No positions yet'}
             description={
               hasActiveFilters
                 ? 'Try a different search or clear the filters.'
-                : 'Connect a brokerage or add a holding yourself.'
+                : 'Connect a brokerage or add a position yourself.'
             }
           />
         ) : (
           <ul className={styles.list}>
-            {rows.map((item) => {
-              const single = isGrouped ? item.rows[0] : item;
-              return (
-                <HoldingRow
-                  key={isGrouped ? item.key : item.id}
-                  item={item}
-                  accountText={
-                    isGrouped && item.rows.length > 1
-                      ? `${item.rows.length} accounts`
-                      : [...new Set([single.accountName, single.brokerageName])]
-                          .filter(Boolean)
-                          .join(' · ')
-                  }
-                  displayCurrency={displayCurrency}
-                  hideBalances={hideBalances}
-                  weightPct={getWeightPct(item.marketValueDisplay)}
-                  isManual={!isGrouped && item.source === 'manual' && item.brokerageName !== 'Manual'}
-                  onDelete={
-                    !isGrouped && item.source === 'manual' && onDeleteManualHolding
-                      ? () => onDeleteManualHolding(item.id)
-                      : undefined
-                  }
-                />
-              );
-            })}
+            {filtered.map((item) => (
+              <HoldingRow
+                key={item.id}
+                item={item}
+                accountText={[...new Set([item.accountName, item.brokerageName])]
+                  .filter(Boolean)
+                  .join(' · ')}
+                displayCurrency={displayCurrency}
+                hideBalances={hideBalances}
+                weightPct={getWeightPct(item.marketValueDisplay)}
+                isManual={item.source === 'manual' && item.brokerageName !== 'Manual'}
+                onDelete={
+                  item.source === 'manual' && onDeleteManualHolding
+                    ? () => onDeleteManualHolding(item.id)
+                    : undefined
+                }
+              />
+            ))}
           </ul>
         )}
       </section>
 
-      <Modal open={modalOpen} onClose={() => setModalOpen(false)} title="Add Manual Holding">
+      <Modal open={modalOpen} onClose={() => setModalOpen(false)} title="Add Position">
         <form onSubmit={handleCreateManual}>
           <div className={styles.formGrid}>
             <label className={styles.field}>
@@ -808,7 +723,7 @@ export function HoldingsView({
               Cancel
             </Button>
             <Button variant="solid" type="submit" disabled={submitting}>
-              {submitting ? 'Saving…' : 'Save Holding'}
+              {submitting ? 'Saving…' : 'Save Position'}
             </Button>
           </div>
         </form>

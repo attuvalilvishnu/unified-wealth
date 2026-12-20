@@ -104,18 +104,18 @@ export function answerFromLocalPortfolioEngine(question, context) {
       lines.push(`**${matchedHolding.ticker}** (${matchedHolding.name})`);
       lines.push(`- Shares: **${matchedHolding.shares}** · Avg Cost: ${fmt(matchedHolding.avgCost, matchedHolding.nativeCurrency)} · Price: ${fmt(matchedHolding.currentPrice, matchedHolding.nativeCurrency)}`);
       lines.push(`- Market Value: **${fmt(matchedHolding.marketValueDisplay, c)}** (${matchedHolding.weightPct}% of portfolio)`);
-      lines.push(`- Unrealized P&L: **${fmt(matchedHolding.unrealizedPnlDisplay, c)}** (${matchedHolding.unrealizedPnlPct}%)`);
+      lines.push(`- Gain or loss on what you hold now: **${fmt(matchedHolding.gainOrLossDisplay, c)}** (${matchedHolding.gainOrLossPct}%)`);
     } else {
       const t = context.totals;
       lines.push(`**Portfolio Overview (${c})**`);
       lines.push(`- Total Portfolio Value: **${fmt(t.totalPortfolioValue, c)}**`);
       lines.push(`- Investments: **${fmt(t.totalInvestments, c)}** · Cash: **${fmt(t.totalCash, c)}**`);
-      lines.push(`- Unrealized P&L: **${fmt(t.totalUnrealizedPnl, c)}** (${t.totalUnrealizedPnlPct}%)`);
+      lines.push(`- Gain or loss on what you hold now: **${fmt(t.totalGainOrLoss, c)}** (${t.totalGainOrLossPct}%)`);
       lines.push('');
       lines.push('**Top Holdings:**');
       for (const h of (context.holdings || []).slice(0, 6)) {
         lines.push(
-          `- **${h.ticker}**: ${fmt(h.marketValueDisplay, c)} (${h.weightPct}% · P&L ${fmt(h.unrealizedPnlDisplay, c)})`
+          `- **${h.ticker}**: ${fmt(h.marketValueDisplay, c)} (${h.weightPct}% · gain or loss ${fmt(h.gainOrLossDisplay, c)})`
         );
       }
     }

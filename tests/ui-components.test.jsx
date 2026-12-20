@@ -226,20 +226,29 @@ describe('Responsive UI & financial component rendering', () => {
       </PreferencesProvider>
     );
 
-    // Summary and grouping by symbol
-    expect(screen.getByLabelText('Holdings summary')).toHaveTextContent('8 positions across 3');
-    fireEvent.click(screen.getByRole('button', { name: 'By symbol' }));
-    expect(screen.getByRole('heading', { name: 'Symbols (8)' })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'All positions' }));
+    // Summary
+    expect(screen.getByLabelText('Positions summary')).toHaveTextContent('8 positions across 3');
 
     // Search for XEQT.TO
-    const searchInput = screen.getByRole('searchbox', { name: 'Search holdings' });
+    const searchInput = screen.getByRole('searchbox', { name: 'Search positions' });
     fireEvent.change(searchInput, { target: { value: 'XEQT' } });
     expect(screen.getByText(/1 of 8 positions/)).toBeInTheDocument();
 
     // Open mobile navigation drawer
     fireEvent.click(screen.getByLabelText('Open navigation menu'));
-    expect(screen.getByLabelText('Mobile navigation')).toBeInTheDocument();
+    // Portfolio is one tap away on a phone; Positions stays in the side menu.
+    const links = (name) =>
+      within(screen.getByRole(name === 'Mobile navigation' ? 'complementary' : 'navigation', { name }))
+        .getAllByRole('link')
+        .map((link) => link.getAttribute('href'));
+    expect(links('Mobile quick navigation')).toEqual([
+      '/dashboard',
+      '/portfolio',
+      '/accounts',
+      '/dividends',
+      '/transactions',
+    ]);
+    expect(links('Mobile navigation')).toContain('/positions');
   });
 
   it('shows the Wealthsimple plan in the profile menu once it is set', () => {

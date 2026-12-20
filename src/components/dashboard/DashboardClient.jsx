@@ -288,7 +288,7 @@ export function DashboardClient({
           <ul key={group.key} className={styles.moverList} aria-label={group.label}>
             {group.items.map((m) => (
               <li key={m.symbol}>
-                <Link href={`/holdings/${encodeURIComponent(m.symbol)}`} className={styles.moverRow}>
+                <Link href={`/positions/${encodeURIComponent(m.symbol)}`} className={styles.moverRow}>
                   <span>{m.symbol}</span>
                   <span
                     className={`${m.pct >= 0 ? styles.positive : styles.negative} tabular-nums`}
@@ -328,7 +328,7 @@ export function DashboardClient({
               <span>{syncing ? 'Syncing…' : 'Sync'}</span>
             </Button>
           ) : (
-            <Link href="/holdings?action=add">
+            <Link href="/positions?action=add">
               <Button variant="primary" size="sm">
                 <Plus size={14} />
                 <span>Add Holding</span>
@@ -424,7 +424,7 @@ export function DashboardClient({
         <Card
           title="Top Holdings"
           actions={
-            <Link href="/holdings">
+            <Link href="/portfolio">
               <Button variant="secondary" size="sm" pill>
                 View All
               </Button>
@@ -458,7 +458,7 @@ export function DashboardClient({
                   <tr key={item.id}>
                     <th scope="row">
                       <Link
-                        href={`/holdings/${encodeURIComponent(item.ticker)}`}
+                        href={`/positions/${encodeURIComponent(item.ticker)}`}
                         className={styles.holdingLink}
                         title={item.securityName || item.ticker}
                       >

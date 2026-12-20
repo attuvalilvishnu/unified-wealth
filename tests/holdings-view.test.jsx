@@ -33,19 +33,19 @@ const choose = (filter, option) => {
 describe('Holdings page', () => {
   it('shows the total and one linked row per position, without a table', () => {
     renderPage();
-    expect(screen.getByRole('region', { name: 'Holdings summary' })).toHaveTextContent(
+    expect(screen.getByRole('region', { name: 'Positions summary' })).toHaveTextContent(
       '$144,779.32'
     );
     expect(rows()).toHaveLength(8);
-    expect(within(rows()[0]).getByRole('link')).toHaveAttribute('href', '/holdings/VOO');
+    expect(within(rows()[0]).getByRole('link')).toHaveAttribute('href', '/positions/VOO');
     expect(screen.queryByRole('table')).not.toBeInTheDocument();
   });
 
   it('keeps positions without a known gain last in both gain sorts', () => {
     renderPage();
-    choose('Sort holdings', 'Highest gain');
+    choose('Sort positions', 'Highest gain');
     expect(rows().at(-1)).toHaveTextContent('AAPL');
-    choose('Sort holdings', 'Lowest gain');
+    choose('Sort positions', 'Lowest gain');
     expect(rows()[0]).toHaveTextContent('TD');
     expect(rows().at(-1)).toHaveTextContent('AAPL');
   });
@@ -60,14 +60,24 @@ describe('Holdings page', () => {
     expect(rows()).toHaveLength(8);
   });
 
-  it('adds up the same symbol held in two accounts', () => {
+  it('calls a loss a loss', () => {
+    const voo = { ...SAMPLE_HOLDINGS.find((h) => h.ticker === 'VOO'), currency: 'CAD', quantity: 10, currentPrice: 10, marketValue: 100, costBasisReliable: true };
+    const { unmount } = renderPage({ initialHoldings: [{ ...voo, averageCost: 20 }] });
+    const summary = () => screen.getByRole('region', { name: 'Positions summary' });
+    expect(summary()).toHaveTextContent('-$100.00 (-50.00%) loss on what you hold now');
+    unmount();
+    renderPage({ initialHoldings: [{ ...voo, averageCost: 5 }] });
+    expect(summary()).toHaveTextContent('+$50.00 (+100.00%) gain on what you hold now');
+  });
+
+  it('lists the same symbol once per account', () => {
     const voo = SAMPLE_HOLDINGS.find((h) => h.ticker === 'VOO');
-    renderPage({ initialHoldings: [voo, { ...voo, id: 'second', accountName: 'Other' }] });
+    renderPage({ initialHoldings: [voo, { ...voo, id: 'second', accountName: 'Second account' }] });
     expect(rows()).toHaveLength(2);
-    fireEvent.click(screen.getByRole('button', { name: 'By symbol' }));
-    expect(rows()).toHaveLength(1);
-    expect(rows()[0]).toHaveTextContent('2 accounts');
-    expect(rows()[0]).toHaveTextContent('$59,041.36');
+    expect(rows()[1]).toHaveTextContent('Second account');
+    expect(screen.getByRole('heading', { name: 'All positions (2)' })).toBeInTheDocument();
+    // Adding accounts together is what the Portfolio page is for.
+    expect(screen.queryByRole('button', { name: 'By symbol' })).not.toBeInTheDocument();
   });
 
   it('hides every amount and quantity when balances are hidden', () => {

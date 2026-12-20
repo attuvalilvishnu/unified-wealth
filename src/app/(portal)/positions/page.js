@@ -5,7 +5,7 @@ import { loadPortalPortfolioData } from '@/lib/portfolio/repository';
 import { getAuthenticatedContext } from '@/lib/supabase/server';
 
 export const metadata = {
-  title: 'Holdings — UnifiedWealth',
+  title: 'Positions — UnifiedWealth',
 };
 
 async function HoldingsDataLoader() {

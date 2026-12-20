@@ -10,6 +10,7 @@ vi.mock('next/navigation', () => ({
 import { PreferencesProvider } from '@/components/layout/PreferencesContext';
 import { PortfolioBreakdownView } from '@/components/portfolio/PortfolioBreakdownView';
 import { computeInvestmentReturn, fillTransferAmounts } from '@/lib/portfolio/calculator';
+import { focusOf } from '@/lib/portfolio/focus';
 import { computePeriodReturn } from '@/lib/portfolio/valuePoints';
 
 const account = (id, brokerageName, accountType, totalBalance) => ({
@@ -140,6 +141,30 @@ describe('Portfolio page returns', () => {
     expect(rows()).toHaveLength(2);
   });
 
+  it('groups the portfolio by what it invests in', () => {
+    const own = (ticker, assetType, value, securityName = ticker) => ({
+      ...holding('q', 'Questrade', 'RRSP', value), id: ticker, ticker, assetType, securityName,
+    });
+    open({
+      accounts: [{ ...account('q', 'Questrade', 'RRSP', 1000), cashBalance: 100 }],
+      holdings: [
+        own('VFV.TO', 'ETF', 300), own('VOO', 'ETF', 200), own('CASH.TO', 'ETF', 150),
+        own('YNVD.NE', 'ETF', 50), own('AAPL', 'Equity', 100), own('NEW.TO', 'ETF', 100, 'Mystery Fund'),
+      ],
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'By focus' }));
+    const list = screen.getByRole('img', { name: 'Portfolio by focus donut chart' }).closest('[class*=layout]');
+    const text = within(list).getAllByRole('listitem').map((e) => e.textContent);
+    expect(text).toHaveLength(4);
+    expect(text[0]).toMatch(/^US marketVFV, VOO50\.0%\$/);
+    // Savings funds count with the cash in the accounts.
+    expect(text[1]).toMatch(/^Cash & savingsCASH, cash in accounts25\.0%\$/);
+    expect(text[2]).toMatch(/^Single companiesAAPL, YNVD15\.0%\$/);
+    expect(text[3]).toMatch(/^OtherNEW10\.0%\$/);
+    fireEvent.click(screen.getByRole('button', { name: 'By investment' }));
+    expect(screen.getByRole('img', { name: 'Portfolio breakdown donut chart' })).toBeInTheDocument();
+  });
+
   it('never applies the whole portfolio return to some of the accounts', () => {
     const cards = open();
     choose('Return timeframe', '1M Return');
@@ -149,6 +174,24 @@ describe('Portfolio page returns', () => {
     expect(cards()[1]).toContain('+$100.00');
     fireEvent.click(screen.getByRole('tab', { name: 'Questrade' }));
     expect(cards()[1]).toContain('+$100.00');
+  });
+});
+
+describe('focusOf', () => {
+  it.each([
+    ['QQC.TO', 'ETF', 'Invesco NASDAQ 100 Index ETF', 'growth'],
+    ['SPMO', 'ETF', 'Invesco S&P 500 Momentum ETF', 'us'],
+    ['VDY.TO', 'ETF', 'Vanguard FTSE Canadian High Dividend Yield Index ETF', 'dividend'],
+    ['XEQT.TO', 'ETF', 'iShares Core Equity ETF Portfolio', 'world'],
+    ['BTC', 'Crypto', 'Bitcoin', 'crypto'],
+    // Not in the list: told from the name.
+    ['ABCD', 'ETF', 'Some S&P 500 ETF', 'us'],
+    ['ABCD', 'ETF', 'Some High Interest Savings ETF', 'cash'],
+    ['ABCD', 'ETF', 'Some S&P 500 Covered Call ETF', 'other'],
+    // A company is never mistaken for a fund with the same symbol.
+    ['CASH', 'Equity', 'Pathward Financial', 'company'],
+  ])('%s %s %s', (ticker, assetType, securityName, expected) => {
+    expect(focusOf({ ticker, assetType, securityName })).toBe(expected);
   });
 });
 

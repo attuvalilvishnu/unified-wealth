@@ -93,8 +93,8 @@ export function buildAiPortfolioContext(data, { displayCurrency = 'CAD', craRoom
       currentPrice: round2(h.currentPrice),
       nativeCurrency: h.currency || 'CAD',
       marketValueDisplay: round2(h.marketValueDisplay),
-      unrealizedPnlDisplay: round2(h.unrealizedGainDisplay),
-      unrealizedPnlPct: round2(h.unrealizedGainPct),
+      gainOrLossDisplay: round2(h.unrealizedGainDisplay),
+      gainOrLossPct: round2(h.unrealizedGainPct),
       weightPct:
         totalPortfolioValue > 0
           ? round2((Number(h.marketValueDisplay || 0) / totalPortfolioValue) * 100)
@@ -162,8 +162,8 @@ export function buildAiPortfolioContext(data, { displayCurrency = 'CAD', craRoom
       totalInvestments: round2(totalInvestments),
       totalCash: round2(totalCash),
       totalCostBasis: round2(summary?.totals?.investedDisplay),
-      totalUnrealizedPnl: round2(summary?.totals?.unrealizedGainDisplay),
-      totalUnrealizedPnlPct: round2(summary?.totals?.unrealizedGainPct),
+      totalGainOrLoss: round2(summary?.totals?.unrealizedGainDisplay),
+      totalGainOrLossPct: round2(summary?.totals?.unrealizedGainPct),
       holdingsCount: holdingDetails.length,
       accountsCount: accountDetails.length,
     },
@@ -207,6 +207,7 @@ export function buildAssistantSystemPrompt(context) {
     '- Answer directly, clearly, and concisely using the exact numbers from the user’s live portfolio JSON below.',
     '- Never invent holdings, balances, transactions, or CRA limits that are not in the data. If something is missing or unclear, state what is missing.',
     '- Use Markdown formatting (bullet points, bold key figures, short tables where helpful) so answers are easy to scan.',
+    '- Call the result on current holdings a "gain" or a "loss" on what they hold now. Do not use the word "unrealized".',
     '- When discussing Canadian tax/CRA rules (TFSA, RRSP, FHSA, RESP), give helpful factual guidance while noting that official CRA My Account figures govern final tax filings.',
     '- For general investing or financial questions outside their specific numbers, answer helpfully and tie back to their portfolio when relevant.',
     '',

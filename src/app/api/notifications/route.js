@@ -61,7 +61,7 @@ function buildTransactionNotification(tx) {
       title: ticker ? `${verb} ${ticker}` : `${verb} position`,
       detail: [formattedAmt, tx.accountName].filter(Boolean).join(' · '),
       timestamp: date,
-      href: tx.ticker ? `/holdings/${encodeURIComponent(tx.ticker)}` : '/transactions',
+      href: tx.ticker ? `/positions/${encodeURIComponent(tx.ticker)}` : '/transactions',
       priority: 'normal',
     };
   }

@@ -54,7 +54,7 @@ flowchart LR
   - **In-App Sync**: `AutoSyncGuard` (`src/components/auth/AutoSyncGuard.jsx`) checks every 5 minutes while the tab is visible and triggers `POST /api/snaptrade/sync` whenever 15+ minutes have passed since the last sync.
 
 ### B. Portfolio Analytics, FX & Registered Room (`src/lib/portfolio/`)
-- **Portfolio Summary (`calculator.js`)**: Consolidates holdings across brokerages/accounts, converts USD/CAD using `src/lib/currency/fx.js` (Bank of Canada Valet / Frankfurter with DB caching in `fx_rates`), and computes total value, cost basis, unrealized P&L, and asset/currency/sector allocations.
+- **Portfolio Summary (`calculator.js`)**: Consolidates holdings across brokerages/accounts, converts USD/CAD using `src/lib/currency/fx.js` (Bank of Canada Valet / Frankfurter with DB caching in `fx_rates`), and computes total value, cost basis, gain or loss on current holdings, and asset/currency/sector allocations.
 - **Registered Contributions & CRA Room (`contributions.js`, `contributionLimits.js`, `craParser.js`)**:
   - Classifies contributions/withdrawals across **TFSA**, **RRSP** (including CRA's first-60-days rule), **FHSA**, and **RESP**.
   - Supports uploading CRA My Account PDFs (`unpdf` via `/api/contributions/parse-document`), CSVs, or manual overrides (`Add to Auto` / `Replace Auto`) reconciled against synced brokerage cashflows.
@@ -90,7 +90,7 @@ src/
 │   ├── (portal)/           # Authenticated portal pages
 │   │   ├── dashboard/      # Net worth, KPIs, top +/- movers, performance & allocation charts
 │   │   ├── portfolio/      # Donut ring breakdown & period returns
-│   │   ├── holdings/       # All holdings & /holdings/[symbol] live chart (1D/1W/1M..MAX) + ETF look-through
+│   │   ├── positions/      # All positions & /positions/[symbol] live chart (1D/1W/1M..MAX) + ETF look-through
 │   │   ├── accounts/       # Accounts, CRA/CSV contribution room, /accounts/[accountId] cash activity
 │   │   ├── transactions/   # All activity (with detail modal), Recurring Purchases, FX Conversions
 │   │   ├── dividends/      # Dividend income, monthly calendar & trailing yield

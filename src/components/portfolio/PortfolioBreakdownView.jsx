@@ -26,6 +26,7 @@ import {
   quoteSymbolOf,
 } from '@/lib/portfolio/dayChange';
 import { buildDividendAnalytics } from '@/lib/portfolio/dividends';
+import { buildFocusBreakdown } from '@/lib/portfolio/focus';
 import { computePeriodReturn } from '@/lib/portfolio/valuePoints';
 import { analyzeTaxLocation } from '@/lib/portfolio/taxLocation';
 import {
@@ -39,6 +40,7 @@ import {
 import { RETURN_UNAVAILABLE_REASONS } from '@/components/dashboard/KpiGrid';
 import { DividendBreakdown } from '@/components/dividends/DividendBreakdown';
 import { OTHER_SLICE_COLOR, RingSlices, sliceColor } from '@/components/charts/RingSlices';
+import { FocusRing } from './FocusRing';
 import styles from './PortfolioBreakdownView.module.css';
 
 const ACCOUNT_TYPE_OPTIONS = [
@@ -93,7 +95,7 @@ function getSliceHref(slice) {
   if (!slice) return null;
   if (slice.label === 'CASH') return '/accounts/cash';
   if (slice.label === 'OTHER') return null;
-  return `/holdings/${encodeURIComponent(slice.rawTicker || slice.label)}`;
+  return `/positions/${encodeURIComponent(slice.rawTicker || slice.label)}`;
 }
 
 export function PortfolioBreakdownView({
@@ -131,6 +133,7 @@ export function PortfolioBreakdownView({
   const [sortBy, setSortBy] = useState('value_desc');
   const [search, setSearch] = useState('');
   const [hoveredSlice, setHoveredSlice] = useState(null);
+  const [ringView, setRingView] = useState('investment'); // 'investment' | 'focus'
   const accountMenuRef = useRef(null);
 
   useEffect(() => {
@@ -400,7 +403,7 @@ export function PortfolioBreakdownView({
         todayGainPct = base > 0 ? (item.dayGainDisplay / base) * 100 : 0;
       }
 
-      // All-Time Return (Unrealized P&L) per row
+      // All-Time Return per row
       let allTimeGainDisplay = null;
       let allTimeGainPct = null;
       if (item.hasReliableCost) {
@@ -461,6 +464,15 @@ export function PortfolioBreakdownView({
         )
       )
     : sortedHoldings;
+
+  const focusGroups = useMemo(
+    () =>
+      buildFocusBreakdown({
+        holdings: consolidatedHoldings,
+        cash: Number(summary.totals.totalCashDisplay || 0),
+      }),
+    [consolidatedHoldings, summary.totals.totalCashDisplay]
+  );
 
   // Build Donut Ring Slices (Top 4 symbols + OTHER + CASH)
   const ringGeometry = useMemo(() => {
@@ -704,11 +716,33 @@ export function PortfolioBreakdownView({
         {/* Left: Interactive Donut Card */}
         <div className={styles.donutCard}>
           <span className="sr-only">Portfolio Breakdown</span>
+          {ringGeometry && (
+            <div className={styles.ringSwitch} role="group" aria-label="Group the portfolio">
+              {[
+                ['investment', 'By investment'],
+                ['focus', 'By focus'],
+              ].map(([view, label]) => (
+                <button
+                  key={view}
+                  type="button"
+                  aria-pressed={ringView === view}
+                  onClick={() => {
+                    setRingView(view);
+                    setHoveredSlice(null);
+                  }}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          )}
           {!ringGeometry ? (
             <EmptyState
               title="No holdings in this portfolio filter"
               description="Switch brokerage tabs, pick another account type, or add a holding."
             />
+          ) : ringView === 'focus' ? (
+            <FocusRing groups={focusGroups} formatAmount={(value) => maskOrFormat(value)} />
           ) : (
             <div className={styles.ringContainer}>
               <svg
@@ -1097,7 +1131,7 @@ export function PortfolioBreakdownView({
                 return (
                   <Link
                     key={item.symbol}
-                    href={`/holdings/${encodeURIComponent(item.rawTicker || item.symbol)}`}
+                    href={`/positions/${encodeURIComponent(item.rawTicker || item.symbol)}`}
                     className={styles.tableRow}
                   >
                     {/* Col 1: Holdings */}

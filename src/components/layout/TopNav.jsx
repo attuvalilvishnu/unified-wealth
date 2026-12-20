@@ -47,7 +47,7 @@ const NAV_ITEMS = [
   { href: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
   { href: '/portfolio', label: 'Portfolio', icon: PieChart },
   { href: '/analyse', label: 'Analyse', icon: Scale },
-  { href: '/holdings', label: 'Holdings', icon: Briefcase },
+  { href: '/positions', label: 'Positions', icon: Briefcase },
   { href: '/dividends', label: 'Dividends', icon: Coins },
   { href: '/accounts', label: 'Accounts', icon: Wallet },
   { href: '/transactions', label: 'Transactions', icon: ArrowLeftRight },
@@ -57,10 +57,19 @@ const NAV_ITEMS = [
   { href: '/settings', label: 'Settings', icon: Settings },
 ];
 
+// The phone's bottom bar, in this order.
+const MOBILE_BOTTOM_HREFS = [
+  '/dashboard',
+  '/portfolio',
+  '/accounts',
+  '/dividends',
+  '/transactions',
+];
+
 const PRIMARY_DESKTOP_HREFS = new Set([
   '/dashboard',
   '/portfolio',
-  '/holdings',
+  '/positions',
   '/dividends',
   '/accounts',
   '/transactions',
@@ -683,9 +692,8 @@ export function TopNav({ alertCount = 0, unreadMessageCount = 0, onQuickSearch }
       <SymbolSearchModal open={searchOpen} onClose={() => setSearchOpen(false)} />
 
       <nav className={styles.mobileBottomNav} aria-label="Mobile quick navigation">
-        {NAV_ITEMS.filter((i) =>
-          ['/dashboard', '/holdings', '/transactions', '/dividends', '/accounts'].includes(i.href)
-        ).map((item) => {
+        {MOBILE_BOTTOM_HREFS.map((href) => {
+          const item = NAV_ITEMS.find((i) => i.href === href);
           const Icon = item.icon;
           const active = pathname === item.href || pathname?.startsWith(`${item.href}/`);
           const mobileLabel =

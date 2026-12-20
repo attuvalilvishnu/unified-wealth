@@ -511,7 +511,7 @@ export function TransactionsView({
                             key={item.id}
                             title={
                               <Link
-                                href={`/holdings/${encodeURIComponent(item.ticker)}`}
+                                href={`/positions/${encodeURIComponent(item.ticker)}`}
                                 className={styles.symbolLink}
                               >
                                 <InstrumentLogo
@@ -761,7 +761,7 @@ export function TransactionsView({
                           <td>
                             {tx.ticker ? (
                               <Link
-                                href={`/holdings/${encodeURIComponent(tx.ticker)}`}
+                                href={`/positions/${encodeURIComponent(tx.ticker)}`}
                                 className={styles.symbolLink}
                               >
                                 <InstrumentLogo

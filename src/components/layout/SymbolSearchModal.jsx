@@ -105,7 +105,7 @@ export function SymbolSearchModal({ open, onClose }) {
 
   const navigateToSymbol = (ticker) => {
     handleClose();
-    router.push(`/holdings/${encodeURIComponent(ticker)}`);
+    router.push(`/positions/${encodeURIComponent(ticker)}`);
   };
 
   if (!open) return null;

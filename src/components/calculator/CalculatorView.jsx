@@ -552,7 +552,7 @@ export function CalculatorView({
             {defaults.portfolioAvgPct != null ? (
               <>
                 Live return: <strong>{defaults.portfolioAvgPct.toFixed(2)}%</strong>
-                {defaults.snapshotAnnualizedPct != null ? ' (snapshot annualized)' : ' (unrealized)'}.
+                {defaults.snapshotAnnualizedPct != null ? ' (snapshot annualized)' : ' (on what you hold now)'}.
               </>
             ) : (
               <>Using 7.0% baseline growth return.</>

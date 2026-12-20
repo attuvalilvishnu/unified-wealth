@@ -705,9 +705,9 @@ export function HoldingDetailClient({
   return (
     <div className={styles.page}>
       <div className={styles.topRow}>
-        <Link href="/holdings" className={styles.backLink}>
+        <Link href="/positions" className={styles.backLink}>
           <ArrowLeft size={16} aria-hidden="true" />
-          <span>Holdings</span>
+          <span>Positions</span>
         </Link>
         <div className={styles.topRight}>
           {isSample && <Badge tone="amber">Sample Preview</Badge>}
@@ -1380,7 +1380,7 @@ export function HoldingDetailClient({
               return (
                 <Link
                   key={`${activeUnderlyingView}-${row.symbol}`}
-                  href={`/holdings/${encodeURIComponent(row.symbol)}`}
+                  href={`/positions/${encodeURIComponent(row.symbol)}`}
                   className={styles.underlyingRow}
                 >
                   <div className={styles.underlyingLeft}>

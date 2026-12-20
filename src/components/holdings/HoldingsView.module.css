@@ -73,8 +73,7 @@
   font-size: 13px;
 }
 
-.currencySwitch,
-.viewToggle {
+.currencySwitch {
   display: inline-flex;
   flex: 0 0 auto;
   gap: 2px;
@@ -84,8 +83,7 @@
   background: var(--bg-surface);
 }
 
-.currencyBtn,
-.viewToggleBtn {
+.currencyBtn {
   padding: 5px 11px;
   border: 0;
   border-radius: var(--radius-pill);
@@ -97,18 +95,9 @@
   cursor: pointer;
 }
 
-.viewToggleBtn:hover {
-  color: var(--text-primary);
-}
-
 .currencyBtnActive {
   color: var(--cta-fg);
   background: var(--cta-bg);
-}
-
-.viewToggleBtnActive {
-  color: var(--text-primary);
-  background: var(--bg-surface-elevated);
 }
 
 .gainPos {

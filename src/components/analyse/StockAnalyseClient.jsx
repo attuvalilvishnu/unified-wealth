@@ -1240,7 +1240,7 @@ export function StockAnalyseClient({
                     {resolvedInstruments.map((inst) => (
                       <th key={`th-${inst.symbol}`} className={styles.tickerCol}>
                         <Link
-                          href={`/holdings/${encodeURIComponent(inst.symbol)}`}
+                          href={`/positions/${encodeURIComponent(inst.symbol)}`}
                           className={styles.thLink}
                         >
                           <InstrumentLogo
@@ -1517,7 +1517,7 @@ export function StockAnalyseClient({
                           <tr key={`ov-${ov.symbol}`}>
                             <td>
                               <Link
-                                href={`/holdings/${encodeURIComponent(ov.rawSymbol || ov.symbol)}`}
+                                href={`/positions/${encodeURIComponent(ov.rawSymbol || ov.symbol)}`}
                                 className={styles.overlapLink}
                               >
                                 <InstrumentLogo

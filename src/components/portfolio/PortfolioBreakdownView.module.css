@@ -264,9 +264,39 @@
   border-radius: var(--radius-lg);
   padding: 18px 20px;
   display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
   min-height: 360px;
+}
+
+.ringSwitch {
+  display: inline-flex;
+  gap: 2px;
+  margin-bottom: 14px;
+  padding: 3px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-pill);
+}
+
+.ringSwitch button {
+  padding: 6px 14px;
+  border: 0;
+  border-radius: var(--radius-pill);
+  color: var(--text-muted);
+  background: transparent;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.ringSwitch button:hover {
+  color: var(--text-primary);
+}
+
+.ringSwitch button[aria-pressed='true'] {
+  color: var(--text-primary);
+  background: var(--bg-surface-elevated);
 }
 
 .ringContainer {

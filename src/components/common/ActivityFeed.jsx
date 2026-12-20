@@ -182,7 +182,7 @@ export function TransactionDetailModal({
             <div className={styles.detailRow}>
               <span className={styles.detailKey}>Symbol</span>
               <Link
-                href={`/holdings/${encodeURIComponent(tx.ticker)}`}
+                href={`/positions/${encodeURIComponent(tx.ticker)}`}
                 className={styles.detailVal}
                 style={{ color: 'var(--accent-emerald-bright)', textDecoration: 'underline' }}
                 onClick={onClose}

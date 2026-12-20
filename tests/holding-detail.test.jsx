@@ -224,7 +224,7 @@ describe('Holding Detail & ETF Catalog', () => {
     expect(rows[0]).toHaveTextContent('Today +$258.38 (+1.46%)');
   });
 
-  it('links PortfolioBreakdownView donut chart pills and holding rows to /holdings/[symbol]', () => {
+  it('links PortfolioBreakdownView donut chart pills and holding rows to /positions/[symbol]', () => {
     render(
       <PreferencesProvider initialCurrency="CAD" initialTheme="dark">
         <PortfolioBreakdownView
@@ -241,7 +241,7 @@ describe('Holding Detail & ETF Catalog', () => {
     const xeqtLinks = screen.getAllByRole('link', { name: /XEQT/i });
     expect(xeqtLinks.length).toBeGreaterThanOrEqual(2);
     for (const link of xeqtLinks) {
-      expect(link).toHaveAttribute('href', '/holdings/XEQT.TO');
+      expect(link).toHaveAttribute('href', '/positions/XEQT.TO');
     }
   });
 
