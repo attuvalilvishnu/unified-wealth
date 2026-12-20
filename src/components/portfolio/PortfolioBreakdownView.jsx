@@ -431,6 +431,9 @@ export function PortfolioBreakdownView({
     if (sortBy === 'today_desc') {
       return copy.sort((a, b) => (b.todayGainDisplay ?? -Infinity) - (a.todayGainDisplay ?? -Infinity));
     }
+    if (sortBy === 'today_pct_desc') {
+      return copy.sort((a, b) => (b.todayGainPct ?? -Infinity) - (a.todayGainPct ?? -Infinity));
+    }
     if (sortBy === 'gain_desc') {
       return copy.sort((a, b) => (b.allTimeGainDisplay ?? -Infinity) - (a.allTimeGainDisplay ?? -Infinity));
     }
@@ -1044,10 +1047,11 @@ export function PortfolioBreakdownView({
             value={sortBy}
             options={[
               { value: 'value_desc', label: 'Total value' },
-              { value: 'today_desc', label: dayReturnLabel },
-              { value: 'gain_desc', label: 'Gain on current shares ($)' },
-              { value: 'gain_asc', label: 'Loss on current shares ($)' },
-              { value: 'pct_desc', label: 'Gain on current shares (%)' },
+              { value: 'pct_desc', label: 'All-time return (%)' },
+              { value: 'today_pct_desc', label: "Today's return (%)" },
+              { value: 'gain_desc', label: 'All-time gain ($)' },
+              { value: 'gain_asc', label: 'All-time loss ($)' },
+              { value: 'today_desc', label: "Today's return ($)" },
               { value: 'dividends_desc', label: 'Dividends earned' },
               { value: 'symbol_asc', label: 'Symbol (A–Z)' },
             ]}
@@ -1063,13 +1067,13 @@ export function PortfolioBreakdownView({
             />
           </div>
         ) : (
-          <div className={styles.tableCard}>
+          <div>
             <div className={styles.tableHeader} role="row">
               <span>Holdings</span>
               <span className={styles.colRight}>% of portfolio</span>
               <span className={styles.colRight}>Position</span>
               <span className={styles.colRight}>{isMarketToday ? dayReturnLabel : marketDayText}</span>
-              <span className={styles.colRight}>Gain on current shares</span>
+              <span className={styles.colRight}>All-Time Return</span>
               <span className={styles.colRight}>Dividends earned</span>
             </div>
 
@@ -1145,9 +1149,9 @@ export function PortfolioBreakdownView({
                       )}
                     </div>
 
-                    {/* Col 5: Gain on current shares */}
+                    {/* Col 5: All-Time Return */}
                     <div className={`${styles.cellStack} ${styles.colRight} tabular-nums`}>
-                      <span className={styles.mobileColLabel}>Current shares</span>
+                      <span className={styles.mobileColLabel}>All-time</span>
                       {hideBalances ? (
                         <span className={styles.holdingPnlMuted}>••••</span>
                       ) : item.hasAllTimePnl ? (
@@ -1191,6 +1195,9 @@ export function PortfolioBreakdownView({
             </div>
           </div>
         )}
+        <p className={styles.holdingsNote}>
+          All-time return here covers the shares you hold now, without dividends or past sales.
+        </p>
       </section>
     </div>
   );

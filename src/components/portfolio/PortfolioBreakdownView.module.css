@@ -546,13 +546,6 @@
   color: var(--text-secondary);
 }
 
-.tableCard {
-  background-color: var(--bg-surface);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-lg);
-  overflow: hidden;
-}
-
 .tableHeader {
   display: grid;
   grid-template-columns:
@@ -564,8 +557,8 @@
     minmax(104px, 0.9fr);
   gap: 16px;
   align-items: center;
-  padding: 14px 22px;
-  border-bottom: 1px solid var(--border-subtle);
+  /* Lines up with the rows, which have a border. */
+  padding: 4px 23px 10px;
   font-size: 12px;
   font-weight: 600;
   color: var(--text-muted);
@@ -574,6 +567,7 @@
 .tableBody {
   display: flex;
   flex-direction: column;
+  gap: 10px;
 }
 
 .tableRow {
@@ -587,29 +581,20 @@
     minmax(104px, 0.9fr);
   gap: 16px;
   align-items: center;
-  padding: 18px 22px;
-  border-bottom: 1px solid var(--border-subtle);
-  transition: background-color 0.12s ease;
-}
-
-.tableRow:last-child {
-  border-bottom: none;
+  padding: 16px 22px;
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+  transition: background-color 0.12s ease, border-color 0.12s ease;
 }
 
 .tableRow:hover {
-  background-color: rgba(255, 255, 255, 0.03);
+  background-color: var(--bg-surface-elevated);
+  border-color: var(--border-default);
 }
 
 .tableRow:hover .holdingSymbol {
   color: #2dd4bf;
-}
-
-.tableRow {
-  cursor: pointer;
-}
-
-[data-theme="light"] .tableRow:hover {
-  background-color: rgba(0, 0, 0, 0.02);
 }
 
 .colRight {
@@ -732,6 +717,11 @@
 
 [data-theme="light"] .gainRed {
   color: var(--accent-red-text);
+}
+
+.holdingsNote {
+  color: var(--text-muted);
+  font-size: 12px;
 }
 
 .emptyCard {

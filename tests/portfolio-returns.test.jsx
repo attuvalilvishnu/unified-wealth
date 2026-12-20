@@ -92,6 +92,25 @@ describe('Portfolio page returns', () => {
     expect(screen.queryByText('Edit Portfolio')).not.toBeInTheDocument();
   });
 
+  it('sorts holdings by all-time and by today percentage', () => {
+    const extra = (ticker, value, averageCost) => ({
+      ...holding('q', 'Questrade', 'RRSP', value), id: ticker, ticker, averageCost,
+    });
+    const quote = (dayChangePct) => ({ ...props.initialLiveQuotes['ABC.TO'], dayChangePct });
+    open({
+      // All-time: UP +100%, MID +25%, NOQ 0%. Today: MID +3%, UP +1%, NOQ has no price.
+      holdings: [extra('UP.TO', 100, 5), extra('MID.TO', 5000, 8), extra('NOQ.TO', 300, 10)],
+      initialLiveQuotes: { 'UP.TO': quote(1), 'MID.TO': quote(3) },
+    });
+    const order = () =>
+      screen.getAllByRole('link', { name: /shares/ }).map((row) => row.textContent.match(/UP|MID|NOQ/)[0]);
+    expect(order()).toEqual(['MID', 'NOQ', 'UP']);
+    choose('Sort holdings', 'All-time return (%)');
+    expect(order()).toEqual(['UP', 'MID', 'NOQ']);
+    choose('Sort holdings', "Today's return (%)");
+    expect(order()).toEqual(['MID', 'UP', 'NOQ']);
+  });
+
   it('never applies the whole portfolio return to some of the accounts', () => {
     const cards = open();
     choose('Return timeframe', '1M Return');

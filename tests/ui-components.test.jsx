@@ -578,8 +578,7 @@ describe('Responsive UI & financial component rendering', () => {
     fireEvent.click(screen.getByRole('option', { name: '1M Return' }));
     expect(periodBtn).toHaveTextContent('1M Return');
 
-    expect(screen.getByText('All-Time Return')).toBeInTheDocument();
-    expect(screen.getAllByText('Gain on current shares').length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByText('All-Time Return')).toHaveLength(2);
     expect(screen.getByText('% of portfolio')).toBeInTheDocument();
     expect(screen.getByText('Position')).toBeInTheDocument();
     expect(screen.getAllByText("Today's Return").length).toBeGreaterThanOrEqual(1);
