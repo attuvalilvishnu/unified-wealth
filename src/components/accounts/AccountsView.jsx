@@ -2,13 +2,23 @@
 
 import { useMemo, useState, useSyncExternalStore } from 'react';
 import Link from 'next/link';
-import { ChevronDown, ChevronUp, Link2, Pencil, RefreshCw, Settings2, Unlink, Upload } from 'lucide-react';
+import {
+  ChevronDown,
+  ChevronUp,
+  Link2,
+  RefreshCw,
+  Settings,
+  Settings2,
+  Unlink,
+  Upload,
+} from 'lucide-react';
 import { BrokerageIllustration, CsvIllustration } from '@/components/common/EmptyIllustrations';
 import { Badge } from '@/components/common/Badge';
 import { Button } from '@/components/common/Button';
 import { Card } from '@/components/common/Card';
 import { EmptyState } from '@/components/common/EmptyState';
 import { FilterPillDropdown } from '@/components/common/FilterPillDropdown';
+import { Modal } from '@/components/common/Modal';
 import { RelativeTime } from '@/components/common/RelativeTime';
 import { usePreferences } from '@/components/layout/PreferencesContext';
 import {
@@ -18,6 +28,9 @@ import {
   subscribeExcludedTransferIds,
   toggleExcludedTransferId,
 } from '@/lib/portfolio/contributions';
+import { computeEstimatedAccountReturns } from '@/lib/portfolio/calculator';
+import { cleanAccountLabel, formatAccountBrokerLabel } from '@/lib/portfolio/accountLabel';
+import { maskAccountNumber } from '@/lib/portfolio/accountNumber';
 import { formatCurrency, formatShortDate } from '@/utils/format';
 import {
   buildContributionRoom,
@@ -49,10 +62,12 @@ function getAccountCategory(accountType) {
 export function AccountsView({
   connections = [],
   accounts = [],
+  holdings = [],
   transactions = [],
   contributionEntries = [],
   fxRate = null,
   isSample = false,
+  initialTab = 'accounts',
   onConnectBrokerage,
   onSyncAll,
   onDisconnect,
@@ -70,7 +85,7 @@ export function AccountsView({
   const [reviewTypeFilter, setReviewTypeFilter] = useState('ALL');
   const [transferOverrides, setTransferOverrides] = useState({});
   const [nicknameOverrides, setNicknameOverrides] = useState({});
-  const [editingAccountId, setEditingAccountId] = useState(null);
+  const [accountDetailsId, setAccountDetailsId] = useState(null);
   const [nicknameDraft, setNicknameDraft] = useState('');
   const [savingNickname, setSavingNickname] = useState(false);
   const [savedEntries, setSavedEntries] = useState(contributionEntries);
@@ -80,7 +95,9 @@ export function AccountsView({
   const [collapsedContribCards, setCollapsedContribCards] = useState({});
   const [contribTableCollapsed, setContribTableCollapsed] = useState(false);
   const [collapsedCategories, setCollapsedCategories] = useState({});
-  const [activeTab, setActiveTab] = useState('overview');
+  const [activeTab, setActiveTab] = useState(() =>
+    initialTab === 'history' ? 'history' : 'accounts'
+  );
 
   const effectiveAccounts = useMemo(
     () =>
@@ -98,15 +115,33 @@ export function AccountsView({
     [accounts, nicknameOverrides]
   );
 
-  const startRename = (acct) => {
+  const accountsWithReturn = useMemo(
+    () =>
+      computeEstimatedAccountReturns({
+        accounts: effectiveAccounts,
+        holdings,
+        transactions,
+        fxRate,
+        displayCurrency,
+      }).map((acct) => ({
+        ...acct,
+        shortLabel: cleanAccountLabel(acct),
+      })),
+    [effectiveAccounts, holdings, transactions, fxRate, displayCurrency]
+  );
+  const accountDetailsAccount =
+    accountsWithReturn.find((acct) => acct.id === accountDetailsId) || null;
+
+  const openAccountDetails = (acct) => {
     setErrorMsg('');
-    setEditingAccountId(acct.id);
-    setNicknameDraft(acct.nickname || acct.accountName || '');
+    setAccountDetailsId(acct.id);
+    setNicknameDraft(acct.nickname || acct.shortLabel);
   };
 
-  const cancelRename = () => {
-    setEditingAccountId(null);
+  const closeAccountDetails = () => {
+    setAccountDetailsId(null);
     setNicknameDraft('');
+    setErrorMsg('');
   };
 
   const handleSaveNickname = async (acct) => {
@@ -116,7 +151,6 @@ export function AccountsView({
     setSavingNickname(true);
     setErrorMsg('');
     setNicknameOverrides((prev) => ({ ...prev, [acct.id]: nextNickname }));
-    setEditingAccountId(null);
 
     if (isSample) {
       setSavingNickname(false);
@@ -251,12 +285,12 @@ export function AccountsView({
   );
 
   const visibleBaseAccounts = useMemo(() => {
-    if (!hideZeroBalance) return effectiveAccounts;
-    const nonZero = effectiveAccounts.filter(
+    if (!hideZeroBalance) return accountsWithReturn;
+    const nonZero = accountsWithReturn.filter(
       (acct) => Number(acct.totalBalance || 0) !== 0 || Number(acct.cashBalance || 0) !== 0
     );
-    return nonZero.length > 0 ? nonZero : effectiveAccounts;
-  }, [effectiveAccounts, hideZeroBalance]);
+    return nonZero.length > 0 ? nonZero : accountsWithReturn;
+  }, [accountsWithReturn, hideZeroBalance]);
 
   const brokerageOptions = useMemo(() => {
     const counts = new Map();
@@ -310,6 +344,141 @@ export function AccountsView({
       items: groups.get(cat),
     }));
   }, [filteredAccounts]);
+
+  const renderContributionSummary = (accountType) => {
+    if (brokerageFilter !== 'ALL') return null;
+
+    const row = contributions.byType.find((item) => item.accountType === accountType);
+    const room = contributionRoom.find((item) => item.accountType === accountType);
+    if (!row && !room) return null;
+
+    const pct =
+      room && room.limit > 0 ? Math.min(100, (room.contributed / room.limit) * 100) : 0;
+    const editing = roomEdit?.type === accountType;
+
+    return (
+      <div className={styles.groupContributionSummary} aria-label={`${accountType} contribution summary`}>
+        <div className={styles.groupContributionMetrics}>
+          <div>
+            <span className={styles.statLabel}>Total contributed</span>
+            <strong className={`${styles.groupContributionTotal} tabular-nums`}>
+              {maskCurrency(row?.totalContributions || 0, displayCurrency)}
+            </strong>
+          </div>
+          {room && (
+            <>
+              <div>
+                <span className={styles.statLabel}>
+                  {room.year} {accountType === 'RESP' ? 'grant target' : 'room'}
+                </span>
+                <strong className={`${styles.groupContributionValue} tabular-nums`}>
+                  {maskCurrency(room.limit, displayCurrency)}
+                </strong>
+              </div>
+              <div>
+                <span className={styles.statLabel}>
+                  {accountType === 'RESP' ? 'Grant left' : 'Available room'}
+                </span>
+                <strong className={`${styles.groupContributionValue} tabular-nums`}>
+                  {maskCurrency(room.remaining, displayCurrency)}
+                </strong>
+              </div>
+            </>
+          )}
+        </div>
+        {room && (
+          <div className={styles.groupContributionRoom}>
+            <div className={styles.contribBarTrack}>
+              <div
+                className={`${styles.contribBarFill} ${
+                  room.overContributed > 0 ? styles.roomBarOver : ''
+                }`}
+                style={{ width: `${pct}%` }}
+              />
+            </div>
+            <div className={styles.groupContributionMeta}>
+              <span className={`${styles.contribSubBrokerage} tabular-nums`}>
+                {maskCurrency(room.contributed, displayCurrency)} /{' '}
+                {maskCurrency(room.limit, displayCurrency)} {room.isPersonal ? '(Yours)' : '(CRA)'}
+              </span>
+              {!editing && (
+                <span className={styles.roomInlineActions}>
+                  <button
+                    type="button"
+                    className={styles.roomInlineBtn}
+                    onClick={() => {
+                      setRoomEdit({ type: accountType });
+                      setRoomDraft(
+                        room.isPersonal && displayCurrency === 'CAD' ? String(room.limit) : ''
+                      );
+                    }}
+                  >
+                    {room.isPersonal ? 'Edit room' : 'Set CRA room'}
+                  </button>
+                  {room.isPersonal && (
+                    <button
+                      type="button"
+                      className={styles.roomInlineBtn}
+                      onClick={() => setRoomOverride(room.year, accountType, null)}
+                    >
+                      Reset
+                    </button>
+                  )}
+                </span>
+              )}
+            </div>
+            {room.lifetimeRemaining != null && (
+              <span className={styles.contribSubBrokerage}>
+                Lifetime left: {maskCurrency(room.lifetimeRemaining, displayCurrency)}
+              </span>
+            )}
+            {room.overContributed > 0 && (
+              <div className={styles.roomOverWarn}>
+                Over by {maskCurrency(room.overContributed, displayCurrency)} — verify with CRA
+              </div>
+            )}
+            {editing && (
+              <form
+                className={styles.renameForm}
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  const value = Number.parseFloat(roomDraft);
+                  setRoomOverride(
+                    room.year,
+                    accountType,
+                    Number.isFinite(value) ? value : null
+                  );
+                  setRoomEdit(null);
+                }}
+              >
+                <input
+                  type="number"
+                  step="0.01"
+                  min="0"
+                  autoFocus
+                  aria-label={`${accountType} CRA room for ${room.year}`}
+                  placeholder="CAD amount"
+                  className={styles.renameInput}
+                  value={roomDraft}
+                  onChange={(event) => setRoomDraft(event.target.value)}
+                />
+                <button type="submit" className={styles.renameSaveBtn}>
+                  Save
+                </button>
+                <button
+                  type="button"
+                  className={styles.renameCancelBtn}
+                  onClick={() => setRoomEdit(null)}
+                >
+                  Cancel
+                </button>
+              </form>
+            )}
+          </div>
+        )}
+      </div>
+    );
+  };
 
   const handleAction = async (key, fn) => {
     if (!fn) return;
@@ -485,11 +654,11 @@ export function AccountsView({
         <button
           type="button"
           role="tab"
-          aria-selected={activeTab === 'overview'}
-          className={`${styles.viewTab} ${activeTab === 'overview' ? styles.viewTabActive : ''}`}
-          onClick={() => setActiveTab('overview')}
+          aria-selected={activeTab === 'accounts'}
+          className={`${styles.viewTab} ${activeTab === 'accounts' ? styles.viewTabActive : ''}`}
+          onClick={() => setActiveTab('accounts')}
         >
-          Overview
+          Accounts ({effectiveAccounts.length})
         </button>
         {contributions.years.length > 0 && (
           <button
@@ -502,15 +671,6 @@ export function AccountsView({
             Contribution History ({contributions.years.length} yrs)
           </button>
         )}
-        <button
-          type="button"
-          role="tab"
-          aria-selected={activeTab === 'accounts'}
-          className={`${styles.viewTab} ${activeTab === 'accounts' ? styles.viewTabActive : ''}`}
-          onClick={() => setActiveTab('accounts')}
-        >
-          Accounts ({effectiveAccounts.length})
-        </button>
       </div>
 
       {(contributions.byType.length > 0 || accounts.length > 0) && (
@@ -1194,120 +1354,62 @@ export function AccountsView({
                 }
               >
                 {!isCatCollapsed && (
+                <>
+                {renderContributionSummary(category)}
                 <div className={styles.accountsGrid}>
                   {items.map((acct) => {
-                    const isEditing = editingAccountId === acct.id;
                     return (
                       <div key={acct.id} className={styles.acctCard}>
                         <div className={styles.acctTop}>
                           <div className={styles.acctTitleCol}>
-                            {isEditing ? (
-                              <form
-                                className={styles.renameForm}
-                                onSubmit={(e) => {
-                                  e.preventDefault();
-                                  handleSaveNickname(acct);
-                                }}
+                            <div className={styles.acctNameRow}>
+                              <Link
+                                href={`/accounts/${encodeURIComponent(acct.id)}`}
+                                className={styles.acctNameLink}
                               >
-                                <input
-                                  type="text"
-                                  className={styles.renameInput}
-                                  aria-label={`Nickname for ${acct.rawAccountName || acct.accountName}`}
-                                  placeholder={acct.rawAccountName || acct.accountName}
-                                  value={nicknameDraft}
-                                  onChange={(e) => setNicknameDraft(e.target.value)}
-                                  onKeyDown={(e) => {
-                                    if (e.key === 'Escape') cancelRename();
-                                  }}
-                                  autoFocus
-                                  maxLength={60}
-                                />
-                                <button
-                                  type="submit"
-                                  className={styles.renameSaveBtn}
-                                  disabled={savingNickname}
-                                >
-                                  Save
-                                </button>
-                                <button
-                                  type="button"
-                                  className={styles.renameCancelBtn}
-                                  onClick={cancelRename}
-                                >
-                                  Cancel
-                                </button>
-                              </form>
-                            ) : (
-                              <div className={styles.acctNameRow}>
-                                <Link
-                                  href={`/accounts/${encodeURIComponent(acct.id)}`}
-                                  className={styles.acctNameLink}
-                                >
-                                  <span className={styles.acctName}>{acct.accountName}</span>
-                                </Link>
-                                <button
-                                  type="button"
-                                  className={styles.renameIconBtn}
-                                  onClick={() => startRename(acct)}
-                                  aria-label={`Rename ${acct.accountName}`}
-                                  title="Set account nickname"
-                                >
-                                  <Pencil size={13} aria-hidden="true" />
-                                </button>
-                              </div>
-                            )}
+                                <span className={styles.acctName}>{acct.shortLabel}</span>
+                              </Link>
+                              <button
+                                type="button"
+                                className={styles.acctSettingsBtn}
+                                onClick={() => openAccountDetails(acct)}
+                                aria-label={`Account details for ${acct.shortLabel}`}
+                                title="Account details"
+                              >
+                                <Settings size={15} aria-hidden="true" />
+                              </button>
+                            </div>
                             <div className={styles.acctMeta}>
-                              {acct.brokerageName} · {acct.accountType}
-                              {acct.maskedAccountNumber ? ` · ${acct.maskedAccountNumber}` : ''}
+                              {formatAccountBrokerLabel(acct)}
                             </div>
                           </div>
-                          <Badge tone={statusTone(acct.connectionStatus || acct.syncSource)} dot>
-                            {acct.currency}
-                          </Badge>
                         </div>
 
                         <Link
                           href={`/accounts/${encodeURIComponent(acct.id)}`}
-                          className={`${styles.acctStats} ${
-                            contributions.byAccountId[acct.id]?.totalContributions > 0
-                              ? styles.acctStatsFour
-                              : ''
-                          }`}
+                          className={styles.acctStats}
                         >
-                          <div>
-                            <span className={styles.statLabel}>Total Balance</span>
-                            <span className={`${styles.statVal} tabular-nums`}>
-                              {formatCurrency(acct.totalBalance, acct.currency)}
+                          <span className={`${styles.acctBalance} tabular-nums`}>
+                            {maskCurrency(acct.totalBalance, acct.currency)}
+                          </span>
+                          {acct.returnPct !== null && !hideBalances && (
+                            <span
+                              className={`${
+                                acct.returnPct >= 0
+                                  ? styles.acctReturnPos
+                                  : styles.acctReturnNeg
+                              } tabular-nums`}
+                            >
+                              {acct.returnPct >= 0 ? '+ ' : '- '}
+                              {Math.abs(acct.returnPct).toFixed(2)}% all time
                             </span>
-                          </div>
-                          <div>
-                            <span className={styles.statLabel}>Cash</span>
-                            <span className={`${styles.statVal} tabular-nums`}>
-                              {formatCurrency(acct.cashBalance, acct.currency)}
-                            </span>
-                          </div>
-                          {contributions.byAccountId[acct.id]?.totalContributions > 0 && (
-                            <div>
-                              <span className={styles.statLabel}>Contributed</span>
-                              <span className={`${styles.statVal} tabular-nums`}>
-                                {formatCurrency(
-                                  contributions.byAccountId[acct.id].totalContributions,
-                                  displayCurrency
-                                )}
-                              </span>
-                            </div>
                           )}
-                          <div>
-                            <span className={styles.statLabel}>Last Sync</span>
-                            <span className={styles.statVal}>
-                              <RelativeTime date={acct.lastSyncedAt} />
-                            </span>
-                          </div>
                         </Link>
                       </div>
                     );
                   })}
                 </div>
+                </>
                 )}
               </Card>
               );
@@ -1316,6 +1418,104 @@ export function AccountsView({
         )}
       </section>
       )}
+
+      <Modal
+        open={Boolean(accountDetailsAccount)}
+        onClose={closeAccountDetails}
+        title="Account details"
+      >
+        {accountDetailsAccount && (
+          <div className={styles.accountDetailsPanel}>
+            <form
+              className={styles.accountDetailsNameForm}
+              onSubmit={(event) => {
+                event.preventDefault();
+                handleSaveNickname(accountDetailsAccount);
+              }}
+            >
+              <label htmlFor="account-display-name">Display name</label>
+              <div className={styles.accountDetailsNameRow}>
+                <input
+                  id="account-display-name"
+                  type="text"
+                  className={styles.renameInput}
+                  value={nicknameDraft}
+                  placeholder={accountDetailsAccount.shortLabel}
+                  onChange={(event) => setNicknameDraft(event.target.value)}
+                  maxLength={60}
+                />
+                <button
+                  type="submit"
+                  className={styles.renameSaveBtn}
+                  disabled={savingNickname}
+                >
+                  {savingNickname ? 'Saving…' : 'Save display name'}
+                </button>
+              </div>
+              <p className={styles.accountDetailsHelp}>
+                Leave blank to use the default account name.
+              </p>
+            </form>
+
+            {errorMsg && (
+              <div className={styles.errorBanner} role="alert">
+                {errorMsg}
+              </div>
+            )}
+
+            <dl className={styles.accountDetailsGrid}>
+              <div>
+                <dt>Account</dt>
+                <dd>{accountDetailsAccount.shortLabel}</dd>
+              </div>
+              <div>
+                <dt>Broker</dt>
+                <dd>{accountDetailsAccount.brokerageName || '—'}</dd>
+              </div>
+              <div>
+                <dt>Type</dt>
+                <dd>{accountDetailsAccount.accountType || '—'}</dd>
+              </div>
+              <div>
+                <dt>Currency</dt>
+                <dd>{accountDetailsAccount.currency || '—'}</dd>
+              </div>
+              <div>
+                <dt>Account number</dt>
+                <dd>
+                  {maskAccountNumber(accountDetailsAccount.maskedAccountNumber) || 'Not provided'}
+                </dd>
+              </div>
+              <div>
+                <dt>Account value</dt>
+                <dd>{maskCurrency(accountDetailsAccount.totalBalance, accountDetailsAccount.currency)}</dd>
+              </div>
+              <div>
+                <dt>Available to trade</dt>
+                <dd>{maskCurrency(accountDetailsAccount.cashBalance, accountDetailsAccount.currency)}</dd>
+              </div>
+              <div>
+                <dt>Last sync</dt>
+                <dd>
+                  {accountDetailsAccount.lastSyncedAt ? (
+                    <RelativeTime date={accountDetailsAccount.lastSyncedAt} />
+                  ) : (
+                    'Not available'
+                  )}
+                </dd>
+              </div>
+              <div>
+                <dt>Sync status</dt>
+                <dd>
+                  {accountDetailsAccount.connectionStatus ||
+                    accountDetailsAccount.syncSource ||
+                    '—'}
+                </dd>
+              </div>
+            </dl>
+          </div>
+        )}
+      </Modal>
 
       <ContributionUploadModal
         open={contribModalOpen}
