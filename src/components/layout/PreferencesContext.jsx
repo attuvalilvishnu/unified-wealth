@@ -1,6 +1,7 @@
 'use client';
 
 import { createContext, useContext, useEffect, useState } from 'react';
+import { normalizePlan } from '@/lib/portfolio/wealthsimplePlan';
 import { hydrateRoomOverridesFromServer } from '@/lib/portfolio/contributionLimits';
 
 const HIDE_BALANCES_KEY = 'uw_hide_balances';
@@ -13,6 +14,8 @@ const PreferencesContext = createContext({
   hideBalances: false,
   setHideBalances: () => {},
   toggleHideBalances: () => {},
+  wealthsimplePlan: null,
+  setWealthsimplePlan: async () => {},
   user: null,
   userLoading: false,
 });
@@ -29,6 +32,9 @@ export function PreferencesProvider({
   );
   const [favoriteAccounts, setFavoriteAccountsState] = useState(
     Array.isArray(initialUser?.favoriteAccounts) ? initialUser.favoriteAccounts : []
+  );
+  const [wealthsimplePlan, setWealthsimplePlanState] = useState(() =>
+    normalizePlan(initialUser?.wealthsimplePlan)
   );
   const [theme, setThemeState] = useState(initialTheme === 'light' ? 'light' : 'dark');
   const [hideBalances, setHideBalancesState] = useState(false);
@@ -115,6 +121,22 @@ export function PreferencesProvider({
     }
   };
 
+  /** `plan` is a key of WEALTHSIMPLE_PLANS, or null to clear it. Throws when it is not saved. */
+  const setWealthsimplePlan = async (plan) => {
+    if (!initialUser?.id) {
+      setWealthsimplePlanState(normalizePlan({ plan, setOn: new Date().toISOString() }));
+      return;
+    }
+    const res = await fetch('/api/profile', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ wealthsimplePlan: plan }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || 'Unable to save your plan.');
+    setWealthsimplePlanState(normalizePlan(data.wealthsimplePlan));
+  };
+
   const setTheme = (nextTheme) => {
     const normalized = nextTheme === 'light' ? 'light' : 'dark';
     setThemeState(normalized);
@@ -161,6 +183,8 @@ export function PreferencesProvider({
         hideBalances,
         setHideBalances,
         toggleHideBalances,
+        wealthsimplePlan,
+        setWealthsimplePlan,
         user: initialUser,
         userLoading,
       }}

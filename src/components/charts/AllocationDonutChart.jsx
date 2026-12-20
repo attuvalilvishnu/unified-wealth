@@ -98,7 +98,7 @@ export function AllocationDonutChart({
   );
 
   const content = (
-    <>
+    <div className={styles.content}>
       {segments.length === 0 || total <= 0 ? (
         <div className={styles.empty}>No holdings available to compute allocation.</div>
       ) : (
@@ -173,7 +173,7 @@ export function AllocationDonutChart({
           </div>
         </div>
       )}
-    </>
+    </div>
   );
 
   if (embedded) {

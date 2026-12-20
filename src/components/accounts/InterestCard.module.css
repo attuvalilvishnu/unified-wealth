@@ -1,0 +1,92 @@
+.card {
+  padding: 18px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+  background: var(--bg-surface);
+  box-shadow: var(--shadow-card);
+}
+
+.title {
+  color: var(--text-primary);
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 18px 36px;
+  margin-top: 14px;
+}
+
+.stat {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.label {
+  color: var(--text-secondary);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.value {
+  color: var(--text-primary);
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: -0.025em;
+  line-height: 1.2;
+}
+
+.detail,
+.note {
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.note {
+  margin-top: 14px;
+}
+
+.drop a,
+.rise a {
+  color: inherit;
+  text-decoration: underline;
+}
+
+.drop,
+.rise {
+  margin-top: 14px;
+  font-size: 13px;
+}
+
+.drop {
+  color: var(--accent-red-text);
+}
+
+.rise {
+  color: var(--accent-emerald-bright);
+}
+
+@media (max-width: 640px) {
+  .card {
+    padding: 16px;
+  }
+
+  .stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 16px 20px;
+  }
+
+  .stat:nth-child(3) {
+    grid-column: 1 / -1;
+    padding-top: 14px;
+    border-top: 1px solid var(--border-subtle);
+  }
+
+  .value {
+    font-size: 18px;
+  }
+}

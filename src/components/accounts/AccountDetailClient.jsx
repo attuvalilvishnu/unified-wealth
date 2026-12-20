@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import { startTransition, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
@@ -35,7 +35,8 @@ import {
   hasUnmarkedTransfer,
   convertCurrency,
 } from '@/lib/portfolio/calculator';
-import { cleanAccountLabel } from '@/lib/portfolio/accountLabel';
+import { cleanAccountLabel, getInvestedAccountIds } from '@/lib/portfolio/accountLabel';
+import { ACTIVITY_FILTER_LABELS, classifyActivityFilter } from '@/lib/portfolio/activityFilters';
 import { maskAccountNumber } from '@/lib/portfolio/accountNumber';
 import { buildDividendAnalytics } from '@/lib/portfolio/dividends';
 import { computeEstimatedHoldingReturn } from '@/lib/portfolio/holdingReturns';
@@ -71,44 +72,8 @@ import {
   formatSignedCurrency,
   formatSymbol,
 } from '@/utils/format';
+import { InterestCard } from './InterestCard';
 import styles from './AccountDetailClient.module.css';
-
-const ACTIVITY_FILTER_LABELS = {
-  ALL: 'All',
-  BUY: 'Buys',
-  SELL: 'Sells',
-  DIVIDEND: 'Dividends',
-  CONTRIBUTION: 'Contributions',
-  WITHDRAWAL: 'Withdrawals',
-  TRANSFER: 'Transfers',
-  OTHER: 'Other',
-};
-
-function classifyActivityFilter(tx) {
-  const t = String(tx?.transactionType || '').trim().toUpperCase();
-  if (t === 'BUY' || t === 'PURCHASE') return 'BUY';
-  if (t === 'SELL') return 'SELL';
-  if (t === 'DIVIDEND' || t === 'REI' || t === 'INTEREST' || t === 'DISTRIBUTION') {
-    return 'DIVIDEND';
-  }
-  if (
-    t === 'CONTRIBUTION' ||
-    t === 'DEPOSIT' ||
-    t === 'INTERNAL_CASH_TRANSFER_IN' ||
-    t === 'RESP_GRANT' ||
-    t === 'GRANT' ||
-    t === 'CESG'
-  ) {
-    return 'CONTRIBUTION';
-  }
-  if (t === 'WITHDRAWAL' || t === 'INTERNAL_CASH_TRANSFER_OUT') {
-    return 'WITHDRAWAL';
-  }
-  if (t.includes('TRANSFER') || t === 'FXT') {
-    return 'TRANSFER';
-  }
-  return 'OTHER';
-}
 
 function cleanAccountTitle(acct) {
   return getAccountDisplayName(acct);
@@ -274,16 +239,14 @@ export function AccountDetailClient({
   const [activityFilter, setActivityFilter] = useState('ALL');
   const [showAllActivity, setShowAllActivity] = useState(false);
 
-  const isCashView = accountId === 'cash';
-  const typeViewMatch =
-    !isCashView && REGISTERED_ACCOUNT_TYPES.includes(String(accountId || '').toUpperCase())
-      ? String(accountId).toUpperCase()
-      : null;
+  const typeViewMatch = REGISTERED_ACCOUNT_TYPES.includes(String(accountId || '').toUpperCase())
+    ? String(accountId).toUpperCase()
+    : null;
   const isTypeView = Boolean(typeViewMatch);
 
   const targetAccount = useMemo(
-    () => (isCashView || isTypeView ? null : accounts.find((a) => a.id === accountId) || null),
-    [accounts, accountId, isCashView, isTypeView]
+    () => (isTypeView ? null : accounts.find((a) => a.id === accountId) || null),
+    [accounts, accountId, isTypeView]
   );
   const isBankAccount = Boolean(
     targetAccount &&
@@ -300,68 +263,44 @@ export function AccountDetailClient({
   const isCompactAccountView = isStockAccountView || isBankAccountView;
 
   const aggregateAccounts = useMemo(() => {
-    if (isCashView) {
-      return accounts.filter((a) => Number(a.cashBalance || 0) > 0);
-    }
     if (isTypeView) {
       return accounts.filter((a) => normalizeRegisteredType(a.accountType) === typeViewMatch);
     }
     return [];
-  }, [accounts, isCashView, isTypeView, typeViewMatch]);
+  }, [accounts, isTypeView, typeViewMatch]);
 
   const brokerOptions = useMemo(() => {
-    const source = isCashView ? accounts : aggregateAccounts;
-    return Array.from(new Set(source.map((a) => a.brokerageName).filter(Boolean))).sort();
-  }, [isCashView, accounts, aggregateAccounts]);
+    return Array.from(
+      new Set(aggregateAccounts.map((a) => a.brokerageName).filter(Boolean))
+    ).sort();
+  }, [aggregateAccounts]);
 
   const scopedAccounts = useMemo(() => {
-    if (isCashView || isTypeView) {
+    if (isTypeView) {
       return brokerFilter === 'ALL'
         ? aggregateAccounts
         : aggregateAccounts.filter((a) => a.brokerageName === brokerFilter);
     }
     return targetAccount ? [targetAccount] : [];
-  }, [isCashView, isTypeView, aggregateAccounts, brokerFilter, targetAccount]);
+  }, [isTypeView, aggregateAccounts, brokerFilter, targetAccount]);
 
   const scopedHoldings = useMemo(() => {
-    if (isCashView) {
-      return holdings.filter(
-        (h) =>
-          String(h.assetType || '').toUpperCase() === 'CASH' &&
-          (brokerFilter === 'ALL' || h.brokerageName === brokerFilter)
-      );
-    }
     if (isTypeView) {
       const ids = new Set(scopedAccounts.map((a) => a.id));
       return holdings.filter((h) => ids.has(h.accountId));
     }
     if (!targetAccount) return [];
     return holdings.filter((h) => h.accountId === targetAccount.id);
-  }, [holdings, isCashView, isTypeView, brokerFilter, scopedAccounts, targetAccount]);
+  }, [holdings, isTypeView, scopedAccounts, targetAccount]);
 
   const scopedTransactions = useMemo(() => {
-    if (isCashView) {
-      return transactions.filter((tx) => {
-        if (brokerFilter !== 'ALL' && tx.brokerageName !== brokerFilter) return false;
-        const t = String(tx.transactionType || '').toUpperCase();
-        return (
-          t === 'DEPOSIT' ||
-          t === 'CONTRIBUTION' ||
-          t === 'WITHDRAWAL' ||
-          t === 'DIVIDEND' ||
-          t === 'INTEREST' ||
-          t.includes('CASH') ||
-          t.includes('TRANSFER')
-        );
-      });
-    }
     if (isTypeView) {
       const ids = new Set(scopedAccounts.map((a) => a.id));
       return transactions.filter((tx) => ids.has(tx.accountId));
     }
     if (!targetAccount) return [];
     return transactions.filter((tx) => tx.accountId === targetAccount.id);
-  }, [transactions, isCashView, isTypeView, brokerFilter, scopedAccounts, targetAccount]);
+  }, [transactions, isTypeView, scopedAccounts, targetAccount]);
 
   // Same calculation as the Dividends page, so the two always agree.
   const dividends = useMemo(() => {
@@ -528,9 +467,6 @@ export function AccountDetailClient({
   const [activeTab, setActiveTab] = useState('overview');
 
   const recurringByAccount = useMemo(() => {
-    if (isCashView) {
-      return { groups: [], activeCount: 0, totalCount: 0, fundingByItemId: new Map() };
-    }
     const detected = detectRecurringPurchases(scopedTransactions);
     const funding = evaluateRecurringFunding({
       items: detected.allItems,
@@ -583,7 +519,7 @@ export function AccountDetailClient({
       totalMonthlyByCurrency,
       fundingByItemId: funding.byItemId,
     };
-  }, [isCashView, scopedTransactions, scopedAccounts, fxRate]);
+  }, [scopedTransactions, scopedAccounts, fxRate]);
 
   const { stockRecurringItems, stockRecurringGroups } = useMemo(() => {
     const items = [];
@@ -611,15 +547,12 @@ export function AccountDetailClient({
   );
 
   const sectorAllocation = useMemo(
-    () => (isCashView ? [] : computePortfolioSectorBreakdown(summary.holdings)),
-    [isCashView, summary.holdings]
+    () => computePortfolioSectorBreakdown(summary.holdings),
+    [summary.holdings]
   );
 
   // Account total value: for a specific account, prefer account.totalBalance if holdings+cash is 0
   const heroTotalDisplay = useMemo(() => {
-    if (isCashView) {
-      return summary.totals.totalCashDisplay ?? 0;
-    }
     if (isTypeView) {
       const computed = summary.totals.totalPortfolioDisplay ?? 0;
       const acctSum = scopedAccounts.reduce(
@@ -647,10 +580,9 @@ export function AccountDetailClient({
       return acctConverted !== null ? Math.max(computed, acctConverted) : computed;
     }
     return acctConverted ?? Number(targetAccount.totalBalance || 0);
-  }, [isCashView, isTypeView, scopedAccounts, summary.totals, targetAccount, displayCurrency, fxRate]);
+  }, [isTypeView, scopedAccounts, summary.totals, targetAccount, displayCurrency, fxRate]);
 
   const heroTotalCad = useMemo(() => {
-    if (isCashView) return summary.totals.totalCashCad ?? 0;
     if (isTypeView) {
       const computedCad = summary.totals.totalPortfolioCad ?? 0;
       const acctCad = scopedAccounts.reduce(
@@ -676,7 +608,7 @@ export function AccountDetailClient({
         fxRate?.rate || null
       ) ?? 0;
     return Math.max(computedCad, acctCad);
-  }, [isCashView, isTypeView, scopedAccounts, summary.totals, targetAccount, fxRate]);
+  }, [isTypeView, scopedAccounts, summary.totals, targetAccount, fxRate]);
 
   const scopedSnapshots = useMemo(
     () =>
@@ -689,26 +621,6 @@ export function AccountDetailClient({
   );
 
   const allocationBySymbol = useMemo(() => {
-    if (isCashView) {
-      const cashMap = new Map();
-      for (const acct of scopedAccounts) {
-        const val =
-          convertCurrency(
-            Number(acct.cashBalance || 0),
-            acct.currency || 'CAD',
-            displayCurrency,
-            fxRate?.rate || null
-          ) ?? 0;
-        if (val > 0) {
-          const label = `${cleanAccountTitle(acct)} (${acct.brokerageName})`;
-          cashMap.set(label, (cashMap.get(label) || 0) + val);
-        }
-      }
-      return Array.from(cashMap.entries())
-        .map(([label, value]) => ({ label, value }))
-        .sort((a, b) => b.value - a.value);
-    }
-
     const buckets = new Map();
     for (const h of summary.holdings) {
       const sym = formatSymbol(h.ticker);
@@ -724,48 +636,7 @@ export function AccountDetailClient({
     return Array.from(buckets.entries())
       .map(([label, value]) => ({ label, value }))
       .sort((a, b) => b.value - a.value);
-  }, [isCashView, scopedAccounts, summary.holdings, summary.totals.totalCashDisplay, displayCurrency, fxRate]);
-
-  const cashByBrokerage = useMemo(() => {
-    if (!isCashView) return summary.allocations.byBrokerage;
-    const map = new Map();
-    for (const acct of scopedAccounts) {
-      const val =
-        convertCurrency(
-          Number(acct.cashBalance || 0),
-          acct.currency || 'CAD',
-          displayCurrency,
-          fxRate?.rate || null
-        ) ?? 0;
-      if (val > 0) {
-        map.set(acct.brokerageName, (map.get(acct.brokerageName) || 0) + val);
-      }
-    }
-    return Array.from(map.entries())
-      .map(([label, value]) => ({ label, value }))
-      .sort((a, b) => b.value - a.value);
-  }, [isCashView, scopedAccounts, summary.allocations.byBrokerage, displayCurrency, fxRate]);
-
-  const cashByCurrency = useMemo(() => {
-    if (!isCashView) return summary.allocations.byCurrency;
-    const map = new Map();
-    for (const acct of scopedAccounts) {
-      const curr = acct.currency || 'CAD';
-      const val =
-        convertCurrency(
-          Number(acct.cashBalance || 0),
-          curr,
-          displayCurrency,
-          fxRate?.rate || null
-        ) ?? 0;
-      if (val > 0) {
-        map.set(curr, (map.get(curr) || 0) + val);
-      }
-    }
-    return Array.from(map.entries())
-      .map(([label, value]) => ({ label, value }))
-      .sort((a, b) => b.value - a.value);
-  }, [isCashView, scopedAccounts, summary.allocations.byCurrency, displayCurrency, fxRate]);
+  }, [summary.holdings, summary.totals.totalCashDisplay]);
 
   const [reviewOpen, setReviewOpen] = useState(false);
   const [transferOverrides, setTransferOverrides] = useState({});
@@ -783,7 +654,7 @@ export function AccountDetailClient({
 
   const registeredType = isTypeView
     ? typeViewMatch
-    : !isCashView && targetAccount
+    : targetAccount
       ? normalizeRegisteredType(targetAccount.accountType)
       : null;
 
@@ -938,6 +809,12 @@ export function AccountDetailClient({
       if (!res.ok) {
         throw new Error('Could not save account nickname.');
       }
+      // Reloads this page and drops the copies kept of the others, which show the old name.
+      // The saved name then takes over from the local one in the same update.
+      startTransition(() => {
+        router.refresh();
+        setNicknameOverride(undefined);
+      });
     } catch (err) {
       setNicknameOverride(undefined);
       setTransferError(err?.message || 'Could not save account nickname.');
@@ -951,7 +828,7 @@ export function AccountDetailClient({
     return formatCurrency(val, curr);
   };
 
-  if (!isCashView && !isTypeView && !targetAccount) {
+  if (!isTypeView && !targetAccount) {
     return (
       <div className={styles.page}>
         <div className={styles.navBar}>
@@ -994,7 +871,7 @@ export function AccountDetailClient({
       ? Number(targetAccount.brokerAllTimeReturnPct)
       : null;
 
-  const hasSideBySideContrib = Boolean(registeredType && accountContribution && !isCashView);
+  const hasSideBySideContrib = Boolean(registeredType && accountContribution);
 
   const activityCounts = {};
   for (const tx of scopedTransactions) {
@@ -1013,13 +890,7 @@ export function AccountDetailClient({
 
   const activityCard = (
     <Card
-      title={
-        isCashView
-          ? 'Recent Cash Activity'
-          : isStockAccountView
-            ? 'Recent activity'
-            : 'Account Activity'
-      }
+      title={isStockAccountView ? 'Recent activity' : 'Account Activity'}
       subtitle={`${filteredActivity.length} ${activityFilter === 'ALL'
         ? 'recorded transactions'
         : `${ACTIVITY_FILTER_LABELS[activityFilter].toLowerCase()} transactions`
@@ -1029,8 +900,7 @@ export function AccountDetailClient({
           type="button"
           className={styles.collapseToggleBtn}
           aria-expanded={!activityCollapsed}
-          aria-label={`${activityCollapsed ? 'Expand' : 'Collapse'} ${isCashView ? 'recent cash activity' : 'account activity'
-            }`}
+          aria-label={`${activityCollapsed ? 'Expand' : 'Collapse'} account activity`}
           title={activityCollapsed ? 'Expand' : 'Collapse'}
           onClick={() => setActivityCollapsed((c) => !c)}
         >
@@ -1078,7 +948,7 @@ export function AccountDetailClient({
               transactions={visibleActivity}
               accounts={accounts}
               hideBalances={hideBalances}
-              showAccount={isCashView || isTypeView}
+              showAccount={isTypeView}
             />
           )}
 
@@ -1098,6 +968,10 @@ export function AccountDetailClient({
     </Card>
   );
 
+  const holdsOnlyCash =
+    Boolean(targetAccount) &&
+    getInvestedAccountIds(scopedHoldings).size === 0 &&
+    (isBankAccountView || Number(targetAccount.cashBalance || 0) > 0);
   const recentAccountTransactions = [...scopedTransactions]
     .sort((a, b) => String(b.transactionDate || '').localeCompare(String(a.transactionDate || '')))
     .slice(0, 4);
@@ -1105,8 +979,10 @@ export function AccountDetailClient({
     ? `/transactions?accountId=${encodeURIComponent(targetAccount.id)}`
     : `/transactions?accountType=${encodeURIComponent(typeViewMatch || '')}`;
   // Sits near the top of both combined type pages and single account pages.
+  // Savings accounts show it only when they are a TFSA.
+  const showsContributions = isStockAccountView || registeredType === 'TFSA';
   const stockContributionCard =
-    isStockAccountView && registeredType && accountContribution ? (
+    showsContributions && registeredType && accountContribution ? (
       <section className={styles.stockContributionCard} aria-labelledby="stock-contribution-title">
         <div className={styles.stockContributionHeader}>
           <h2 id="stock-contribution-title">{registeredType} contributions</h2>
@@ -1295,7 +1171,7 @@ export function AccountDetailClient({
   const brokerageFilterDropdown = brokerOptions.length > 1 && (
     <FilterPillDropdown
       prefix="Showing:"
-      ariaLabel={`Filter ${isCashView ? 'cash' : typeViewMatch} by brokerage`}
+      ariaLabel={`Filter ${typeViewMatch} by brokerage`}
       value={brokerFilter}
       options={[
         { value: 'ALL', label: 'All Brokerages', count: aggregateAccounts.length },
@@ -1552,7 +1428,6 @@ export function AccountDetailClient({
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-          {isCashView && brokerageFilterDropdown}
           <div className={styles.currencySwitch} role="group" aria-label="Display currency">
             {['CAD', 'USD'].map((curr) => (
               <button
@@ -1572,9 +1447,7 @@ export function AccountDetailClient({
       {/* Account summary */}
       <section className={isCompactAccountView ? styles.stockHero : styles.hero}>
         {!isCompactAccountView && <div className={styles.heroMeta}>
-          {isCashView ? (
-            <span className={styles.heroEyebrow}>Cash &amp; Save</span>
-          ) : isTypeView ? (
+          {isTypeView ? (
             <span className={styles.heroEyebrow}>
               Registered Accounts - {scopedAccounts.length}{' '}
               {scopedAccounts.length === 1 ? 'account' : 'accounts'}
@@ -1589,7 +1462,7 @@ export function AccountDetailClient({
               </span>
             </>
           )}
-          {!isCashView && !isTypeView && editingNickname ? (
+          {!isTypeView && editingNickname ? (
             <form className={styles.heroRenameForm} onSubmit={handleSaveAccountNickname}>
               <input
                 type="text"
@@ -1623,13 +1496,11 @@ export function AccountDetailClient({
           ) : (
             <div className={styles.heroTitleRow}>
               <h1 className={styles.heroTitle}>
-                {isCashView
-                  ? 'Cash & Liquidity'
-                  : isTypeView
-                    ? `${typeViewMatch} Accounts`
-                    : cleanAccountTitle(displayTargetAccount)}
+                {isTypeView
+                  ? `${typeViewMatch} Accounts`
+                  : cleanAccountTitle(displayTargetAccount)}
               </h1>
-              {!isCashView && !isTypeView && displayTargetAccount && (
+              {!isTypeView && displayTargetAccount && (
                 <button
                   type="button"
                   className={styles.renameIconBtn}
@@ -1716,7 +1587,7 @@ export function AccountDetailClient({
         ) : (
           <div className={styles.heroValueBlock}>
             <span className={styles.heroAmountLabel}>
-              {isCashView ? 'Cash balance' : isTypeView ? 'Total account value' : 'Account value'}
+              {isTypeView ? 'Total account value' : 'Account value'}
             </span>
             <div className={styles.heroAmountRow}>
               <span className={`${styles.heroAmount} tabular-nums`}>
@@ -1734,7 +1605,7 @@ export function AccountDetailClient({
           </div>
         )}
 
-        {!isCashView && !isCompactAccountView && (
+        {!isCompactAccountView && (
           <div className={styles.heroSubStats}>
             {gainVal !== null && !hideBalances && (
               <span
@@ -1758,18 +1629,9 @@ export function AccountDetailClient({
             )}
           </div>
         )}
-
-        {isCashView && (
-          <div className={styles.heroSubStats}>
-            <span className={styles.cashPill}>
-              Held across {scopedAccounts.length}{' '}
-              {scopedAccounts.length === 1 ? 'account' : 'accounts'}
-            </span>
-          </div>
-        )}
       </section>
 
-      {!isCashView && !isCompactAccountView && (
+      {!isCompactAccountView && (
         <div className={styles.viewTabs} role="tablist" aria-label="Account sections">
           <button
             type="button"
@@ -1813,7 +1675,7 @@ export function AccountDetailClient({
       )}
 
       {!isBankAccountView &&
-        (isCashView || activeTab === 'overview' || isStockAccountView) && (
+        (activeTab === 'overview' || isStockAccountView) && (
         isCompactAccountView ? (
           <div className={`${styles.chartsRow} ${styles.stockChartsRow}`}>
             <div className={styles.stockChartSlot}>
@@ -1839,11 +1701,11 @@ export function AccountDetailClient({
             />
             <AllocationDonutChart
               byAssetClass={allocationBySymbol}
-              byBrokerage={cashByBrokerage}
-              byCurrency={cashByCurrency}
+              byBrokerage={summary.allocations.byBrokerage}
+              byCurrency={summary.allocations.byCurrency}
               bySector={sectorAllocation}
               currency={displayCurrency}
-              assetLabel={isCashView ? 'By Account' : 'By Holding'}
+              assetLabel="By Holding"
             />
           </div>
         )
@@ -1890,10 +1752,13 @@ export function AccountDetailClient({
         </Card>
       )}
 
+      {holdsOnlyCash && (
+        <InterestCard account={targetAccount} transactions={scopedTransactions} fxRate={fxRate} />
+      )}
       {stockContributionCard}
       {dividendsCard}
 
-      {(isCashView || activeTab === 'overview') && isTypeView && scopedAccounts.length > 0 && (
+      {activeTab === 'overview' && isTypeView && scopedAccounts.length > 0 && (
         <section aria-label={`${typeViewMatch} accounts`} className={styles.listSection}>
           <div className={styles.sectionHeadingRow}>
             <h2 className={styles.sectionHeading}>
@@ -1951,18 +1816,18 @@ export function AccountDetailClient({
         </section>
       )}
 
-      {(isCashView || activeTab === 'overview' || isStockAccountView) &&
+      {(activeTab === 'overview' || isStockAccountView) &&
         !isBankAccountView && (
       <div
         className={
           isStockAccountView
             ? `${styles.contribHoldingsGrid} ${styles.stockContributionHoldingsGrid}`
-            : hasSideBySideContrib || isCashView
+            : hasSideBySideContrib
               ? styles.contribHoldingsGrid
               : undefined
         }
       >
-        {!isCashView && !isStockAccountView && (
+        {!isStockAccountView && (
           <div className={hasSideBySideContrib ? styles.contribLeftCol : undefined}>
             {/* Registered Account Contributions (TFSA, FHSA, RRSP, RESP) */}
             {registeredType && accountContribution && (
@@ -2204,129 +2069,84 @@ export function AccountDetailClient({
           </div>
         )}
 
-        {/* Cash View: Cash by Account + Recent Cash Activity side by side */}
-        {isCashView ? (
-          <>
-            <Card
-              title={`Cash by Account (${scopedAccounts.length})`}
-              subtitle="Click any account to inspect holdings & activity"
-            >
-              <div className={styles.holdingsCardList}>
-                {scopedAccounts.length === 0 ? (
-                  <div style={{ padding: 20 }}>
-                    <EmptyState
-                      title="No cash balances"
-                      description="None of your connected accounts currently hold uninvested cash."
-                    />
-                  </div>
-                ) : (
-                  [...scopedAccounts]
-                    .sort((a, b) => Number(b.cashBalance || 0) - Number(a.cashBalance || 0))
-                    .map((acct) => (
-                      <Link
-                        key={acct.id}
-                        href={`/accounts/${encodeURIComponent(acct.id)}`}
-                        className={styles.wsRow}
-                      >
-                        <div className={styles.wsRowLeft}>
-                          <span className={styles.wsRowTitle}>{cleanAccountTitle(acct)}</span>
-                          <span className={styles.wsRowSub}>
-                            {acct.brokerageName} · {acct.currency}
-                          </span>
-                        </div>
-                        <div className={styles.wsRowRight}>
-                          <span className={`${styles.wsRowValue} tabular-nums`}>
-                            {maskOrFormat(acct.cashBalance, acct.currency)}
-                          </span>
-                          <ChevronRight size={16} className={styles.chevron} />
-                        </div>
-                      </Link>
-                    ))
-                )}
+        <div className={hasSideBySideContrib ? styles.contribLeftCol : undefined}>
+          {isStockAccountView ? (
+            <section className={styles.stockHoldingsSection} aria-labelledby="stock-holdings-title">
+              <div className={styles.stockSectionHeading}>
+                <h2 id="stock-holdings-title">Holdings</h2>
+                <button
+                  type="button"
+                  className={styles.stockSortPill}
+                  aria-label={`Sort holdings by ${stockSortLabels[stockHoldingSort]}. Change sort order.`}
+                  onClick={() => setStockHoldingSort(nextStockSort[stockHoldingSort])}
+                >
+                  {stockSortLabels[stockHoldingSort]}
+                  <ArrowUpDown size={15} aria-hidden="true" />
+                </button>
               </div>
-            </Card>
-            {activityCard}
-          </>
-        ) : (
-          <div className={hasSideBySideContrib ? styles.contribLeftCol : undefined}>
-            {isStockAccountView ? (
-              <section className={styles.stockHoldingsSection} aria-labelledby="stock-holdings-title">
-                <div className={styles.stockSectionHeading}>
-                  <h2 id="stock-holdings-title">Holdings</h2>
-                  <button
-                    type="button"
-                    className={styles.stockSortPill}
-                    aria-label={`Sort holdings by ${stockSortLabels[stockHoldingSort]}. Change sort order.`}
-                    onClick={() => setStockHoldingSort(nextStockSort[stockHoldingSort])}
-                  >
-                    {stockSortLabels[stockHoldingSort]}
-                    <ArrowUpDown size={15} aria-hidden="true" />
-                  </button>
+              {sortedStockHoldings.length > 1 && holdingTotals.length > 0 && (
+                <div className={styles.holdingTotals} role="group" aria-label="Holdings returns">
+                  {holdingTotals.map(([label, total]) => (
+                    <ReturnLine
+                      key={label}
+                      label={label}
+                      value={total.value}
+                      pct={total.pct}
+                      currency={displayCurrency}
+                      hideBalances={hideBalances}
+                      note={
+                        total.count < sortedStockHoldings.length
+                          ? ` on ${total.count} of ${sortedStockHoldings.length}`
+                          : ''
+                      }
+                    />
+                  ))}
                 </div>
-                {sortedStockHoldings.length > 1 && holdingTotals.length > 0 && (
-                  <div className={styles.holdingTotals} role="group" aria-label="Holdings returns">
-                    {holdingTotals.map(([label, total]) => (
-                      <ReturnLine
-                        key={label}
-                        label={label}
-                        value={total.value}
-                        pct={total.pct}
-                        currency={displayCurrency}
-                        hideBalances={hideBalances}
-                        note={
-                          total.count < sortedStockHoldings.length
-                            ? ` on ${total.count} of ${sortedStockHoldings.length}`
-                            : ''
-                        }
-                      />
-                    ))}
-                  </div>
-                )}
-                {holdingTotals.some(([label]) => label === 'All time') && (
-                  <p className={styles.returnNote}>
-                    All time here covers the shares you hold now, without dividends or past sales.
-                  </p>
-                )}
-                {quoteError && (
-                  <p className={styles.stockQuoteNotice} role="status">
-                    {quoteError}
-                  </p>
-                )}
-                {holdingsListContent}
-              </section>
-            ) : (
-              <Card
-                title={`Holdings (${summary.holdings.length})`}
-                subtitle={
-                  Number(summary.totals.totalCashDisplay || 0) > 0
-                    ? `+ ${maskOrFormat(summary.totals.totalCashDisplay, displayCurrency)} uninvested cash`
-                    : `${summary.holdings.length} positions across ${scopedAccounts.length} ${
-                        scopedAccounts.length === 1 ? 'account' : 'accounts'
-                      }`
-                }
-                actions={
-                  <button
-                    type="button"
-                    className={styles.collapseToggleBtn}
-                    aria-expanded={!holdingsCollapsed}
-                    aria-label={`${holdingsCollapsed ? 'Expand' : 'Collapse'} holdings`}
-                    title={holdingsCollapsed ? 'Expand' : 'Collapse'}
-                    onClick={() => setHoldingsCollapsed((collapsed) => !collapsed)}
-                  >
-                    {holdingsCollapsed ? <ChevronDown size={14} /> : <ChevronUp size={14} />}
-                  </button>
-                }
-              >
-                {holdingsListContent}
-              </Card>
-            )}
-          {hasSideBySideContrib && !isStockAccountView && activityCard}
-        </div>
-        )}
+              )}
+              {holdingTotals.some(([label]) => label === 'All time') && (
+                <p className={styles.returnNote}>
+                  All time here covers the shares you hold now, without dividends or past sales.
+                </p>
+              )}
+              {quoteError && (
+                <p className={styles.stockQuoteNotice} role="status">
+                  {quoteError}
+                </p>
+              )}
+              {holdingsListContent}
+            </section>
+          ) : (
+            <Card
+              title={`Holdings (${summary.holdings.length})`}
+              subtitle={
+                Number(summary.totals.totalCashDisplay || 0) > 0
+                  ? `+ ${maskOrFormat(summary.totals.totalCashDisplay, displayCurrency)} uninvested cash`
+                  : `${summary.holdings.length} positions across ${scopedAccounts.length} ${
+                      scopedAccounts.length === 1 ? 'account' : 'accounts'
+                    }`
+              }
+              actions={
+                <button
+                  type="button"
+                  className={styles.collapseToggleBtn}
+                  aria-expanded={!holdingsCollapsed}
+                  aria-label={`${holdingsCollapsed ? 'Expand' : 'Collapse'} holdings`}
+                  title={holdingsCollapsed ? 'Expand' : 'Collapse'}
+                  onClick={() => setHoldingsCollapsed((collapsed) => !collapsed)}
+                >
+                  {holdingsCollapsed ? <ChevronDown size={14} /> : <ChevronUp size={14} />}
+                </button>
+              }
+            >
+              {holdingsListContent}
+            </Card>
+          )}
+        {hasSideBySideContrib && !isStockAccountView && activityCard}
+      </div>
       </div>
       )}
 
-      {!isCashView && !isCompactAccountView && activeTab === 'holdings' && (
+      {!isCompactAccountView && activeTab === 'holdings' && (
         <Card
           title={`Holdings (${summary.holdings.length})`}
           subtitle={
@@ -2381,10 +2201,9 @@ export function AccountDetailClient({
         </Card>
       )}
 
-      {!isCashView && activeTab === 'activity' && activityCard}
+      {activeTab === 'activity' && activityCard}
 
-      {!isCashView &&
-        (activeTab === 'overview' || activeTab === 'recurring' || isStockAccountView) &&
+      {(activeTab === 'overview' || activeTab === 'recurring' || isStockAccountView) &&
         (recurringByAccount.totalCount > 0 || isTypeView || isStockAccountView) && (
         <Card
           title={
@@ -2714,8 +2533,7 @@ export function AccountDetailClient({
         </Card>
       )}
 
-      {!isCashView &&
-        (isStockAccountView || (!hasSideBySideContrib && activeTab === 'overview')) &&
+      {(isCompactAccountView || (!hasSideBySideContrib && activeTab === 'overview')) &&
         (isCompactAccountView ? recentAccountActivityCard : activityCard)}
 
       <Modal
@@ -2864,11 +2682,11 @@ export function AccountDetailClient({
       >
         <AllocationDonutChart
           byAssetClass={allocationBySymbol}
-          byBrokerage={cashByBrokerage}
-          byCurrency={cashByCurrency}
+          byBrokerage={summary.allocations.byBrokerage}
+          byCurrency={summary.allocations.byCurrency}
           bySector={sectorAllocation}
           currency={displayCurrency}
-          assetLabel={isCashView ? 'By Account' : 'By Holding'}
+          assetLabel="By Holding"
           embedded
         />
       </Modal>

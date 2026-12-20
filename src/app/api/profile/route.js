@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { normalizePlan } from '@/lib/portfolio/wealthsimplePlan';
 import { getAuthenticatedContext } from '@/lib/supabase/server';
 
 export async function GET() {
@@ -27,6 +28,19 @@ export async function PATCH(request) {
     body = await request.json();
   } catch {
     return NextResponse.json({ error: 'Invalid JSON payload' }, { status: 400 });
+  }
+
+  // Kept with the login rather than in `profiles`, and saved on its own.
+  if (body.wealthsimplePlan !== undefined) {
+    const plan = normalizePlan({ plan: body.wealthsimplePlan, setOn: new Date().toISOString() });
+    if (body.wealthsimplePlan !== null && !plan) {
+      return NextResponse.json({ error: 'Unknown Wealthsimple plan' }, { status: 400 });
+    }
+    const { error } = await ctx.supabase.auth.updateUser({ data: { wealthsimple_plan: plan } });
+    if (error) {
+      return NextResponse.json({ error: 'Failed to save your plan' }, { status: 500 });
+    }
+    return NextResponse.json({ wealthsimplePlan: plan });
   }
 
   const updates = {};

@@ -1175,19 +1175,15 @@ export function PortfolioBreakdownView({
                     </div>
 
                     {/* Col 6: Dividends earned */}
-                    <div
-                      className={`${styles.cellStack} ${styles.colRight} ${
-                        item.dividendsEarned > 0 ? '' : styles.noDividends
-                      } tabular-nums`}
-                    >
+                    <div className={`${styles.cellStack} ${styles.colRight} tabular-nums`}>
                       <span className={styles.mobileColLabel}>Dividends earned</span>
-                      {item.dividendsEarned > 0 ? (
-                        <span className={styles.holdingDividends}>
-                          {maskOrFormat(item.dividendsEarned)}
-                        </span>
-                      ) : (
-                        <span className={styles.holdingPnlMuted}>—</span>
-                      )}
+                      <span
+                        className={
+                          item.dividendsEarned > 0 ? styles.holdingDividends : styles.holdingPnlMuted
+                        }
+                      >
+                        {maskOrFormat(item.dividendsEarned)}
+                      </span>
                     </div>
                   </Link>
                 );

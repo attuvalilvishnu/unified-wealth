@@ -1,6 +1,7 @@
 import { Suspense } from 'react';
 import { PageSkeleton } from '@/components/common/PageSkeleton';
 import { AccountDetailClient } from '@/components/accounts/AccountDetailClient';
+import { CashView } from '@/components/accounts/CashView';
 import { loadPortalPortfolioData } from '@/lib/portfolio/repository';
 import { getAuthenticatedContext } from '@/lib/supabase/server';
 
@@ -14,6 +15,17 @@ async function AccountDetailLoader({ paramsPromise }) {
     getAuthenticatedContext(),
   ]);
   const data = await loadPortalPortfolioData(ctx);
+
+  if (accountId === 'cash') {
+    return (
+      <CashView
+        accounts={data.accounts}
+        holdings={data.holdings}
+        transactions={data.transactions}
+        fxRate={data.fxRate}
+      />
+    );
+  }
 
   return (
     <AccountDetailClient

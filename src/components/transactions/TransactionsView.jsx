@@ -18,6 +18,7 @@ import { InstrumentLogo } from '@/components/common/InstrumentLogo';
 import { Modal } from '@/components/common/Modal';
 import { usePreferences } from '@/components/layout/PreferencesContext';
 import { buildAccountOptions } from '@/lib/portfolio/accountLabel';
+import { isCashTransaction } from '@/lib/portfolio/activityFilters';
 import { buildFxConversionSummary, isFxConversionTx } from '@/lib/portfolio/fxConversions';
 import {
   detectRecurringPurchases,
@@ -36,6 +37,9 @@ import {
   getAccountDisplayName,
 } from '@/utils/format';
 import styles from './TransactionsView.module.css';
+
+/** Activity filter value covering every cash movement, used by the Cash page link. */
+const CASH_ACTIVITY = 'CASH_ACTIVITY';
 
 function typeTone(type) {
   const t = (type || '').toUpperCase();
@@ -58,6 +62,8 @@ export function TransactionsView({
   isSample = false,
   initialAccountId = null,
   initialAccountType = null,
+  initialBrokerage = null,
+  initialActivity = null,
 }) {
   const { hideBalances } = usePreferences();
   const initialAccount = accounts.find((account) => account.id === initialAccountId);
@@ -66,14 +72,20 @@ export function TransactionsView({
   const [selectedFx, setSelectedFx] = useState(null);
   const [search, setSearch] = useState('');
   const [accountFilter, setAccountFilter] = useState(initialAccountId || 'ALL');
-  const [brokerageFilter, setBrokerageFilter] = useState(initialAccount?.brokerageName || 'ALL');
+  const [brokerageFilter, setBrokerageFilter] = useState(
+    () =>
+      initialAccount?.brokerageName ||
+      transactions.find((t) => initialBrokerage && t.brokerageName === initialBrokerage)
+        ?.brokerageName ||
+      'ALL'
+  );
   const [accountTypeFilter, setAccountTypeFilter] = useState(
     () =>
       initialAccount?.accountType ||
       accounts.find((account) => account.accountType === initialAccountType)?.accountType ||
       'ALL'
   );
-  const [typeFilter, setTypeFilter] = useState('ALL');
+  const [typeFilter, setTypeFilter] = useState(initialActivity === 'cash' ? CASH_ACTIVITY : 'ALL');
   const [currencyFilter, setCurrencyFilter] = useState('ALL');
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
@@ -166,7 +178,11 @@ export function TransactionsView({
         if (!matches) return false;
       }
       if (brokerageFilter !== 'ALL' && t.brokerageName !== brokerageFilter) return false;
-      if (typeFilter !== 'ALL' && t.transactionType !== typeFilter) return false;
+      if (typeFilter === CASH_ACTIVITY) {
+        if (!isCashTransaction(t)) return false;
+      } else if (typeFilter !== 'ALL' && t.transactionType !== typeFilter) {
+        return false;
+      }
       if (currencyFilter !== 'ALL' && t.currency !== currencyFilter) return false;
       const transactionDate = String(t.transactionDate || '').slice(0, 10);
       if (dateFrom && (!transactionDate || transactionDate < dateFrom)) return false;
@@ -609,6 +625,7 @@ export function TransactionsView({
             value={typeFilter}
             options={[
               { value: 'ALL', label: 'All Types' },
+              { value: CASH_ACTIVITY, label: 'Cash activity' },
               ...types.map((t) => ({ value: t, label: t })),
             ]}
             onChange={setTypeFilter}

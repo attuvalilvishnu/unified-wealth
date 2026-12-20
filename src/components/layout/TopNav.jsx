@@ -31,6 +31,7 @@ import {
   X,
 } from 'lucide-react';
 import { clearStoredActivity } from '@/components/auth/IdleLogoutGuard';
+import { PLAN_ALERT_ID } from '@/lib/portfolio/wealthsimplePlan';
 import { usePreferences } from './PreferencesContext';
 import { SymbolSearchModal } from './SymbolSearchModal';
 import styles from './TopNav.module.css';
@@ -100,6 +101,7 @@ export function TopNav({ alertCount = 0, unreadMessageCount = 0, onQuickSearch }
     setDisplayCurrency,
     hideBalances,
     toggleHideBalances,
+    wealthsimplePlan,
     user,
     userLoading,
   } = usePreferences();
@@ -242,7 +244,9 @@ export function TopNav({ alertCount = 0, unreadMessageCount = 0, onQuickSearch }
     return Number.isFinite(t) && t > seenAt;
   };
 
-  const visibleNotifItems = notifItems.filter(isItemUnread);
+  const visibleNotifItems = notifItems.filter(
+    (item) => isItemUnread(item) && !(item.id === PLAN_ALERT_ID && wealthsimplePlan)
+  );
 
   const unreadCount = notifLoaded
     ? visibleNotifItems.length

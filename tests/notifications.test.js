@@ -22,16 +22,16 @@ const trade = (id, created_at, overrides = {}) => ({
   ...overrides,
 });
 
-const useTransactions = (transactions) => {
+const mockTransactions = (transactions, { accounts, plan } = {}) => {
   const tables = {
     transactions,
-    investment_accounts: [
+    investment_accounts: accounts || [
       { id: 'acct', brokerage_name: 'Questrade', account_name: 'Individual TFSA', account_type: 'TFSA' },
     ],
   };
   context.current = {
     configured: true,
-    user: { id: 'user' },
+    user: { id: 'user', user_metadata: { wealthsimple_plan: plan } },
     supabase: {
       from: (table) => {
         const chain = {
@@ -58,11 +58,11 @@ describe('Trade notifications', () => {
     const order = trade('order-row', '2026-12-18T18:00:00Z');
     const settled = trade('settled-row', '2026-12-19T06:00:00Z');
 
-    useTransactions([order]);
+    mockTransactions([order]);
     const [before] = await loadItems();
-    useTransactions([settled, order]);
+    mockTransactions([settled, order]);
     const both = await loadItems();
-    useTransactions([settled]);
+    mockTransactions([settled]);
     const [after] = await loadItems();
 
     expect(both).toHaveLength(1);
@@ -72,12 +72,27 @@ describe('Trade notifications', () => {
   });
 
   it('still shows different trades separately', async () => {
-    useTransactions([
+    mockTransactions([
       trade('a', '2026-12-18T18:00:00Z'),
       trade('b', '2026-12-18T18:00:00Z', { quantity: 3 }),
       trade('c', '2026-12-18T18:00:00Z', { ticker: 'VFV.TO' }),
     ]);
     expect(await loadItems()).toHaveLength(3);
+  });
+});
+
+describe('Wealthsimple plan alert', () => {
+  const tfsa = { id: 'ws', brokerage_name: 'Wealthsimple', account_type: 'TFSA', cash_balance: 4000, currency: 'CAD' };
+  const ids = async (options) => {
+    mockTransactions([], options);
+    return (await loadItems()).map((item) => item.id);
+  };
+
+  it('asks for the plan only while it is missing and matters', async () => {
+    expect(await ids({ accounts: [tfsa] })).toEqual(['wealthsimple-plan']);
+    expect(await ids({ accounts: [tfsa], plan: { plan: 'premium', setOn: '2026-12-20' } })).toEqual([]);
+    expect(await ids({ accounts: [{ ...tfsa, cash_balance: 0 }] })).toEqual([]);
+    expect(await ids({ accounts: [{ ...tfsa, brokerage_name: 'Questrade' }] })).toEqual([]);
   });
 });
 

@@ -286,72 +286,82 @@
 }
 
 /* Charts & Bottom Analytics Grid */
-.chartsRow {
+.ownedRow {
   display: grid;
-  grid-template-columns: minmax(0, 1.38fr) minmax(0, 1fr);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--space-4);
 }
 
 .bottomRow {
   display: grid;
-  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1.2fr) minmax(0, 0.8fr);
+  grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr);
   gap: var(--space-4);
 }
 
-.listStack {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
+.bottomRow > :only-child {
+  grid-column: 1 / -1;
 }
 
-.holdingRow {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(60px, 1fr) auto auto;
-  align-items: center;
-  gap: 10px;
-  padding: 6px 0;
-  color: inherit;
+.holdingsTable {
+  width: 100%;
+  border-collapse: collapse;
 }
 
-.holdingRow:hover .holdingName {
-  text-decoration: underline;
-}
-
-.holdingName {
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--text-primary);
-  overflow: hidden;
-  text-overflow: ellipsis;
+.holdingsTable th,
+.holdingsTable td {
+  padding: 8px 0 8px 10px;
+  text-align: right;
   white-space: nowrap;
 }
 
-.holdingSub {
-  font-size: 11px;
+.holdingsTable th:first-child {
+  padding-left: 0;
+  text-align: left;
+}
+
+.holdingsTable thead th {
+  padding-top: 0;
   color: var(--text-muted);
-}
-
-.barTrack {
-  height: 6px;
-  border-radius: var(--radius-pill);
-  background-color: var(--bg-surface-subtle);
-  overflow: hidden;
-}
-
-.barFill {
-  height: 100%;
-  border-radius: var(--radius-pill);
-  background-color: var(--accent-emerald);
-}
-
-.holdingPct {
   font-size: 12px;
-  color: var(--text-secondary);
+  font-weight: 500;
 }
 
+.holdingsTable tbody tr {
+  position: relative;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.holdingsTable tbody tr:hover .holdingLink {
+  text-decoration: underline;
+}
+
+.holdingLink {
+  display: block;
+  color: var(--text-primary);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+/* The whole row opens the holding. */
+.holdingLink::after {
+  position: absolute;
+  inset: 0;
+  content: '';
+}
+
+.holdingSub {
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 400;
+}
+
+.holdingReturn,
 .holdingVal {
   font-size: 13px;
   font-weight: 600;
+}
+
+.holdingVal {
   color: var(--text-primary);
 }
 
@@ -404,40 +414,10 @@
   color: var(--text-muted);
 }
 
-@media (max-width: 1100px) {
-  .chartsRow {
-    grid-template-columns: 1fr;
-  }
-
-  .bottomRow {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .bottomRow > :nth-child(3) {
-    grid-column: 1 / -1;
-  }
-
-  .holdingRow {
-    grid-template-columns: minmax(0, 1fr) auto auto;
-  }
-
-  .barTrack {
-    display: none;
-  }
-}
-
 @media (max-width: 720px) {
+  .ownedRow,
   .bottomRow {
-    grid-template-columns: 1fr;
-  }
-
-  .holdingRow {
-    grid-template-columns: minmax(0, 1fr) auto;
-    gap: 6px 12px;
-  }
-
-  .holdingPct {
-    display: none;
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 

@@ -24,6 +24,7 @@ import {
   subscribeToPush,
   unsubscribeFromPush,
 } from '@/lib/push/client';
+import { WEALTHSIMPLE_PLANS } from '@/lib/portfolio/wealthsimplePlan';
 import { RelativeTime } from '@/components/common/RelativeTime';
 import { formatShortDate } from '@/utils/format';
 import styles from './SettingsView.module.css';
@@ -37,7 +38,11 @@ export function SettingsView({
   onSavePreferences,
 }) {
   const router = useRouter();
-  const { displayCurrency, setDisplayCurrency, theme, setTheme, user } = usePreferences();
+  const { displayCurrency, setDisplayCurrency, theme, setTheme, user, wealthsimplePlan, setWealthsimplePlan } =
+    usePreferences();
+  const [planBusy, setPlanBusy] = useState(false);
+  const [planMsg, setPlanMsg] = useState('');
+  const [planError, setPlanError] = useState('');
 
   const [displayName, setDisplayName] = useState(user?.displayName || '');
   const [sharePortfolioPct, setSharePortfolioPct] = useState(user?.sharePortfolioPct !== false);
@@ -168,6 +173,22 @@ export function SettingsView({
       setSaving(false);
     }
   };
+
+  const handlePlanChange = async (plan) => {
+    if (plan === wealthsimplePlan?.plan) return;
+    setPlanMsg('');
+    setPlanError('');
+    setPlanBusy(true);
+    try {
+      await setWealthsimplePlan(plan);
+      setPlanMsg('Saved. Your interest rates are updated.');
+    } catch (err) {
+      setPlanError(err?.message || 'Could not save your plan.');
+    } finally {
+      setPlanBusy(false);
+    }
+  };
+  const planRates = WEALTHSIMPLE_PLANS[wealthsimplePlan?.plan];
 
   const handleLogout = async () => {
     clearStoredActivity();
@@ -343,6 +364,46 @@ export function SettingsView({
               </Button>
             </div>
           </form>
+        </Card>
+
+        <Card title="Wealthsimple Plan">
+          <div id="wealthsimple-plan" className={styles.form}>
+            <p className={styles.muted}>
+              Sets the interest rate on your Wealthsimple savings and chequing accounts. Premium
+              needs $100,000 in assets or $4,000+ a month in direct deposits.
+            </p>
+            <div className={styles.segmented} role="group" aria-label="Wealthsimple plan">
+              {Object.entries(WEALTHSIMPLE_PLANS).map(([key, { label }]) => (
+                <button
+                  key={key}
+                  type="button"
+                  aria-pressed={wealthsimplePlan?.plan === key}
+                  disabled={planBusy}
+                  className={`${styles.segBtn} ${
+                    wealthsimplePlan?.plan === key ? styles.segBtnActive : ''
+                  }`}
+                  onClick={() => handlePlanChange(key)}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            <p className={styles.muted}>
+              {planRates
+                ? `Registered savings ${planRates.registered}% · Savings ${planRates.savings}% · Chequing ${planRates.chequing}%`
+                : 'Not set yet'}
+            </p>
+            {planMsg && (
+              <p className={styles.statusMsg} role="status">
+                {planMsg}
+              </p>
+            )}
+            {planError && (
+              <p className={styles.errorMsg} role="alert">
+                {planError}
+              </p>
+            )}
+          </div>
         </Card>
 
         <Card title="Password & Security">

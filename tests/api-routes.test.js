@@ -99,6 +99,34 @@ describe('Protected API routes & error handling', () => {
     });
   });
 
+  it('saves the Wealthsimple plan with the login and rejects unknown plans', async () => {
+    const updateUser = vi.fn().mockResolvedValue({ error: null });
+    getAuthenticatedContext.mockResolvedValue({
+      configured: true,
+      user: { id: 'user-1' },
+      supabase: { auth: { updateUser } },
+    });
+    const save = (wealthsimplePlan) =>
+      profilePatch(
+        new Request('http://localhost/api/profile', {
+          method: 'PATCH',
+          body: JSON.stringify({ wealthsimplePlan }),
+        })
+      );
+
+    expect((await save('gold')).status).toBe(400);
+    expect(updateUser).not.toHaveBeenCalled();
+
+    const res = await save('premium');
+    expect(res.status).toBe(200);
+    const { wealthsimplePlan } = await res.json();
+    expect(wealthsimplePlan).toEqual({ plan: 'premium', setOn: expect.any(String) });
+    expect(updateUser).toHaveBeenCalledWith({ data: { wealthsimple_plan: wealthsimplePlan } });
+
+    updateUser.mockResolvedValue({ error: { message: 'nope' } });
+    expect((await save('core')).status).toBe(500);
+  });
+
   it('persists and returns the percentage-only portfolio preference', async () => {
     let receivedUpdates;
     let receivedSelect;

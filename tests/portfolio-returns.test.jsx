@@ -105,6 +105,8 @@ describe('Portfolio page returns', () => {
     const order = () =>
       screen.getAllByRole('link', { name: /shares/ }).map((row) => row.textContent.match(/UP|MID|NOQ/)[0]);
     expect(order()).toEqual(['MID', 'NOQ', 'UP']);
+    // Holdings without dividends say so instead of leaving the line out.
+    expect(screen.getAllByRole('link', { name: /shares.*Dividends earned\s*\$0\.00/ })).toHaveLength(3);
     choose('Sort holdings', 'All-time return (%)');
     expect(order()).toEqual(['UP', 'MID', 'NOQ']);
     choose('Sort holdings', "Today's return (%)");

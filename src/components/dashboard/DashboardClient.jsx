@@ -29,7 +29,7 @@ import {
   computeInvestmentReturn,
   convertCurrency,
 } from '@/lib/portfolio/calculator';
-import { computeDayChange, marketDayOf, quoteSymbolOf } from '@/lib/portfolio/dayChange';
+import { computeDayChange, findDayChange, marketDayOf, quoteSymbolOf } from '@/lib/portfolio/dayChange';
 import { buildDividendAnalytics } from '@/lib/portfolio/dividends';
 import { computeEstimatedHoldingReturn } from '@/lib/portfolio/holdingReturns';
 import { computePortfolioSectorBreakdown } from '@/lib/portfolio/sectorBreakdown';
@@ -138,7 +138,8 @@ export function DashboardClient({
     return formatCurrency(val, curr);
   };
 
-  const topMovers = useMemo(() => {
+  // Total return of each holding: price change, sales and dividends.
+  const returnBySymbol = useMemo(() => {
     const positionsBySymbol = new Map();
     for (const h of summary.holdings) {
       const sym = formatSymbol(h.ticker);
@@ -167,7 +168,7 @@ export function DashboardClient({
       positionsBySymbol.set(sym, position);
     }
 
-    const all = [];
+    const returns = new Map();
     for (const [symbol, position] of positionsBySymbol) {
       const returnEstimate = computeEstimatedHoldingReturn({
         ticker: symbol,
@@ -177,10 +178,13 @@ export function DashboardClient({
         currency: displayCurrency,
         usdToCadRate: fxRate?.rate || null,
       });
-      if (returnEstimate === null) continue;
-      all.push({ symbol, pct: returnEstimate.totalReturnPct });
+      if (returnEstimate !== null) returns.set(symbol, returnEstimate.totalReturnPct);
     }
+    return returns;
+  }, [summary.holdings, transactions, displayCurrency, fxRate]);
 
+  const topMovers = useMemo(() => {
+    const all = Array.from(returnBySymbol, ([symbol, pct]) => ({ symbol, pct }));
     return {
       gainers: all
         .filter((m) => m.pct >= 0)
@@ -191,7 +195,31 @@ export function DashboardClient({
         .sort((a, b) => a.pct - b.pct)
         .slice(0, 3),
     };
-  }, [summary.holdings, transactions, displayCurrency, fxRate]);
+  }, [returnBySymbol]);
+
+  const topHoldings = summary.topHoldings.map((item) => ({
+    ...item,
+    dayChange: findDayChange(item, quotes.bySymbol),
+    totalReturnPct: returnBySymbol.get(formatSymbol(item.ticker)) ?? null,
+  }));
+  // One heading for the column, so a change from any other day is left out.
+  const topHoldingsDay =
+    dayChange?.day ??
+    topHoldings
+      .map((item) => item.dayChange?.day)
+      .filter(Boolean)
+      .sort()
+      .at(-1);
+  const returnCell = (pct) =>
+    pct === null || pct === undefined ? (
+      <span className={styles.holdingSub}>—</span>
+    ) : (
+      <span
+        className={`${styles.holdingReturn} ${pct >= 0 ? styles.positive : styles.negative} tabular-nums`}
+      >
+        {formatPercent(pct, { signed: true, decimals: 1 })}
+      </span>
+    );
 
   const activeAccountsWithReturn = useMemo(() => {
     const allProcessed = computeEstimatedAccountReturns({
@@ -377,16 +405,13 @@ export function DashboardClient({
         </div>
       )}
 
-      <div className={styles.chartsRow}>
-        <PortfolioValueChart
-          snapshots={snapshots}
-          transactions={transactions}
-          fxRate={fxRate}
-          currency={displayCurrency}
-          isSample={isSample}
-        />
-        {!isCompact && allocationChart}
-      </div>
+      <PortfolioValueChart
+        snapshots={snapshots}
+        transactions={transactions}
+        fxRate={fxRate}
+        currency={displayCurrency}
+        isSample={isSample}
+      />
 
       <KpiGrid
         summary={summary}
@@ -395,7 +420,73 @@ export function DashboardClient({
         investmentReturn={investmentReturn}
       />
 
-      {isCompact && allocationChart}
+      <div className={styles.ownedRow}>
+        <Card
+          title="Top Holdings"
+          actions={
+            <Link href="/holdings">
+              <Button variant="secondary" size="sm" pill>
+                View All
+              </Button>
+            </Link>
+          }
+        >
+          {summary.topHoldings.length === 0 ? (
+            <EmptyState
+              title="No holdings yet"
+              illustration={<HoldingsIllustration />}
+              description="Connect Questrade or Wealthsimple, upload a CSV, or add a manual holding."
+            />
+          ) : (
+            <table className={styles.holdingsTable}>
+              <thead>
+                <tr>
+                  <th scope="col">Holding</th>
+                  {topHoldingsDay && (
+                    <th scope="col">
+                      {topHoldingsDay === quotes.loadedOn
+                        ? 'Today'
+                        : marketDayLabel.format(new Date(topHoldingsDay))}
+                    </th>
+                  )}
+                  <th scope="col">All time</th>
+                  <th scope="col">Value</th>
+                </tr>
+              </thead>
+              <tbody>
+                {topHoldings.map((item) => (
+                  <tr key={item.id}>
+                    <th scope="row">
+                      <Link
+                        href={`/holdings/${encodeURIComponent(item.ticker)}`}
+                        className={styles.holdingLink}
+                        title={item.securityName || item.ticker}
+                      >
+                        {formatSymbol(item.ticker)}
+                      </Link>
+                      <span className={`${styles.holdingSub} tabular-nums`}>
+                        {formatPercent(item.weightPct, { decimals: 1 })} of total
+                      </span>
+                    </th>
+                    {topHoldingsDay && (
+                      <td>
+                        {returnCell(
+                          item.dayChange?.day === topHoldingsDay ? item.dayChange.pct : null
+                        )}
+                      </td>
+                    )}
+                    <td>{returnCell(item.totalReturnPct)}</td>
+                    <td className={`${styles.holdingVal} tabular-nums`}>
+                      {maskOrFormat(item.marketValueDisplay, displayCurrency)}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </Card>
+        {allocationChart}
+      </div>
 
       <section className={styles.wsAccountsSection} aria-label={accountsHeading}>
         <div className={styles.wsSectionHeader}>
@@ -474,62 +565,6 @@ export function DashboardClient({
       )}
 
       <div className={styles.bottomRow}>
-        <Card
-          title="Top Holdings"
-          actions={
-            <Link href="/holdings">
-              <Button variant="secondary" size="sm" pill>
-                View All
-              </Button>
-            </Link>
-          }
-        >
-          {summary.topHoldings.length === 0 ? (
-            <EmptyState
-              title="No holdings yet"
-              illustration={<HoldingsIllustration />}
-              description="Connect Questrade or Wealthsimple, upload a CSV, or add a manual holding."
-            />
-          ) : (
-            <div className={styles.listStack}>
-              {summary.topHoldings.map((item) => (
-                <Link
-                  key={item.id}
-                  href={`/holdings/${encodeURIComponent(item.ticker)}`}
-                  className={styles.holdingRow}
-                >
-                  <div style={{ minWidth: 0 }}>
-                    <div
-                      className={styles.holdingName}
-                      title={item.securityName || item.ticker}
-                    >
-                      {formatSymbol(item.ticker)}
-                    </div>
-                    <div className={styles.holdingSub}>
-                      {item.accountCount > 1
-                        ? `${item.accountCount} accounts`
-                        : [item.brokerageName, item.accountName].filter(Boolean).join(' · ')}{' '}
-                      · {item.currency}
-                    </div>
-                  </div>
-                  <div className={styles.barTrack} aria-hidden="true">
-                    <div
-                      className={styles.barFill}
-                      style={{ width: `${Math.min(Math.max(item.weightPct, 4), 100)}%` }}
-                    />
-                  </div>
-                  <span className={`${styles.holdingPct} tabular-nums`}>
-                    {formatPercent(item.weightPct, { decimals: 1 })}
-                  </span>
-                  <span className={`${styles.holdingVal} tabular-nums`}>
-                    {maskOrFormat(item.marketValueDisplay, displayCurrency)}
-                  </span>
-                </Link>
-              ))}
-            </div>
-          )}
-        </Card>
-
         <Card
           title="Recent Transactions"
           actions={

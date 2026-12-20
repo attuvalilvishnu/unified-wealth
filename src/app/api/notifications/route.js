@@ -3,6 +3,7 @@ import { createAdminClient } from '@/lib/supabase/admin';
 import { getAuthenticatedContext } from '@/lib/supabase/server';
 import { SAMPLE_CONNECTIONS, SAMPLE_TRANSACTIONS } from '@/lib/sample/portfolioSample';
 import { mapAccountRow } from '@/lib/portfolio/snapshots';
+import { normalizePlan, PLAN_ALERT_ID, usesPlanRate } from '@/lib/portfolio/wealthsimplePlan';
 import { formatCurrency, formatSymbol } from '@/utils/format';
 
 function buildTransactionNotification(tx) {
@@ -131,7 +132,7 @@ export async function GET() {
           .limit(8),
         supabase
           .from('investment_accounts')
-          .select('id, brokerage_name, account_name, account_type, nickname')
+          .select('id, brokerage_name, account_name, account_type, nickname, currency, cash_balance')
           .eq('user_id', user.id),
       ]);
 
@@ -174,6 +175,29 @@ export async function GET() {
         detail: c.last_error_message || 'Reconnect brokerage to resume sync',
         timestamp: c.last_synced_at || null,
         href: '/accounts',
+        priority: 'high',
+      });
+    }
+
+    const planMatters = (accountRows || []).some(
+      (row) =>
+        Number(row.cash_balance || 0) > 0 &&
+        usesPlanRate({
+          brokerageName: row.brokerage_name,
+          accountType: row.account_type,
+          accountName: row.account_name,
+          nickname: row.nickname,
+          currency: row.currency,
+        })
+    );
+    if (planMatters && !normalizePlan(user.user_metadata?.wealthsimple_plan)) {
+      items.push({
+        id: PLAN_ALERT_ID,
+        category: 'alert',
+        title: 'Set your Wealthsimple plan',
+        detail: 'Choose Core or Premium to see the interest your cash should earn',
+        timestamp: null,
+        href: '/settings#wealthsimple-plan',
         priority: 'high',
       });
     }

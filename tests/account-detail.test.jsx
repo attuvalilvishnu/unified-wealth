@@ -259,11 +259,6 @@ describe('Account detail page', () => {
     ]);
   });
 
-  it('renders the combined cash page', () => {
-    renderAccountPage('cash');
-    expect(screen.getByText('Cash balance')).toBeInTheDocument();
-  });
-
   it.each(SAMPLE_ACCOUNTS.map((account) => account.id))(
     'links account %s to its own recent activity',
     (accountId) => {

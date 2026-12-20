@@ -799,10 +799,6 @@
     padding-top: 8px;
     border-top: 1px solid var(--border-subtle);
   }
-
-  .tableRow > .noDividends:nth-child(6) {
-    display: none;
-  }
 }
 
 @media (max-width: 680px) {

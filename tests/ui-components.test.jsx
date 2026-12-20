@@ -142,7 +142,8 @@ describe('Responsive UI & financial component rendering', () => {
     expect(metrics.textContent.match(/%/g)).toHaveLength(1);
     expect(screen.getByText('+ 10.00% all time')).toBeInTheDocument();
     expect(screen.getByText('Best and worst')).toBeInTheDocument();
-    expect(screen.getByText('+10.0%')).toBeInTheDocument();
+    // The same return in Top Holdings and in Best and worst.
+    expect(screen.getAllByText('+10.0%')).toHaveLength(2);
   });
 
   it('opens the Accounts tab when requested in the accounts page URL', () => {

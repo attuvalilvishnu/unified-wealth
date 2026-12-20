@@ -1,7 +1,8 @@
 'use client';
 
-import { useMemo, useState, useSyncExternalStore } from 'react';
+import { startTransition, useMemo, useState, useSyncExternalStore } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import {
   ChevronDown,
   ChevronRight,
@@ -83,6 +84,7 @@ export function AccountsView({
   const [reviewOpen, setReviewOpen] = useState(false);
   const [reviewTypeFilter, setReviewTypeFilter] = useState('ALL');
   const [transferOverrides, setTransferOverrides] = useState({});
+  const router = useRouter();
   const [nicknameOverrides, setNicknameOverrides] = useState({});
   const [accountDetailsId, setAccountDetailsId] = useState(null);
   const [nicknameDraft, setNicknameDraft] = useState('');
@@ -168,6 +170,15 @@ export function AccountsView({
       if (!res.ok) {
         throw new Error('Could not save account nickname.');
       }
+      // Reloads this page and drops the copies kept of the others, which show the old name.
+      startTransition(() => {
+        router.refresh();
+        setNicknameOverrides((prev) => {
+          const copy = { ...prev };
+          delete copy[acct.id];
+          return copy;
+        });
+      });
     } catch (err) {
       setNicknameOverrides((prev) => {
         const copy = { ...prev };
