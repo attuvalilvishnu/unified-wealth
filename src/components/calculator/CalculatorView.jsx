@@ -261,7 +261,10 @@ export function CalculatorView({
   const [saved, setSaved] = useState(savedPlans || {});
   const savedPlan = saved[key] || null;
   const [saveState, setSaveState] = useState('idle');
+  // What each field would be without a change: the saved plan, or else the default
+  const fallbacks = {};
   const pick = (field, fallback) => {
+    fallbacks[field] = fallback;
     if (changed[field] !== undefined) return changed[field];
     if (savedPlan && savedPlan[field] !== undefined) return savedPlan[field];
     return fallback;
@@ -270,8 +273,6 @@ export function CalculatorView({
     setSaveState('idle');
     setChanges((prev) => ({ ...prev, [key]: { ...(prev[key] || {}), [field]: value } }));
   };
-  const unsaved = Object.keys(changed).length > 0;
-  const savable = SAVED_PLAN_FIELDS.some((field) => changed[field] !== undefined);
   // Back to the portfolio's numbers, with the saved plan (or the defaults) for the rest
   const resetPlan = () => {
     setSaveState('idle');
@@ -312,11 +313,11 @@ export function CalculatorView({
   const savePlan = () => {
     const chosen = {};
     SAVED_PLAN_FIELDS.forEach((field) => {
-      if (changed[field] !== undefined) chosen[field] = changed[field];
+      if (changedFields.includes(field)) chosen[field] = changed[field];
     });
     // An emptied goal box means no goal
     const plan = { ...(savedPlan || {}), ...chosen };
-    if (changed.goal === '') delete plan.goal;
+    if (changedFields.includes('goal') && changed.goal === '') delete plan.goal;
     storePlan(cleanCalculatorPlan(plan), { closeAfter: true });
   };
   const clearSavedPlan = () => storePlan(null);
@@ -359,6 +360,22 @@ export function CalculatorView({
   };
   const todaysDollars = pick('todaysDollars', false);
   const inflationPct = pick('inflationPct', 2);
+
+  // Only a value that differs from the saved plan (or the default) counts as a change, so
+  // typing the same number back is not one
+  const sameValue = (a, b) => {
+    const empty = (v) => v === '' || v === null || v === undefined;
+    if (empty(a) || empty(b)) return empty(a) && empty(b);
+    if (typeof a === 'boolean' || typeof b === 'boolean' || typeof a === 'string' && Number.isNaN(Number(a))) {
+      return a === b;
+    }
+    return Math.abs(Number(a) - Number(b)) < 0.005;
+  };
+  const baseline = (field) =>
+    savedPlan && savedPlan[field] !== undefined ? savedPlan[field] : fallbacks[field];
+  const changedFields = Object.keys(changed).filter((field) => !sameValue(changed[field], baseline(field)));
+  const unsaved = changedFields.length > 0;
+  const savable = changedFields.some((field) => SAVED_PLAN_FIELDS.includes(field));
 
   // Dividends are part of the expected return, so the price grows by the rest.
   const assumptions = {

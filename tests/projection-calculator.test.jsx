@@ -454,6 +454,26 @@ describe('Portfolio Return Projection Calculator', () => {
     }
   });
 
+  it('only counts a value as changed when it differs, so typing it back turns Save off', () => {
+    renderCalculator();
+    const plan = openPlan();
+    const yearly = plan.getByRole('spinbutton', { name: 'Add each year' });
+    const original = yearly.value;
+    fireEvent.change(yearly, { target: { value: '9999' } });
+    expect(plan.getByRole('button', { name: 'Save' })).toBeEnabled();
+    expect(plan.getByText('Not saved')).toBeInTheDocument();
+    fireEvent.change(yearly, { target: { value: original } });
+    expect(plan.getByRole('button', { name: 'Save' })).toBeDisabled();
+    expect(plan.getByRole('button', { name: 'Reset' })).toBeDisabled();
+    expect(plan.queryByText('Not saved')).toBeNull();
+    // Picking the chosen return again, or switching a box off and on, is no change either
+    fireEvent.click(plan.getByRole('button', { name: /9%\s*Growth/ }));
+    fireEvent.click(plan.getByRole('button', { name: /7%\s*Balanced/ }));
+    fireEvent.click(plan.getByRole('checkbox', { name: 'Split by account' }));
+    fireEvent.click(plan.getByRole('checkbox', { name: 'Split by account' }));
+    expect(plan.getByRole('button', { name: 'Save' })).toBeDisabled();
+  });
+
   it('starts from a saved plan and can clear it', async () => {
     const fetchMock = vi.fn(async () => ({ ok: true, json: async () => ({ calculatorPlan: null }) }));
     vi.stubGlobal('fetch', fetchMock);
