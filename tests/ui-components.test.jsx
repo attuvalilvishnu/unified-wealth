@@ -1,5 +1,6 @@
+import { renderToString } from 'react-dom/server';
 import React from 'react';
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, within, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('next/navigation', () => ({
@@ -217,7 +218,7 @@ describe('Responsive UI & financial component rendering', () => {
   it('filters HoldingsView by search and currency and toggles mobile drawer in TopNav', () => {
     render(
       <PreferencesProvider initialCurrency="CAD" initialTheme="dark">
-        <TopNav alertCount={1} />
+        <TopNav />
         <HoldingsView
           initialHoldings={SAMPLE_HOLDINGS}
           accounts={SAMPLE_ACCOUNTS}
@@ -292,7 +293,7 @@ describe('Responsive UI & financial component rendering', () => {
     const open = async () => {
       const view = render(
         <PreferencesProvider initialUser={{ id: 'u', displayName: 'Sam Lee' }}>
-          <TopNav alertCount={0} />
+          <TopNav />
         </PreferencesProvider>
       );
       fireEvent.click(view.container.querySelector('[class*=notifBtn], [aria-label*="otification"]'));
@@ -315,6 +316,44 @@ describe('Responsive UI & financial component rendering', () => {
     } finally {
       globalThis.fetch = realFetch;
       window.localStorage.clear();
+    }
+  });
+
+  it('shows no number on the bell once its unread messages were cleared there', async () => {
+    const realFetch = globalThis.fetch;
+    const message = (id) => ({
+      id, category: 'message', title: `Message ${id}`, timestamp: '2026-12-18T12:00:00Z', priority: 'high',
+    });
+    let items = [message('a'), message('b')];
+    globalThis.fetch = async () => Response.json({ items, read: { seenAt: 0, ids: ['a', 'b'] } });
+    const app = (
+      <PreferencesProvider initialUser={{ id: 'u', displayName: 'Sam Lee' }}>
+        <TopNav unreadMessageCount={2} />
+      </PreferencesProvider>
+    );
+    const container = document.createElement('div');
+    document.body.append(container);
+    const bell = () => within(container).getByRole('button', { name: /^Notifications/ });
+    window.localStorage.clear();
+    try {
+      // The page arrives from the server first, then loads the list.
+      container.innerHTML = renderToString(app);
+      expect(bell()).toHaveTextContent(/^$/);
+      const view = render(app, { container, hydrate: true });
+      fireEvent.click(bell());
+      expect(await screen.findByText('All caught up — no unread updates.')).toBeInTheDocument();
+      expect(bell()).toHaveTextContent(/^$/);
+      view.unmount();
+
+      items = [...items, message('c')];
+      render(app);
+      await waitFor(() =>
+        expect(screen.getByRole('button', { name: /^Notifications/ })).toHaveTextContent(/^1$/)
+      );
+    } finally {
+      globalThis.fetch = realFetch;
+      window.localStorage.clear();
+      container.remove();
     }
   });
 

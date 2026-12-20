@@ -27,7 +27,6 @@ async function PortalSessionShell({ children }) {
       }
     : null;
 
-  let alertCount = 0;
   let unreadMessageCount = 0;
   let hasConnectedSnaptrade = false;
   let lastSyncedAt = null;
@@ -45,12 +44,8 @@ async function PortalSessionShell({ children }) {
     ]);
 
     unreadMessageCount = unreadMsgCount || 0;
-    alertCount += unreadMessageCount;
 
     for (const row of connRows || []) {
-      if (row.connection_status === 'needs_reauth' || row.connection_status === 'error') {
-        alertCount += 1;
-      }
       if (row.provider === 'snaptrade' && row.connection_status === 'connected') {
         hasConnectedSnaptrade = true;
         if (row.last_synced_at) {
@@ -70,7 +65,6 @@ async function PortalSessionShell({ children }) {
       wealthsimpleRates={await ratesPromise}
     >
       <AppShell
-        alertCount={alertCount}
         unreadMessageCount={unreadMessageCount}
         hasConnectedSnaptrade={hasConnectedSnaptrade}
         lastSyncedAt={lastSyncedAt}

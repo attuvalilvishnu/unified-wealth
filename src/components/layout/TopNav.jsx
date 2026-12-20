@@ -116,7 +116,7 @@ function triggerNavTap() {
   }
 }
 
-export function TopNav({ alertCount = 0, unreadMessageCount = 0, onQuickSearch }) {
+export function TopNav({ unreadMessageCount = 0, onQuickSearch }) {
   const pathname = usePathname();
   const router = useRouter();
   const {
@@ -256,11 +256,8 @@ export function TopNav({ alertCount = 0, unreadMessageCount = 0, onQuickSearch }
     (item) => isItemUnread(item) && !(item.id === PLAN_ALERT_ID && wealthsimplePlan)
   );
 
-  const unreadCount = notifLoaded
-    ? visibleNotifItems.length
-    : readState.seenAt > 0
-      ? 0
-      : alertCount;
+  // Counts only what the list shows. A number sent with the page can't know what was read here.
+  const unreadCount = visibleNotifItems.length;
 
   const planLabel = WEALTHSIMPLE_PLANS[wealthsimplePlan?.plan]?.label;
   const displayName =
