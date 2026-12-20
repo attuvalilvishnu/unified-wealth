@@ -48,11 +48,11 @@ const props = {
 };
 
 describe('Portfolio page returns', () => {
-  const open = () => {
+  const open = (overrides = {}) => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: false }));
     const { container } = render(
       <PreferencesProvider initialCurrency="CAD" initialTheme="dark">
-        <PortfolioBreakdownView {...props} />
+        <PortfolioBreakdownView {...props} {...overrides} />
       </PreferencesProvider>
     );
     return () => [...container.querySelectorAll('[class*="kpiCard"]')].map((e) => e.textContent);
@@ -69,6 +69,27 @@ describe('Portfolio page returns', () => {
     choose('Return timeframe', '1M Return');
     expect(cards()[0]).toContain('+$50.00');
     expect(cards()[0]).toContain('since Nov 30, 2026');
+  });
+
+  it('shows dividends in total and for each holding, following the filter', () => {
+    const transactions = [
+      ...props.transactions,
+      tx('w', 'DIVIDEND', 12, '2026-07-01', { ticker: 'ABC.TO' }),
+      tx('q', 'DIVIDEND', 30, '2026-08-01', { ticker: 'ABC.TO' }),
+      tx('q', 'DIVIDEND', 5, '2026-08-01', { ticker: 'SOLD.TO' }),
+    ];
+    open({ transactions });
+    const card = () => screen.getByRole('link', { name: /^Dividends earned/ });
+    const row = () => screen.getByRole('link', { name: /^ABC.*shares/ });
+    expect(card()).toHaveAttribute('href', '/dividends');
+    expect(card()).toHaveTextContent('$47.00');
+    expect(card()).toHaveTextContent('Includes $5.00 from investments you no longer hold');
+    expect(row()).toHaveTextContent('Dividends earned$42.00');
+    fireEvent.click(screen.getByRole('tab', { name: 'Wealthsimple' }));
+    expect(card()).toHaveTextContent('$12.00');
+    expect(card()).not.toHaveTextContent('no longer hold');
+    expect(row()).toHaveTextContent('Dividends earned$12.00');
+    expect(screen.queryByText('Edit Portfolio')).not.toBeInTheDocument();
   });
 
   it('never applies the whole portfolio return to some of the accounts', () => {

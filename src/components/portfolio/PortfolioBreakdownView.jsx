@@ -6,11 +6,7 @@ import { useRouter } from 'next/navigation';
 import {
   Check,
   ChevronDown,
-  Eye,
-  EyeOff,
-  Landmark,
-  Pencil,
-  Wallet,
+  ChevronRight,
 } from 'lucide-react';
 import { Badge } from '@/components/common/Badge';
 import { EmptyState } from '@/components/common/EmptyState';
@@ -28,6 +24,7 @@ import {
   marketDayOf,
   quoteSymbolOf,
 } from '@/lib/portfolio/dayChange';
+import { buildDividendAnalytics } from '@/lib/portfolio/dividends';
 import { computePeriodReturn } from '@/lib/portfolio/valuePoints';
 import { analyzeTaxLocation } from '@/lib/portfolio/taxLocation';
 import {
@@ -109,7 +106,7 @@ export function PortfolioBreakdownView({
   initialLiveQuotes = {},
 }) {
   const router = useRouter();
-  const { displayCurrency, setDisplayCurrency, hideBalances, toggleHideBalances } =
+  const { displayCurrency, setDisplayCurrency, hideBalances } =
     usePreferences();
   const [selectedBrokerage, setSelectedBrokerage] = useState('ALL');
   const [selectedAccountType, setSelectedAccountType] = useState('ALL');
@@ -273,18 +270,45 @@ export function PortfolioBreakdownView({
   const marketDayText = isMarketToday ? 'Today' : marketDayLabel.format(new Date(marketDay));
   const dayReturnLabel = isMarketToday ? "Today's Return" : 'Last market day';
 
+  const scopedAccountIds = useMemo(() => new Set(scopedAccounts.map((a) => a.id)), [scopedAccounts]);
+
+  // Same calculation as the Dividends page, so the two always agree.
+  const dividends = useMemo(() => {
+    const { totals, currentYear, nextYear, payouts } = buildDividendAnalytics({
+      transactions: isFiltered
+        ? transactions.filter((tx) => scopedAccountIds.has(tx.accountId))
+        : transactions,
+      holdings: scopedHoldings,
+      fxRate,
+      displayCurrency,
+    });
+    const bySymbol = new Map();
+    for (const payout of payouts) {
+      if (!payout.rawTicker) continue;
+      bySymbol.set(payout.symbol, (bySymbol.get(payout.symbol) || 0) + payout.displayAmount);
+    }
+    return { ...totals, currentYear, nextYear, bySymbol };
+  }, [transactions, isFiltered, scopedAccountIds, scopedHoldings, fxRate, displayCurrency]);
+
   const allTimeReturn = useMemo(() => {
-    const accountIds = new Set(scopedAccounts.map((a) => a.id));
     return computeInvestmentReturn({
       accounts: scopedAccounts,
       holdings: scopedHoldings,
       transactions: isFiltered
-        ? fillTransferAmounts(transactions).filter((tx) => accountIds.has(tx.accountId))
+        ? fillTransferAmounts(transactions).filter((tx) => scopedAccountIds.has(tx.accountId))
         : transactions,
       fxRate,
       displayCurrency,
     });
-  }, [scopedAccounts, scopedHoldings, transactions, isFiltered, fxRate, displayCurrency]);
+  }, [
+    scopedAccounts,
+    scopedAccountIds,
+    scopedHoldings,
+    transactions,
+    isFiltered,
+    fxRate,
+    displayCurrency,
+  ]);
 
   // Value over the selected period, without deposits
   const periodKpi = useMemo(() => {
@@ -385,6 +409,7 @@ export function PortfolioBreakdownView({
 
       return {
         ...item,
+        dividendsEarned: dividends.bySymbol.get(item.symbol) || 0,
         brokeragesList: Array.from(item.brokerages),
         weightPct,
         todayGainDisplay: todayGainDisplay ?? 0,
@@ -399,7 +424,7 @@ export function PortfolioBreakdownView({
         hasDisplayPnl: allTimeGainDisplay !== null,
       };
     });
-  }, [summary.holdings, summary.totals.totalPortfolioDisplay, liveQuotes, marketDay]);
+  }, [summary.holdings, summary.totals.totalPortfolioDisplay, liveQuotes, marketDay, dividends]);
 
   const sortedHoldings = useMemo(() => {
     const copy = [...consolidatedHoldings];
@@ -414,6 +439,9 @@ export function PortfolioBreakdownView({
     }
     if (sortBy === 'pct_desc') {
       return copy.sort((a, b) => (b.allTimeGainPct ?? -Infinity) - (a.allTimeGainPct ?? -Infinity));
+    }
+    if (sortBy === 'dividends_desc') {
+      return copy.sort((a, b) => b.dividendsEarned - a.dividendsEarned);
     }
     if (sortBy === 'symbol_asc') {
       return copy.sort((a, b) => a.symbol.localeCompare(b.symbol));
@@ -554,6 +582,9 @@ export function PortfolioBreakdownView({
     'All Accounts';
 
   const allTimeEstimate = allTimeReturn.estimate;
+  // Explains why the holdings below can add up to less than the total.
+  const dividendsNotHeld =
+    dividends.totalEarned - consolidatedHoldings.reduce((sum, h) => sum + h.dividendsEarned, 0);
 
   return (
     <div className={styles.page}>
@@ -666,7 +697,7 @@ export function PortfolioBreakdownView({
         </div>
       </header>
 
-      {/* Bento Summary Grid: Donut Card Left, Return KPIs + Quick Actions Right */}
+      {/* Bento Summary Grid: Donut Card Left, Return and Dividend KPIs Right */}
       <section className={styles.bentoGrid} aria-label="Portfolio overview">
         {/* Left: Interactive Donut Card */}
         <div className={styles.donutCard}>
@@ -798,7 +829,7 @@ export function PortfolioBreakdownView({
           )}
         </div>
 
-        {/* Right: 2 Return KPI Cards + Quick Actions Bar */}
+        {/* Right: 2 Return KPI Cards + Dividends Card */}
         <div className={styles.rightColumn}>
           <div className={styles.kpiRow}>
             {/* Card 1: Today's Return / Period Switcher */}
@@ -874,49 +905,24 @@ export function PortfolioBreakdownView({
             </div>
           </div>
 
-          {/* Quick Actions Bar */}
-          <div className={styles.actionsCard} role="group" aria-label="Portfolio quick actions">
-            <Link href="/holdings?action=add" className={styles.quickAction}>
-              <span className={`${styles.quickActionCircle} ${styles.circleTeal}`}>
-                <Landmark size={20} aria-hidden="true" />
+          <Link href="/dividends" className={`${styles.kpiCard} ${styles.dividendsCard} tabular-nums`}>
+            <span className={`${styles.kpiTitle} ${styles.dividendsTitle}`}>
+              Dividends earned
+              <ChevronRight size={16} aria-hidden="true" />
+            </span>
+            <span className={`${styles.kpiValue} ${styles.dividendsValue}`}>
+              {maskOrFormat(dividends.totalEarned)}
+            </span>
+            <span className={styles.kpiSubMuted}>
+              {maskOrFormat(dividends.totalEarnedYtd)} in {dividends.currentYear} ·{' '}
+              {maskOrFormat(dividends.expectedNextYear)} expected in {dividends.nextYear}
+            </span>
+            {dividendsNotHeld >= 0.01 && (
+              <span className={styles.kpiSubMuted}>
+                Includes {maskOrFormat(dividendsNotHeld)} from investments you no longer hold
               </span>
-              <span className={styles.quickActionLabel}>Add Investments</span>
-            </Link>
-
-            <Link href="/accounts" className={styles.quickAction}>
-              <span className={`${styles.quickActionCircle} ${styles.circleAmber}`}>
-                <Wallet size={20} aria-hidden="true" />
-              </span>
-              <span className={styles.quickActionLabel}>Accounts &amp; Cash</span>
-            </Link>
-
-            <button
-              type="button"
-              onClick={toggleHideBalances}
-              aria-pressed={hideBalances}
-              className={styles.quickAction}
-            >
-              <span
-                className={`${styles.quickActionCircle} ${styles.circleIndigo} ${
-                  hideBalances ? styles.circleIndigoActive : ''
-                }`}
-              >
-                {hideBalances ? (
-                  <Eye size={20} aria-hidden="true" />
-                ) : (
-                  <EyeOff size={20} aria-hidden="true" />
-                )}
-              </span>
-              <span className={styles.quickActionLabel}>Holding visibility</span>
-            </button>
-
-            <Link href="/holdings" className={styles.quickAction}>
-              <span className={`${styles.quickActionCircle} ${styles.circleOrange}`}>
-                <Pencil size={20} aria-hidden="true" />
-              </span>
-              <span className={styles.quickActionLabel}>Edit Portfolio</span>
-            </Link>
-          </div>
+            )}
+          </Link>
         </div>
       </section>
 
@@ -1042,6 +1048,7 @@ export function PortfolioBreakdownView({
               { value: 'gain_desc', label: 'Gain on current shares ($)' },
               { value: 'gain_asc', label: 'Loss on current shares ($)' },
               { value: 'pct_desc', label: 'Gain on current shares (%)' },
+              { value: 'dividends_desc', label: 'Dividends earned' },
               { value: 'symbol_asc', label: 'Symbol (A–Z)' },
             ]}
             onChange={setSortBy}
@@ -1063,6 +1070,7 @@ export function PortfolioBreakdownView({
               <span className={styles.colRight}>Position</span>
               <span className={styles.colRight}>{isMarketToday ? dayReturnLabel : marketDayText}</span>
               <span className={styles.colRight}>Gain on current shares</span>
+              <span className={styles.colRight}>Dividends earned</span>
             </div>
 
             <div className={styles.tableBody}>
@@ -1137,7 +1145,7 @@ export function PortfolioBreakdownView({
                       )}
                     </div>
 
-                    {/* Col 5: All-Time Return */}
+                    {/* Col 5: Gain on current shares */}
                     <div className={`${styles.cellStack} ${styles.colRight} tabular-nums`}>
                       <span className={styles.mobileColLabel}>Current shares</span>
                       {hideBalances ? (
@@ -1157,6 +1165,22 @@ export function PortfolioBreakdownView({
                             </span>
                           )}
                         </>
+                      ) : (
+                        <span className={styles.holdingPnlMuted}>—</span>
+                      )}
+                    </div>
+
+                    {/* Col 6: Dividends earned */}
+                    <div
+                      className={`${styles.cellStack} ${styles.colRight} ${
+                        item.dividendsEarned > 0 ? '' : styles.noDividends
+                      } tabular-nums`}
+                    >
+                      <span className={styles.mobileColLabel}>Dividends earned</span>
+                      {item.dividendsEarned > 0 ? (
+                        <span className={styles.holdingDividends}>
+                          {maskOrFormat(item.dividendsEarned)}
+                        </span>
                       ) : (
                         <span className={styles.holdingPnlMuted}>—</span>
                       )}

@@ -466,99 +466,25 @@
   font-weight: 500;
 }
 
-/* Quick Actions Card */
-.actionsCard {
-  background-color: var(--bg-surface);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-lg);
-  padding: 20px 16px;
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 10px;
-}
-
-.quickAction {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
+.dividendsCard {
   justify-content: flex-start;
-  gap: 10px;
-  padding: 6px 4px;
-  border: none;
-  border-radius: 12px;
-  background: transparent;
-  text-align: center;
-  transition: transform 0.15s ease, background-color 0.15s ease;
+  gap: 6px;
+  font-size: 13px;
+  transition: border-color 0.15s ease;
 }
 
-.quickAction:hover {
-  transform: translateY(-1px);
-  background-color: rgba(255, 255, 255, 0.03);
+.dividendsCard:hover {
+  border-color: var(--border-default);
 }
 
-[data-theme="light"] .quickAction:hover {
-  background-color: rgba(0, 0, 0, 0.03);
-}
-
-.quickActionCircle {
-  width: 48px;
-  height: 48px;
-  border-radius: 50%;
-  display: inline-flex;
+.dividendsTitle {
+  display: flex;
   align-items: center;
-  justify-content: center;
-  transition: box-shadow 0.15s ease;
+  justify-content: space-between;
 }
 
-.circleTeal {
-  background-color: #0f3d38;
-  color: #2dd4bf;
-}
-
-.circleAmber {
-  background-color: #3b2e10;
-  color: #eab308;
-}
-
-.circleIndigo {
-  background-color: #1e1b4b;
-  color: #818cf8;
-}
-
-.circleIndigoActive {
-  box-shadow: 0 0 0 2px #818cf8;
-}
-
-.circleOrange {
-  background-color: #3b1c0e;
-  color: #fb923c;
-}
-
-[data-theme="light"] .circleTeal {
-  background-color: #ccfbf1;
-  color: #0f766e;
-}
-
-[data-theme="light"] .circleAmber {
-  background-color: #fef3c7;
-  color: #b45309;
-}
-
-[data-theme="light"] .circleIndigo {
-  background-color: #e0e7ff;
-  color: #4338ca;
-}
-
-[data-theme="light"] .circleOrange {
-  background-color: #ffedd5;
-  color: #c2410c;
-}
-
-.quickActionLabel {
-  font-size: 12px;
-  font-weight: 500;
-  line-height: 1.3;
-  color: var(--text-secondary);
+.dividendsValue {
+  color: var(--text-primary);
 }
 
 /* Holdings Table Section */
@@ -630,11 +556,12 @@
 .tableHeader {
   display: grid;
   grid-template-columns:
-    minmax(220px, 2.2fr)
-    minmax(90px, 0.9fr)
-    minmax(150px, 1.25fr)
-    minmax(120px, 1fr)
-    minmax(120px, 1fr);
+    minmax(200px, 2fr)
+    minmax(84px, 0.8fr)
+    minmax(140px, 1.2fr)
+    minmax(104px, 1fr)
+    minmax(112px, 1fr)
+    minmax(104px, 0.9fr);
   gap: 16px;
   align-items: center;
   padding: 14px 22px;
@@ -652,11 +579,12 @@
 .tableRow {
   display: grid;
   grid-template-columns:
-    minmax(220px, 2.2fr)
-    minmax(90px, 0.9fr)
-    minmax(150px, 1.25fr)
-    minmax(120px, 1fr)
-    minmax(120px, 1fr);
+    minmax(200px, 2fr)
+    minmax(84px, 0.8fr)
+    minmax(140px, 1.2fr)
+    minmax(104px, 1fr)
+    minmax(112px, 1fr)
+    minmax(104px, 0.9fr);
   gap: 16px;
   align-items: center;
   padding: 18px 22px;
@@ -784,6 +712,12 @@
   display: none;
 }
 
+.holdingDividends {
+  color: var(--text-primary);
+  font-size: 15px;
+  font-weight: 600;
+}
+
 .gainGreen {
   color: #4cd964;
 }
@@ -815,32 +749,19 @@
   .tableHeader,
   .tableRow {
     grid-template-columns:
-      minmax(160px, 1.8fr)
-      minmax(76px, 0.8fr)
-      minmax(130px, 1.2fr)
-      minmax(105px, 1fr)
-      minmax(105px, 1fr);
+      minmax(150px, 1.8fr)
+      minmax(66px, 0.7fr)
+      minmax(126px, 1.2fr)
+      minmax(92px, 1fr)
+      minmax(92px, 1fr)
+      minmax(84px, 0.9fr);
     gap: 10px;
     padding: 14px 16px;
   }
 }
 
-@media (max-width: 680px) {
-  .kpiRow {
-    grid-template-columns: 1fr 1fr;
-    gap: 12px;
-  }
-
-  .kpiCard {
-    padding: 18px 14px;
-  }
-
-  .actionsCard {
-    grid-template-columns: repeat(2, 1fr);
-    gap: 12px;
-    padding: 16px;
-  }
-
+/* Six columns do not fit: one card per holding. */
+@media (max-width: 800px) {
   .tableHeader {
     display: none;
   }
@@ -878,6 +799,30 @@
     color: var(--text-muted);
     text-transform: uppercase;
     letter-spacing: 0.04em;
+  }
+
+  .tableRow > .cellStack:nth-child(6) {
+    grid-column: 1 / -1;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    padding-top: 8px;
+    border-top: 1px solid var(--border-subtle);
+  }
+
+  .tableRow > .noDividends:nth-child(6) {
+    display: none;
+  }
+}
+
+@media (max-width: 680px) {
+  .kpiRow {
+    grid-template-columns: 1fr 1fr;
+    gap: 12px;
+  }
+
+  .kpiCard {
+    padding: 18px 14px;
   }
 
   .floatingPill {
