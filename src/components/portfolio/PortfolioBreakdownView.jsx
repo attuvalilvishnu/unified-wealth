@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
@@ -19,28 +19,30 @@ import { InstrumentLogo } from '@/components/common/InstrumentLogo';
 import { usePreferences } from '@/components/layout/PreferencesContext';
 import {
   buildPortfolioSummary,
-  computeNetDepositsInCurrency,
-  computePerformanceMetrics,
+  computeInvestmentReturn,
+  fillTransferAmounts,
 } from '@/lib/portfolio/calculator';
+import {
+  computeDayChange,
+  findDayChange,
+  marketDayOf,
+  quoteSymbolOf,
+} from '@/lib/portfolio/dayChange';
+import { computePeriodReturn } from '@/lib/portfolio/valuePoints';
 import { analyzeTaxLocation } from '@/lib/portfolio/taxLocation';
 import {
   formatCurrency,
   formatPercent,
   formatQuantity,
+  formatShortDate,
   formatSignedCurrency,
   formatSymbol,
 } from '@/utils/format';
+import { RETURN_UNAVAILABLE_REASONS } from '@/components/dashboard/KpiGrid';
 import styles from './PortfolioBreakdownView.module.css';
 
-const RING_PALETTE = [
-  '#2dd4bf', // vibrant teal (primary Blossom desktop slice)
-  '#b197fc', // soft lavender
-  '#96f2d7', // soft mint
-  '#38d9a9', // emerald teal
-  '#a5b4fc', // periwinkle
-  '#74c0fc', // sky blue
-  '#e2e8f0', // cash / neutral light
-];
+// The four largest investments; defined for both themes in the stylesheet.
+const RING_PALETTE = ['var(--slice-1)', 'var(--slice-2)', 'var(--slice-3)', 'var(--slice-4)'];
 
 const ACCOUNT_TYPE_OPTIONS = [
   { value: 'ALL', label: 'All Accounts' },
@@ -52,11 +54,24 @@ const ACCOUNT_TYPE_OPTIONS = [
 ];
 
 const PERIOD_OPTIONS = [
-  { value: 'TODAY', label: "Today's Return", shortLabel: 'Today' },
-  { value: '1M', label: '1M Return', shortLabel: 'Past month' },
-  { value: '3M', label: '3M Return', shortLabel: 'Past 3M' },
-  { value: '1Y', label: '1Y Return', shortLabel: 'Past year' },
+  { value: 'TODAY' },
+  { value: '1M', label: '1M Return', days: 30 },
+  { value: '3M', label: '3M Return', days: 90 },
+  { value: '1Y', label: '1Y Return', days: 365 },
 ];
+
+const marketDayLabel = new Intl.DateTimeFormat('en-CA', {
+  weekday: 'short',
+  month: 'short',
+  day: 'numeric',
+  timeZone: 'UTC',
+});
+
+/** Amounts that show as $0.00 are neither a gain nor a loss. */
+const gainTone = (value) => {
+  if (value === null || value === undefined || Math.abs(value) < 0.005) return styles.kpiSubMuted;
+  return value > 0 ? styles.gainGreen : styles.gainRed;
+};
 
 function getSymbolAvatarStyle(symbol) {
   const s = String(symbol || '').toUpperCase();
@@ -75,24 +90,6 @@ function getAccountCategory(accountType) {
     return upper;
   }
   return 'Others';
-}
-
-function filterSnapshotsForPeriod(snapshots, period) {
-  if (!Array.isArray(snapshots) || snapshots.length < 2) return [];
-  const sorted = [...snapshots].sort((a, b) =>
-    String(a.snapshotDate).localeCompare(String(b.snapshotDate))
-  );
-  if (period === 'TODAY') {
-    return sorted.slice(-2);
-  }
-  const latest = new Date(`${sorted[sorted.length - 1].snapshotDate}T00:00:00Z`);
-  const cutoff = new Date(latest);
-  if (period === '1M') cutoff.setUTCMonth(cutoff.getUTCMonth() - 1);
-  else if (period === '3M') cutoff.setUTCMonth(cutoff.getUTCMonth() - 3);
-  else if (period === '1Y') cutoff.setUTCFullYear(cutoff.getUTCFullYear() - 1);
-  const cutoffStr = cutoff.toISOString().slice(0, 10);
-  const subset = sorted.filter((s) => String(s.snapshotDate) >= cutoffStr);
-  return subset.length >= 2 ? subset : sorted;
 }
 
 function getSliceHref(slice) {
@@ -117,7 +114,22 @@ export function PortfolioBreakdownView({
   const [selectedBrokerage, setSelectedBrokerage] = useState('ALL');
   const [selectedAccountType, setSelectedAccountType] = useState('ALL');
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
-  const [liveQuotes, setLiveQuotes] = useState(initialLiveQuotes);
+  const [today] = useState(() => marketDayOf(Date.now()));
+  const [liveQuotes, setLiveQuotes] = useState(() =>
+    isSample
+      ? Object.fromEntries(
+          holdings.map((h) => [
+            quoteSymbolOf(h),
+            {
+              price: h.currentPrice,
+              currency: h.currency,
+              dayChangePct: h.dayChangePct,
+              marketTime: new Date().toISOString(),
+            },
+          ])
+        )
+      : initialLiveQuotes
+  );
   const [returnPeriod, setReturnPeriod] = useState('TODAY');
   const [sortBy, setSortBy] = useState('value_desc');
   const [hoveredSlice, setHoveredSlice] = useState(null);
@@ -189,14 +201,7 @@ export function PortfolioBreakdownView({
 
   useEffect(() => {
     if (isSample || !holdings || holdings.length === 0) return undefined;
-    const tickers = Array.from(
-      new Set(
-        holdings
-          .filter((h) => String(h.assetType || '').toUpperCase() !== 'CASH')
-          .map((h) => String(h.ticker || '').trim().toUpperCase())
-          .filter(Boolean)
-      )
-    );
+    const tickers = [...new Set(holdings.map(quoteSymbolOf).filter(Boolean))];
     if (tickers.length === 0) return undefined;
 
     let cancelled = false;
@@ -214,21 +219,6 @@ export function PortfolioBreakdownView({
     };
   }, [holdings, isSample]);
 
-  const enrichedHoldings = useMemo(
-    () =>
-      holdings.map((h) => {
-        if (h.dayChangePct !== null && h.dayChangePct !== undefined) return h;
-        const sym = String(h.ticker || '').trim().toUpperCase();
-        const q = liveQuotes[sym] || liveQuotes[formatSymbol(sym)];
-        if (!q || q.dayChangePct === null || q.dayChangePct === undefined) return h;
-        return {
-          ...h,
-          dayChangePct: q.dayChangePct,
-        };
-      }),
-    [holdings, liveQuotes]
-  );
-
   // Filter accounts & holdings by selected brokerage tab + account type
   const { scopedAccounts, scopedHoldings } = useMemo(() => {
     const acctTypeById = new Map(accounts.map((a) => [a.id, getAccountCategory(a.accountType)]));
@@ -243,7 +233,7 @@ export function PortfolioBreakdownView({
 
     const allowedAccountIds = new Set(nextAccounts.map((a) => a.id));
 
-    const nextHoldings = enrichedHoldings.filter((h) => {
+    const nextHoldings = holdings.filter((h) => {
       if (selectedBrokerage !== 'ALL' && h.brokerageName !== selectedBrokerage) return false;
       if (selectedAccountType !== 'ALL') {
         const cat =
@@ -258,20 +248,7 @@ export function PortfolioBreakdownView({
     });
 
     return { scopedAccounts: nextAccounts, scopedHoldings: nextHoldings };
-  }, [accounts, enrichedHoldings, selectedBrokerage, selectedAccountType]);
-
-  // Full portfolio summary anchors snapshot-derived return % when filtered
-  const fullSummary = useMemo(
-    () =>
-      buildPortfolioSummary({
-        holdings: enrichedHoldings,
-        accounts,
-        snapshots,
-        fxRate,
-        displayCurrency,
-      }),
-    [enrichedHoldings, accounts, snapshots, fxRate, displayCurrency]
-  );
+  }, [accounts, holdings, selectedBrokerage, selectedAccountType]);
 
   const summary = useMemo(
     () =>
@@ -285,97 +262,59 @@ export function PortfolioBreakdownView({
     [scopedHoldings, scopedAccounts, snapshots, fxRate, displayCurrency]
   );
 
-  // Compute snapshot / quote-derived return for any period (TODAY, 1M, 3M, 1Y)
-  const computeSnapshotWindowReturn = useCallback(
-    (period) => {
-      if (period === 'TODAY') {
-        let dayDeltaSum = 0;
-        let baseSum = 0;
-        let hasExplicitDay = false;
-        for (const h of summary.holdings) {
-          if (h.dayChangePct !== null && h.dayChangePct !== undefined && h.marketValueDisplay > 0) {
-            hasExplicitDay = true;
-            const pct = Number(h.dayChangePct);
-            const prevVal = h.marketValueDisplay / (1 + pct / 100);
-            dayDeltaSum += h.marketValueDisplay - prevVal;
-            baseSum += prevVal;
-          }
-        }
-        if (hasExplicitDay && baseSum > 0) {
-          return {
-            returnValForAll: dayDeltaSum,
-            returnPct: (dayDeltaSum / baseSum) * 100,
-            isScopedDirect: true,
-          };
-        }
-      }
+  const isFiltered = selectedBrokerage !== 'ALL' || selectedAccountType !== 'ALL';
 
-      const windowSnaps = filterSnapshotsForPeriod(snapshots, period);
-      if (windowSnaps.length < 2) {
-        return { returnValForAll: 0, returnPct: 0, isScopedDirect: false };
-      }
+  const dayChange = useMemo(
+    () => computeDayChange({ holdings: summary.holdings, quotes: liveQuotes }),
+    [summary.holdings, liveQuotes]
+  );
+  const marketDay = dayChange?.day ?? null;
+  const isMarketToday = !marketDay || marketDay === today;
+  const marketDayText = isMarketToday ? 'Today' : marketDayLabel.format(new Date(marketDay));
+  const dayReturnLabel = isMarketToday ? "Today's Return" : 'Last market day';
 
-      if (period === 'TODAY') {
-        const prevSnap = windowSnaps[windowSnaps.length - 2];
-        const prevVal = Number(
-          displayCurrency === 'USD' ? prevSnap.totalValueUsd : prevSnap.totalValueCad
-        );
-        const currVal = Number(fullSummary.totals.totalPortfolioDisplay ?? 0);
-        if (prevVal <= 0 || currVal <= 0) {
-          return { returnValForAll: 0, returnPct: 0, isScopedDirect: false };
-        }
-        const flows = computeNetDepositsInCurrency(
-          transactions,
-          displayCurrency,
-          fxRate?.rate || null,
-          { startDate: prevSnap.snapshotDate }
-        );
-        const netFlow = flows.netDeposits ?? 0;
-        const gain = currVal - prevVal - netFlow;
-        const denom = prevVal + Math.max(netFlow, 0);
-        return {
-          returnValForAll: gain,
-          returnPct: denom > 0 ? (gain / denom) * 100 : 0,
-          isScopedDirect: false,
-        };
-      }
+  const allTimeReturn = useMemo(() => {
+    const accountIds = new Set(scopedAccounts.map((a) => a.id));
+    return computeInvestmentReturn({
+      accounts: scopedAccounts,
+      holdings: scopedHoldings,
+      transactions: isFiltered
+        ? fillTransferAmounts(transactions).filter((tx) => accountIds.has(tx.accountId))
+        : transactions,
+      fxRate,
+      displayCurrency,
+    });
+  }, [scopedAccounts, scopedHoldings, transactions, isFiltered, fxRate, displayCurrency]);
 
-      const perf = computePerformanceMetrics({
-        snapshots: windowSnaps,
-        transactions,
-        currency: displayCurrency,
-        usdToCadRate: fxRate?.rate || null,
-      });
-      const val = perf.investmentReturnValue ?? perf.portfolioGrowthValue ?? 0;
-      const pct = perf.investmentReturnPct ?? perf.portfolioGrowthPct ?? 0;
-      return {
-        returnValForAll: val,
-        returnPct: pct,
-        isScopedDirect: false,
-      };
-    },
-    [
-      summary.holdings,
+  // Value over the selected period, without deposits
+  const periodKpi = useMemo(() => {
+    if (returnPeriod === 'TODAY') {
+      return dayChange
+        ? { gain: dayChange.amount, pct: dayChange.pct, note: marketDayText }
+        : { gain: null, pct: null, note: 'Prices unavailable' };
+    }
+    // Past values are recorded for the whole portfolio only.
+    if (isFiltered) return { gain: null, pct: null, note: 'Only for all accounts together' };
+    const result = computePeriodReturn({
       snapshots,
       transactions,
-      displayCurrency,
-      fxRate,
-      fullSummary.totals.totalPortfolioDisplay,
-    ]
-  );
-
-  const todayReturn = useMemo(
-    () => computeSnapshotWindowReturn('TODAY'),
-    [computeSnapshotWindowReturn]
-  );
-
-  const selectedPeriodReturn = useMemo(
-    () =>
-      returnPeriod === 'TODAY'
-        ? todayReturn
-        : computeSnapshotWindowReturn(returnPeriod),
-    [returnPeriod, todayReturn, computeSnapshotWindowReturn]
-  );
+      currency: displayCurrency,
+      usdToCadRate: fxRate?.rate || null,
+      days: PERIOD_OPTIONS.find((opt) => opt.value === returnPeriod)?.days,
+    });
+    return result
+      ? { ...result, note: `since ${formatShortDate(result.since)}` }
+      : { gain: null, pct: null, note: 'Not enough history yet' };
+  }, [
+    returnPeriod,
+    dayChange,
+    marketDayText,
+    isFiltered,
+    snapshots,
+    transactions,
+    displayCurrency,
+    fxRate,
+  ]);
 
   // Consolidate holdings by normalized symbol with BOTH Today's Return and All-Time Return
   const consolidatedHoldings = useMemo(() => {
@@ -406,9 +345,9 @@ export function PortfolioBreakdownView({
       prev.marketValueDisplay += mvDisp;
       if (h.brokerageName) prev.brokerages.add(h.brokerageName);
 
-      if (h.dayChangePct !== null && h.dayChangePct !== undefined && mvDisp > 0) {
-        const pct = Number(h.dayChangePct);
-        const prevMv = mvDisp / (1 + pct / 100);
+      const change = findDayChange(h, liveQuotes);
+      if (change?.day === marketDay && mvDisp > 0) {
+        const prevMv = mvDisp / (1 + change.pct / 100);
         prev.dayGainDisplay += mvDisp - prevMv;
         prev.hasDayChange = true;
       }
@@ -460,7 +399,7 @@ export function PortfolioBreakdownView({
         hasDisplayPnl: allTimeGainDisplay !== null,
       };
     });
-  }, [summary.holdings, summary.totals.totalPortfolioDisplay, todayReturn]);
+  }, [summary.holdings, summary.totals.totalPortfolioDisplay, liveQuotes, marketDay]);
 
   const sortedHoldings = useMemo(() => {
     const copy = [...consolidatedHoldings];
@@ -519,7 +458,7 @@ export function PortfolioBreakdownView({
           label: 'OTHER',
           value: otherVal,
           pct: (otherVal / total) * 100,
-          color: '#b197fc',
+          color: 'var(--slice-other)',
           gainDisplay: null,
           gainPct: null,
         });
@@ -531,7 +470,7 @@ export function PortfolioBreakdownView({
         label: 'CASH',
         value: cashDisplay,
         pct: (cashDisplay / total) * 100,
-        color: '#e2e8f0',
+        color: 'var(--slice-cash)',
         gainDisplay: null,
         gainPct: null,
       });
@@ -556,6 +495,8 @@ export function PortfolioBreakdownView({
       cumulativePct += share;
 
       const pillRadius = r + 24;
+      // Moves the labels at the sides outwards, off the amount in the middle.
+      const pillShift = Math.cos(midRad) * 20;
       const pillX = cx + Math.cos(midRad) * pillRadius;
       const pillY = cy + Math.sin(midRad) * pillRadius;
 
@@ -567,6 +508,7 @@ export function PortfolioBreakdownView({
         startDeg,
         midDeg,
         pillLeftPct: (pillX / 400) * 100,
+        pillShift,
         pillTopPct: (pillY / 380) * 100,
       };
     });
@@ -580,32 +522,6 @@ export function PortfolioBreakdownView({
       slices,
     };
   }, [consolidatedHoldings, summary.totals.totalCashDisplay]);
-
-  // Period KPI totals (Today's Return / 1M / 3M / 1Y)
-  const periodKpi = useMemo(() => {
-    if (!selectedPeriodReturn) {
-      return { gainVal: 0, gainPct: 0 };
-    }
-    if (
-      selectedPeriodReturn.isScopedDirect ||
-      (selectedBrokerage === 'ALL' && selectedAccountType === 'ALL')
-    ) {
-      return {
-        gainVal: selectedPeriodReturn.returnValForAll,
-        gainPct: selectedPeriodReturn.returnPct,
-      };
-    }
-    const scopedInvestedVal = consolidatedHoldings.reduce(
-      (s, h) => s + h.marketValueDisplay,
-      0
-    );
-    const pct = selectedPeriodReturn.returnPct || 0;
-    const prevEst = pct > -99 ? scopedInvestedVal / (1 + pct / 100) : scopedInvestedVal;
-    return {
-      gainVal: scopedInvestedVal - prevEst,
-      gainPct: pct,
-    };
-  }, [selectedPeriodReturn, selectedBrokerage, selectedAccountType, consolidatedHoldings]);
 
   const taxAnalysis = useMemo(
     () =>
@@ -637,11 +553,7 @@ export function PortfolioBreakdownView({
     ACCOUNT_TYPE_OPTIONS.find((opt) => opt.value === selectedAccountType)?.label ||
     'All Accounts';
 
-  const activePeriodOption =
-    PERIOD_OPTIONS.find((opt) => opt.value === returnPeriod) || PERIOD_OPTIONS[0];
-
-  const allTimeGainVal = summary.totals.unrealizedGainDisplay;
-  const allTimeGainPct = summary.totals.unrealizedGainPct;
+  const allTimeEstimate = allTimeReturn.estimate;
 
   return (
     <div className={styles.page}>
@@ -837,6 +749,7 @@ export function PortfolioBreakdownView({
                       style={{
                         left: `${slice.pillLeftPct}%`,
                         top: `${slice.pillTopPct}%`,
+                        '--pill-shift': `${slice.pillShift}%`,
                       }}
                       aria-label={`${slice.label} ${slice.pct.toFixed(1)}% — view details`}
                       onMouseEnter={() => setHoveredSlice(slice.index)}
@@ -857,6 +770,7 @@ export function PortfolioBreakdownView({
                     style={{
                       left: `${slice.pillLeftPct}%`,
                       top: `${slice.pillTopPct}%`,
+                      '--pill-shift': `${slice.pillShift}%`,
                     }}
                     onMouseEnter={() => setHoveredSlice(slice.index)}
                     onMouseLeave={() => setHoveredSlice(null)}
@@ -896,19 +810,17 @@ export function PortfolioBreakdownView({
                 value={returnPeriod}
                 options={PERIOD_OPTIONS.map((opt) => ({
                   value: opt.value,
-                  label: opt.label,
+                  label: opt.label || dayReturnLabel,
                 }))}
                 onChange={setReturnPeriod}
               />
 
-              <span
-                className={`${styles.kpiValue} ${
-                  periodKpi.gainVal >= 0 ? styles.gainGreen : styles.gainRed
-                } tabular-nums`}
-              >
+              <span className={`${styles.kpiValue} ${gainTone(periodKpi.gain)} tabular-nums`}>
                 {hideBalances
                   ? '$••••••'
-                  : formatSignedCurrency(periodKpi.gainVal, displayCurrency)}
+                  : periodKpi.gain === null
+                    ? '—'
+                    : formatSignedCurrency(periodKpi.gain, displayCurrency)}
               </span>
 
               <div className={`${styles.kpiSubLine} tabular-nums`}>
@@ -916,10 +828,12 @@ export function PortfolioBreakdownView({
                   <span className={styles.kpiSubMuted}>••••</span>
                 ) : (
                   <>
-                    <span className={periodKpi.gainVal >= 0 ? styles.gainGreen : styles.gainRed}>
-                      {formatPercent(periodKpi.gainPct, { signed: true, decimals: 2 })}
-                    </span>
-                    <span className={styles.kpiSubMuted}>{activePeriodOption.shortLabel}</span>
+                    {periodKpi.pct !== null && (
+                      <span className={gainTone(periodKpi.gain)}>
+                        {formatPercent(periodKpi.pct, { signed: true, decimals: 2 })}
+                      </span>
+                    )}
+                    <span className={styles.kpiSubMuted}>{periodKpi.note}</span>
                   </>
                 )}
               </div>
@@ -930,33 +844,31 @@ export function PortfolioBreakdownView({
               <span className={styles.kpiTitle}>All-Time Return</span>
 
               <span
-                className={`${styles.kpiValue} ${
-                  allTimeGainVal !== null
-                    ? allTimeGainVal >= 0
-                      ? styles.gainGreen
-                      : styles.gainRed
-                    : styles.kpiSubMuted
-                } tabular-nums`}
+                className={`${styles.kpiValue} ${gainTone(allTimeEstimate?.totalReturnValue)} tabular-nums`}
               >
                 {hideBalances
                   ? '$••••••'
-                  : allTimeGainVal !== null
-                    ? formatSignedCurrency(allTimeGainVal, displayCurrency)
+                  : allTimeEstimate
+                    ? formatSignedCurrency(allTimeEstimate.totalReturnValue, displayCurrency)
                     : '—'}
               </span>
 
               <div className={`${styles.kpiSubLine} tabular-nums`}>
                 {hideBalances ? (
                   <span className={styles.kpiSubMuted}>••••</span>
-                ) : allTimeGainPct !== null ? (
+                ) : allTimeEstimate ? (
                   <>
-                    <span className={allTimeGainVal >= 0 ? styles.gainGreen : styles.gainRed}>
-                      {formatPercent(allTimeGainPct, { signed: true, decimals: 2 })}
+                    <span className={gainTone(allTimeEstimate.totalReturnValue)}>
+                      {formatPercent(allTimeEstimate.totalReturnPct, { signed: true, decimals: 2 })}
                     </span>
-                    <span className={styles.kpiSubMuted}>All time</span>
+                    <span className={styles.kpiSubMuted}>
+                      {allTimeReturn.since ? `since ${formatShortDate(allTimeReturn.since)}` : 'All time'}
+                    </span>
                   </>
                 ) : (
-                  <span className={styles.kpiSubMuted}>Cost basis unavailable</span>
+                  <span className={styles.kpiSubMuted}>
+                    {RETURN_UNAVAILABLE_REASONS[allTimeReturn.status]}
+                  </span>
                 )}
               </div>
             </div>
@@ -1126,10 +1038,10 @@ export function PortfolioBreakdownView({
             value={sortBy}
             options={[
               { value: 'value_desc', label: 'Total value' },
-              { value: 'today_desc', label: "Today's return" },
-              { value: 'gain_desc', label: 'All-time gain ($)' },
-              { value: 'gain_asc', label: 'All-time loss ($)' },
-              { value: 'pct_desc', label: 'Return (%)' },
+              { value: 'today_desc', label: dayReturnLabel },
+              { value: 'gain_desc', label: 'Gain on current shares ($)' },
+              { value: 'gain_asc', label: 'Loss on current shares ($)' },
+              { value: 'pct_desc', label: 'Gain on current shares (%)' },
               { value: 'symbol_asc', label: 'Symbol (A–Z)' },
             ]}
             onChange={setSortBy}
@@ -1149,14 +1061,12 @@ export function PortfolioBreakdownView({
               <span>Holdings</span>
               <span className={styles.colRight}>% of portfolio</span>
               <span className={styles.colRight}>Position</span>
-              <span className={styles.colRight}>Today&apos;s Return</span>
-              <span className={styles.colRight}>All-Time Return</span>
+              <span className={styles.colRight}>{isMarketToday ? dayReturnLabel : marketDayText}</span>
+              <span className={styles.colRight}>Gain on current shares</span>
             </div>
 
             <div className={styles.tableBody}>
               {sortedHoldings.map((item) => {
-                const isTodayGain = (item.todayGainDisplay ?? 0) >= 0;
-                const isAllTimeGain = (item.allTimeGainDisplay ?? 0) >= 0;
                 const showSecurityName =
                   item.securityName &&
                   item.securityName.trim().toUpperCase() !== item.symbol.toUpperCase();
@@ -1204,23 +1114,19 @@ export function PortfolioBreakdownView({
 
                     {/* Col 4: Today's Return */}
                     <div className={`${styles.cellStack} ${styles.colRight} tabular-nums`}>
-                      <span className={styles.mobileColLabel}>Today</span>
+                      <span className={styles.mobileColLabel}>{marketDayText}</span>
                       {hideBalances ? (
                         <span className={styles.holdingPnlMuted}>••••</span>
                       ) : item.hasTodayPnl ? (
                         <>
                           <span
-                            className={`${styles.pnlPrimary} ${
-                              isTodayGain ? styles.gainGreen : styles.gainRed
-                            }`}
+                            className={`${styles.pnlPrimary} ${gainTone(item.todayGainDisplay)}`}
                           >
                             {formatSignedCurrency(item.todayGainDisplay, displayCurrency)}
                           </span>
                           {item.todayGainPct !== null && (
                             <span
-                              className={`${styles.pnlSecondary} ${
-                                isTodayGain ? styles.gainGreen : styles.gainRed
-                              }`}
+                              className={`${styles.pnlSecondary} ${gainTone(item.todayGainDisplay)}`}
                             >
                               {formatPercent(item.todayGainPct, { signed: true, decimals: 2 })}
                             </span>
@@ -1233,23 +1139,19 @@ export function PortfolioBreakdownView({
 
                     {/* Col 5: All-Time Return */}
                     <div className={`${styles.cellStack} ${styles.colRight} tabular-nums`}>
-                      <span className={styles.mobileColLabel}>All-time</span>
+                      <span className={styles.mobileColLabel}>Current shares</span>
                       {hideBalances ? (
                         <span className={styles.holdingPnlMuted}>••••</span>
                       ) : item.hasAllTimePnl ? (
                         <>
                           <span
-                            className={`${styles.pnlPrimary} ${
-                              isAllTimeGain ? styles.gainGreen : styles.gainRed
-                            }`}
+                            className={`${styles.pnlPrimary} ${gainTone(item.allTimeGainDisplay)}`}
                           >
                             {formatSignedCurrency(item.allTimeGainDisplay, displayCurrency)}
                           </span>
                           {item.allTimeGainPct !== null && (
                             <span
-                              className={`${styles.pnlSecondary} ${
-                                isAllTimeGain ? styles.gainGreen : styles.gainRed
-                              }`}
+                              className={`${styles.pnlSecondary} ${gainTone(item.allTimeGainDisplay)}`}
                             >
                               {formatPercent(item.allTimeGainPct, { signed: true, decimals: 2 })}
                             </span>

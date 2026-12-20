@@ -1432,7 +1432,6 @@ export function AccountDetailClient({
   return (
     <div
       className={`${styles.page} ${isCompactAccountView ? styles.stockAccountPage : ''}`}
-      data-stock-account-view={isStockAccountView ? 'true' : undefined}
     >
       {/* Top Breadcrumb & Currency Bar */}
       {isCompactAccountView && (

@@ -21,6 +21,17 @@ export function quoteSymbolOf(holding) {
   return isCrypto(holding) ? `${ticker}-${holding.currency || 'CAD'}` : ticker;
 }
 
+/** The day change of a holding with its market day; null without a price of the same instrument. */
+export function findDayChange(holding, quotes = {}) {
+  const quote = quotes[quoteSymbolOf(holding)];
+  const pct = Number(quote?.dayChangePct);
+  const day = quote?.marketTime ? marketDayOf(quote.marketTime) : null;
+  const isSameInstrument =
+    quote?.currency === holding.currency &&
+    Math.abs(Number(quote?.price) / Number(holding.currentPrice) - 1) < 0.25;
+  return day && isSameInstrument && Number.isFinite(pct) && pct > -100 ? { pct, day } : null;
+}
+
 /**
  * What the last market day did to the investments held now, in the currency of
  * `marketValueDisplay`. Null when prices are missing for a large part of them.
@@ -32,14 +43,9 @@ export function computeDayChange({ holdings = [], quotes = {} }) {
     const value = Number(holding.marketValueDisplay);
     if (!(value > 0) || isCash(holding)) continue;
     totalValue += value;
-    const quote = quotes[quoteSymbolOf(holding)];
-    const pct = Number(quote?.dayChangePct);
-    const day = quote?.marketTime ? marketDayOf(quote.marketTime) : null;
-    const isSameInstrument =
-      quote?.currency === holding.currency &&
-      Math.abs(Number(quote?.price) / Number(holding.currentPrice) - 1) < 0.25;
-    if (!day || !isSameInstrument || !Number.isFinite(pct) || pct <= -100) continue;
-    priced.push({ value, pct, day, crypto: isCrypto(holding) });
+    const change = findDayChange(holding, quotes);
+    if (!change) continue;
+    priced.push({ value, ...change, crypto: isCrypto(holding) });
   }
 
   const marketDays = priced.filter((p) => !p.crypto).map((p) => p.day);

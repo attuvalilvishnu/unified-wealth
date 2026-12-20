@@ -258,7 +258,7 @@
 
 .stockAccountHeader {
   position: sticky;
-  top: 0;
+  top: calc(var(--nav-height) + env(safe-area-inset-top));
   z-index: 30;
   display: grid;
   grid-template-columns: 38px minmax(0, 1fr) auto;

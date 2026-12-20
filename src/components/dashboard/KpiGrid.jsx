@@ -13,7 +13,7 @@ import {
 } from '@/utils/format';
 import styles from './KpiGrid.module.css';
 
-const RETURN_UNAVAILABLE_REASONS = {
+export const RETURN_UNAVAILABLE_REASONS = {
   'unmarked-transfer': 'Mark the transfer between your accounts to see this',
   'missing-deposits': 'Some older deposits are missing',
   'no-history': 'Transaction history unavailable',

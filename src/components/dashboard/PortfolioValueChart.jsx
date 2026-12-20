@@ -5,7 +5,7 @@ import { Card } from '@/components/common/Card';
 import { FilterPillDropdown } from '@/components/common/FilterPillDropdown';
 import { usePreferences } from '@/components/layout/PreferencesContext';
 import { getAvailableChartRanges } from '@/lib/market/analyseMetrics';
-import { computeNetExternalFlows, excludeOwnTransfers } from '@/lib/portfolio/calculator';
+import { createFlowBetween, dayOf, pointsWithin, recordedPoints } from '@/lib/portfolio/valuePoints';
 import { formatCurrency, formatShortDate, formatSignedCurrency, HIDDEN_AMOUNT } from '@/utils/format';
 import styles from './PortfolioValueChart.module.css';
 
@@ -26,29 +26,6 @@ const BENCHMARKS = [
   { value: 'XEQT.TO', label: 'XEQT.TO' },
   { value: 'QQQM', label: 'QQQM (Nasdaq)' },
 ];
-
-const dayOf = (date) => String(date || '').slice(0, 10);
-const timeOf = (date) => Date.parse(`${dayOf(date)}T00:00:00Z`);
-
-/**
- * Values recorded by the app, plus past values rebuilt from the brokerages' transactions or
- * estimated by SnapTrade. Leaves out the rough estimates of earlier versions.
- */
-function recordedPoints(snapshots, currency) {
-  return snapshots
-    .filter((s) => s.snapshotSource !== 'tx_backfill')
-    .map((s) => ({
-      date: dayOf(s.snapshotDate),
-      time: timeOf(s.snapshotDate),
-      isEstimate: s.snapshotSource === 'snaptrade_history',
-      isRebuilt: s.snapshotSource === 'rebuilt',
-      netDeposits:
-        currency === 'USD' ? Number(s.netDepositsCad) / Number(s.fxRateUsed) : Number(s.netDepositsCad),
-      value: Number(currency === 'USD' ? s.totalValueUsd : s.totalValueCad),
-    }))
-    .filter((p) => Number.isFinite(p.time) && p.value > 0)
-    .sort((a, b) => a.time - b.time);
-}
 
 /** The same starting amount and deposits, put into the benchmark instead. */
 function benchmarkValues(points, history, flowBetween) {
@@ -107,9 +84,7 @@ export function PortfolioValueChart({
   const ranges = getAvailableChartRanges(RANGES, recorded, { hasIntraday: false });
   const activeRange = ranges.find((r) => r.value === range) || ranges[ranges.length - 1];
   const last = recorded[recorded.length - 1];
-  const points = activeRange?.days
-    ? recorded.filter((p) => p.time >= last.time - activeRange.days * DAY_MS)
-    : recorded;
+  const points = pointsWithin(recorded, activeRange?.days);
 
   const recordedSince = recorded.length > 0 ? formatShortDate(recorded[0].date) : null;
   const firstRecorded = recorded.find((p) => !p.isEstimate);
@@ -136,24 +111,12 @@ export function PortfolioValueChart({
 
   const first = points[0];
   const span = last.time - first.time;
-  const flows = excludeOwnTransfers(transactions);
-  const flowBetween = (from, to) => {
-    // Rebuilt values also count holdings that were moved in or were there from the start.
-    if (from.isRebuilt && to.isRebuilt) return to.netDeposits - from.netDeposits;
-    const lastRebuilt = from.isRebuilt && points.filter((p) => p.isRebuilt).at(-1);
-    const counted = lastRebuilt ? lastRebuilt.netDeposits - from.netDeposits : 0;
-    const start = (lastRebuilt || from).date;
-    const end = to.date;
-    const { netFlows, fxMissing } = computeNetExternalFlows(
-      flows.filter((tx) => {
-        const date = dayOf(tx.transactionDate);
-        return date > start && date <= end;
-      }),
-      currency,
-      fxRate?.rate || null
-    );
-    return fxMissing ? null : counted + netFlows;
-  };
+  const flowBetween = createFlowBetween({
+    points,
+    transactions,
+    currency,
+    usdToCadRate: fxRate?.rate || null,
+  });
 
   const change = last.value - first.value;
   const deposits = transactions.length > 0 ? flowBetween(first, last) : null;

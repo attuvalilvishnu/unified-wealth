@@ -1,0 +1,102 @@
+import { fireEvent, render, screen } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
+
+vi.mock('next/navigation', () => ({
+  useRouter: () => ({ push: vi.fn(), replace: vi.fn(), refresh: vi.fn() }),
+  usePathname: () => '/portfolio',
+  useSearchParams: () => new URLSearchParams(),
+}));
+
+import { PreferencesProvider } from '@/components/layout/PreferencesContext';
+import { PortfolioBreakdownView } from '@/components/portfolio/PortfolioBreakdownView';
+import { computeInvestmentReturn, fillTransferAmounts } from '@/lib/portfolio/calculator';
+import { computePeriodReturn } from '@/lib/portfolio/valuePoints';
+
+const account = (id, brokerageName, accountType, totalBalance) => ({
+  id, brokerageName, accountName: id, accountType, currency: 'CAD', cashBalance: 0, totalBalance,
+});
+const holding = (accountId, brokerageName, accountType, value) => ({
+  id: `h-${accountId}`, accountId, brokerageName, accountType, ticker: 'ABC.TO', assetType: 'ETF',
+  quantity: value / 10, averageCost: 11, costBasisReliable: true, currentPrice: 10, currency: 'CAD', marketValue: value,
+});
+const tx = (accountId, transactionType, totalAmount, transactionDate, extra = {}) => ({
+  id: `${accountId}${transactionType}${transactionDate}`, accountId, transactionType, totalAmount, currency: 'CAD',
+  transactionDate, ...extra,
+});
+const day = (snapshotDate, totalValueCad, extra = {}) => ({
+  snapshotDate, totalValueCad, totalValueUsd: totalValueCad / 1.4, fxRateUsed: 1.4, snapshotSource: 'snaptrade_sync', ...extra,
+});
+
+const props = {
+  accounts: [account('q', 'Questrade', 'RRSP', 1200), account('w', 'Wealthsimple', 'TFSA', 800)],
+  holdings: [holding('q', 'Questrade', 'RRSP', 1200), holding('w', 'Wealthsimple', 'TFSA', 800)],
+  transactions: [
+    tx('w', 'CONTRIBUTION', 1700, '2026-06-01'),
+    tx('w', 'TRANSFER', 0, '2026-11-25'),
+    tx('q', 'CONTRIBUTION', 1000, '2026-11-28', { description: '146.16 TRANSFER' }),
+    tx('q', 'INTERNAL_CASH_TRANSFER_IN', 100, '2026-12-10'),
+  ],
+  snapshots: [
+    day('2026-01-01', 5, { snapshotSource: 'tx_backfill' }),
+    day('2026-11-30', 1850),
+    day('2026-12-18', 2000),
+  ],
+  fxRate: { rate: 1.4 },
+  initialLiveQuotes: {
+    'ABC.TO': { price: 10, currency: 'CAD', dayChangePct: 25, marketTime: '2026-12-18T21:00:00Z' },
+  },
+};
+
+describe('Portfolio page returns', () => {
+  const open = () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: false }));
+    const { container } = render(
+      <PreferencesProvider initialCurrency="CAD" initialTheme="dark">
+        <PortfolioBreakdownView {...props} />
+      </PreferencesProvider>
+    );
+    return () => [...container.querySelectorAll('[class*="kpiCard"]')].map((e) => e.textContent);
+  };
+  const choose = (button, option) => {
+    fireEvent.click(screen.getByRole('button', { name: button }));
+    fireEvent.click(screen.getByRole('option', { name: option }));
+  };
+
+  it('does not count money moved in as a return', () => {
+    const cards = open();
+    expect(cards()[1]).toBe('All-Time Return+$200.00+11.11%since Jun 1, 2026');
+    expect(cards()[0]).toContain('+$400.00+25.00%Fri');
+    choose('Return timeframe', '1M Return');
+    expect(cards()[0]).toContain('+$50.00');
+    expect(cards()[0]).toContain('since Nov 30, 2026');
+  });
+
+  it('never applies the whole portfolio return to some of the accounts', () => {
+    const cards = open();
+    choose('Return timeframe', '1M Return');
+    fireEvent.click(screen.getByRole('tab', { name: 'Wealthsimple' }));
+    expect(cards()[0]).toContain('—Only for all accounts together');
+    // 1700 put in, 1000 moved to the other brokerage, 800 left.
+    expect(cards()[1]).toContain('+$100.00');
+    fireEvent.click(screen.getByRole('tab', { name: 'Questrade' }));
+    expect(cards()[1]).toContain('+$100.00');
+  });
+});
+
+describe('return helpers', () => {
+  it('weighs each deposit by the time it was invested', () => {
+    const result = computePeriodReturn({
+      snapshots: [day('2026-12-01', 1000), day('2026-12-06', 1500), day('2026-12-11', 1575)],
+      transactions: [tx('q', 'DEPOSIT', 500, '2026-12-06')],
+      currency: 'CAD', usdToCadRate: 1.4, days: 30,
+    });
+    expect(result).toMatchObject({ gain: 75, since: '2026-12-01' });
+    expect(result.pct).toBeCloseTo(6);
+  });
+
+  it('keeps the return the same when the transfer amounts are filled in', () => {
+    const run = (transactions) =>
+      computeInvestmentReturn({ ...props, transactions, displayCurrency: 'CAD' }).estimate.totalReturnValue;
+    expect(run(fillTransferAmounts(props.transactions))).toBeCloseTo(run(props.transactions));
+  });
+});

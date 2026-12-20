@@ -189,6 +189,32 @@ export function hasUnmarkedTransfer(transactions = []) {
     .some((tx) => !received.some((other) => areTwoSides(other, tx)));
 }
 
+/**
+ * For looking at some accounts only: a transfer sent without an amount gets the amount the other
+ * account received, so that each side can be counted without the other.
+ */
+export function fillTransferAmounts(transactions = []) {
+  const filled = new Map();
+  for (const tx of transactions.filter(isSentWithoutAmount)) {
+    const received = transactions.find(
+      (other) =>
+        !filled.has(other) &&
+        (other.isTransferExcluded || isReceivedTransfer(other)) &&
+        computeNetExternalFlows([other], other.currency || 'CAD').netFlows > 0 &&
+        areTwoSides(other, tx)
+    );
+    if (!received) continue;
+    filled.set(received, { ...received, isTransferExcluded: false });
+    filled.set(tx, {
+      ...tx,
+      transactionType: 'TRANSFER_OUT',
+      totalAmount: -Math.abs(Number(received.totalAmount)),
+      currency: received.currency,
+    });
+  }
+  return transactions.map((tx) => filled.get(tx) || tx);
+}
+
 export function computeEstimatedTotalReturn({
   transactions = [],
   currentValue,
