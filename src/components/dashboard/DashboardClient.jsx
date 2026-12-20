@@ -1,11 +1,9 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import Link from 'next/link';
 import {
-  ChevronDown,
   ChevronRight,
-  ChevronUp,
   Plus,
   RefreshCw,
   Settings2,
@@ -47,8 +45,6 @@ import { PortfolioValueChart } from './PortfolioValueChart';
 import { EditFavoritesModal } from './modals/EditFavoritesModal';
 import styles from './DashboardClient.module.css';
 
-const METRICS_HIDDEN_KEY = 'uw_dashboard_metrics_hidden';
-
 function statusTone(status) {
   if (status === 'connected') return 'emerald';
   if (status === 'needs_reauth' || status === 'error') return 'red';
@@ -77,32 +73,6 @@ export function DashboardClient({
   } = usePreferences();
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
   const isCompact = useCompactViewport(768);
-  // Open unless it was hidden on an earlier visit.
-  const [showMobileAnalytics, setShowMobileAnalytics] = useState(true);
-  useEffect(() => {
-    let active = true;
-    Promise.resolve().then(() => {
-      try {
-        if (active && window.localStorage.getItem(METRICS_HIDDEN_KEY) === 'true') {
-          setShowMobileAnalytics(false);
-        }
-      } catch {
-        // Ignore storage access errors
-      }
-    });
-    return () => {
-      active = false;
-    };
-  }, []);
-  const toggleMobileAnalytics = () => {
-    const next = !showMobileAnalytics;
-    setShowMobileAnalytics(next);
-    try {
-      window.localStorage.setItem(METRICS_HIDDEN_KEY, next ? 'false' : 'true');
-    } catch {
-      // Ignore storage access errors
-    }
-  };
 
   const summary = useMemo(
     () =>
@@ -353,33 +323,14 @@ export function DashboardClient({
         {!isCompact && allocationChart}
       </div>
 
-      {/* The button stays right above what it opens, so it does not move when pressed. */}
-      {isCompact && (
-        <button
-          type="button"
-          className={styles.mobileAnalyticsToggle}
-          onClick={toggleMobileAnalytics}
-          aria-expanded={showMobileAnalytics}
-        >
-          <span>{showMobileAnalytics ? 'Hide' : 'Show'} portfolio metrics & allocation</span>
-          {showMobileAnalytics ? (
-            <ChevronUp size={15} aria-hidden="true" />
-          ) : (
-            <ChevronDown size={15} aria-hidden="true" />
-          )}
-        </button>
-      )}
+      <KpiGrid
+        summary={summary}
+        dividends={dividendSummary}
+        accountsWithCash={accountsWithCash}
+        investmentReturn={investmentReturn}
+      />
 
-      {(!isCompact || showMobileAnalytics) && (
-        <KpiGrid
-          summary={summary}
-          dividends={dividendSummary}
-          accountsWithCash={accountsWithCash}
-          investmentReturn={investmentReturn}
-        />
-      )}
-
-      {isCompact && showMobileAnalytics && allocationChart}
+      {isCompact && allocationChart}
 
       <section className={styles.wsAccountsSection} aria-label={accountsHeading}>
         <div className={styles.wsSectionHeader}>

@@ -31,6 +31,13 @@
   touch-action: pan-y;
 }
 
+/* Same red as a negative "Market and dividends" amount. */
+.chartLoss {
+  --chart-stroke: var(--accent-red-text);
+  --chart-fill-start: var(--accent-red-bg);
+  --chart-fill-end: transparent;
+}
+
 .chart svg {
   display: block;
   width: 100%;

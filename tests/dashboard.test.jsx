@@ -138,6 +138,27 @@ describe('Dashboard', () => {
       expect(within(card()).queryByRole('button')).not.toBeInTheDocument();
     });
 
+    it('draws the line in red only when market and dividends are negative', () => {
+      const chartOf = (endValue) => {
+        const { unmount } = renderDashboard({
+          isSample: false,
+          snapshots: [day('2026-12-14', 10000), day('2026-12-20', endValue)],
+          transactions: [flow('CONTRIBUTION', 700, '2026-12-16')],
+        });
+        const isRed = within(card())
+          .getByRole('img', { name: /^Portfolio value from/ })
+          .parentElement.className.includes('chartLoss');
+        const text = card().textContent;
+        unmount();
+        return { isRed, text };
+      };
+      // The value went up, but only because of the deposit.
+      const loss = chartOf(10500);
+      expect(loss.text).toContain('Market and dividends-$200.00');
+      expect(loss.isRed).toBe(true);
+      expect(chartOf(10900).isRed).toBe(false);
+    });
+
     it('offers ranges and a benchmark once there is enough history', () => {
       renderDashboard();
       expect(within(card()).getByRole('button', { name: 'Compare with benchmark' })).toBeInTheDocument();
@@ -198,31 +219,19 @@ describe('Dashboard', () => {
     ).toBe(true);
   });
 
-  it('shows metrics and allocation below their button on phones and remembers hiding them', async () => {
+  it('always shows metrics and allocation on phones, even if they were hidden before', () => {
     const originalMatchMedia = window.matchMedia;
-    window.localStorage.clear();
+    window.localStorage.setItem('uw_dashboard_metrics_hidden', 'true');
     window.matchMedia = () => ({
       matches: true,
       addEventListener: () => {},
       removeEventListener: () => {},
     });
     try {
-      const { unmount } = renderDashboard();
-      const button = screen.getByRole('button', { name: 'Hide portfolio metrics & allocation' });
-      const comesAfterButton = (element) =>
-        Boolean(button.compareDocumentPosition(element) & Node.DOCUMENT_POSITION_FOLLOWING);
-      expect(comesAfterButton(screen.getByText('Asset Allocation'))).toBe(true);
-      expect(comesAfterButton(screen.getByRole('region', { name: 'Portfolio metrics' }))).toBe(true);
-
-      fireEvent.click(button);
-      expect(screen.queryByText('Asset Allocation')).not.toBeInTheDocument();
-      unmount();
-
       renderDashboard();
-      fireEvent.click(
-        await screen.findByRole('button', { name: 'Show portfolio metrics & allocation' })
-      );
-      expect(screen.getByText('Asset Allocation')).toBeInTheDocument();
+      expect(screen.getByRole('region', { name: 'Portfolio metrics' })).toBeInTheDocument();
+      expect(screen.getAllByText('Asset Allocation')).toHaveLength(1);
+      expect(screen.queryByRole('button', { name: /portfolio metrics/i })).not.toBeInTheDocument();
     } finally {
       window.matchMedia = originalMatchMedia;
       window.localStorage.clear();

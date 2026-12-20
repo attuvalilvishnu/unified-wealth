@@ -157,6 +157,7 @@ export function PortfolioValueChart({
 
   const change = last.value - first.value;
   const deposits = transactions.length > 0 ? flowBetween(first, last) : null;
+  const marketGain = deposits === null ? null : change - deposits;
   const signed = (value) => (hideBalances ? HIDDEN_AMOUNT : formatSignedCurrency(value, currency));
   const toneOf = (value) => (value >= 0 ? styles.positive : styles.negative);
 
@@ -236,14 +237,14 @@ export function PortfolioValueChart({
             </div>
             <div>
               <dt>Market and dividends</dt>
-              <dd className={toneOf(change - deposits)}>{signed(change - deposits)}</dd>
+              <dd className={toneOf(marketGain)}>{signed(marketGain)}</dd>
             </div>
           </>
         )}
       </dl>
 
       <div
-        className={styles.chart}
+        className={`${styles.chart} ${marketGain < 0 ? styles.chartLoss : ''}`}
         onPointerMove={pickNearest}
         onPointerDown={pickNearest}
         onPointerLeave={() => setHoverIndex(null)}

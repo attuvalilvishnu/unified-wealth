@@ -452,24 +452,3 @@
 .moverRow:hover span:first-child {
   text-decoration: underline;
 }
-
-.mobileAnalyticsToggle {
-  display: inline-flex;
-  align-items: center;
-  justify-content: space-between;
-  width: 100%;
-  min-height: 40px;
-  padding: 8px 14px;
-  border-radius: var(--radius-md);
-  border: 1px solid var(--border-subtle);
-  background-color: var(--bg-surface);
-  color: var(--text-secondary);
-  font-size: 13px;
-  font-weight: 500;
-  cursor: pointer;
-}
-
-/* A full-width button should not shrink away from the pointer when pressed. */
-.mobileAnalyticsToggle:active:not(:disabled) {
-  transform: none;
-}
