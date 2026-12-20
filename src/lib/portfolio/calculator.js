@@ -74,6 +74,119 @@ export function computeNetDepositsInCurrency(
   };
 }
 
+export function computeEstimatedTotalReturn({
+  transactions = [],
+  currentValue,
+  currency = 'CAD',
+  usdToCadRate = null,
+} = {}) {
+  if (currentValue === null || currentValue === undefined) return null;
+  const value = Number(currentValue);
+  if (!Number.isFinite(value) || value < 0) return null;
+
+  const inflowTypes = new Set([
+    'CONTRIBUTION',
+    'DEPOSIT',
+    'INTERNAL_CASH_TRANSFER_IN',
+    'TRANSFER_IN',
+    'CASH_TRANSFER_IN',
+    'RESP_GRANT',
+    'GRANT',
+    'CESG',
+  ]);
+  const outflowTypes = new Set([
+    'WITHDRAWAL',
+    'INTERNAL_CASH_TRANSFER_OUT',
+    'TRANSFER_OUT',
+    'CASH_TRANSFER_OUT',
+  ]);
+  const signedTransferTypes = new Set(['TRANSFER', 'INTERNAL_TRANSFER']);
+
+  let netExternalFlows = 0;
+  let flowCount = 0;
+  let fxMissingForFlow = false;
+
+  for (const tx of transactions) {
+    const type = String(tx?.transactionType || '').trim().toUpperCase();
+    const amount = Number(tx?.totalAmount || 0);
+    if (!Number.isFinite(amount) || amount === 0) continue;
+
+    let signedAmount = null;
+    if (inflowTypes.has(type)) {
+      signedAmount = Math.abs(amount);
+    } else if (outflowTypes.has(type)) {
+      signedAmount = -Math.abs(amount);
+    } else if (signedTransferTypes.has(type)) {
+      signedAmount = amount;
+    }
+    if (signedAmount === null) continue;
+
+    const converted = convertCurrency(
+      signedAmount,
+      tx.currency || 'CAD',
+      currency,
+      usdToCadRate
+    );
+    if (converted === null) {
+      fxMissingForFlow = true;
+      continue;
+    }
+
+    netExternalFlows += converted;
+    flowCount += 1;
+  }
+
+  if (flowCount === 0 || fxMissingForFlow || netExternalFlows <= 0) return null;
+
+  const totalReturnValue = value - netExternalFlows;
+  return {
+    netExternalFlows,
+    totalReturnValue,
+    totalReturnPct: (totalReturnValue / netExternalFlows) * 100,
+  };
+}
+
+export function computeEstimatedAccountReturns({
+  accounts = [],
+  holdings = [],
+  transactions = [],
+  fxRate = null,
+  displayCurrency = 'CAD',
+} = {}) {
+  const holdingsByAccount = new Map();
+  for (const holding of holdings) {
+    const accountHoldings = holdingsByAccount.get(holding.accountId) || [];
+    accountHoldings.push(holding);
+    holdingsByAccount.set(holding.accountId, accountHoldings);
+  }
+
+  const transactionsByAccount = new Map();
+  for (const transaction of transactions) {
+    const accountTransactions = transactionsByAccount.get(transaction.accountId) || [];
+    accountTransactions.push(transaction);
+    transactionsByAccount.set(transaction.accountId, accountTransactions);
+  }
+
+  return accounts.map((account) => {
+    const accountSummary = buildPortfolioSummary({
+      holdings: holdingsByAccount.get(account.id) || [],
+      accounts: [account],
+      fxRate,
+      displayCurrency,
+    });
+    const returnEstimate = computeEstimatedTotalReturn({
+      transactions: transactionsByAccount.get(account.id) || [],
+      currentValue: accountSummary.totals.totalPortfolioDisplay,
+      currency: displayCurrency,
+      usdToCadRate: fxRate?.rate || null,
+    });
+    return {
+      ...account,
+      returnPct: returnEstimate?.totalReturnPct ?? null,
+    };
+  });
+}
+
 export function computePerformanceMetrics({
   snapshots = [],
   transactions = [],

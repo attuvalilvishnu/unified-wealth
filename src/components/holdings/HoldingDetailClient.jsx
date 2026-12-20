@@ -23,6 +23,7 @@ import { getAvailableChartRanges } from '@/lib/market/analyseMetrics';
 import { getInstrumentCatalogProfile } from '@/lib/market/etfCatalog';
 import { buildPortfolioSummary, convertCurrency } from '@/lib/portfolio/calculator';
 import { isDividendTransaction } from '@/lib/portfolio/dividends';
+import { computeEstimatedHoldingReturn } from '@/lib/portfolio/holdingReturns';
 import {
   formatCurrency,
   formatPercent,
@@ -325,9 +326,6 @@ export function HoldingDetailClient({
     let totalMvNative = 0;
     let reliableCostNativeSum = 0;
     let reliableQtySum = 0;
-    let reliableCostDisplaySum = 0;
-    let allTimeGainDisplaySum = 0;
-    let hasReliableCost = false;
 
     const nativeCurrency = primaryHolding?.currency || catalogProfile?.currency || 'CAD';
 
@@ -338,19 +336,8 @@ export function HoldingDetailClient({
       totalMvNative += Number(pos.marketValueNative || 0);
 
       if (pos.costBasisReliable && pos.costTotalNative !== null) {
-        hasReliableCost = true;
         reliableCostNativeSum += Number(pos.costTotalNative || 0);
         reliableQtySum += q;
-        const costDisp = convertCurrency(
-          pos.costTotalNative,
-          pos.currency,
-          displayCurrency,
-          fxRate?.rate || null
-        );
-        if (costDisp !== null) reliableCostDisplaySum += costDisp;
-        if (pos.unrealizedGainDisplay !== null) {
-          allTimeGainDisplaySum += Number(pos.unrealizedGainDisplay || 0);
-        }
       }
     }
 
@@ -359,34 +346,49 @@ export function HoldingDetailClient({
       totalPortfolioVal > 0 ? (totalMvDisplay / totalPortfolioVal) * 100 : 0;
 
     const weightedAvgCostNative =
-      hasReliableCost && reliableQtySum > 0 ? reliableCostNativeSum / reliableQtySum : null;
-    const allTimeGainPct =
-      hasReliableCost && reliableCostDisplaySum > 0
-        ? (allTimeGainDisplaySum / reliableCostDisplaySum) * 100
-        : null;
-
+      reliableQtySum > 0 ? reliableCostNativeSum / reliableQtySum : null;
     return {
       totalQty,
       totalMvDisplay,
       totalMvNative,
       nativeCurrency,
       portfolioWeightPct,
-      hasReliableCost,
       weightedAvgCostNative,
-      allTimeGainDisplay: hasReliableCost ? allTimeGainDisplaySum : null,
-      allTimeGainPct,
     };
   }, [
     matchedPositions,
     primaryHolding,
     catalogProfile,
-    displayCurrency,
-    fxRate,
     fullSummary.totals.totalPortfolioDisplay,
   ]);
 
+  const currentCostBasisDisplay = useMemo(() => {
+    if (matchedPositions.length === 0) return null;
+
+    let totalCostBasis = 0;
+    for (const position of matchedPositions) {
+      if (!position.costBasisReliable || position.costTotalNative === null) return null;
+      const convertedCostBasis = convertCurrency(
+        position.costTotalNative,
+        position.currency,
+        displayCurrency,
+        fxRate?.rate || null
+      );
+      if (convertedCostBasis === null) return null;
+      totalCostBasis += convertedCostBasis;
+    }
+
+    return totalCostBasis > 0 ? totalCostBasis : null;
+  }, [matchedPositions, displayCurrency, fxRate?.rate]);
+
   // Filter symbol dividends & trade transactions
-  const { symbolDividends, symbolTrades, lifetimeDividendsDisplay, trailing12mDividendsDisplay } =
+  const {
+    symbolTransactions,
+    symbolDividends,
+    symbolTrades,
+    lifetimeDividendsDisplay,
+    trailing12mDividendsDisplay,
+  } =
     useMemo(() => {
       const matchingTx = transactions.filter((tx) => {
         const txTicker = String(tx.ticker || '').trim().toUpperCase();
@@ -435,12 +437,33 @@ export function HoldingDetailClient({
       }
 
       return {
+        symbolTransactions: matchingTx,
         symbolDividends: divs,
         symbolTrades: trades,
         lifetimeDividendsDisplay: lifetimeSum,
         trailing12mDividendsDisplay: t12mSum,
       };
     }, [transactions, targetUpper, targetBareUpper, displayCurrency, fxRate, accountById]);
+
+  const estimatedHoldingReturn = useMemo(
+    () =>
+      computeEstimatedHoldingReturn({
+        ticker: targetUpper,
+        transactions: symbolTransactions,
+        currentValue: positionTotals?.totalMvDisplay,
+        currentCostBasis: currentCostBasisDisplay,
+        currency: displayCurrency,
+        usdToCadRate: fxRate?.rate || null,
+      }),
+    [
+      targetUpper,
+      symbolTransactions,
+      positionTotals?.totalMvDisplay,
+      currentCostBasisDisplay,
+      displayCurrency,
+      fxRate?.rate,
+    ]
+  );
 
   const effectiveDividendYieldPct = effectiveProfile?.dividendYieldPct ?? null;
   const estimatedAnnualIncomeDisplay = useMemo(() => {
@@ -1023,31 +1046,40 @@ export function HoldingDetailClient({
           </div>
 
           <div className={styles.kpiCard}>
-            <span className={styles.kpiLabel}>All-Time Unrealized P&amp;L</span>
+            <span className={styles.kpiLabel}>Current Holding Return</span>
             <span
               className={`${styles.kpiValue} ${
-                positionTotals.allTimeGainDisplay !== null
-                  ? positionTotals.allTimeGainDisplay >= 0
+                estimatedHoldingReturn !== null
+                  ? estimatedHoldingReturn.totalReturnValue >= 0
                     ? styles.gainGreen
                     : styles.gainRed
                   : ''
               } tabular-nums`}
             >
-              {positionTotals.allTimeGainDisplay !== null
-                ? formatSignedCurrency(positionTotals.allTimeGainDisplay, displayCurrency)
+              {estimatedHoldingReturn !== null
+                ? formatSignedCurrency(
+                    estimatedHoldingReturn.totalReturnValue,
+                    displayCurrency
+                  )
                 : '—'}
             </span>
             <span className={`${styles.kpiSub} tabular-nums`}>
-              {positionTotals.allTimeGainPct !== null ? (
+              {estimatedHoldingReturn !== null ? (
                 <span
                   className={
-                    positionTotals.allTimeGainDisplay >= 0 ? styles.gainGreen : styles.gainRed
+                    estimatedHoldingReturn.totalReturnValue >= 0
+                      ? styles.gainGreen
+                      : styles.gainRed
                   }
                 >
-                  {formatPercent(positionTotals.allTimeGainPct, { signed: true, decimals: 2 })} all time
+                  {formatPercent(estimatedHoldingReturn.totalReturnPct, {
+                    signed: true,
+                    decimals: 2,
+                  })}{' '}
+                  incl. dividends
                 </span>
               ) : (
-                'Cost basis unavailable'
+                'Transaction history unavailable'
               )}
             </span>
           </div>
@@ -1398,7 +1430,24 @@ export function HoldingDetailClient({
 
           <div className={styles.accountsList}>
             {matchedPositions.map((pos) => {
-              const isGain = (pos.unrealizedGainDisplay ?? 0) >= 0;
+              const accountReturn = computeEstimatedHoldingReturn({
+                ticker: pos.ticker,
+                transactions: symbolTransactions.filter(
+                  (transaction) => transaction.accountId === pos.accountId
+                ),
+                currentValue: pos.marketValueDisplay,
+                currentCostBasis:
+                  pos.costBasisReliable && pos.costTotalNative !== null
+                    ? convertCurrency(
+                        pos.costTotalNative,
+                        pos.currency,
+                        displayCurrency,
+                        fxRate?.rate || null
+                      )
+                    : null,
+                currency: displayCurrency,
+                usdToCadRate: fxRate?.rate || null,
+              });
               return (
                 <Link
                   key={pos.id}
@@ -1419,15 +1468,17 @@ export function HoldingDetailClient({
                     <span className={`${styles.accountValue} tabular-nums`}>
                       {formatCurrency(pos.marketValueDisplay, displayCurrency)} {displayCurrency}
                     </span>
-                    {pos.costBasisReliable && pos.unrealizedGainDisplay !== null && (
+                    {accountReturn !== null && (
                       <span
                         className={`${styles.accountPnl} ${
-                          isGain ? styles.gainGreen : styles.gainRed
+                          accountReturn.totalReturnValue >= 0
+                            ? styles.gainGreen
+                            : styles.gainRed
                         } tabular-nums`}
                       >
-                        {formatSignedCurrency(pos.unrealizedGainDisplay, displayCurrency)}
-                        {pos.unrealizedGainPct !== null
-                          ? ` (${formatPercent(pos.unrealizedGainPct, { signed: true, decimals: 2 })})`
+                        {formatSignedCurrency(accountReturn.totalReturnValue, displayCurrency)}
+                        {accountReturn.totalReturnPct !== null
+                          ? ` (${formatPercent(accountReturn.totalReturnPct, { signed: true, decimals: 2 })})`
                           : ''}
                       </span>
                     )}
@@ -1476,14 +1527,14 @@ export function HoldingDetailClient({
               No dividend payouts synced for {displaySymbol} yet.
             </p>
           ) : (
-            <ActivityFeed transactions={symbolDividends} showAccount />
+            <ActivityFeed transactions={symbolDividends} accounts={accounts} showAccount />
           )
         ) : symbolTrades.length === 0 ? (
           <p className={styles.emptyActivity}>
             No buy or sell transactions synced for {displaySymbol} yet.
           </p>
         ) : (
-          <ActivityFeed transactions={symbolTrades} showAccount />
+          <ActivityFeed transactions={symbolTrades} accounts={accounts} showAccount />
         )}
       </section>
       )}

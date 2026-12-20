@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { Settings } from 'lucide-react';
 import { Card } from '@/components/common/Card';
 import { FilterPillDropdown } from '@/components/common/FilterPillDropdown';
 import { getAvailableChartRanges } from '@/lib/market/analyseMetrics';
@@ -25,19 +26,36 @@ const TIMEFRAME_DEFS = [
   { value: 'ALL', label: 'ALL', days: null },
 ];
 
+const ACCOUNT_TIMEFRAMES = [
+  { value: '1D', label: '1D' },
+  { value: '1W', label: '1W' },
+  { value: '1M', label: '1M' },
+  { value: '3M', label: '3M' },
+  { value: '6M', label: '6M' },
+  { value: 'YTD', label: 'YTD' },
+  { value: '1Y', label: '1Y' },
+  { value: 'ALL', label: 'ALL' },
+];
+
 function filterByTimeframe(series, timeframe) {
   if (!Array.isArray(series) || series.length === 0) return [];
   if (timeframe === 'ALL') return series;
 
-  const latestDate = new Date(series[series.length - 1].snapshotDate);
+  const latestDate = new Date(
+    `${String(series[series.length - 1].snapshotDate).slice(0, 10)}T00:00:00Z`
+  );
   const cutoff = new Date(latestDate);
-  if (timeframe === '1W') cutoff.setDate(cutoff.getDate() - 7);
-  else if (timeframe === '1M') cutoff.setMonth(cutoff.getMonth() - 1);
-  else if (timeframe === '3M') cutoff.setMonth(cutoff.getMonth() - 3);
-  else if (timeframe === '6M') cutoff.setMonth(cutoff.getMonth() - 6);
-  else if (timeframe === '1Y') cutoff.setFullYear(cutoff.getFullYear() - 1);
+  if (timeframe === '1D') cutoff.setUTCDate(cutoff.getUTCDate() - 1);
+  else if (timeframe === '1W') cutoff.setUTCDate(cutoff.getUTCDate() - 7);
+  else if (timeframe === '1M') cutoff.setUTCMonth(cutoff.getUTCMonth() - 1);
+  else if (timeframe === '3M') cutoff.setUTCMonth(cutoff.getUTCMonth() - 3);
+  else if (timeframe === '6M') cutoff.setUTCMonth(cutoff.getUTCMonth() - 6);
+  else if (timeframe === '1Y') cutoff.setUTCFullYear(cutoff.getUTCFullYear() - 1);
+  else if (timeframe === 'YTD') cutoff.setUTCMonth(0, 1);
 
-  const filtered = series.filter((pt) => new Date(pt.snapshotDate) >= cutoff);
+  const filtered = series.filter(
+    (pt) => new Date(`${String(pt.snapshotDate).slice(0, 10)}T00:00:00Z`) >= cutoff
+  );
   return filtered.length >= 2 ? filtered : series;
 }
 
@@ -46,9 +64,15 @@ export function PerformanceAreaChart({
   transactions = [],
   fxRate = null,
   currency = 'CAD',
+  allTimeReturnPct = null,
   isSample = false,
+  variant = 'default',
+  chartStyle = 'default',
+  onOpenAllocation,
 }) {
-  const [timeframe, setTimeframe] = useState('1Y');
+  const isAccountVariant = variant === 'account';
+  const usesAccountGraphStyle = isAccountVariant || chartStyle === 'account';
+  const [timeframe, setTimeframe] = useState(() => (isAccountVariant ? 'ALL' : '1Y'));
   const [benchmark, setBenchmark] = useState('NONE');
   const [benchmarkCache, setBenchmarkCache] = useState({});
   const [hoverIndex, setHoverIndex] = useState(null);
@@ -85,12 +109,41 @@ export function PerformanceAreaChart({
       dateField: 'snapshotDate',
       hasIntraday: false,
     });
-    return avail.length > 0 ? avail.map((r) => r.value) : ['ALL'];
-  }, [snapshots]);
+    if (!isAccountVariant) {
+      return avail.length > 0 ? avail.map((r) => r.value) : ['ALL'];
+    }
 
-  const effectiveTimeframe = availableTimeframes.includes(timeframe)
-    ? timeframe
-    : availableTimeframes[availableTimeframes.length - 1] || 'ALL';
+    const available = new Set(snapshots.length >= 2 ? [...avail.map((r) => r.value), 'ALL'] : []);
+    const firstDate = snapshots[0]?.snapshotDate;
+    const lastDate = snapshots[snapshots.length - 1]?.snapshotDate;
+    if (firstDate && lastDate) {
+      const previousDate = snapshots[snapshots.length - 2]?.snapshotDate;
+      const previousMs = previousDate
+        ? Date.parse(`${String(previousDate).slice(0, 10)}T00:00:00Z`)
+        : NaN;
+      const firstMs = Date.parse(`${String(firstDate).slice(0, 10)}T00:00:00Z`);
+      const lastMs = Date.parse(`${String(lastDate).slice(0, 10)}T00:00:00Z`);
+      if (Number.isFinite(firstMs) && Number.isFinite(lastMs)) {
+        if (Number.isFinite(previousMs) && lastMs - previousMs <= 24 * 60 * 60 * 1000) {
+          available.add('1D');
+        }
+        const yearStart = Date.UTC(new Date(lastMs).getUTCFullYear(), 0, 1);
+        const hasSyntheticHistory = snapshots.some((snapshot) => snapshot.snapshotSource === 'scoped');
+        if (!hasSyntheticHistory && firstMs <= yearStart && lastMs >= yearStart) {
+          available.add('YTD');
+        }
+      }
+    }
+    return Array.from(available);
+  }, [snapshots, isAccountVariant]);
+
+  const effectiveTimeframe = isAccountVariant
+    ? availableTimeframes.includes(timeframe)
+      ? timeframe
+      : 'ALL'
+    : availableTimeframes.includes(timeframe)
+      ? timeframe
+      : availableTimeframes[availableTimeframes.length - 1] || 'ALL';
 
   const filteredSnapshots = useMemo(
     () => filterByTimeframe(snapshots, effectiveTimeframe),
@@ -107,6 +160,17 @@ export function PerformanceAreaChart({
       }),
     [filteredSnapshots, transactions, currency, fxRate]
   );
+  const dashboardAllTimeReturnPct =
+    !isAccountVariant &&
+    allTimeReturnPct !== null &&
+    allTimeReturnPct !== undefined &&
+    Number.isFinite(Number(allTimeReturnPct))
+      ? Number(allTimeReturnPct)
+      : null;
+  const displayedReturnPct =
+    dashboardAllTimeReturnPct !== null
+      ? dashboardAllTimeReturnPct
+      : metrics.investmentReturnPct;
 
   const points = useMemo(() => {
     const basePoints = filteredSnapshots.map((item) => ({
@@ -156,11 +220,11 @@ export function PerformanceAreaChart({
     if (points.length < 2) return null;
 
     const width = isCompact ? 380 : 680;
-    const height = 220;
-    const padLeft = isCompact ? 48 : 58;
-    const padRight = isCompact ? 10 : 14;
-    const padTop = 16;
-    const padBottom = 26;
+    const height = usesAccountGraphStyle ? 290 : 220;
+    const padLeft = usesAccountGraphStyle ? 8 : isCompact ? 48 : 58;
+    const padRight = usesAccountGraphStyle ? 8 : isCompact ? 10 : 14;
+    const padTop = usesAccountGraphStyle ? 12 : 16;
+    const padBottom = usesAccountGraphStyle ? 12 : 26;
     const plotW = width - padLeft - padRight;
     const plotH = height - padTop - padBottom;
 
@@ -232,7 +296,7 @@ export function PerformanceAreaChart({
       yTicks,
       xTickIndices,
     };
-  }, [points, isCompact]);
+  }, [points, isCompact, usesAccountGraphStyle]);
 
   const activeIdx =
     hoverIndex !== null && chartGeometry
@@ -249,8 +313,41 @@ export function PerformanceAreaChart({
       ? ((activePoint.value - firstPoint.value) / firstPoint.value) * 100
       : null;
 
-  const timeframeControl = (
-    <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', maxWidth: '100%' }}>
+  const timeframeControl = isAccountVariant ? (
+    <div className={styles.accountTimeframes} role="group" aria-label="Performance timeframe">
+      {ACCOUNT_TIMEFRAMES.map(({ value, label }) => (
+        <button
+          key={value}
+          type="button"
+          className={`${styles.accountTimeframe} ${
+            effectiveTimeframe === value ? styles.accountTimeframeActive : ''
+          }`}
+          disabled={!availableTimeframes.includes(value)}
+          aria-pressed={effectiveTimeframe === value}
+          onClick={() => {
+            setTimeframe(value);
+            setHoverIndex(null);
+          }}
+        >
+          {label}
+        </button>
+      ))}
+      {onOpenAllocation && (
+        <button
+          type="button"
+          className={styles.accountChartSettings}
+          aria-label="Open chart settings and asset allocation"
+          title="Asset allocation"
+          onClick={onOpenAllocation}
+        >
+          <Settings size={20} aria-hidden="true" />
+        </button>
+      )}
+    </div>
+  ) : (
+    <div
+      style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', maxWidth: '100%' }}
+    >
       <FilterPillDropdown
         prefix="vs:"
         ariaLabel="Compare with benchmark"
@@ -276,32 +373,29 @@ export function PerformanceAreaChart({
     </div>
   );
 
-  return (
-    <Card
-      title="Portfolio Performance"
-      subtitle={
-        isSample
-          ? 'Sample portfolio value history (includes deposits & market movement)'
-          : 'Portfolio market value over stored daily snapshots'
-      }
-      actions={timeframeControl}
-    >
-      {!chartGeometry ? (
+  const chartContent = !chartGeometry ? (
         <div className={styles.insufficient}>
-          <strong>Insufficient historical snapshots</strong>
+          <strong>{isAccountVariant ? 'Not enough history yet' : 'Insufficient historical snapshots'}</strong>
           <span>
-            Portfolio performance charts appear once at least 2 daily snapshots are stored. Sync an
-            account or import historical data to start tracking snapshots.
+            {isAccountVariant
+              ? 'The performance chart will appear when more account history is available.'
+              : 'Portfolio performance charts appear once at least 2 daily snapshots are stored. Sync an account or import historical data to start tracking snapshots.'}
           </span>
         </div>
       ) : (
-        <div className={styles.wrapper}>
-          <div className={styles.chartBox}>
+        <div className={`${styles.wrapper} ${isAccountVariant ? styles.accountWrapper : ''}`}>
+          <div
+            className={`${styles.chartBox} ${
+              usesAccountGraphStyle ? styles.accountChartBox : ''
+            }`}
+          >
             <svg
               viewBox={`0 0 ${chartGeometry.width} ${chartGeometry.height}`}
               className={styles.svg}
               role="img"
-              aria-label="Portfolio performance area chart"
+              aria-label={
+                isAccountVariant ? 'Account performance area chart' : 'Portfolio performance area chart'
+              }
               onMouseLeave={() => setHoverIndex(null)}
               onMouseMove={(e) => {
                 if (Date.now() - touchRef.current.lastTouchAt < 600) return;
@@ -372,7 +466,8 @@ export function PerformanceAreaChart({
                  </linearGradient>
                </defs>
 
-              {chartGeometry.yTicks.map((tick) => (
+              {!usesAccountGraphStyle &&
+                chartGeometry.yTicks.map((tick) => (
                 <g key={tick.y}>
                   <line
                     x1={chartGeometry.padLeft}
@@ -392,9 +487,10 @@ export function PerformanceAreaChart({
                     {formatCurrency(tick.value, currency, { compact: true })}
                   </text>
                 </g>
-              ))}
+                ))}
 
-              {chartGeometry.xTickIndices.map((idx) => {
+              {!usesAccountGraphStyle &&
+                chartGeometry.xTickIndices.map((idx) => {
                 const pt = chartGeometry.coords[idx];
                 return (
                   <text
@@ -414,7 +510,7 @@ export function PerformanceAreaChart({
                     {formatShortDate(pt.date)}
                   </text>
                 );
-              })}
+                })}
 
               <path d={chartGeometry.areaPath} fill={`url(#${gradientId})`} />
               {chartGeometry.benchmarkPath && (
@@ -438,15 +534,17 @@ export function PerformanceAreaChart({
 
               {activePoint && (
                 <g>
-                  <line
-                    x1={activePoint.x}
-                    y1={chartGeometry.padTop}
-                    x2={activePoint.x}
-                    y2={chartGeometry.padTop + chartGeometry.plotH}
-                    stroke="var(--border-strong)"
-                    strokeDasharray="3 3"
-                    strokeWidth="1"
-                  />
+                  {!usesAccountGraphStyle && (
+                    <line
+                      x1={activePoint.x}
+                      y1={chartGeometry.padTop}
+                      x2={activePoint.x}
+                      y2={chartGeometry.padTop + chartGeometry.plotH}
+                      stroke="var(--border-strong)"
+                      strokeDasharray="3 3"
+                      strokeWidth="1"
+                    />
+                  )}
                   <circle
                     cx={activePoint.x}
                     cy={activePoint.y}
@@ -499,20 +597,45 @@ export function PerformanceAreaChart({
               </div>
             )}
           </div>
-          <p className={styles.footnote}>
-            {metrics.investmentReturnPct !== null ? (
-              <>
-                {timeframe} portfolio growth:{' '}
-                <strong>{formatPercent(metrics.portfolioGrowthPct, { signed: true })}</strong> · Est.
-                market return (net of cash flows):{' '}
-                <strong>{formatPercent(metrics.investmentReturnPct, { signed: true })}</strong>
-              </>
-            ) : (
-              'Note: Snapshot growth reflects both net deposits/withdrawals and market price changes.'
-            )}
-          </p>
+          {!isAccountVariant && (
+            <p className={styles.footnote}>
+              {displayedReturnPct !== null ? (
+                <>
+                  {timeframe} portfolio growth:{' '}
+                  <strong>{formatPercent(metrics.portfolioGrowthPct, { signed: true })}</strong> ·{' '}
+                  {dashboardAllTimeReturnPct !== null
+                    ? 'All-time return: '
+                    : 'Est. market return (net of cash flows): '}
+                  <strong>{formatPercent(displayedReturnPct, { signed: true })}</strong>
+                </>
+              ) : (
+                'Note: Snapshot growth reflects both net deposits/withdrawals and market price changes.'
+              )}
+            </p>
+          )}
         </div>
-      )}
+      );
+
+  if (isAccountVariant) {
+    return (
+      <div className={styles.accountChart}>
+        {chartContent}
+        {timeframeControl}
+      </div>
+    );
+  }
+
+  return (
+    <Card
+      title="Portfolio Performance"
+      subtitle={
+        isSample
+          ? 'Sample portfolio value history (includes deposits & market movement)'
+          : 'Portfolio market value over stored daily snapshots'
+      }
+      actions={timeframeControl}
+    >
+      {chartContent}
     </Card>
   );
 }

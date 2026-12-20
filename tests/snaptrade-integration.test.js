@@ -6,6 +6,7 @@ import {
   mapSnapTradeActivity,
   mapSnapTradePosition,
 } from '@/lib/snaptrade/mapper';
+import { mapAccountRow } from '@/lib/portfolio/snapshots';
 import { createBrokeragePortalUrl, syncSnapTradePortfolio } from '@/lib/snaptrade/sync';
 
 describe('SnapTrade client, mapper, and sync service', () => {
@@ -14,6 +15,39 @@ describe('SnapTrade client, mapper, and sync service', () => {
   afterEach(() => {
     process.env = { ...originalEnv };
     vi.restoreAllMocks();
+  });
+
+  it('maps broker-reported all-time return metadata from account rows', () => {
+    expect(
+      mapAccountRow({
+        id: 'acct-1',
+        broker_all_time_return_pct: '8.5',
+        broker_return_as_of: '2026-12-19T12:00:00Z',
+      })
+    ).toMatchObject({
+      brokerAllTimeReturnPct: 8.5,
+      brokerReturnAsOf: '2026-12-19T12:00:00Z',
+    });
+  });
+
+  it('masks full account numbers before saving or exposing account rows', () => {
+    const mappedAccount = mapSnapTradeAccount({
+      account: {
+        id: 'ext-acct-number',
+        number: '123456789012',
+        raw_type: 'TFSA',
+      },
+      balances: { net_value: { currency: 'CAD', amount: '100' } },
+      connectionIdMap: new Map(),
+      connectionBrokerageMap: new Map(),
+      userId: 'user-1',
+      nowIso: '2026-12-19T12:00:00Z',
+    });
+
+    expect(mappedAccount.masked_account_number).toBe('********9012');
+    expect(mapAccountRow({ masked_account_number: '123456789012' }).maskedAccountNumber).toBe(
+      '********9012'
+    );
   });
 
   it('enforces personal owner restriction when SNAPTRADE_OWNER_EMAIL is set', () => {
@@ -117,6 +151,18 @@ describe('SnapTrade client, mapper, and sync service', () => {
   });
 
   it('syncs authorizations, accounts, positions, and handles rate-limited balance warnings', async () => {
+    const savedAccountPayloads = [];
+    const getUserAccountReturnRates = vi.fn().mockResolvedValue({
+      data: {
+        data: [
+          {
+            timeframe: 'ALL',
+            return_percent: 8.5,
+            created_date: '2026-12-19T12:00:00Z',
+          },
+        ],
+      },
+    });
     const mockSnaptrade = {
       connections: {
         listBrokerageAuthorizations: vi.fn().mockResolvedValue({
@@ -132,6 +178,7 @@ describe('SnapTrade client, mapper, and sync service', () => {
           },
         }),
         getAccountBalancesV2: vi.fn().mockRejectedValue({ response: { status: 429 } }),
+        getUserAccountReturnRates,
         getAllAccountPositions: vi.fn().mockResolvedValue({
           data: {
             results: [
@@ -172,11 +219,14 @@ describe('SnapTrade client, mapper, and sync service', () => {
         }
         if (table === 'investment_accounts') {
           return {
-            upsert: () => ({
+            upsert: (payload) => {
+              savedAccountPayloads.push(payload);
+              return ({
               select: () => ({
                 single: async () => ({ data: { id: 'db-acct-1' }, error: null }),
               }),
-            }),
+              });
+            },
           };
         }
         if (table === 'holdings') {
@@ -201,6 +251,14 @@ describe('SnapTrade client, mapper, and sync service', () => {
     expect(result.accountsSynced).toBe(1);
     expect(result.holdingsSynced).toBe(1); // filtered out cash_equivalent
     expect(result.warnings[0]).toContain('Rate limit reached');
+    expect(getUserAccountReturnRates).toHaveBeenCalledWith({
+      accountId: 'acct-1',
+      timeframes: 'ALL',
+    });
+    expect(savedAccountPayloads[0]).toMatchObject({
+      broker_all_time_return_pct: 8.5,
+      broker_return_as_of: '2026-12-19T12:00:00Z',
+    });
   });
 
   it('paginates getAccountTransactions across multiple pages to pull pre-2026 history', async () => {

@@ -80,17 +80,36 @@ export function PreferencesProvider({
     setDisplayCurrencyState(normalized);
   };
 
-  const setFavoriteAccounts = (nextIds) => {
+  const setFavoriteAccounts = async (nextIds) => {
     if (!Array.isArray(nextIds)) return;
-    setFavoriteAccountsState(nextIds);
-    
-    // Sync to DB
-    if (initialUser?.id && typeof fetch === 'function') {
-      fetch('/api/profile', {
+
+    const normalized = Array.from(
+      new Set(nextIds.filter((id) => typeof id === 'string').map((id) => id.trim()))
+    ).filter(Boolean);
+
+    if (!initialUser?.id || typeof fetch !== 'function') {
+      setFavoriteAccountsState(normalized);
+      return;
+    }
+
+    try {
+      const res = await fetch('/api/profile', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ favoriteAccounts: nextIds }),
-      }).catch(() => {});
+        body: JSON.stringify({ favoriteAccounts: normalized }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data.error || 'Unable to save favorite accounts.');
+      }
+
+      setFavoriteAccountsState(
+        Array.isArray(data.profile?.favorite_accounts)
+          ? data.profile.favorite_accounts
+          : normalized
+      );
+    } catch (err) {
+      throw err;
     }
   };
 

@@ -191,6 +191,54 @@ export async function syncSnapTradePortfolio({
       nowIso,
     });
 
+    if (
+      (!acct.kind || acct.kind === 'investment') &&
+      String(accountPayload.brokerage_name || '').toLowerCase() === 'wealthsimple'
+    ) {
+      if (typeof snaptrade.accountInformation?.getUserAccountReturnRates === 'function') {
+        try {
+          const returnResponse = await snaptrade.accountInformation.getUserAccountReturnRates({
+            ...authParams,
+            accountId: acct.id,
+            timeframes: 'ALL',
+          });
+          const allTimeReturn = Array.isArray(returnResponse?.data?.data)
+            ? returnResponse.data.data.find(
+                (entry) => String(entry?.timeframe || '').toUpperCase() === 'ALL'
+              )
+            : null;
+          const rawReturnPercent = allTimeReturn?.return_percent;
+          const returnPercent = Number(rawReturnPercent);
+
+          if (
+            allTimeReturn &&
+            rawReturnPercent !== null &&
+            rawReturnPercent !== undefined &&
+            Number.isFinite(returnPercent)
+          ) {
+            accountPayload.broker_all_time_return_pct = returnPercent;
+            accountPayload.broker_return_as_of = allTimeReturn.created_date || nowIso;
+          } else {
+            warnings.push(
+              `Broker-reported all-time return unavailable for ${accountPayload.account_name}.`
+            );
+          }
+        } catch (err) {
+          const reason =
+            err?.response?.status || err?.status
+              ? `HTTP ${err.response?.status || err.status}`
+              : String(err?.message || 'request failed').slice(0, 160);
+          warnings.push(
+            `Broker-reported all-time return unavailable for ${accountPayload.account_name}: ${reason}.`
+          );
+        }
+      } else {
+        warnings.push(
+          `Broker-reported all-time return endpoint unavailable for ${accountPayload.account_name}.`
+        );
+      }
+    }
+
     const { data: dbAccount, error: acctErr } = await supabase
       .from('investment_accounts')
       .upsert(accountPayload, { onConflict: 'user_id,external_account_id' })

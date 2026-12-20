@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { maskAccountNumber } from '../portfolio/accountNumber';
 
 export function mapInstrumentKindToAssetType(kind) {
   const k = (kind || '').toLowerCase();
@@ -76,7 +77,7 @@ export function mapSnapTradeAccount({
     external_account_id: account.id,
     brokerage_name: brokerageName,
     account_name: account.display_name || account.name || `${brokerageName} ${account.raw_type || 'Account'}`,
-    masked_account_number: account.masked_account_number || account.number || null,
+    masked_account_number: maskAccountNumber(account.masked_account_number || account.number),
     account_type: account.raw_type || account.kind || 'Investment',
     currency: netCurrency,
     cash_balance: Number.isFinite(cashTotal) ? cashTotal : 0,

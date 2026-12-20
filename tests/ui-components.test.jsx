@@ -1,5 +1,5 @@
 import React from 'react';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('next/navigation', () => ({
@@ -28,14 +28,19 @@ import {
 } from '@/lib/sample/portfolioSample';
 
 describe('Responsive UI & financial component rendering', () => {
-  it('renders DashboardClient with CAD/USD toggle, KPIs, charts, and incomplete cost basis note', () => {
+  it('renders DashboardClient with CAD/USD toggle, total-return KPI, and charts', () => {
+    const dashboardSnapshots = [
+      { ...SAMPLE_SNAPSHOTS[0], snapshotDate: '2024-01-01' },
+      ...SAMPLE_SNAPSHOTS,
+    ].sort((a, b) => a.snapshotDate.localeCompare(b.snapshotDate));
+
     render(
       <PreferencesProvider initialCurrency="CAD" initialTheme="dark">
         <DashboardClient
           accounts={SAMPLE_ACCOUNTS}
           holdings={SAMPLE_HOLDINGS}
           transactions={SAMPLE_TRANSACTIONS}
-          snapshots={SAMPLE_SNAPSHOTS}
+          snapshots={dashboardSnapshots}
           connections={SAMPLE_CONNECTIONS}
           fxRate={SAMPLE_FX_RATE}
           isSample
@@ -44,12 +49,31 @@ describe('Responsive UI & financial component rendering', () => {
     );
 
     expect(screen.getByText('Dashboard Overview')).toBeInTheDocument();
+    const editFavoritesButton = screen.getByRole('button', { name: 'Edit favorites' });
+    expect(editFavoritesButton.querySelector('svg')).not.toBeNull();
+    expect(screen.queryByText('Edit favorites')).not.toBeInTheDocument();
     expect(screen.getByText('Total Portfolio Value')).toBeInTheDocument();
-    expect(screen.getByText(/7\/8 holdings w\/ cost basis/)).toBeInTheDocument();
+    expect(screen.getByText('Total Return')).toBeInTheDocument();
+    expect(screen.getByText('Questrade - TFSA')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /All accounts/ })).toHaveAttribute(
+      'href',
+      '/accounts?tab=accounts'
+    );
+    expect(screen.queryByText('Unrealized Gains')).not.toBeInTheDocument();
     expect(screen.getByText(/1 USD = 1\.4320 CAD/)).toBeInTheDocument();
+    expect(screen.getByText(/All-time return:/)).toBeInTheDocument();
+    const performanceChart = screen.getByRole('img', {
+      name: 'Portfolio performance area chart',
+    });
+    expect(performanceChart.getAttribute('viewBox')).toMatch(/ 290$/);
+    expect(performanceChart.querySelectorAll('text')).toHaveLength(0);
 
     fireEvent.click(screen.getByRole('button', { name: 'USD' }));
     expect(screen.getByText(/Total \(USD\)/)).toBeInTheDocument();
+
+    const timeframeGroup = screen.getByRole('group', { name: 'Performance timeframe' });
+    fireEvent.click(within(timeframeGroup).getByRole('button', { name: 'ALL' }));
+    expect(screen.getByText(/All-time return:/)).toBeInTheDocument();
 
     const allocBtn = screen.getByRole('button', { name: 'Allocation breakdown dimension' });
     fireEvent.click(allocBtn);
@@ -57,6 +81,138 @@ describe('Responsive UI & financial component rendering', () => {
     expect(sectorOpt).toBeInTheDocument();
     fireEvent.click(sectorOpt);
     expect(screen.getByText('Information Technology')).toBeInTheDocument();
+  });
+
+  it('uses the same transaction-based return for portfolio, account, and holding dashboard metrics', () => {
+    const account = {
+      ...SAMPLE_ACCOUNTS[0],
+      id: 'dashboard-return-account',
+      accountType: 'TFSA',
+      currency: 'CAD',
+      cashBalance: 0,
+      totalBalance: 110,
+    };
+    const holdings = [
+      {
+        id: 'dashboard-return-holding',
+        accountId: account.id,
+        ticker: 'ABC',
+        securityName: 'ABC',
+        assetType: 'Equity',
+        quantity: 1,
+        averageCost: 100,
+        costBasisReliable: true,
+        currentPrice: 110,
+        marketValue: 110,
+        currency: 'CAD',
+      },
+    ];
+    const transactions = [
+      {
+        accountId: account.id,
+        ticker: 'CAD',
+        transactionType: 'DEPOSIT',
+        totalAmount: 100,
+        currency: 'CAD',
+      },
+      {
+        accountId: account.id,
+        ticker: 'ABC',
+        transactionType: 'BUY',
+        totalAmount: -100,
+        currency: 'CAD',
+      },
+    ];
+
+    render(
+      <PreferencesProvider initialCurrency="CAD" initialTheme="dark">
+        <DashboardClient
+          accounts={[account]}
+          holdings={holdings}
+          transactions={transactions}
+          snapshots={[]}
+          connections={[]}
+          fxRate={SAMPLE_FX_RATE}
+          isSample
+        />
+      </PreferencesProvider>
+    );
+
+    expect(screen.getByText('Total Return')).toBeInTheDocument();
+    expect(screen.getByText('+$10.00')).toBeInTheDocument();
+    expect(screen.getByText('+10.00% all time')).toBeInTheDocument();
+    expect(screen.getByText('+ 10.00% all time')).toBeInTheDocument();
+    expect(screen.getByText('Top Movers (Holding Return)')).toBeInTheDocument();
+    expect(screen.getByText('+10.0%')).toBeInTheDocument();
+  });
+
+  it('opens the Accounts tab when requested in the accounts page URL', () => {
+    const account = {
+      ...SAMPLE_ACCOUNTS[0],
+      brokerageName: 'Wealthsimple',
+      accountName: 'Wealthsimple Trade TFSA',
+    };
+    const accountTransactions = [
+      ...SAMPLE_TRANSACTIONS,
+      {
+        id: 'account-return-deposit',
+        accountId: account.id,
+        transactionType: 'DEPOSIT',
+        totalAmount: 40000,
+        currency: account.currency,
+      },
+    ];
+
+    render(
+      <PreferencesProvider initialCurrency="CAD" initialTheme="dark">
+        <AccountsView
+          connections={SAMPLE_CONNECTIONS}
+          accounts={[account]}
+          holdings={SAMPLE_HOLDINGS}
+          transactions={accountTransactions}
+          fxRate={SAMPLE_FX_RATE}
+          initialTab="accounts"
+          isSample
+        />
+      </PreferencesProvider>
+    );
+
+    expect(screen.getByRole('link', { name: 'TFSA', exact: true })).toHaveAttribute(
+      'href',
+      `/accounts/${account.id}`
+    );
+    expect(screen.getByRole('heading', { name: 'TFSA' })).toBeInTheDocument();
+    expect(screen.getByText('Wealthsimple - TFSA')).toBeInTheDocument();
+    expect(screen.getByText(/[+-] \d+\.\d{2}% all time/)).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: /^Accounts \(/ })).toHaveAttribute(
+      'aria-selected',
+      'true'
+    );
+    expect(screen.getByText('Investment Accounts')).toBeInTheDocument();
+  });
+
+  it('shows only the masked account number in account details', () => {
+    const account = {
+      ...SAMPLE_ACCOUNTS[0],
+      maskedAccountNumber: '****TLMA',
+    };
+    render(
+      <PreferencesProvider initialCurrency="CAD" initialTheme="dark">
+        <AccountsView
+          accounts={[account]}
+          transactions={SAMPLE_TRANSACTIONS}
+          initialTab="accounts"
+          isSample
+        />
+      </PreferencesProvider>
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Account details for TFSA' }));
+    const accountDetails = screen.getByRole('dialog', { name: 'Account details' });
+    expect(within(accountDetails).getByText('****TLMA')).toBeInTheDocument();
+    expect(
+      within(accountDetails).queryByRole('button', { name: /account number/i })
+    ).not.toBeInTheDocument();
   });
 
   it('filters HoldingsView by search and currency and toggles mobile drawer in TopNav', () => {
@@ -106,18 +262,237 @@ describe('Responsive UI & financial component rendering', () => {
     expect(screen.getByText(/Registered Contributions & \d{4} Room/i)).toBeInTheDocument();
     expect(screen.getAllByText('Total Contributed').length).toBeGreaterThanOrEqual(1);
 
-    // Inline account nickname editing works without leaving the page (inside Accounts tab)
+    // Account settings show details and allow editing the display name.
+    const accountsTabs = within(screen.getByRole('tablist', { name: 'Accounts views' }))
+      .getAllByRole('tab')
+      .map((tab) => tab.textContent.trim());
+    expect(accountsTabs[0]).toBe('Overview');
+    expect(accountsTabs[1]).toMatch(/^Accounts \(/);
+    if (accountsTabs.some((tab) => tab.startsWith('Contribution History'))) {
+      expect(accountsTabs[2]).toMatch(/^Contribution History/);
+    }
+
     fireEvent.click(screen.getByRole('tab', { name: /^Accounts \(/ }));
-    const firstRenameBtn = screen.getAllByRole('button', { name: /^Rename / })[0];
-    fireEvent.click(firstRenameBtn);
-    const renameInput = screen.getByRole('textbox', { name: /^Nickname for / });
+    const firstAccountSettings = screen.getAllByRole('button', {
+      name: /^Account details for /,
+    })[0];
+    fireEvent.click(firstAccountSettings);
+    const accountDetails = screen.getByRole('dialog', { name: 'Account details' });
+    expect(within(accountDetails).getByText('Account number')).toBeInTheDocument();
+    expect(within(accountDetails).getByText('Available to trade')).toBeInTheDocument();
+    const renameInput = within(accountDetails).getByRole('textbox', { name: 'Display name' });
     fireEvent.change(renameInput, { target: { value: 'Core Retirement' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    fireEvent.click(within(accountDetails).getByRole('button', { name: 'Save display name' }));
     expect(screen.getAllByText('Core Retirement').length).toBeGreaterThanOrEqual(1);
+    fireEvent.click(within(accountDetails).getByRole('button', { name: 'Close modal' }));
 
     expect(screen.getByText('Transactions')).toBeInTheDocument();
     expect(screen.getByText('Settings')).toBeInTheDocument();
     expect(screen.getByText(/Missing historical transactions are never estimated/i)).toBeInTheDocument();
+  });
+
+  it('filters the Transactions page to the selected account from account activity', () => {
+    const accounts = [
+      {
+        id: 'account-one',
+        accountName: 'FHSA',
+        accountType: 'FHSA',
+        brokerageName: 'Wealthsimple',
+      },
+      {
+        id: 'account-two',
+        accountName: 'TFSA',
+        accountType: 'TFSA',
+        brokerageName: 'Questrade',
+      },
+    ];
+    const transactions = [
+      {
+        id: 'account-one-activity',
+        accountId: 'account-one',
+        accountName: 'FHSA',
+        brokerageName: 'Wealthsimple',
+        ticker: 'VFV.TO',
+        transactionType: 'BUY',
+        transactionDate: '2026-12-18',
+        quantity: 1,
+        price: 100,
+        totalAmount: -100,
+        currency: 'CAD',
+      },
+      {
+        id: 'account-two-activity',
+        accountId: 'account-two',
+        accountName: 'TFSA',
+        brokerageName: 'Questrade',
+        ticker: 'XEQT.TO',
+        transactionType: 'BUY',
+        transactionDate: '2026-12-17',
+        quantity: 1,
+        price: 50,
+        totalAmount: -50,
+        currency: 'CAD',
+      },
+      {
+        id: 'account-one-older-activity',
+        accountId: 'account-one',
+        accountName: 'FHSA',
+        brokerageName: 'Wealthsimple',
+        transactionType: 'DEPOSIT',
+        transactionDate: '2026-12-17',
+        totalAmount: 50,
+        currency: 'CAD',
+      },
+    ];
+
+    render(
+      <PreferencesProvider initialCurrency="CAD" initialTheme="dark">
+        <TransactionsView
+          transactions={transactions}
+          accounts={accounts}
+          initialAccountId="account-one"
+        />
+      </PreferencesProvider>
+    );
+
+    expect(screen.getByRole('tab', { name: 'All Transactions (2)' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Filter by account' })).toHaveTextContent(
+      'FHSA · Wealthsimple'
+    );
+    expect(screen.getByRole('button', { name: 'Filter by brokerage' })).toHaveTextContent(
+      'Wealthsimple'
+    );
+    expect(screen.getByRole('button', { name: 'Filter by account type' })).toHaveTextContent(
+      'FHSA'
+    );
+    expect(screen.getByRole('button', { name: 'Filter by activity type' })).toHaveTextContent(
+      'All Types'
+    );
+    const activityRow = screen.getByRole('button', { name: /Buy VFV/ });
+    expect(activityRow).toHaveTextContent('FHSA · Wealthsimple');
+    expect(screen.queryByRole('table')).not.toBeInTheDocument();
+    expect(screen.queryByText('TFSA')).not.toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText('From date'), {
+      target: { value: '2026-12-18' },
+    });
+    fireEvent.change(screen.getByLabelText('To date'), {
+      target: { value: '2026-12-18' },
+    });
+
+    expect(screen.getByText('1 recorded activities')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Buy VFV/ })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Deposit/ })).not.toBeInTheDocument();
+  });
+
+  it('uses the activity-row design for recurring purchases and FX conversions', () => {
+    const today = new Date().toISOString().slice(0, 10);
+    const dateDaysAgo = (days) =>
+      new Date(Date.parse(`${today}T00:00:00Z`) - days * 86400000).toISOString().slice(0, 10);
+    const account = {
+      id: 'activity-account',
+      accountName: 'Wealthsimple Trade FHSA',
+      nickname: 'My FHSA',
+      accountType: 'FHSA',
+      brokerageName: 'Wealthsimple',
+      currency: 'CAD',
+      cashBalance: 1000,
+    };
+    const otherAccount = {
+      id: 'other-activity-account',
+      accountName: 'TFSA',
+      accountType: 'TFSA',
+      brokerageName: 'Questrade',
+      currency: 'CAD',
+      cashBalance: 1000,
+    };
+    const transactions = [
+      ...[14, 7, 0].map((daysAgo, index) => ({
+        id: `buy-${index}`,
+        accountId: account.id,
+        accountName: account.accountName,
+        brokerageName: account.brokerageName,
+        ticker: 'VFV.TO',
+        transactionType: 'BUY',
+        transactionDate: dateDaysAgo(daysAgo),
+        totalAmount: -100,
+        currency: 'CAD',
+      })),
+      ...[14, 7, 0].map((daysAgo, index) => ({
+        id: `other-buy-${index}`,
+        accountId: otherAccount.id,
+        accountName: otherAccount.accountName,
+        brokerageName: otherAccount.brokerageName,
+        ticker: 'XEQT.TO',
+        transactionType: 'BUY',
+        transactionDate: dateDaysAgo(daysAgo),
+        totalAmount: -75,
+        currency: 'CAD',
+      })),
+      {
+        id: 'fx-cad',
+        accountId: account.id,
+        accountName: account.accountName,
+        brokerageName: account.brokerageName,
+        transactionType: 'FXT',
+        transactionDate: today,
+        description: 'CONVERSION - CAD/USD',
+        totalAmount: -140,
+        currency: 'CAD',
+      },
+      {
+        id: 'fx-usd',
+        accountId: account.id,
+        accountName: account.accountName,
+        brokerageName: account.brokerageName,
+        transactionType: 'FXT',
+        transactionDate: today,
+        description: 'CONVERSION - CAD/USD',
+        totalAmount: 90,
+        currency: 'USD',
+      },
+    ];
+
+    render(
+      <PreferencesProvider initialCurrency="CAD" initialTheme="dark">
+        <TransactionsView transactions={transactions} accounts={[account, otherAccount]} />
+      </PreferencesProvider>
+    );
+
+    fireEvent.click(screen.getByRole('tab', { name: /Recurring Purchases/ }));
+    expect(screen.getByRole('link', { name: /VFV/ })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /XEQT/ })).toBeInTheDocument();
+    expect(screen.getByText('~$433.00/mo')).toBeInTheDocument();
+    expect(screen.queryByText(/Total Est\. Monthly/)).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Filter recurring purchases by account' })).toHaveTextContent(
+      'All Accounts'
+    );
+    expect(screen.getByRole('button', { name: 'Filter recurring purchases by brokerage' })).toHaveTextContent(
+      'All Brokerages'
+    );
+    expect(screen.getByRole('button', { name: 'Filter recurring purchases by account type' })).toHaveTextContent(
+      'All Account Types'
+    );
+    expect(screen.queryByRole('button', { name: 'Include Paused' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('table')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Filter recurring purchases by account' }));
+    fireEvent.click(screen.getByRole('option', { name: 'My FHSA · Wealthsimple' }));
+    expect(screen.queryByRole('link', { name: /XEQT/ })).not.toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Recurring Purchases (1)' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'My FHSA' })).toBeInTheDocument();
+    expect(screen.queryByText('Wealthsimple Trade FHSA')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Filter recurring purchases by brokerage' })).toHaveTextContent(
+      'Wealthsimple'
+    );
+    expect(screen.getByRole('button', { name: 'Filter recurring purchases by account type' })).toHaveTextContent(
+      'FHSA'
+    );
+
+    fireEvent.click(screen.getByRole('tab', { name: /FX Conversions/ }));
+    expect(screen.getByRole('heading', { name: 'Currency Conversion History' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /CAD → USD/ })).toBeInTheDocument();
+    expect(screen.queryByRole('table')).not.toBeInTheDocument();
   });
 
   it('renders PortfolioBreakdownView with brokerage tabs, account-type dropdown, Bento KPIs, and holdings table', () => {

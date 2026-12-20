@@ -16,6 +16,7 @@ async function AccountsDataLoader() {
     <AccountsLiveClient
       connections={data.connections}
       accounts={data.accounts}
+      holdings={data.holdings}
       transactions={data.transactions}
       contributionEntries={data.contributionEntries}
       fxRate={data.fxRate}

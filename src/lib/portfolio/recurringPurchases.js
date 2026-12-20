@@ -9,6 +9,63 @@ export function roundRecurringBucket(amount) {
   return Math.round(abs / 5) * 5;
 }
 
+export function getStockRecurringItems(items = []) {
+  return (items || []).filter(
+    (item) => item.isActive && item.executionCount >= 3 && item.cadence !== 'Periodic'
+  );
+}
+
+export function groupStockRecurringItems(items = [], transactions = []) {
+  const latestBuyBySymbol = new Map();
+  for (const transaction of transactions || []) {
+    const type = String(transaction?.transactionType || '').trim().toUpperCase();
+    if (type !== 'BUY' && type !== 'PURCHASE') continue;
+
+    const symbol = formatSymbol(transaction?.ticker || '');
+    const currency = String(transaction?.currency || 'CAD').toUpperCase();
+    const amount = Math.abs(Number(transaction?.totalAmount || 0));
+    const date = String(transaction?.transactionDate || '').slice(0, 10);
+    if (
+      !symbol ||
+      !Number.isFinite(amount) ||
+      amount <= 0 ||
+      !/^\d{4}-\d{2}-\d{2}$/.test(date)
+    ) {
+      continue;
+    }
+
+    const key = `${symbol}::${currency}`;
+    const previous = latestBuyBySymbol.get(key);
+    if (
+      !previous ||
+      date > previous.date ||
+      (date === previous.date && amount > previous.amount)
+    ) {
+      latestBuyBySymbol.set(key, { amount, date });
+    }
+  }
+
+  const groups = new Map();
+  for (const item of items || []) {
+    const symbolKey = `${formatSymbol(item.ticker || '')}::${item.currency}`;
+    const groupKey = `${item.accountId || item.accountName}::${symbolKey}`;
+    if (!groups.has(groupKey)) {
+      const latestBuy = latestBuyBySymbol.get(symbolKey);
+      groups.set(groupKey, {
+        id: groupKey,
+        ticker: item.ticker,
+        symbol: item.symbol,
+        displayAmount: latestBuy
+          ? roundRecurringBucket(latestBuy.amount)
+          : item.typicalAmount,
+        items: [],
+      });
+    }
+    groups.get(groupKey).items.push(item);
+  }
+  return Array.from(groups.values());
+}
+
 function daysBetween(dateA, dateB) {
   const t1 = Date.parse(`${dateA}T00:00:00Z`);
   const t2 = Date.parse(`${dateB}T00:00:00Z`);
@@ -31,6 +88,41 @@ function classifyCadence(gaps) {
     cadence: 'Periodic',
     monthlyMultiplier: medianGap > 0 ? 30.4 / medianGap : 1,
   };
+}
+
+export function estimateNextRecurringDate(item, now = new Date()) {
+  if (!item?.isActive || !item.lastDate) return null;
+  const date = new Date(`${String(item.lastDate).slice(0, 10)}T00:00:00Z`);
+  if (Number.isNaN(date.getTime())) return null;
+
+  const today = new Date(now);
+  today.setUTCHours(0, 0, 0, 0);
+  const cadenceDays = { Daily: 1, Weekly: 7, 'Bi-weekly': 14 }[item.cadence];
+  if (cadenceDays) {
+    const interval = cadenceDays * 24 * 60 * 60 * 1000;
+    const elapsedIntervals = Math.ceil((today.getTime() - date.getTime()) / interval);
+    const nextTime = date.getTime() + Math.max(1, elapsedIntervals) * interval;
+    date.setTime(nextTime);
+  } else if (item.cadence === 'Monthly') {
+    const advanceMonth = () => {
+      const day = date.getUTCDate();
+      date.setUTCDate(1);
+      date.setUTCMonth(date.getUTCMonth() + 1);
+      const lastDay = new Date(
+        Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 0)
+      ).getUTCDate();
+      date.setUTCDate(Math.min(day, lastDay));
+    };
+    advanceMonth();
+    while (date < today) advanceMonth();
+  } else {
+    return null;
+  }
+
+  while (date.getUTCDay() === 0 || date.getUTCDay() === 6) {
+    date.setUTCDate(date.getUTCDate() + 1);
+  }
+  return date.toISOString().slice(0, 10);
 }
 
 /**

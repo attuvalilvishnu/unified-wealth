@@ -89,6 +89,18 @@
   gap: 2px;
 }
 
+.heroBrokerage {
+  color: var(--text-secondary);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.heroAccountMeta {
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 500;
+}
+
 .heroEyebrow {
   font-size: 12px;
   font-weight: 600;
@@ -175,6 +187,21 @@
   gap: 12px;
 }
 
+.heroValueBlock {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+}
+
+.heroAmountLabel {
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
 .heroAmount {
   font-size: clamp(32px, 4.8vw, 46px);
   font-weight: 700;
@@ -223,6 +250,610 @@
   display: grid;
   grid-template-columns: minmax(0, 1.38fr) minmax(0, 1fr);
   gap: var(--space-4);
+}
+
+.stockAccountPage {
+  gap: var(--space-4);
+}
+
+.stockAccountHeader {
+  position: sticky;
+  top: 0;
+  z-index: 30;
+  display: grid;
+  grid-template-columns: 38px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  min-height: 48px;
+  padding: 4px 0;
+  background: var(--bg-canvas);
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.stockBackLink,
+.stockSettingsButton,
+.stockAllocationButton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border: 0;
+  border-radius: 50%;
+  color: var(--text-primary);
+  background: transparent;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.stockBackLink:hover,
+.stockSettingsButton:hover,
+.stockAllocationButton:hover {
+  background: var(--bg-surface-elevated);
+}
+
+.stockAccountActions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.stockAccountHeading {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-primary);
+  font-size: 16px;
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.stockAccountPicker {
+  position: relative;
+  display: flex;
+  justify-content: center;
+  min-width: 0;
+}
+
+.stockAccountPickerButton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-width: 0;
+  max-width: 100%;
+  padding: 6px 4px;
+  border: 0;
+  color: var(--text-primary);
+  background: transparent;
+  cursor: pointer;
+}
+
+.stockAccountPickerButton:hover {
+  color: var(--text-secondary);
+}
+
+.stockAccountPickerMenu {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 50%;
+  z-index: 45;
+  display: flex;
+  flex-direction: column;
+  width: min(280px, calc(100vw - 32px));
+  max-height: min(60vh, 420px);
+  padding: 5px;
+  overflow: auto;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+  background: var(--bg-nav);
+  box-shadow: var(--shadow-popover);
+  transform: translateX(-50%);
+}
+
+.stockAccountPickerItem {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px;
+  border-radius: var(--radius-md);
+  color: var(--text-primary);
+  text-decoration: none;
+}
+
+.stockAccountPickerItem:hover,
+.stockAccountPickerItem[aria-current='page'] {
+  background: var(--bg-surface-elevated);
+}
+
+.stockAccountPickerItem small {
+  color: var(--text-muted);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.stockHero {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0;
+  padding: 4px 0 0;
+  text-align: left;
+}
+
+.stockHeroBalance {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  gap: 8px;
+}
+
+.stockHeroBalanceRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.bankHeroBalanceRow {
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+}
+
+.stockHeroAmountRow {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 7px;
+  min-width: 0;
+}
+
+.bankHeroAmountRow {
+  justify-content: center;
+}
+
+.stockHeroAmount {
+  color: var(--text-primary);
+  font-size: clamp(30px, 7.5vw, 38px);
+  font-weight: 700;
+  letter-spacing: -0.035em;
+  line-height: 1.1;
+}
+
+.stockHeroCurrency {
+  color: var(--text-muted);
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.stockCurrencySwitch {
+  display: inline-flex;
+  flex: 0 0 auto;
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-pill);
+  background: var(--bg-surface);
+}
+
+.stockCurrencyButton {
+  min-width: 38px;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: var(--radius-pill);
+  color: var(--text-muted);
+  background: transparent;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.stockCurrencyButtonActive {
+  color: var(--cta-fg);
+  background: var(--cta-bg);
+}
+
+.stockHeroReturn {
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.stockChartSlot {
+  gap: 0;
+}
+
+.stockAvailableCard {
+  border-color: var(--border-default);
+}
+
+.stockAvailableRow {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.stockAvailableCurrency {
+  color: var(--text-muted);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.stockAvailableInfo {
+  display: inline-flex;
+  align-items: center;
+  align-self: center;
+  margin-left: 2px;
+  color: var(--text-secondary);
+}
+
+.stockCardTitle {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: inherit;
+  text-decoration: none;
+}
+
+.stockCardTitle:hover {
+  color: var(--text-primary);
+}
+
+.stockCardTitle:focus-visible {
+  outline: 2px solid var(--accent-emerald);
+  outline-offset: 3px;
+}
+
+.stockHoldingsSection {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.stockSectionHeading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.stockSectionHeading h2 {
+  color: var(--text-primary);
+  font-size: 18px;
+  font-weight: 700;
+}
+
+.stockSortPill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 34px;
+  padding: 6px 11px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-pill);
+  color: var(--text-secondary);
+  background: var(--bg-surface);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.stockSortPill:hover {
+  border-color: var(--border-default);
+  color: var(--text-primary);
+}
+
+.stockHoldingsList {
+  margin: 0;
+  overflow: hidden;
+}
+
+.stockHoldingItem {
+  min-height: 68px;
+  padding: 12px 14px;
+}
+
+.stockHoldingItem:last-child {
+  border-bottom: 0;
+}
+
+.stockHoldingItem .holdingLeft {
+  gap: 10px;
+}
+
+.stockHoldingItem .holdingSymbol {
+  font-size: 14px;
+}
+
+.stockHoldingItem .holdingRight {
+  max-width: 48%;
+}
+
+.stockHoldingItem .wsRowValue {
+  font-size: 14px;
+}
+
+.stockHoldingAllTime {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+  white-space: nowrap;
+  font-size: 11px;
+}
+
+.stockHoldingAllTime > strong {
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.stockContributionCard {
+  padding: 16px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+  background: var(--bg-surface);
+  box-shadow: var(--shadow-card);
+}
+
+.stockContributionHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.stockContributionHeader h2 {
+  color: var(--text-primary);
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.stockContributionHeader > span {
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.stockContributionValues {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.stockContributionValues > div {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+
+.stockContributionValues span {
+  color: var(--text-muted);
+  font-size: 11px;
+  line-height: 1.35;
+}
+
+.stockContributionValues strong {
+  color: var(--text-primary);
+  font-size: clamp(16px, 4vw, 20px);
+  font-weight: 700;
+}
+
+.stockContributionFootnote {
+  margin-top: 12px;
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
+.stockRecurringGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.stockRecurringGridSingle > * {
+  grid-column: 1 / -1;
+}
+
+.stockRecurringCard {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-start;
+  gap: 12px;
+  min-width: 0;
+  padding: 13px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  color: var(--text-primary);
+  background: var(--bg-surface-elevated);
+  text-decoration: none;
+}
+
+.stockRecurringCard:hover {
+  border-color: var(--border-default);
+}
+
+.stockRecurringTop,
+.stockRecurringBottom {
+  display: flex;
+  align-items: center;
+}
+
+.stockRecurringTop {
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.stockRecurringBottom {
+  justify-content: flex-start;
+}
+
+.stockRecurringPatterns {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+}
+
+.stockRecurringTop > strong {
+  font-size: 14px;
+}
+
+.stockRecurringDetails {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+
+.stockRecurringDetails > span {
+  color: var(--text-muted);
+  font-size: 11px;
+  line-height: 1.25;
+  white-space: normal;
+}
+
+.stockRecurringDetails > strong {
+  font-size: 14px;
+  white-space: nowrap;
+}
+
+.stockRecurringTitleButton {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0;
+  border: 0;
+  color: inherit;
+  background: transparent;
+  font: inherit;
+  cursor: pointer;
+}
+
+.stockAccountDetails {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.stockAccountDetailGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px 12px;
+  margin: 0;
+}
+
+.stockAccountDetailGrid > div {
+  min-width: 0;
+}
+
+.stockAccountDetailGrid dt {
+  margin-bottom: 4px;
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
+.stockAccountDetailGrid dd {
+  color: var(--text-primary);
+  font-size: 13px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.stockDetailsAction {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  gap: 8px;
+  min-height: 36px;
+  padding: 7px 10px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  color: var(--text-primary);
+  background: var(--bg-surface);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.stockRenameForm {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.stockRenameForm label {
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.stockRenameForm > div {
+  display: flex;
+  gap: 8px;
+}
+
+.stockQuoteNotice {
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
+.stockChartsRow {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.stockChartSlot {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.stockChartSwitcher {
+  display: inline-flex;
+  align-self: flex-start;
+  gap: 4px;
+  padding: 4px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-pill);
+  background: var(--bg-surface);
+}
+
+.stockChartButton {
+  border: 0;
+  border-radius: var(--radius-pill);
+  padding: 7px 12px;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.stockChartButtonActive {
+  background: var(--cta-bg);
+  color: var(--cta-fg);
+}
+
+.stockChartButton:focus-visible,
+.holdingsSortSelect:focus-visible {
+  outline: 2px solid var(--accent-primary, #10b981);
+  outline-offset: 2px;
+}
+
+.stockAvailableCard {
+  border-color: var(--border-default);
+}
+
+.stockAvailableValue {
+  padding: 2px 0 4px;
+  color: var(--text-primary);
+  font-size: clamp(24px, 3vw, 32px);
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
 }
 
 .listSection {
@@ -401,6 +1032,18 @@
   min-width: 0;
 }
 
+.stockContributionHoldingsGrid {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.stockContributionHoldingsGrid > :first-child {
+  order: 2;
+}
+
+.stockContributionHoldingsGrid > :nth-child(2) {
+  order: 1;
+}
+
 .contribLeftCol {
   display: flex;
   flex-direction: column;
@@ -419,6 +1062,35 @@
   .contribHoldingsGrid {
     grid-template-columns: 1fr;
   }
+}
+
+.stockContributionNote {
+  margin: 0 0 var(--space-4);
+}
+
+.stockHoldingActions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.holdingsSortLabel {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.holdingsSortSelect {
+  min-height: 32px;
+  padding: 4px 26px 4px 9px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  font: inherit;
 }
 
 .contribKpiRow {
@@ -835,4 +1507,50 @@
   background: var(--cta-bg);
   color: var(--cta-fg);
   font-weight: 600;
+}
+
+@media (max-width: 780px) {
+  .stockChartSwitcher {
+    align-self: stretch;
+  }
+
+  .stockAccountHeader {
+    margin: calc(-1 * var(--space-4)) calc(-1 * var(--space-4)) 0;
+    padding: 8px var(--space-4);
+  }
+
+  .stockChartButton {
+    flex: 1;
+  }
+
+  .viewTabs {
+    display: grid;
+    width: 100%;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-self: stretch;
+    border-radius: 14px;
+  }
+
+  .viewTab {
+    min-width: 0;
+    min-height: 40px;
+    padding: 8px 6px;
+  }
+
+  .hero {
+    gap: 7px;
+    padding-top: 8px;
+  }
+
+  .heroBrokerage {
+    font-size: 14px;
+  }
+
+  .stockRecurringCard {
+    padding: 10px;
+  }
+
+  .stockAccountDetailGrid {
+    gap: 12px 8px;
+  }
 }
