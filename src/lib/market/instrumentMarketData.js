@@ -32,6 +32,11 @@ const COINGECKO_IDS = {
 let cachedAuth = null;
 const symbolCache = new Map();
 
+/** Yahoo gives times in seconds. */
+function toIsoTime(seconds) {
+  return Number(seconds) > 0 ? new Date(Number(seconds) * 1000).toISOString() : null;
+}
+
 export function clearInstrumentMarketCache() {
   cachedAuth = null;
   symbolCache.clear();
@@ -548,6 +553,7 @@ async function fetchYahooIntraday(yahooSymbol, auth = null, retried = false) {
       previousClose,
       regularMarketPrice,
       currency: meta.currency || null,
+      marketTime: toIsoTime(meta.regularMarketTime),
       intradayHistory,
     };
   } catch {
@@ -770,6 +776,12 @@ export async function fetchInstrumentMarketData(rawSymbol) {
   return result;
 }
 
+/** Yahoo's symbol for a ticker; the brokerages write TSX Venture tickers as .VN. */
+function resolveYahooSymbol(ticker) {
+  const symbol = normalizeLookupSymbol(ticker);
+  return getInstrumentCatalogProfile(symbol)?.yahooSymbol || symbol.replace(/\.VN$/, '.V');
+}
+
 const batchQuoteCache = new Map();
 const BATCH_QUOTE_TTL_MS = 2 * 60 * 1000;
 
@@ -877,6 +889,7 @@ export async function fetchLiveQuotesBatch(symbols = []) {
               dayChange: Number(dayChange.toFixed(4)),
               dayChangePct: Number(dayChangePct.toFixed(4)),
               currency: r?.currency || null,
+              marketTime: toIsoTime(r?.regularMarketTime),
             };
             quotes[origSym] = quoteObj;
             batchQuoteCache.set(origSym, {
@@ -919,6 +932,7 @@ export async function fetchLiveQuotesBatch(symbols = []) {
             dayChange: Number(dayChange.toFixed(4)),
             dayChangePct: Number(dayChangePct.toFixed(4)),
             currency: intraday.currency || null,
+            marketTime: intraday.marketTime,
           };
           quotes[sym] = quoteObj;
           batchQuoteCache.set(sym, {

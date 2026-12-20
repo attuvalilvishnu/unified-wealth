@@ -154,6 +154,8 @@ export async function syncSnapTradePortfolio({
 }) {
   const nowIso = new Date().toISOString();
   const warnings = [];
+  // Missing extras that do not affect balances, holdings or transactions.
+  const notices = [];
   const authParams = await resolveSnapTradeAuthParams({ userId, snaptrade });
 
   // 1. Sync Brokerage Authorizations
@@ -218,9 +220,9 @@ export async function syncSnapTradePortfolio({
       balances = balRes?.data || null;
     } catch (err) {
       if (err?.response?.status === 429) {
-        warnings.push(`Rate limit reached fetching balances for ${acct.display_name || acct.id}.`);
+        warnings.push(`Rate limit reached: could not update the cash balance of ${acct.display_name || acct.id}.`);
       } else {
-        warnings.push(`Balance fetch skipped for ${acct.display_name || acct.id}.`);
+        warnings.push(`Could not update the cash balance of ${acct.display_name || acct.id}.`);
       }
     }
 
@@ -261,7 +263,7 @@ export async function syncSnapTradePortfolio({
             accountPayload.broker_all_time_return_pct = returnPercent;
             accountPayload.broker_return_as_of = allTimeReturn.created_date || nowIso;
           } else {
-            warnings.push(
+            notices.push(
               `Broker-reported all-time return unavailable for ${accountPayload.account_name}.`
             );
           }
@@ -270,12 +272,12 @@ export async function syncSnapTradePortfolio({
             err?.response?.status || err?.status
               ? `HTTP ${err.response?.status || err.status}`
               : String(err?.message || 'request failed').slice(0, 160);
-          warnings.push(
+          notices.push(
             `Broker-reported all-time return unavailable for ${accountPayload.account_name}: ${reason}.`
           );
         }
       } else {
-        warnings.push(
+        notices.push(
           `Broker-reported all-time return endpoint unavailable for ${accountPayload.account_name}.`
         );
       }
@@ -342,7 +344,7 @@ export async function syncSnapTradePortfolio({
         }
       } catch (err) {
         warnings.push(
-          `Positions unavailable for ${accountPayload.account_name} (${err?.response?.status || 'error'}).`
+          `Could not update the holdings of ${accountPayload.account_name} (${err?.response?.status || 'error'}).`
         );
       }
 
@@ -560,7 +562,7 @@ export async function syncSnapTradePortfolio({
           }
         }
       } catch {
-        warnings.push(`Transaction history unavailable for ${accountPayload.account_name}.`);
+        warnings.push(`Could not update the transactions of ${accountPayload.account_name}.`);
       }
 
       if (
@@ -752,6 +754,7 @@ export async function syncSnapTradePortfolio({
     transactionsSynced,
     historySnapshotsSynced,
     warnings,
+    notices,
     syncedAt: nowIso,
   };
 }

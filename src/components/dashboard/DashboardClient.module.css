@@ -107,6 +107,15 @@
   font-weight: 600;
 }
 
+.dayChange {
+  color: var(--text-secondary);
+  font-size: 14px;
+}
+
+.dayChange > span {
+  font-weight: 600;
+}
+
 .heroMeta {
   color: var(--text-muted);
   font-size: 13px;
@@ -127,6 +136,19 @@
   background: var(--bg-surface-elevated);
   font-size: 13px;
   color: var(--text-secondary);
+}
+
+.syncNotice details {
+  margin-top: 6px;
+}
+
+.syncNotice summary {
+  cursor: pointer;
+}
+
+.syncNotice ul {
+  margin: 6px 0 0;
+  padding-left: 18px;
 }
 
 /* Wealthsimple "All accounts >" Stacked List */
@@ -339,10 +361,18 @@
   gap: 12px;
 }
 
-.syncSource {
-  margin-top: 12px;
+.syncLine {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 18px;
+  padding: 0 4px;
   color: var(--text-muted);
-  font-size: 11px;
+  font-size: 12px;
+}
+
+.syncLine a {
+  color: var(--text-secondary);
+  text-decoration: underline;
 }
 
 .syncRow {

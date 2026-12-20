@@ -1,0 +1,59 @@
+const isCrypto = (holding) => String(holding.assetType || '').toLowerCase() === 'crypto';
+const isCash = (holding) => String(holding.assetType || '').toLowerCase() === 'cash';
+
+const marketDayFormat = new Intl.DateTimeFormat('en-CA', {
+  timeZone: 'America/Toronto',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+});
+
+/** The calendar day (YYYY-MM-DD) at the exchanges in Toronto and New York. */
+export function marketDayOf(time) {
+  const date = new Date(time);
+  return Number.isNaN(date.getTime()) ? null : marketDayFormat.format(date);
+}
+
+/** Crypto needs its currency: a bare ticker such as BTC is also the ticker of a US fund. */
+export function quoteSymbolOf(holding) {
+  const ticker = String(holding.ticker || '').trim().toUpperCase();
+  if (!ticker || isCash(holding)) return null;
+  return isCrypto(holding) ? `${ticker}-${holding.currency || 'CAD'}` : ticker;
+}
+
+/**
+ * What the last market day did to the investments held now, in the currency of
+ * `marketValueDisplay`. Null when prices are missing for a large part of them.
+ */
+export function computeDayChange({ holdings = [], quotes = {} }) {
+  const priced = [];
+  let totalValue = 0;
+  for (const holding of holdings) {
+    const value = Number(holding.marketValueDisplay);
+    if (!(value > 0) || isCash(holding)) continue;
+    totalValue += value;
+    const quote = quotes[quoteSymbolOf(holding)];
+    const pct = Number(quote?.dayChangePct);
+    const day = quote?.marketTime ? marketDayOf(quote.marketTime) : null;
+    const isSameInstrument =
+      quote?.currency === holding.currency &&
+      Math.abs(Number(quote?.price) / Number(holding.currentPrice) - 1) < 0.25;
+    if (!day || !isSameInstrument || !Number.isFinite(pct) || pct <= -100) continue;
+    priced.push({ value, pct, day, crypto: isCrypto(holding) });
+  }
+
+  const marketDays = priced.filter((p) => !p.crypto).map((p) => p.day);
+  const day = (marketDays.length > 0 ? marketDays : priced.map((p) => p.day)).sort().at(-1);
+  if (!day) return null;
+
+  // Crypto also trades at weekends; a change from another day would not belong in the sum.
+  const counted = priced.filter((p) => p.day === day);
+  const otherDayCrypto = priced
+    .filter((p) => p.crypto && p.day !== day)
+    .reduce((sum, p) => sum + p.value, 0);
+  const value = counted.reduce((sum, p) => sum + p.value, 0);
+  if (value < (totalValue - otherDayCrypto) * 0.8) return null;
+
+  const before = counted.reduce((sum, p) => sum + p.value / (1 + p.pct / 100), 0);
+  return { amount: value - before, pct: ((value - before) / before) * 100, day };
+}

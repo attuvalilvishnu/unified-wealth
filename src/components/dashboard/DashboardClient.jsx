@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import {
   ChevronRight,
@@ -29,6 +29,7 @@ import {
   computeInvestmentReturn,
   convertCurrency,
 } from '@/lib/portfolio/calculator';
+import { computeDayChange, marketDayOf, quoteSymbolOf } from '@/lib/portfolio/dayChange';
 import { buildDividendAnalytics } from '@/lib/portfolio/dividends';
 import { computeEstimatedHoldingReturn } from '@/lib/portfolio/holdingReturns';
 import { computePortfolioSectorBreakdown } from '@/lib/portfolio/sectorBreakdown';
@@ -44,6 +45,13 @@ import { KpiGrid } from './KpiGrid';
 import { PortfolioValueChart } from './PortfolioValueChart';
 import { EditFavoritesModal } from './modals/EditFavoritesModal';
 import styles from './DashboardClient.module.css';
+
+const marketDayLabel = new Intl.DateTimeFormat('en-CA', {
+  weekday: 'short',
+  month: 'short',
+  day: 'numeric',
+  timeZone: 'UTC',
+});
 
 function statusTone(status) {
   if (status === 'connected') return 'emerald';
@@ -63,6 +71,7 @@ export function DashboardClient({
   onSyncAll,
   syncing = false,
   syncMessage = '',
+  syncWarnings = [],
 }) {
   const { 
     displayCurrency, 
@@ -84,6 +93,28 @@ export function DashboardClient({
         displayCurrency,
       }),
     [holdings, accounts, snapshots, fxRate, displayCurrency]
+  );
+
+  const [quotes, setQuotes] = useState({ bySymbol: {}, loadedOn: null });
+  const quoteSymbols = [...new Set(holdings.map(quoteSymbolOf).filter(Boolean))].sort().join(',');
+  useEffect(() => {
+    if (isSample || !quoteSymbols) return undefined;
+    let active = true;
+    fetch(`/api/instruments/quotes?symbols=${encodeURIComponent(quoteSymbols)}`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (active && data?.quotes) {
+          setQuotes({ bySymbol: data.quotes, loadedOn: marketDayOf(Date.now()) });
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [quoteSymbols, isSample]);
+  const dayChange = useMemo(
+    () => computeDayChange({ holdings: summary.holdings, quotes: quotes.bySymbol }),
+    [summary.holdings, quotes]
   );
 
   const dividendSummary = useMemo(
@@ -217,8 +248,13 @@ export function DashboardClient({
     />
   );
 
+  // The details are only worth their space when a connection needs the user.
+  const showSyncCard =
+    connections.length === 0 ||
+    connections.some((c) => c.connectionStatus !== 'connected' && c.connectionStatus !== 'manual');
+
   const moversCard = moverGroups.length > 0 && (
-    <Card title="Top movers" subtitle="Total return on each holding">
+    <Card title="Best and worst" subtitle="Total return on each holding">
       <div className={styles.movers}>
         {moverGroups.map((group) => (
           <ul key={group.key} className={styles.moverList} aria-label={group.label}>
@@ -302,6 +338,17 @@ export function DashboardClient({
             ))}
           </div>
         </div>
+        {dayChange && !hideBalances && (
+          <p className={`${styles.dayChange} tabular-nums`}>
+            <span className={dayChange.amount >= 0 ? styles.positive : styles.negative}>
+              {formatSignedCurrency(dayChange.amount, displayCurrency)} (
+              {formatPercent(dayChange.pct, { signed: true, decimals: 2 })})
+            </span>{' '}
+            {dayChange.day === quotes.loadedOn
+              ? 'today'
+              : `on ${marketDayLabel.format(new Date(dayChange.day))}`}
+          </p>
+        )}
         <p className={`${styles.heroMeta} tabular-nums`}>
           {otherTotal !== null && `${maskOrFormat(otherTotal, otherCurrency)} ${otherCurrency} · `}
           {summary.fxRate.rate
@@ -310,7 +357,25 @@ export function DashboardClient({
         </p>
       </section>
 
-      {syncMessage && <div className={styles.syncNotice}>{syncMessage}</div>}
+      {syncMessage && (
+        <div className={styles.syncNotice} role="status">
+          {syncMessage}
+          {syncWarnings.length > 0 && (
+            <details>
+              <summary>
+                {syncWarnings.length === 1
+                  ? '1 thing could not be updated'
+                  : `${syncWarnings.length} things could not be updated`}
+              </summary>
+              <ul>
+                {syncWarnings.map((warning, i) => (
+                  <li key={i}>{warning}</li>
+                ))}
+              </ul>
+            </details>
+          )}
+        </div>
+      )}
 
       <div className={styles.chartsRow}>
         <PortfolioValueChart
@@ -441,8 +506,9 @@ export function DashboardClient({
                       {formatSymbol(item.ticker)}
                     </div>
                     <div className={styles.holdingSub}>
-                      {item.brokerageName}
-                      {item.accountName ? ` · ${item.accountName}` : ''}{' '}
+                      {item.accountCount > 1
+                        ? `${item.accountCount} accounts`
+                        : [item.brokerageName, item.accountName].filter(Boolean).join(' · ')}{' '}
                       · {item.currency}
                     </div>
                   </div>
@@ -493,52 +559,62 @@ export function DashboardClient({
         {moversCard}
       </div>
 
-      <Card
-        title="Accounts & Sync Status"
-        actions={
-          <Link href="/accounts">
-            <Button variant="secondary" size="sm" pill>
-              Manage
-            </Button>
-          </Link>
-        }
-      >
-        {connections.length === 0 ? (
-          <EmptyState
-            title="No brokerages linked"
-            description="Link Questrade or Wealthsimple via SnapTrade or import a CSV."
-          />
-        ) : (
-          <>
+      {showSyncCard && (
+        <Card
+          title="Accounts & Sync Status"
+          actions={
+            <Link href="/accounts">
+              <Button variant="secondary" size="sm" pill>
+                Manage
+              </Button>
+            </Link>
+          }
+        >
+          {connections.length === 0 ? (
+            <EmptyState
+              title="No brokerages linked"
+              description="Link Questrade or Wealthsimple via SnapTrade or import a CSV."
+            />
+          ) : (
             <div className={styles.syncGrid}>
-            {connections.map((conn) => (
-              <div key={conn.id} className={styles.syncRow}>
-                <div className={styles.syncLeft}>
-                  <div>
-                    <div className={styles.syncName}>{conn.brokerageName}</div>
-                    <div className={styles.syncTime}>
-                      Synced <RelativeTime date={conn.lastSyncedAt} /> · {conn.accountCount}{' '}
-                      {conn.accountCount === 1 ? 'account' : 'accounts'}
+              {connections.map((conn) => (
+                <div key={conn.id} className={styles.syncRow}>
+                  <div className={styles.syncLeft}>
+                    <div>
+                      <div className={styles.syncName}>{conn.brokerageName}</div>
+                      <div className={styles.syncTime}>
+                        Synced <RelativeTime date={conn.lastSyncedAt} /> · {conn.accountCount}{' '}
+                        {conn.accountCount === 1 ? 'account' : 'accounts'}
+                      </div>
                     </div>
                   </div>
+                  <Badge tone={statusTone(conn.connectionStatus)} dot>
+                    {conn.connectionStatus === 'needs_reauth'
+                      ? 'Re-auth'
+                      : conn.connectionStatus}
+                  </Badge>
                 </div>
-                <Badge tone={statusTone(conn.connectionStatus)} dot>
-                  {conn.connectionStatus === 'needs_reauth'
-                    ? 'Re-auth'
-                    : conn.connectionStatus}
-                </Badge>
-              </div>
-            ))}
+              ))}
             </div>
-            <div className={styles.syncSource}>
-              FX source: {summary.fxRate.source}
-              {summary.fxRate.recordedAt
-                ? ` (${formatShortDate(summary.fxRate.recordedAt)})`
-                : ''}
-            </div>
-          </>
-        )}
-      </Card>
+          )}
+        </Card>
+      )}
+
+      <footer className={styles.syncLine}>
+        {!showSyncCard &&
+          connections.map((conn) => (
+            <span key={conn.id}>
+              {conn.brokerageName}{' '}
+              {conn.connectionStatus === 'manual' ? 'updated' : 'synced'}{' '}
+              <RelativeTime date={conn.lastSyncedAt} />
+            </span>
+          ))}
+        <span>
+          Exchange rate: {summary.fxRate.source}
+          {summary.fxRate.recordedAt ? ` (${formatShortDate(summary.fxRate.recordedAt)})` : ''}
+        </span>
+        {!showSyncCard && <Link href="/accounts">Manage connections</Link>}
+      </footer>
     </div>
   );
 }

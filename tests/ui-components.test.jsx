@@ -141,7 +141,7 @@ describe('Responsive UI & financial component rendering', () => {
     // Only the total return is shown, not a second percentage for current holdings.
     expect(metrics.textContent.match(/%/g)).toHaveLength(1);
     expect(screen.getByText('+ 10.00% all time')).toBeInTheDocument();
-    expect(screen.getByText('Top movers')).toBeInTheDocument();
+    expect(screen.getByText('Best and worst')).toBeInTheDocument();
     expect(screen.getByText('+10.0%')).toBeInTheDocument();
   });
 

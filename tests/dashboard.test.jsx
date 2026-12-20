@@ -104,6 +104,26 @@ describe('Dashboard', () => {
     expect(link).toHaveAttribute('href', '/accounts?tab=history');
   });
 
+  it('shows the sync box only when a connection needs attention', () => {
+    const conn = { id: 'c', brokerageName: 'Questrade', accountCount: 1, lastSyncedAt: '2026-12-20T05:00:00Z' };
+    const { unmount } = renderDashboard({ connections: [{ ...conn, connectionStatus: 'connected' }] });
+    expect(screen.queryByText('Accounts & Sync Status')).not.toBeInTheDocument();
+    expect(screen.getByText(/^Questrade synced/)).toBeInTheDocument();
+    unmount();
+    renderDashboard({ connections: [{ ...conn, connectionStatus: 'needs_reauth' }] });
+    expect(screen.getByText('Accounts & Sync Status')).toBeInTheDocument();
+    expect(screen.getByText('Re-auth')).toBeInTheDocument();
+  });
+
+  it('lists what a sync could not update', () => {
+    renderDashboard({
+      syncMessage: 'Synced 18 accounts and 36 holdings.',
+      syncWarnings: ['Could not update the transactions of TFSA.'],
+    });
+    expect(screen.getByRole('status')).toHaveTextContent('1 thing could not be updated');
+    expect(screen.getByText('Could not update the transactions of TFSA.')).toBeInTheDocument();
+  });
+
   describe('portfolio value chart', () => {
     const day = (snapshotDate, totalValueCad, snapshotSource = 'snaptrade_sync') => ({
       snapshotDate, totalValueCad, totalValueUsd: totalValueCad / 1.4, fxRateUsed: 1.4, snapshotSource,

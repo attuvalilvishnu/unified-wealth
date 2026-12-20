@@ -1,5 +1,6 @@
 import { getAccountCategory, getInvestedAccountIds } from './accountLabel';
 import { classifyCashflowTransaction } from './contributions';
+import { formatSymbol } from '@/utils/format';
 
 /**
  * Core UnifiedWealth Portfolio Calculation Engine.
@@ -700,8 +701,29 @@ export function buildPortfolioSummary({
       byCurrency: toAllocationArray(currencyBuckets),
     },
     holdings: holdingsWithWeight,
-    topHoldings: holdingsWithWeight.slice(0, 5),
+    topHoldings: combineSameInvestment(holdingsWithWeight).slice(0, 5),
   };
+}
+
+/** One row per investment, however many accounts hold it. */
+function combineSameInvestment(holdings) {
+  const rows = new Map();
+  for (const holding of holdings) {
+    const key = `${formatSymbol(holding.ticker)}|${holding.currency}`;
+    const row = rows.get(key);
+    if (!row) {
+      rows.set(key, { ...holding, accountIds: new Set([holding.accountId]) });
+      continue;
+    }
+    row.accountIds.add(holding.accountId);
+    row.weightPct += holding.weightPct;
+    if (holding.marketValueDisplay !== null) {
+      row.marketValueDisplay = (row.marketValueDisplay ?? 0) + holding.marketValueDisplay;
+    }
+  }
+  return [...rows.values()]
+    .map(({ accountIds, ...row }) => ({ ...row, accountCount: accountIds.size }))
+    .sort((a, b) => (b.marketValueDisplay ?? -1) - (a.marketValueDisplay ?? -1));
 }
 
 function computePeriodDelta(snapshots, currency) {

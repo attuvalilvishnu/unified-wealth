@@ -16,23 +16,22 @@ export function DashboardLiveClient({
   const router = useRouter();
   const [syncing, setSyncing] = useState(false);
   const [syncMessage, setSyncMessage] = useState('');
+  const [syncWarnings, setSyncWarnings] = useState([]);
 
   const handleSyncAll = async () => {
     setSyncing(true);
     setSyncMessage('');
+    setSyncWarnings([]);
     try {
       const res = await fetch('/api/snaptrade/sync', { method: 'POST' });
       const data = await res.json();
       if (!res.ok) {
         throw new Error(data.error || 'Brokerage sync failed.');
       }
-      const warnSuffix =
-        Array.isArray(data.warnings) && data.warnings.length > 0
-          ? ` (${data.warnings.length} warning${data.warnings.length === 1 ? '' : 's'})`
-          : '';
       setSyncMessage(
-        `Synced ${data.accountsSynced || 0} accounts and ${data.holdingsSynced || 0} holdings${warnSuffix}.`
+        `Synced ${data.accountsSynced || 0} accounts and ${data.holdingsSynced || 0} holdings.`
       );
+      setSyncWarnings(Array.isArray(data.warnings) ? data.warnings : []);
       router.refresh();
     } catch (err) {
       setSyncMessage(err.message || 'Unable to sync brokerages.');
@@ -53,6 +52,7 @@ export function DashboardLiveClient({
       onSyncAll={isSample ? undefined : handleSyncAll}
       syncing={syncing}
       syncMessage={syncMessage}
+      syncWarnings={syncWarnings}
     />
   );
 }
