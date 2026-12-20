@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
+  ArrowLeft,
   Check,
   ChevronDown,
   ChevronRight,
@@ -39,8 +40,8 @@ import {
 } from '@/utils/format';
 import { RETURN_UNAVAILABLE_REASONS } from '@/components/dashboard/KpiGrid';
 import { DividendBreakdown } from '@/components/dividends/DividendBreakdown';
-import { OTHER_SLICE_COLOR, RingSlices, sliceColor } from '@/components/charts/RingSlices';
-import { FocusRing } from './FocusRing';
+import { hoverProps, OTHER_SLICE_COLOR, RingSlices, sliceColor } from '@/components/charts/RingSlices';
+import { BreakdownRing } from './BreakdownRing';
 import styles from './PortfolioBreakdownView.module.css';
 
 const ACCOUNT_TYPE_OPTIONS = [
@@ -91,6 +92,9 @@ function getAccountCategory(accountType) {
   return 'Others';
 }
 
+const PILL_NAMES = { OTHER: 'Other', CASH: 'Cash' };
+const FOCUS_COLORS = { cash: 'var(--slice-cash)', other: OTHER_SLICE_COLOR };
+
 function getSliceHref(slice) {
   if (!slice) return null;
   if (slice.label === 'CASH') return '/accounts/cash';
@@ -133,7 +137,7 @@ export function PortfolioBreakdownView({
   const [sortBy, setSortBy] = useState('value_desc');
   const [search, setSearch] = useState('');
   const [hoveredSlice, setHoveredSlice] = useState(null);
-  const [ringView, setRingView] = useState('investment'); // 'investment' | 'focus'
+  const [ringView, setRingView] = useState('investment'); // 'investment' | 'other' | 'focus'
   const accountMenuRef = useRef(null);
 
   useEffect(() => {
@@ -465,12 +469,17 @@ export function PortfolioBreakdownView({
       )
     : sortedHoldings;
 
-  const focusGroups = useMemo(
+  const focusSlices = useMemo(
     () =>
       buildFocusBreakdown({
         holdings: consolidatedHoldings,
         cash: Number(summary.totals.totalCashDisplay || 0),
-      }),
+      }).map((group) => ({
+        ...group,
+        detail: group.symbols.join(', '),
+        pct: group.share * 100,
+        color: FOCUS_COLORS[group.key] || sliceColor(group.colorIndex),
+      })),
     [consolidatedHoldings, summary.totals.totalCashDisplay]
   );
 
@@ -488,6 +497,7 @@ export function PortfolioBreakdownView({
 
     const MAX_MAIN_SLICES = 4;
     const rawSlices = [];
+    let others = [];
 
     byValue.slice(0, MAX_MAIN_SLICES).forEach((h, idx) => {
       rawSlices.push({
@@ -515,6 +525,16 @@ export function PortfolioBreakdownView({
           gainDisplay: null,
           gainPct: null,
         });
+        others = rest.map((h, idx) => ({
+          key: h.symbol,
+          label: h.symbol,
+          detail: h.securityName,
+          value: h.marketValueDisplay,
+          share: h.marketValueDisplay / otherVal,
+          pct: (h.marketValueDisplay / total) * 100,
+          color: sliceColor(idx),
+          href: `/positions/${encodeURIComponent(h.rawTicker || h.symbol)}`,
+        }));
       }
     }
 
@@ -562,6 +582,7 @@ export function PortfolioBreakdownView({
       r,
       total,
       slices,
+      others,
     };
   }, [consolidatedHoldings, summary.totals.totalCashDisplay]);
 
@@ -580,6 +601,13 @@ export function PortfolioBreakdownView({
   const maskOrFormat = (val, curr = displayCurrency, opts = {}) => {
     if (hideBalances) return '$••••••';
     return formatCurrency(val, curr, opts);
+  };
+
+  // A filter can leave nothing to group as "Other".
+  const showOthers = ringView === 'other' && ringGeometry?.others.length > 0;
+  const openRing = (view) => {
+    setRingView(view);
+    setHoveredSlice(null);
   };
 
   const activeSlice =
@@ -725,11 +753,8 @@ export function PortfolioBreakdownView({
                 <button
                   key={view}
                   type="button"
-                  aria-pressed={ringView === view}
-                  onClick={() => {
-                    setRingView(view);
-                    setHoveredSlice(null);
-                  }}
+                  aria-pressed={(ringView === 'focus' ? 'focus' : 'investment') === view}
+                  onClick={() => openRing(view)}
                 >
                   {label}
                 </button>
@@ -742,7 +767,36 @@ export function PortfolioBreakdownView({
               description="Switch brokerage tabs, pick another account type, or add a holding."
             />
           ) : ringView === 'focus' ? (
-            <FocusRing groups={focusGroups} formatAmount={(value) => maskOrFormat(value)} />
+            <BreakdownRing
+              slices={focusSlices}
+              title="Portfolio Value"
+              ariaLabel="Portfolio by focus donut chart"
+              note={
+                focusSlices.some((slice) => slice.key === 'world')
+                  ? 'World funds also hold many US companies.'
+                  : null
+              }
+              formatAmount={(value) => maskOrFormat(value)}
+            />
+          ) : showOthers ? (
+            <>
+              <button
+                type="button"
+                className={styles.ringBack}
+                autoFocus
+                onClick={() => openRing('investment')}
+              >
+                <ArrowLeft size={14} aria-hidden="true" />
+                All investments
+              </button>
+              <BreakdownRing
+                slices={ringGeometry.others}
+                title={`${ringGeometry.others.length} other investments`}
+                ariaLabel="Other investments donut chart"
+                note="Percentages are of your whole portfolio."
+                formatAmount={(value) => maskOrFormat(value)}
+              />
+            </>
           ) : (
             <div className={styles.ringContainer}>
               <svg
@@ -762,6 +816,8 @@ export function PortfolioBreakdownView({
                     const href = getSliceHref(slice);
                     if (href) {
                       router.push(href);
+                    } else if (slice.label === 'OTHER') {
+                      openRing('other');
                     } else {
                       setHoveredSlice((prev) => (prev === slice.index ? null : slice.index));
                     }
@@ -788,10 +844,14 @@ export function PortfolioBreakdownView({
                         className={styles.pillAvatar}
                         style={{ backgroundColor: avatar.bg, color: avatar.fg }}
                       >
-                        {slice.label === 'CASH' ? '$' : slice.label.slice(0, 5)}
+                        {slice.label === 'CASH' ? '$' : `+${ringGeometry.others.length}`}
                       </span>
                     )}
-                    <span className="tabular-nums">{slice.pct.toFixed(1)}%</span>
+                    <span className={`${styles.pillText} tabular-nums`}>
+                      <strong>{PILL_NAMES[slice.label] || slice.label}</strong>
+                      {slice.pct.toFixed(1)}%
+                    </span>
+                    {slice.label === 'OTHER' && <ChevronRight size={12} className={styles.pillArrow} aria-hidden="true" />}
                   </>
                 );
 
@@ -809,8 +869,7 @@ export function PortfolioBreakdownView({
                         '--pill-shift': `${slice.pillShift}%`,
                       }}
                       aria-label={`${slice.label} ${slice.pct.toFixed(1)}% — view details`}
-                      onMouseEnter={() => setHoveredSlice(slice.index)}
-                      onMouseLeave={() => setHoveredSlice(null)}
+                      {...hoverProps(setHoveredSlice, slice.index)}
                     >
                       {pillContent}
                     </Link>
@@ -829,11 +888,9 @@ export function PortfolioBreakdownView({
                       top: `${slice.pillTopPct}%`,
                       '--pill-shift': `${slice.pillShift}%`,
                     }}
-                    onMouseEnter={() => setHoveredSlice(slice.index)}
-                    onMouseLeave={() => setHoveredSlice(null)}
-                    onClick={() =>
-                      setHoveredSlice((prev) => (prev === slice.index ? null : slice.index))
-                    }
+                    {...hoverProps(setHoveredSlice, slice.index)}
+                    aria-label={`Other ${slice.pct.toFixed(1)}% — show these ${ringGeometry.others.length} investments`}
+                    onClick={() => openRing('other')}
                   >
                     {pillContent}
                   </button>

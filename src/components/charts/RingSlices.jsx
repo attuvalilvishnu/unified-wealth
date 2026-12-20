@@ -10,6 +10,21 @@ export function sliceColor(index) {
 }
 
 /**
+ * Highlights while a mouse points at something. Not for touch: Safari spends the first tap on
+ * the highlight when there is one, so a button would need a second tap.
+ */
+export function hoverProps(onChange, index) {
+  return {
+    onPointerEnter: (event) => {
+      if (event.pointerType !== 'touch') onChange?.(index);
+    },
+    onPointerLeave: (event) => {
+      if (event.pointerType !== 'touch') onChange?.(null);
+    },
+  };
+}
+
+/**
  * The ring used by every allocation chart, drawn inside an <svg> and starting at the top.
  * Each slice needs `label`, `index`, `color` and `share` (0 to 1).
  */
@@ -68,9 +83,8 @@ export function RingSlices({ slices, cx, cy, radius, activeIndex = null, onActiv
               strokeDasharray={`${arc.length} ${circumference}`}
               strokeDashoffset={arc.offset}
               opacity={activeIndex === null || activeIndex === arc.index ? 1 : 0.35}
-              onMouseEnter={() => onActiveChange?.(arc.index)}
-              onMouseLeave={() => onActiveChange?.(null)}
-              onClick={onSelect ? () => onSelect(arc) : undefined}
+              {...hoverProps(onActiveChange, arc.index)}
+              onClick={() => (onSelect ? onSelect(arc) : onActiveChange?.(arc.index))}
             />
           ))}
         </g>

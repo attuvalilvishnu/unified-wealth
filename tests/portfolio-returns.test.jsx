@@ -165,6 +165,35 @@ describe('Portfolio page returns', () => {
     expect(screen.getByRole('img', { name: 'Portfolio breakdown donut chart' })).toBeInTheDocument();
   });
 
+  it('opens the investments behind "Other" and goes back', () => {
+    const symbols = ['AA', 'BB', 'CC', 'DD', 'EE', 'FF', 'GG'];
+    open({
+      accounts: [account('q', 'Questrade', 'RRSP', 1000), account('w', 'Wealthsimple', 'TFSA', 100)],
+      holdings: [
+        ...symbols.map((s, i) => ({
+          ...holding('q', 'Questrade', 'RRSP', i < 4 ? 200 : 60 - (i - 4) * 10), id: s, ticker: s,
+        })),
+        { ...holding('w', 'Wealthsimple', 'TFSA', 50), id: 'w', ticker: 'AA' },
+      ],
+    });
+    const others = () => screen.queryByRole('img', { name: 'Other investments donut chart' });
+    const openOthers = () =>
+      fireEvent.click(screen.getByRole('button', { name: /^Other 15\.0% — show these 3 investments/ }));
+    openOthers();
+    const rows = within(others().closest('[class*=layout]')).getAllByRole('link');
+    expect(rows.map((e) => e.textContent.match(/EE|FF|GG/)[0])).toEqual(['EE', 'FF', 'GG']);
+    // Same share as in the list below: of the whole portfolio, not of "Other".
+    expect(rows[0]).toHaveTextContent('6.0%$60.00');
+    expect(rows[0]).toHaveAttribute('href', '/positions/EE');
+    fireEvent.click(screen.getByRole('button', { name: 'All investments' }));
+    expect(others()).not.toBeInTheDocument();
+    openOthers();
+    // Nothing is grouped as "Other" here, so the normal ring comes back.
+    fireEvent.click(screen.getByRole('tab', { name: 'Wealthsimple' }));
+    expect(others()).not.toBeInTheDocument();
+    expect(screen.getByRole('img', { name: 'Portfolio breakdown donut chart' })).toBeInTheDocument();
+  });
+
   it('never applies the whole portfolio return to some of the accounts', () => {
     const cards = open();
     choose('Return timeframe', '1M Return');

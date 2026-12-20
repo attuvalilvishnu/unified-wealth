@@ -4,9 +4,9 @@
 
 .ring {
   position: relative;
-  width: 200px;
-  height: 200px;
-  margin: 4px auto 18px;
+  max-width: 420px;
+  aspect-ratio: 336 / 240;
+  margin: 4px auto 14px;
 }
 
 .svg {
@@ -14,6 +14,21 @@
   width: 100%;
   height: 100%;
   overflow: visible;
+}
+
+.sliceLabel text {
+  fill: var(--text-primary);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.sliceLabel .slicePct {
+  fill: var(--text-secondary);
+  font-weight: 500;
+}
+
+.sliceLabel {
+  transition: opacity 0.18s ease;
 }
 
 .center {
@@ -30,15 +45,16 @@
 
 .total {
   color: var(--text-primary);
-  font-size: 18px;
+  font-size: 15px;
   font-weight: 700;
   letter-spacing: -0.02em;
 }
 
 .caption {
-  max-width: 130px;
+  max-width: 104px;
   color: var(--text-secondary);
-  font-size: 12px;
+  font-size: 11px;
+  line-height: 1.25;
 }
 
 .legend {
@@ -50,11 +66,14 @@
   list-style: none;
 }
 
-.legend li {
+.row {
   display: flex;
   align-items: flex-start;
   gap: 10px;
   padding: 6px 8px;
+}
+
+.legend li {
   border-radius: var(--radius-sm);
   transition: background-color 0.14s ease;
 }
@@ -91,10 +110,28 @@
   font-weight: 600;
 }
 
-.symbols {
+.detail {
   color: var(--text-muted);
   font-size: 12px;
   overflow-wrap: anywhere;
+}
+
+.showAll {
+  width: 100%;
+  margin-top: 8px;
+  padding: 8px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-pill);
+  color: var(--text-secondary);
+  background: transparent;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.showAll:hover {
+  border-color: var(--border-default);
+  color: var(--text-primary);
 }
 
 .note {

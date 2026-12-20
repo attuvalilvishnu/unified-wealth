@@ -2,14 +2,14 @@
 // The order is fixed, so a group keeps its colour whatever its size.
 const FOCUS_GROUPS = [
   { key: 'us', label: 'US market' },
-  { key: 'growth', label: 'US tech & growth' },
-  { key: 'dividend', label: 'Dividend-focused' },
-  { key: 'world', label: 'World & international' },
-  { key: 'canada', label: 'Canadian market' },
-  { key: 'company', label: 'Single companies' },
+  { key: 'growth', label: 'US tech & growth', shortLabel: 'US tech' },
+  { key: 'dividend', label: 'Dividend-focused', shortLabel: 'Dividend' },
+  { key: 'world', label: 'World & international', shortLabel: 'World' },
+  { key: 'canada', label: 'Canadian market', shortLabel: 'Canada' },
+  { key: 'company', label: 'Single companies', shortLabel: 'Single' },
   { key: 'crypto', label: 'Crypto' },
-  { key: 'bond', label: 'Bonds & GICs' },
-  { key: 'cash', label: 'Cash & savings' },
+  { key: 'bond', label: 'Bonds & GICs', shortLabel: 'Bonds' },
+  { key: 'cash', label: 'Cash & savings', shortLabel: 'Cash' },
   { key: 'other', label: 'Other' },
 ];
 

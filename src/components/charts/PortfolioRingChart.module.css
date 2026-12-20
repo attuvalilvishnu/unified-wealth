@@ -18,7 +18,8 @@
 
 .floatingPill {
   position: absolute;
-  transform: translate(-50%, -50%);
+  /* Not `transform`: the press effect of buttons replaces that, moving the label away mid-click. */
+  translate: -50% -50%;
   display: inline-flex;
   align-items: center;
   gap: 5px;
@@ -46,7 +47,7 @@
 
 .floatingPill:hover,
 .floatingPillActive {
-  transform: translate(-50%, -50%) scale(1.06);
+  transform: scale(1.06);
   border-color: #2dd4bf;
   z-index: 4;
 }
