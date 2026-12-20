@@ -55,6 +55,98 @@ describe('Protected API routes & error handling', () => {
     expect(res401.status).toBe(401);
   });
 
+  it('persists normalized favorite account IDs', async () => {
+    let receivedUpdates;
+    const mockSupabase = {
+      from: vi.fn(() => ({
+        update: (updates) => {
+          receivedUpdates = updates;
+          return {
+            eq: () => ({
+              select: () => ({
+                single: async () => ({
+                  data: {
+                    id: 'user-1',
+                    favorite_accounts: updates.favorite_accounts,
+                  },
+                  error: null,
+                }),
+              }),
+            }),
+          };
+        },
+      })),
+    };
+
+    getAuthenticatedContext.mockResolvedValue({
+      configured: true,
+      user: { id: 'user-1', email: 'test@example.com' },
+      supabase: mockSupabase,
+    });
+
+    const res = await profilePatch(
+      new Request('http://localhost/api/profile', {
+        method: 'PATCH',
+        body: JSON.stringify({
+          favoriteAccounts: [' acct-2 ', 'acct-1', 'acct-2', '', '  '],
+        }),
+      })
+    );
+
+    expect(res.status).toBe(200);
+    expect(receivedUpdates).toEqual({
+      favorite_accounts: ['acct-2', 'acct-1'],
+    });
+  });
+
+  it('persists and returns the percentage-only portfolio preference', async () => {
+    let receivedUpdates;
+    let receivedSelect;
+    const mockSupabase = {
+      from: vi.fn(() => ({
+        update: (updates) => {
+          receivedUpdates = updates;
+          return {
+            eq: () => ({
+              select: (fields) => {
+                receivedSelect = fields;
+                return {
+                  single: async () => ({
+                    data: {
+                      id: 'user-1',
+                      share_portfolio_pct: updates.share_portfolio_pct,
+                    },
+                    error: null,
+                  }),
+                };
+              },
+            }),
+          };
+        },
+      })),
+    };
+
+    getAuthenticatedContext.mockResolvedValue({
+      configured: true,
+      user: { id: 'user-1', email: 'test@example.com' },
+      supabase: mockSupabase,
+    });
+
+    const res = await profilePatch(
+      new Request('http://localhost/api/profile', {
+        method: 'PATCH',
+        body: JSON.stringify({ sharePortfolioPct: false }),
+      })
+    );
+
+    expect(res.status).toBe(200);
+    expect(receivedUpdates).toEqual({ share_portfolio_pct: false });
+    expect(receivedSelect).toContain('share_portfolio_pct');
+    expect(await res.json()).toEqual({
+      profile: { id: 'user-1', share_portfolio_pct: false },
+    });
+  });
+
   it('validates manual holdings input and persists valid holdings', async () => {
     const insertSingle = vi.fn().mockResolvedValue({
       data: { id: 'mh-1', ticker: 'XEQT.TO', quantity: 50, currency: 'CAD' },

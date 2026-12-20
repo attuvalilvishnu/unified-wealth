@@ -24,6 +24,10 @@ import { EmptyState } from '@/components/common/EmptyState';
 import { RelativeTime } from '@/components/common/RelativeTime';
 import { usePreferences } from '@/components/layout/PreferencesContext';
 import { useCompactViewport } from '@/lib/hooks/useCompactViewport';
+import {
+  cleanAccountLabel,
+  formatAccountBrokerLabel,
+} from '@/lib/portfolio/accountLabel';
 import { buildPortfolioSummary } from '@/lib/portfolio/calculator';
 import { buildDividendAnalytics } from '@/lib/portfolio/dividends';
 import { computePortfolioSectorBreakdown } from '@/lib/portfolio/sectorBreakdown';
@@ -43,25 +47,6 @@ function statusTone(status) {
   if (status === 'needs_reauth' || status === 'error') return 'red';
   if (status === 'manual') return 'blue';
   return 'neutral';
-}
-
-function cleanAccountLabel(acct) {
-  if (acct?.nickname && String(acct.nickname).trim()) {
-    return String(acct.nickname).trim();
-  }
-  const rawType = String(acct.accountType || '').trim();
-  const upper = rawType.toUpperCase();
-  if (upper === 'TFSA' || upper === 'RRSP' || upper === 'FHSA' || upper === 'RESP') {
-    return upper;
-  }
-  if (upper === 'PERSONAL') return 'Personal';
-  if (upper === 'MSB') return 'Cash & Save';
-  if (upper === 'CRYPTO') return 'Crypto';
-  const stripped = String(acct.accountName || '')
-    .replace(/^Wealthsimple\s+Trade\s+/i, '')
-    .replace(/^Individual\s+/i, '')
-    .trim();
-  return stripped || rawType || 'Investment';
 }
 
 function MiniAreaSvg({ values = [], stroke = '#4cd964', fillColor = '#4cd964', idSuffix = 'a' }) {
@@ -530,7 +515,7 @@ export function DashboardClient({
                 <div className={styles.wsAccountLeft}>
                   <span className={styles.wsAccountTitle}>{acct.shortLabel}</span>
                   <span className={styles.wsAccountSub}>
-                    {acct.accountType || acct.brokerageName}
+                    {formatAccountBrokerLabel(acct)}
                   </span>
                 </div>
                 <div className={styles.wsAccountRight}>
@@ -556,13 +541,15 @@ export function DashboardClient({
         </div>
       </section>
 
-      <EditFavoritesModal
-        isOpen={isEditModalOpen}
-        onClose={() => setIsEditModalOpen(false)}
-        accounts={accounts}
-        favoriteAccountIds={favoriteAccounts}
-        onSave={setFavoriteAccounts}
-      />
+      {isEditModalOpen && (
+        <EditFavoritesModal
+          isOpen={isEditModalOpen}
+          onClose={() => setIsEditModalOpen(false)}
+          accounts={accounts}
+          favoriteAccountIds={favoriteAccounts}
+          onSave={setFavoriteAccounts}
+        />
+      )}
 
       <div className={styles.bottomRow}>
         <Card

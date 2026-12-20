@@ -45,6 +45,7 @@ describe('Responsive UI & financial component rendering', () => {
 
     expect(screen.getByText('Dashboard Overview')).toBeInTheDocument();
     expect(screen.getByText('Total Portfolio Value')).toBeInTheDocument();
+    expect(screen.getByText('Questrade - TFSA')).toBeInTheDocument();
     expect(screen.getByText(/7\/8 holdings w\/ cost basis/)).toBeInTheDocument();
     expect(screen.getByText(/1 USD = 1\.4320 CAD/)).toBeInTheDocument();
 
