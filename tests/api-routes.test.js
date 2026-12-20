@@ -136,6 +136,23 @@ describe('Protected API routes & error handling', () => {
     expect((await save('core')).status).toBe(500);
   });
 
+  it('saves whether the AI button is shown with the login', async () => {
+    const updateUser = vi.fn().mockResolvedValue({ error: null });
+    getAuthenticatedContext.mockResolvedValue({
+      configured: true,
+      user: { id: 'user-1' },
+      supabase: { auth: { updateUser } },
+    });
+    const res = await profilePatch(
+      new Request('http://localhost/api/profile', {
+        method: 'PATCH',
+        body: JSON.stringify({ showAiButton: false }),
+      })
+    );
+    expect(await res.json()).toEqual({ showAiButton: false });
+    expect(updateUser).toHaveBeenCalledWith({ data: { show_ai_button: false } });
+  });
+
   it('saves the choice to share dollar totals with the login', async () => {
     const updateUser = vi.fn().mockResolvedValue({ error: null });
     getAuthenticatedContext.mockResolvedValue({

@@ -48,6 +48,17 @@ export async function PATCH(request) {
     return NextResponse.json({ wealthsimplePlan: plan });
   }
 
+  // Also kept with the login and saved on its own.
+  if (typeof body.showAiButton === 'boolean') {
+    const { error } = await ctx.supabase.auth.updateUser({
+      data: { show_ai_button: body.showAiButton },
+    });
+    if (error) {
+      return NextResponse.json({ error: 'Failed to save your choice' }, { status: 500 });
+    }
+    return NextResponse.json({ showAiButton: body.showAiButton });
+  }
+
   const updates = {};
   if (typeof body.displayName === 'string') {
     updates.display_name = body.displayName.trim().slice(0, 80);

@@ -23,6 +23,7 @@ async function PortalSessionShell({ children }) {
         craRoomOverrides: ctx.profile?.cra_room_overrides || {},
         favoriteAccounts: ctx.profile?.favorite_accounts || [],
         wealthsimplePlan: ctx.user.user_metadata?.wealthsimple_plan || null,
+        showAiButton: ctx.user.user_metadata?.show_ai_button !== false,
         sharePortfolioPct: ctx.profile?.share_portfolio_pct !== false,
         sharePortfolioValue: ctx.user.user_metadata?.share_portfolio_value === true,
       }

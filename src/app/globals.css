@@ -16,6 +16,15 @@ html {
   scrollbar-width: thin;
 }
 
+/* The page's own scrollbar gets a strip beside the page. Floating over it, it would catch
+   clicks meant for the AI tab at the edge. Chrome only uses the styles below without these. */
+@supports selector(::-webkit-scrollbar) {
+  html {
+    scrollbar-color: auto;
+    scrollbar-width: auto;
+  }
+}
+
 ::-webkit-scrollbar {
   width: 8px;
   height: 8px;

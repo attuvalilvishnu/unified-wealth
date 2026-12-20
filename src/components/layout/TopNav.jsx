@@ -24,12 +24,12 @@ import {
   Scale,
   Search,
   Settings,
-  Sparkles,
   Upload,
   Users,
   Wallet,
   X,
 } from 'lucide-react';
+import { AiIcon } from '@/components/assistant/AiIcon';
 import { clearStoredActivity } from '@/components/auth/IdleLogoutGuard';
 import {
   isNotificationUnread,
@@ -414,7 +414,7 @@ export function TopNav({ unreadMessageCount: initialUnreadMessages = 0, onQuickS
               aria-label="Open AI Portfolio Assistant"
               title="Ask AI"
             >
-              <Sparkles size={16} />
+              <AiIcon size={18} />
             </button>
 
             <button

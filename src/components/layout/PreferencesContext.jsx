@@ -19,6 +19,8 @@ const PreferencesContext = createContext({
   wealthsimpleRates: BUILT_IN_RATES,
   wealthsimplePlan: null,
   setWealthsimplePlan: async () => {},
+  showAiButton: true,
+  setShowAiButton: async () => {},
   user: null,
   userLoading: false,
 });
@@ -40,6 +42,7 @@ export function PreferencesProvider({
   const [wealthsimplePlan, setWealthsimplePlanState] = useState(() =>
     normalizePlan(initialUser?.wealthsimplePlan)
   );
+  const [showAiButton, setShowAiButtonState] = useState(initialUser?.showAiButton !== false);
   const [theme, setThemeState] = useState(initialTheme === 'light' ? 'light' : 'dark');
   const [hideBalances, setHideBalancesState] = useState(false);
 
@@ -141,6 +144,20 @@ export function PreferencesProvider({
     setWealthsimplePlanState(normalizePlan(data.wealthsimplePlan));
   };
 
+  /** Whether the AI button floats over every page. Throws when it is not saved. */
+  const setShowAiButton = async (show) => {
+    if (initialUser?.id) {
+      const res = await fetch('/api/profile', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ showAiButton: show }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || 'Unable to save your choice.');
+    }
+    setShowAiButtonState(show);
+  };
+
   // When Wealthsimple changes the rates, save the plan again: the new rates then count from
   // today, rather than after the next payments.
   const resavedRates = useRef(null);
@@ -201,6 +218,8 @@ export function PreferencesProvider({
         wealthsimpleRates,
         wealthsimplePlan,
         setWealthsimplePlan,
+        showAiButton,
+        setShowAiButton,
         user: initialUser,
         userLoading,
       }}

@@ -1,10 +1,14 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { PreferencesProvider } from '@/components/layout/PreferencesContext';
+import { AssistantDrawer } from '@/components/assistant/AssistantDrawer';
 import { listCraImports } from '@/lib/portfolio/contributions';
 import { SettingsView } from '@/components/settings/SettingsView';
 
-vi.mock('next/navigation', () => ({ useRouter: () => ({ push() {}, refresh() {} }) }));
+vi.mock('next/navigation', () => ({
+  usePathname: () => '/settings',
+  useRouter: () => ({ push() {}, refresh() {} }),
+}));
 
 describe('Import history', () => {
   const entry = (accountType, taxYear, createdAt, extra) => ({
@@ -39,6 +43,41 @@ describe('Import history', () => {
     expect(screen.getByText(/FHSA 2025 · RRSP 2025/)).toBeInTheDocument();
     expect(screen.getByText('2 totals saved')).toBeInTheDocument();
     expect(craImports).toHaveLength(2);
+  });
+});
+
+describe('AI button on screen', () => {
+  const fab = () => screen.queryByRole('button', { name: 'Open AI Portfolio Assistant' });
+  const open = (user) =>
+    render(
+      <PreferencesProvider initialUser={{ id: 'u', displayName: 'Sam', ...user }}>
+        <SettingsView />
+        <AssistantDrawer />
+      </PreferencesProvider>
+    );
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('shows by default, and stays when turning it off is not saved', async () => {
+    const save = vi.fn().mockResolvedValue(Response.json({ error: 'Nope' }, { status: 500 }));
+    vi.stubGlobal('fetch', save);
+    open();
+    expect(fab()).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Off' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Nope');
+    expect(fab()).toBeInTheDocument();
+
+    save.mockResolvedValue(Response.json({ showAiButton: false }));
+    fireEvent.click(screen.getByRole('button', { name: 'Off' }));
+    await waitFor(() => expect(fab()).toBeNull());
+    expect(JSON.parse(save.mock.calls.at(-1)[1].body)).toEqual({ showAiButton: false });
+  });
+
+  it('still opens from the top bar when it is off', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({})));
+    open({ showAiButton: false });
+    expect(fab()).toBeNull();
+    act(() => window.dispatchEvent(new CustomEvent('uw:open-ai-assistant')));
+    expect(await screen.findByRole('dialog', { name: 'UnifiedWealth AI Assistant' })).toBeInTheDocument();
   });
 });
 

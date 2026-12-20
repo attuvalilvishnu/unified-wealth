@@ -2,8 +2,9 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { usePathname } from 'next/navigation';
-import { Loader2, Send, Sparkles, Trash2, X } from 'lucide-react';
+import { Loader2, Send, Trash2, X } from 'lucide-react';
 import { usePreferences } from '@/components/layout/PreferencesContext';
+import { AiIcon } from './AiIcon';
 import styles from './AssistantDrawer.module.css';
 
 const STARTER_PROMPTS = [
@@ -74,7 +75,7 @@ function FormattedMessage({ content }) {
 
 export function AssistantDrawer() {
   const pathname = usePathname();
-  const { displayCurrency } = usePreferences();
+  const { displayCurrency, showAiButton, userLoading } = usePreferences();
   const [open, setOpen] = useState(false);
   const [messages, setMessages] = useState([]);
   const [input, setInput] = useState('');
@@ -178,17 +179,16 @@ export function AssistantDrawer() {
 
   return (
     <>
-      {!open && (
+      {/* Also in the top bar, for those who turn this one off in Settings. */}
+      {!open && showAiButton && !userLoading && (
         <button
           type="button"
           className={styles.fab}
           onClick={() => setOpen(true)}
           aria-label="Open AI Portfolio Assistant"
+          title="Ask AI"
         >
-          <span className={styles.fabIcon}>
-            <Sparkles size={16} />
-          </span>
-          <span className={styles.fabLabel}>Ask AI</span>
+          <AiIcon size={14} />
         </button>
       )}
 
@@ -207,7 +207,7 @@ export function AssistantDrawer() {
             <div className={styles.header}>
               <div className={styles.titleGroup}>
                 <div className={styles.titleRow}>
-                  <Sparkles size={16} style={{ color: '#2dd4bf' }} />
+                  <AiIcon size={17} style={{ color: '#2dd4bf' }} />
                   <span>UnifiedWealth AI</span>
                 </div>
                 <span className={styles.providerBadge}>

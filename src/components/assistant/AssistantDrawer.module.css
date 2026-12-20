@@ -1,16 +1,40 @@
+/* A tab exactly as wide as the page margin, so it never covers a figure or a chart. */
 .fab {
-  display: none;
+  position: fixed;
+  right: 0;
+  bottom: 24px;
+  z-index: 39;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 52px;
+  padding: 0;
+  border: 1px solid var(--accent-emerald-border);
+  border-right: 0;
+  border-radius: 9px 0 0 9px;
+  background: var(--bg-surface);
+  color: var(--accent-emerald-bright);
 }
 
 .fab:hover {
-  transform: translateY(-2px);
-  border-color: #2dd4bf;
-  box-shadow: 0 14px 32px rgba(0, 0, 0, 0.56), 0 0 18px rgba(45, 212, 191, 0.22);
+  background: var(--bg-surface-elevated);
 }
 
-.fabIcon {
-  color: #2dd4bf;
-  display: inline-flex;
+/* Pressing must not shrink it away from the pointer. */
+.fab.fab:active:not(:disabled) {
+  transform: none;
+}
+
+.fab svg {
+  flex-shrink: 0;
+}
+
+/* Easier to tap than it looks */
+.fab::before {
+  position: absolute;
+  inset: -4px 0 -4px -16px;
+  content: '';
 }
 
 .backdrop {
@@ -292,8 +316,9 @@
 }
 
 @media (max-width: 768px) {
+  /* Above the bottom bar */
   .fab {
-    display: none;
+    bottom: calc(72px + env(safe-area-inset-bottom));
   }
 
   .drawer {

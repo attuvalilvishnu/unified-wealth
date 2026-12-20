@@ -579,7 +579,18 @@
   padding-top: var(--space-4);
 }
 
-@media (max-width: 1120px) {
+/* The full menu needs the room of the name; the initials stay. */
+@media (max-width: 1300px) {
+  .profileMeta {
+    display: none;
+  }
+
+  .profileBtn {
+    padding: 3px;
+  }
+}
+
+@media (max-width: 1160px) {
   .navList {
     display: none;
   }
@@ -588,14 +599,6 @@
   .mobileMenuBtn,
   .messagesBtn {
     display: inline-flex;
-  }
-
-  .profileMeta {
-    display: none;
-  }
-
-  .profileBtn {
-    padding: 3px;
   }
 }
 
@@ -648,16 +651,10 @@
 }
 
 .mobileAiBtn {
-  display: inline-flex;
   color: var(--accent-emerald-bright);
 }
 
 @media (max-width: 768px) {
-  .mobileAiBtn {
-    display: inline-flex;
-    color: var(--accent-emerald-bright);
-  }
-
   .mobileBottomNav {
     display: grid;
     grid-template-columns: repeat(5, minmax(0, 1fr));
@@ -713,5 +710,16 @@
 @media (max-width: 374px) {
   .logoLink {
     display: none;
+  }
+}
+
+@media (max-width: 359px) {
+  .utilities {
+    gap: 3px;
+  }
+
+  .iconBtn {
+    width: 37px;
+    min-width: 37px;
   }
 }

@@ -40,8 +40,10 @@ export function SettingsView({
   onSavePreferences,
 }) {
   const router = useRouter();
-  const { displayCurrency, setDisplayCurrency, theme, setTheme, user, wealthsimplePlan, setWealthsimplePlan, wealthsimpleRates } =
+  const { displayCurrency, setDisplayCurrency, theme, setTheme, user, wealthsimplePlan, setWealthsimplePlan, wealthsimpleRates, showAiButton, setShowAiButton } =
     usePreferences();
+  const [aiBusy, setAiBusy] = useState(false);
+  const [aiError, setAiError] = useState('');
   const [planBusy, setPlanBusy] = useState(false);
   const [planMsg, setPlanMsg] = useState('');
   const [planError, setPlanError] = useState('');
@@ -194,6 +196,19 @@ export function SettingsView({
       setPlanBusy(false);
     }
   };
+  const handleAiButtonChange = async (show) => {
+    if (show === showAiButton) return;
+    setAiError('');
+    setAiBusy(true);
+    try {
+      await setShowAiButton(show);
+    } catch (err) {
+      setAiError(err?.message || 'Could not save your choice.');
+    } finally {
+      setAiBusy(false);
+    }
+  };
+
   const importHistory = [
     ...csvHistory.map((item) => ({
       id: item.id,
@@ -421,6 +436,39 @@ export function SettingsView({
               </Button>
             </div>
           </form>
+        </Card>
+
+        <Card title="UnifiedWealth AI">
+          <div className={styles.form}>
+            <p className={styles.muted}>
+              Shows a small AI tab at the side of every page except Community. When it is off, you
+              can still open the AI from the top bar.
+            </p>
+            <div className={styles.segmented} role="group" aria-label="AI button on screen">
+              {[
+                [true, 'On'],
+                [false, 'Off'],
+              ].map(([value, label]) => (
+                <button
+                  key={label}
+                  type="button"
+                  aria-pressed={showAiButton === value}
+                  disabled={aiBusy}
+                  className={`${styles.segBtn} ${
+                    showAiButton === value ? styles.segBtnActive : ''
+                  }`}
+                  onClick={() => handleAiButtonChange(value)}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            {aiError && (
+              <p className={styles.errorMsg} role="alert">
+                {aiError}
+              </p>
+            )}
+          </div>
         </Card>
 
         <Card title="Wealthsimple Plan">
@@ -660,8 +708,8 @@ export function SettingsView({
                     {item.detail} · {formatShortDate(item.createdAt)}
                   </div>
                 </div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                  <span className={styles.muted}>{item.result}</span>
+                <div className={styles.historyStatus}>
+                  <span className={`${styles.muted} ${styles.historyResult}`}>{item.result}</span>
                   <Badge tone={item.status === 'completed' ? 'emerald' : 'amber'}>
                     {item.status}
                   </Badge>
