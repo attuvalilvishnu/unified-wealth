@@ -43,6 +43,7 @@ import {
 } from '@/lib/notifications/readState';
 import { PLAN_ALERT_ID, WEALTHSIMPLE_PLANS } from '@/lib/portfolio/wealthsimplePlan';
 import { usePreferences } from './PreferencesContext';
+import { ProfilePicture } from './ProfilePicture';
 import { SymbolSearchModal } from './SymbolSearchModal';
 import styles from './TopNav.module.css';
 
@@ -623,7 +624,7 @@ export function TopNav({ unreadMessageCount: initialUnreadMessages = 0, onQuickS
                 aria-haspopup="menu"
               >
                 {/* The name is unknown until the session loads, so show no initials yet. */}
-                <span className={styles.avatar}>{userLoading ? '' : initials}</span>
+                <ProfilePicture src={user?.pictureUrl} initials={userLoading ? '' : initials} />
                 <span className={styles.profileMeta}>
                   <span className={styles.profileName}>{userLoading ? '\u00a0' : displayName}</span>
                   <span className={styles.profileSub}>{userLoading ? '\u00a0' : `${displayCurrency} View${planLabel ? ` · ${planLabel}` : ''}`}</span>

@@ -5,6 +5,7 @@ import { AppShell } from '@/components/layout/AppShell';
 import { PreferencesProvider } from '@/components/layout/PreferencesContext';
 import { loadWealthsimpleRates } from '@/lib/market/wealthsimpleRates';
 import { getAuthenticatedContext } from '@/lib/supabase/server';
+import { googlePictureOf } from '@/lib/auth/googlePicture';
 import { alertsOff } from '@/lib/push/alertKinds';
 import { readPriceAlerts } from '@/lib/portfolio/priceAlerts';
 import { normalizeTargetMix } from '@/lib/portfolio/targetMix';
@@ -25,6 +26,7 @@ async function PortalSessionShell({ children }) {
         id: ctx.user.id,
         email: ctx.user.email,
         displayName: ctx.profile?.display_name || ctx.user.email?.split('@')[0],
+        pictureUrl: googlePictureOf(ctx.user),
         preferredCurrency: ctx.profile?.preferred_currency || 'CAD',
         themePreference: ctx.profile?.theme_preference || 'dark',
         craRoomOverrides: ctx.profile?.cra_room_overrides || {},
