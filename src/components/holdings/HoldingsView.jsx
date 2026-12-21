@@ -25,6 +25,8 @@ import {
   formatSymbol,
   HIDDEN_AMOUNT,
 } from '@/utils/format';
+import { quoteSymbolOf } from '@/lib/portfolio/dayChange';
+import { WatchButton } from '@/components/watchlist/WatchButton';
 import styles from './HoldingsView.module.css';
 
 const ACCOUNT_TYPES = ['TFSA', 'RRSP', 'FHSA', 'RESP', 'PERSONAL'];
@@ -71,6 +73,7 @@ function HoldingRow({
   onDelete,
 }) {
   const symbol = formatSymbol(item.ticker);
+  const watchSymbol = quoteSymbolOf(item);
   const gain = item.unrealizedGainDisplay ?? null;
   const gainPct = item.unrealizedGainPct ?? null;
   const tone = !gain ? '' : gain > 0 ? styles.gainPos : styles.gainNeg;
@@ -124,6 +127,7 @@ function HoldingRow({
           </span>
         </div>
       </Link>
+      {watchSymbol && <WatchButton symbol={watchSymbol} plain />}
       {onDelete && (
         <Button variant="ghost" size="sm" aria-label={`Delete ${symbol}`} onClick={onDelete}>
           <Trash2 size={14} aria-hidden="true" />

@@ -172,105 +172,15 @@ describe('Notification choices in Settings', () => {
 });
 
 describe('Price alerts in Settings', () => {
-  afterEach(() => vi.unstubAllGlobals());
-
-  const held = { ticker: 'XEQT.TO', name: 'iShares All-Equity', assetType: 'ETF', currency: 'CAD', currentPrice: 40 };
-  const stubFetch = (save, quotes) =>
-    vi.stubGlobal('fetch', async (url, options) => {
-      if (url === '/api/portfolio') return Response.json({ holdings: [held, held] });
-      if (url.startsWith('/api/instruments/quotes')) return Response.json({ quotes });
-      return save(url, options);
-    });
-  const openAlerts = () => {
+  it('says how many are set and leads to the Watchlist', () => {
+    const alert = { id: 'a', symbol: 'XEQT.TO', currency: 'CAD', when: 'below', price: 37.5 };
     render(
-      <PreferencesProvider initialUser={{ id: 'u', displayName: 'Sam' }}>
-        <SettingsView holdings={[held, held]} />
+      <PreferencesProvider initialUser={{ id: 'u', displayName: 'Sam', priceAlerts: [alert] }}>
+        <SettingsView />
       </PreferencesProvider>
     );
-    fireEvent.click(screen.getByRole('button', { name: 'Manage price alerts' }));
-    return within(screen.getByRole('dialog', { name: 'Price alerts' }));
-  };
-  const search = () => within(screen.getByRole('search', { name: 'Search symbols' }));
-
-  it('can be set for a stock the user does not own, found by its symbol', async () => {
-    const save = vi.fn().mockResolvedValue(Response.json({ priceAlerts: [] }));
-    pushClient.ensurePush.mockResolvedValue({ here: true, anywhere: true });
-    stubFetch(save, { AAPL: { price: 200, currency: 'USD' } });
-    const dialog = openAlerts();
-    const type = async (value) => {
-      fireEvent.change(search().getByLabelText('Search symbol'), { target: { value } });
-      fireEvent.click(await search().findByRole('button', { name: /Use this symbol/ }));
-    };
-    fireEvent.click(dialog.getByRole('button', { name: 'Search any stock or ETF' }));
-    push.mockClear();
-    await type('nope');
-    expect(await dialog.findByText(/No live price found for NOPE/)).toBeInTheDocument();
-    fireEvent.click(dialog.getByRole('button', { name: 'NOPE, search for another' }));
-    expect(search().getByLabelText('Search symbol')).toHaveFocus();
-    // Escape closes only the search.
-    fireEvent.keyDown(search().getByLabelText('Search symbol'), { key: 'Escape' });
-    expect(screen.queryByRole('search', { name: 'Search symbols' })).toBeNull();
-    fireEvent.click(dialog.getByRole('button', { name: 'NOPE, search for another' }));
-    await type('aapl');
-    fireEvent.click(await dialog.findByRole('button', { name: /^-10%/ }));
-    fireEvent.click(dialog.getByRole('button', { name: 'Save alerts' }));
-    await waitFor(() => expect(save).toHaveBeenCalled());
-    expect(JSON.parse(save.mock.calls[0][1].body)).toEqual({
-      symbol: 'AAPL',
-      currency: 'USD',
-      alerts: [{ price: 180, pct: -10 }],
-    });
-    expect(push).not.toHaveBeenCalled();
-  });
-
-  it('can be set for an investment the user owns, and removed', async () => {
-    const saved = { id: 'a', symbol: 'XEQT.TO', currency: 'CAD', when: 'below', price: 37.5, pct: -5 };
-    const typed = { ...saved, id: 'b', when: 'above', price: 42.6, pct: 6.5 };
-    const other = { ...saved, id: 'c', symbol: 'VFV.TO', price: 150 };
-    const save = vi.fn().mockResolvedValue(Response.json({ priceAlerts: [saved, typed, other] }));
-    stubFetch(save, { 'XEQT.TO': { price: 40, currency: 'CAD' } });
-    pushClient.ensurePush.mockResolvedValue({ here: false, anywhere: true });
-    const dialog = openAlerts();
-    fireEvent.click(dialog.getByRole('button', { name: 'Search any stock or ETF' }));
-    fireEvent.click(await search().findByRole('button', { name: /XEQT/ }));
-    fireEvent.click(await dialog.findByRole('button', { name: /^-5%/ }));
-    fireEvent.click(dialog.getByRole('button', { name: /^\+10%/ }));
-    expect(dialog.getByRole('button', { name: /^-5%/ })).toHaveAttribute('aria-pressed', 'true');
-    expect(dialog.getByRole('button', { name: /^\+5%/ })).toHaveAttribute('aria-pressed', 'false');
-    const own = (value) => fireEvent.change(dialog.getByLabelText('Your own %'), { target: { value } });
-    own('2');
-    fireEvent.click(dialog.getByRole('button', { name: /^\+2%/ }));
-    own('2.5');
-    fireEvent.click(dialog.getByRole('button', { name: /^-2.5%/ }));
-    fireEvent.click(dialog.getByRole('button', { name: 'Save alerts' }));
-    // Saving clears the search, and what is set is listed for every investment.
-    const empty = await dialog.findByRole('button', { name: 'Search any stock or ETF' });
-    expect(dialog.getByText('Saved')).toBeInTheDocument();
-    expect(dialog.queryByLabelText('Your own %')).toBeNull();
-    expect(dialog.getByRole('region', { name: 'XEQT alerts' })).toHaveTextContent('-5%$37.50+6.5%$42.60');
-    expect(dialog.getByRole('region', { name: 'VFV alerts' })).toHaveTextContent('-5%$150.00');
-    // A browser that refuses notifications does not stop the alert.
-    expect(await dialog.findByText(/your other device does/)).toBeInTheDocument();
-    expect(JSON.parse(save.mock.calls[0][1].body)).toEqual({ symbol: 'XEQT.TO', currency: 'CAD', alerts: [{ price: 38, pct: -5 }, { price: 44, pct: 10 }, { price: 39, pct: -2.5 }] });
-    expect(screen.getByText('3 set')).toBeInTheDocument();
-    // With one chosen, its alerts are highlighted among the changes instead.
-    fireEvent.click(empty);
-    fireEvent.click(await search().findByRole('button', { name: /XEQT/ }));
-    const changes = within(await dialog.findByRole('group', { name: 'Changes to be told about' }));
-    expect(changes.getAllByRole('button').map((b) => b.textContent.split('$')[0])).toEqual(['-10%', '-5%', '+5%', '+6.5%', '+10%']);
-    expect(dialog.queryByRole('region')).toBeNull();
-    expect(dialog.queryByText('Saved')).toBeNull();
-    expect(changes.getByRole('button', { name: /^Remove XEQT below/ }).className).toMatch(/savedDown/);
-    expect(changes.getByRole('button', { name: /^Remove XEQT above/ }).className).toMatch(/savedUp/);
-    save.mockResolvedValue(Response.json({ priceAlerts: [typed, other] }));
-    fireEvent.click(changes.getByRole('button', { name: 'Remove XEQT below $37.50 (-5%)' }));
-    // It can be picked again.
-    expect(await dialog.findByRole('button', { name: /^-5%/ })).toHaveAttribute('aria-pressed', 'false');
-    expect(JSON.parse(save.mock.calls.at(-1)[1].body)).toEqual({ id: 'a' });
-    // The cross in the search empties it.
-    fireEvent.click(dialog.getByRole('button', { name: 'Clear XEQT' }));
-    expect(dialog.getByRole('button', { name: 'Search any stock or ETF' })).toBeInTheDocument();
-    expect(dialog.queryByLabelText('Your own %')).toBeNull();
+    expect(screen.getByText('1 set')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Open Watchlist' })).toHaveAttribute('href', '/watchlist');
   });
 });
 

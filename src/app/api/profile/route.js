@@ -3,6 +3,8 @@ import { loadWealthsimpleRates } from '@/lib/market/wealthsimpleRates';
 import { normalizePlan, ratesKeyOf } from '@/lib/portfolio/wealthsimplePlan';
 import { withAlert } from '@/lib/push/alertKinds';
 import { normalizeTargetMix } from '@/lib/portfolio/targetMix';
+import { readPriceAlerts } from '@/lib/portfolio/priceAlerts';
+import { MAX_WATCHED, readWatchlist } from '@/lib/portfolio/watchlist';
 import { getAuthenticatedContext } from '@/lib/supabase/server';
 import { isPlanKey, withCalculatorPlan } from '@/lib/portfolio/calculatorPlan';
 
@@ -97,6 +99,31 @@ export async function PATCH(request) {
       return NextResponse.json({ error: 'Failed to save your choice' }, { status: 500 });
     }
     return NextResponse.json({ pushOff: off });
+  }
+
+  // Also kept with the login: one symbol put on the watchlist, or taken off with its price alerts.
+  if (body.watch !== undefined) {
+    const symbol = String(body.watch?.symbol || '').trim().toUpperCase();
+    if (!/^[A-Z0-9.\-^=]{1,20}$/.test(symbol)) {
+      return NextResponse.json({ error: 'Unknown symbol' }, { status: 400 });
+    }
+    const watchlist = readWatchlist(ctx.user).filter((item) => item !== symbol);
+    const isOn = body.watch.on === true;
+    if (isOn) watchlist.push(symbol);
+    if (isOn && watchlist.length > MAX_WATCHED) {
+      return NextResponse.json(
+        { error: `You can follow ${MAX_WATCHED} investments. Remove one first.` },
+        { status: 400 }
+      );
+    }
+    const priceAlerts = readPriceAlerts(ctx.user).filter((alert) => isOn || alert.symbol !== symbol);
+    const { error } = await ctx.supabase.auth.updateUser({
+      data: { watchlist, price_alerts: priceAlerts },
+    });
+    if (error) {
+      return NextResponse.json({ error: 'Failed to save your watchlist' }, { status: 500 });
+    }
+    return NextResponse.json({ watchlist, priceAlerts });
   }
 
   // Also kept with the login and saved on its own. An empty list removes it.

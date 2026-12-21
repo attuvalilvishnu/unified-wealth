@@ -10,6 +10,7 @@ import { Card } from '@/components/common/Card';
 import { EmptyState } from '@/components/common/EmptyState';
 import { InstrumentLogo } from '@/components/common/InstrumentLogo';
 import { SectorPieChart } from '@/components/charts/SectorPieChart';
+import { WatchButton } from '@/components/watchlist/WatchButton';
 import { PriceAlertButton } from './PriceAlertButton';
 import { usePreferences } from '@/components/layout/PreferencesContext';
 import { useCompactViewport } from '@/lib/hooks/useCompactViewport';
@@ -721,6 +722,15 @@ export function HoldingDetailClient({
         </Link>
         <div className={styles.topRight}>
           {isSample && <Badge tone="amber">Sample data</Badge>}
+          {!isSample && shownPrice > 0 && (
+            <WatchButton
+              symbol={quoteSymbolOf({
+                ticker: lookupTicker,
+                assetType,
+                currency: nativeCurrency,
+              })}
+            />
+          )}
           {!isSample && shownPrice > 0 && (
             <PriceAlertButton
               key={lookupTicker}

@@ -7,6 +7,34 @@
   list-style: none;
 }
 
+.days[hidden] {
+  display: none;
+}
+
+.collapsed > header {
+  margin-bottom: 0;
+}
+
+.toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-pill);
+  background-color: var(--bg-surface-elevated);
+  color: var(--text-secondary);
+}
+
+.toggle:hover {
+  color: var(--text-primary);
+}
+
+.toggle[aria-expanded='true'] svg {
+  transform: rotate(180deg);
+}
+
 .dayName {
   margin: 0;
   padding-bottom: 4px;
@@ -61,4 +89,22 @@ a.event:hover .title {
 
 .short {
   color: var(--accent-red-text);
+}
+
+.showAll {
+  display: block;
+  min-height: 34px;
+  margin: 12px auto 0;
+  padding: 6px 12px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-pill);
+  background: var(--bg-surface);
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.showAll:hover {
+  border-color: var(--border-default);
+  color: var(--text-primary);
 }

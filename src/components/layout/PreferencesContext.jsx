@@ -25,7 +25,9 @@ const PreferencesContext = createContext({
   setPushAlert: async () => {},
   priceAlerts: [],
   addPriceAlerts: async () => {},
-  removePriceAlert: async () => {},
+  removePriceAlerts: async () => {},
+  watchlist: [],
+  setWatched: async () => {},
   targetMix: [],
   setTargetMix: async () => {},
   showAiButton: true,
@@ -67,6 +69,7 @@ export function PreferencesProvider({
   );
   const [pushOff, setPushOffState] = useState(initialUser?.pushOff || []);
   const [priceAlerts, setPriceAlertsState] = useState(initialUser?.priceAlerts || []);
+  const [watchlist, setWatchlistState] = useState(initialUser?.watchlist || []);
   const [targetMix, setTargetMixState] = useState(initialUser?.targetMix || []);
   const [showAiButton, setShowAiButtonState] = useState(initialUser?.showAiButton !== false);
   const [theme, setThemeState] = useState(initialTheme === 'light' ? 'light' : 'dark');
@@ -208,10 +211,24 @@ export function PreferencesProvider({
   const addPriceAlerts = async ({ symbol, currency, alerts }) => {
     const data = await sendJson('/api/price-alerts', 'POST', { symbol, currency, alerts });
     setPriceAlertsState(data.priceAlerts);
+    setWatchlistState(data.watchlist);
   };
 
-  const removePriceAlert = async (id) => {
-    const data = await sendJson('/api/price-alerts', 'DELETE', { id });
+  /** Removes one alert by `{ id }`, or all of an investment by `{ symbol }`. */
+  const removePriceAlerts = async (which) => {
+    const data = await sendJson('/api/price-alerts', 'DELETE', which);
+    setPriceAlertsState(data.priceAlerts);
+    setWatchlistState(data.watchlist);
+  };
+
+  /** Puts a symbol on the watchlist, or takes it off with its price alerts. Throws when it is not saved. */
+  const setWatched = async (symbol, on) => {
+    if (!initialUser?.id) {
+      setWatchlistState((all) => [...all.filter((item) => item !== symbol), ...(on ? [symbol] : [])]);
+      return;
+    }
+    const data = await sendJson('/api/profile', 'PATCH', { watch: { symbol, on } });
+    setWatchlistState(data.watchlist);
     setPriceAlertsState(data.priceAlerts);
   };
 
@@ -291,7 +308,9 @@ export function PreferencesProvider({
         setPushAlert,
         priceAlerts,
         addPriceAlerts,
-        removePriceAlert,
+        removePriceAlerts,
+        watchlist,
+        setWatched,
         targetMix,
         setTargetMix,
         showAiButton,

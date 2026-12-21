@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { fetchLiveQuotesBatch } from '@/lib/market/instrumentMarketData';
 import { isPriceReached, priceAlertMessage, readPriceAlerts } from '@/lib/portfolio/priceAlerts';
+import { readWatchlist } from '@/lib/portfolio/watchlist';
 import { loadPushUsers } from '@/lib/push/pushUsers';
 import { sendPushToUser } from '@/lib/push/sendPush';
 import { createAdminClient } from '@/lib/supabase/admin';
@@ -61,6 +62,7 @@ export async function POST(request) {
     const { error } = await admin.auth.admin.updateUserById(user.id, {
       user_metadata: {
         price_alerts: readPriceAlerts(data.user).filter((alert) => !done.has(alert.id)),
+        watchlist: readWatchlist(data.user),
       },
     });
     if (error) console.error('[api/cron/price-alerts] Could not remove a sent alert:', error);

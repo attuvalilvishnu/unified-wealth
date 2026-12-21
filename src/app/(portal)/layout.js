@@ -8,6 +8,7 @@ import { getAuthenticatedContext } from '@/lib/supabase/server';
 import { alertsOff } from '@/lib/push/alertKinds';
 import { readPriceAlerts } from '@/lib/portfolio/priceAlerts';
 import { normalizeTargetMix } from '@/lib/portfolio/targetMix';
+import { readWatchlist } from '@/lib/portfolio/watchlist';
 import { canViewPaperTrading } from '@/lib/trading/access';
 
 async function PortalSessionShell({ children }) {
@@ -33,6 +34,7 @@ async function PortalSessionShell({ children }) {
         marketAlerts: ctx.user.user_metadata?.market_alerts === true,
         pushOff: alertsOff(ctx.user),
         priceAlerts: readPriceAlerts(ctx.user),
+        watchlist: readWatchlist(ctx.user),
         targetMix: normalizeTargetMix(ctx.user.user_metadata?.target_mix) || [],
         sharePortfolioPct: ctx.profile?.share_portfolio_pct !== false,
         sharePortfolioValue: ctx.user.user_metadata?.share_portfolio_value === true,

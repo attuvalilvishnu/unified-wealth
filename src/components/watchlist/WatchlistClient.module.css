@@ -1,0 +1,148 @@
+.page {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+/* Looks like a field, and turns into the search. */
+.search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-md);
+  background-color: var(--bg-surface);
+  color: var(--text-secondary);
+  font-size: 16px;
+  text-align: left;
+}
+
+.status {
+  margin: 8px 0 0;
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+
+.status.error {
+  color: var(--accent-red-text);
+  font-weight: 600;
+}
+
+.list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 12px 0;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.row:first-child {
+  padding-top: 0;
+  border-top: 0;
+}
+
+.row:last-child {
+  padding-bottom: 0;
+}
+
+.identity {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.names {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.symbol,
+.now {
+  color: var(--text-primary);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.identity:hover .symbol {
+  text-decoration: underline;
+}
+
+.name {
+  overflow: hidden;
+  color: var(--text-muted);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.price {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+}
+
+.now small {
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 500;
+}
+
+.away {
+  margin-left: 4px;
+}
+
+.day,
+.away {
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.up {
+  color: var(--accent-emerald-bright);
+  font-weight: 600;
+}
+
+.down {
+  color: var(--accent-red-text);
+  font-weight: 600;
+}
+
+.buttons {
+  display: flex;
+  gap: 6px;
+}
+
+.alerts {
+  grid-column: 1 / -1;
+}
+
+@media (max-width: 640px) {
+  .row {
+    column-gap: 8px;
+  }
+
+  .identity {
+    gap: 8px;
+  }
+
+  .buttons {
+    gap: 4px;
+  }
+
+  .buttons button {
+    width: 34px;
+    height: 34px;
+  }
+}

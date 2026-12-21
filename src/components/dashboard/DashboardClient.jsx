@@ -447,13 +447,6 @@ export function DashboardClient({
         investmentReturn={investmentReturn}
       />
 
-      <ComingUpCard
-        dividends={dividendSummary}
-        transactions={transactions}
-        accounts={accounts}
-        fxRate={fxRate}
-      />
-
       <div className={styles.ownedRow}>
         <Card
           title="Top holdings"
@@ -595,6 +588,13 @@ export function DashboardClient({
           )}
         </div>
       </section>
+
+      <ComingUpCard
+        dividends={dividendSummary}
+        transactions={transactions}
+        accounts={accounts}
+        fxRate={fxRate}
+      />
 
       {isEditModalOpen && (
         <EditFavoritesModal

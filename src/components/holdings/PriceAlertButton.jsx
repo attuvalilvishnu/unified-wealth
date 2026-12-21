@@ -1,12 +1,9 @@
 'use client';
 
 import { useId, useState } from 'react';
-import { Bell, BellRing, Save, Search, X } from 'lucide-react';
-import { Button } from '@/components/common/Button';
+import { Bell, BellRing, Save, X } from 'lucide-react';
 import { Modal, ModalHeaderAction } from '@/components/common/Modal';
 import { usePreferences } from '@/components/layout/PreferencesContext';
-import { SymbolSearchModal } from '@/components/layout/SymbolSearchModal';
-import { quoteSymbolOf } from '@/lib/portfolio/dayChange';
 import { describePriceAlert, pctBetween, pctText } from '@/lib/portfolio/priceAlerts';
 import { ensurePush } from '@/lib/push/client';
 import { formatCurrency, formatSymbol } from '@/utils/format';
@@ -39,9 +36,12 @@ function SavedAlert({ alert, price, pct = pctOf(alert, price), disabled, onRemov
   );
 }
 
-/** The alerts that are set, by investment. `priceOf` gives the price now. */
-function PriceAlertGroups({ alerts, priceOf }) {
-  const { removePriceAlert } = usePreferences();
+/**
+ * The alerts of one investment on a line, each with a cross to remove it. `price` is the price now;
+ * `children` follow the alerts.
+ */
+export function PriceAlertTags({ alerts, price, children }) {
+  const { removePriceAlerts } = usePreferences();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
@@ -49,51 +49,34 @@ function PriceAlertGroups({ alerts, priceOf }) {
     setError('');
     setBusy(true);
     try {
-      await removePriceAlert(id);
+      await removePriceAlerts({ id });
     } catch (err) {
       setError(err?.message || 'Could not remove the price alert.');
     } finally {
       setBusy(false);
     }
   };
-  const symbols = [...new Set(alerts.map((alert) => alert.symbol))].sort();
 
   return (
-    <>
-      {symbols.map((symbol) => (
-        <section key={symbol} className={styles.group} aria-label={`${formatSymbol(symbol)} alerts`}>
-          <h4 className={styles.groupName}>{formatSymbol(symbol)}</h4>
-          <div className={styles.groupAlerts}>
-            {alerts
-              .filter((alert) => alert.symbol === symbol)
-              .sort((a, b) => a.price - b.price)
-              .map((alert) => (
-                <SavedAlert
-                  key={alert.id}
-                  alert={alert}
-                  price={priceOf(symbol)}
-                  disabled={busy}
-                  onRemove={remove}
-                />
-              ))}
-          </div>
-        </section>
-      ))}
+    <div className={styles.tags}>
+      {[...alerts]
+        .sort((a, b) => a.price - b.price)
+        .map((alert) => (
+          <SavedAlert key={alert.id} alert={alert} price={price} disabled={busy} onRemove={remove} />
+        ))}
+      {children}
       {error && (
         <p className={styles.error} role="alert">
           {error}
         </p>
       )}
-    </>
+    </div>
   );
 }
 
-/**
- * The form for one-time notifications at the prices picked. A parent that closes the form on
- * `onSaved` gets what is left to say about notifications in `onNote`.
- */
-export function PriceAlertForm({ symbol, currency, price, onSaved, onNote }) {
-  const { priceAlerts, addPriceAlerts, removePriceAlert } = usePreferences();
+/** The form for one-time notifications at the prices picked. */
+function PriceAlertForm({ symbol, currency, price }) {
+  const { priceAlerts, addPriceAlerts, removePriceAlerts } = usePreferences();
   const [steps, setSteps] = useState([]);
   const [ownPct, setOwnPct] = useState('');
   const [typed, setTyped] = useState('');
@@ -138,10 +121,9 @@ export function PriceAlertForm({ symbol, currency, price, onSaved, onNote }) {
       setOwnPct('');
       setTyped('');
       setIsSaved(true);
-      onSaved?.();
       const push = await ensurePush();
       if (push.here) return;
-      (onNote || setNote)(
+      setNote(
         push.anywhere
           ? 'Saved. This browser does not get notifications, but your other device does.'
           : `Saved, but nothing can be sent yet. ${push.reason}`
@@ -155,7 +137,7 @@ export function PriceAlertForm({ symbol, currency, price, onSaved, onNote }) {
     alerts.find((alert) =>
       alert.pct ? alert.pct === step : Math.abs(pctBetween(price, alert.price) - step) < 0.5
     );
-  const remove = (id) => run(() => removePriceAlert(id));
+  const remove = (id) => run(() => removePriceAlerts({ id }));
   const stepButton = (step) => {
     const saved = savedAt(step);
     if (saved) {
@@ -293,8 +275,8 @@ export function PriceAlertForm({ symbol, currency, price, onSaved, onNote }) {
   );
 }
 
-/** The bell on the page of an investment. */
-export function PriceAlertButton({ symbol, currency, price }) {
+/** The bell that opens the alerts of an investment; `compact` for only the icon. */
+export function PriceAlertButton({ symbol, currency, price, compact = false }) {
   const { priceAlerts } = usePreferences();
   const [open, setOpen] = useState(false);
   const count = priceAlerts.filter((alert) => alert.symbol === symbol).length;
@@ -303,136 +285,15 @@ export function PriceAlertButton({ symbol, currency, price }) {
     <>
       <button
         type="button"
-        className={`${styles.bell} ${count > 0 ? styles.bellOn : ''}`}
-        aria-label={count > 0 ? `Price alerts (${count})` : 'Set a price alert'}
+        className={`${styles.bell} ${compact ? styles.bellCompact : ''} ${count > 0 ? styles.bellOn : ''}`}
+        aria-label={`${compact ? `${formatSymbol(symbol)}: ` : ''}${count > 0 ? `Price alerts (${count})` : 'Set a price alert'}`}
         onClick={() => setOpen(true)}
       >
         <Icon size={15} aria-hidden="true" />
-        <span>Alert</span>
+        {!compact && <span>Alert</span>}
       </button>
       <Modal open={open} onClose={() => setOpen(false)} title={`${formatSymbol(symbol)} price alert`}>
         <PriceAlertForm symbol={symbol} currency={currency} price={price} />
-      </Modal>
-    </>
-  );
-}
-
-/** Opens a window with every price alert, where new ones can be set for any investment. */
-export function ManagePriceAlerts({ holdings }) {
-  const { priceAlerts } = usePreferences();
-  const [open, setOpen] = useState(false);
-  const [isSearching, setIsSearching] = useState(false);
-  // `quote` is undefined while it loads and null when there is none.
-  const [chosen, setChosen] = useState(null);
-  const [isSaved, setIsSaved] = useState(false);
-  const [note, setNote] = useState('');
-  const heldPrices = new Map(
-    holdings.map((holding) => [quoteSymbolOf(holding), Number(holding.currentPrice)])
-  );
-
-  /** Back to an empty search and all alerts. */
-  const clear = (saved) => {
-    setChosen(null);
-    setIsSaved(saved);
-    setNote('');
-  };
-  const close = () => {
-    setOpen(false);
-    setIsSearching(false);
-    clear(false);
-  };
-
-  const choose = async (item) => {
-    const symbol = quoteSymbolOf(item) || item.ticker.toUpperCase();
-    clear(false);
-    setChosen({ symbol });
-    let quote = null;
-    try {
-      const response = await fetch(`/api/instruments/quotes?symbols=${encodeURIComponent(symbol)}`);
-      const found = response.ok ? (await response.json()).quotes?.[symbol] : null;
-      if (found?.price > 0 && found.currency) quote = found;
-    } catch {
-      // Shown as no live price.
-    }
-    // Another one may have been picked meanwhile.
-    setChosen((now) => (now?.symbol === symbol ? { symbol, quote } : now));
-  };
-
-  return (
-    <>
-      <Button size="sm" aria-label="Manage price alerts" onClick={() => setOpen(true)}>
-        Manage
-      </Button>
-      <Modal open={open} onClose={close} title="Price alerts">
-        <div className={`${styles.label} ${styles.pick}`}>
-          New alert for
-          <SymbolSearchModal
-            inline
-            open={isSearching}
-            onClose={() => setIsSearching(false)}
-            onSelect={choose}
-          />
-          {!isSearching && (
-            <div className={styles.searchRow}>
-              <button
-                type="button"
-                className={`${styles.input} ${styles.search}`}
-                aria-label={chosen ? `${formatSymbol(chosen.symbol)}, search for another` : undefined}
-                onClick={() => setIsSearching(true)}
-              >
-                <Search size={16} aria-hidden="true" />
-                {chosen ? <strong>{formatSymbol(chosen.symbol)}</strong> : 'Search any stock or ETF'}
-              </button>
-              {chosen && (
-                <button
-                  type="button"
-                  className={styles.clear}
-                  aria-label={`Clear ${formatSymbol(chosen.symbol)}`}
-                  title="Clear"
-                  onClick={() => clear(false)}
-                >
-                  <X size={16} aria-hidden="true" />
-                </button>
-              )}
-            </div>
-          )}
-        </div>
-        {!isSearching && chosen && !chosen.quote && (
-          <p className={styles.note} role="status">
-            {chosen.quote === undefined
-              ? 'Getting the price…'
-              : `No live price found for ${chosen.symbol}. Check the symbol, or add .TO for one listed in Toronto.`}
-          </p>
-        )}
-        {!isSearching && chosen?.quote && (
-          <PriceAlertForm
-            key={chosen.symbol}
-            symbol={chosen.symbol}
-            currency={chosen.quote.currency}
-            price={chosen.quote.price}
-            onSaved={() => clear(true)}
-            onNote={setNote}
-          />
-        )}
-        {isSaved && (
-          <ModalHeaderAction>
-            <span role="status" className={styles.saved}>
-              Saved
-            </span>
-          </ModalHeaderAction>
-        )}
-        {note && (
-          <p className={styles.warning} role="status">
-            {note}
-          </p>
-        )}
-        {!isSearching && priceAlerts.length === 0 && !chosen && (
-          <p className={styles.note}>You have no price alerts yet.</p>
-        )}
-        {/* With one chosen, the form shows its alerts. */}
-        {!isSearching && (!chosen || chosen.quote === null) && (
-          <PriceAlertGroups alerts={priceAlerts} priceOf={(symbol) => heldPrices.get(symbol)} />
-        )}
       </Modal>
     </>
   );

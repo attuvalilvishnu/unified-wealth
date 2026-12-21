@@ -891,6 +891,7 @@ export async function fetchLiveQuotesBatch(symbols = []) {
               dayChange: Number(dayChange.toFixed(4)),
               dayChangePct: Number(dayChangePct.toFixed(4)),
               currency: r?.currency || null,
+              name: r?.longName || r?.shortName || null,
               marketTime: toIsoTime(r?.regularMarketTime),
               // Already a percentage here, unlike in quoteSummary
               dividendYieldPct: rawNum(r?.dividendYield),

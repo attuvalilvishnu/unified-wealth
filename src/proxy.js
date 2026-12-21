@@ -7,6 +7,7 @@ const PROTECTED_PREFIXES = [
   '/portfolio',
   '/analyse',
   '/positions',
+  '/watchlist',
   '/dividends',
   '/accounts',
   '/transactions',

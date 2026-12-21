@@ -4,7 +4,6 @@ import { useEffect, useState, useSyncExternalStore } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Bell, Fingerprint, LogOut, Moon, RotateCcw, Save, Sun, X } from 'lucide-react';
-import { ManagePriceAlerts } from '@/components/holdings/PriceAlertButton';
 import { PageHeader } from '@/components/common/PageHeader';
 import { Badge } from '@/components/common/Badge';
 import { Button } from '@/components/common/Button';
@@ -52,7 +51,6 @@ export function SettingsView({
   connections = [],
   csvHistory = [],
   craImports = [],
-  holdings = [],
   onSavePreferences,
 }) {
   const router = useRouter();
@@ -746,7 +744,9 @@ export function SettingsView({
                     {priceAlerts.length === 0 ? 'None set' : `${priceAlerts.length} set`}
                   </span>
                 </span>
-                <ManagePriceAlerts holdings={holdings} />
+                <Link href="/watchlist" className={styles.alertLink}>
+                  Open Watchlist
+                </Link>
               </li>
             </ul>
             {pushMsg && <p className={styles.statusMsg}>{pushMsg}</p>}

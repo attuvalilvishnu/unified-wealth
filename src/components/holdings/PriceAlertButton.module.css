@@ -14,8 +14,9 @@
   font-weight: 600;
 }
 
-.pick {
-  margin-bottom: 16px;
+.bellCompact {
+  width: 36px;
+  padding: 0;
 }
 
 .bell:hover {
@@ -183,72 +184,14 @@
   font-size: 16px;
 }
 
-/* Looks like a field, and opens the search. */
-.search {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  color: var(--text-secondary);
-  font-weight: 400;
-  text-align: left;
-}
-
-.searchRow {
-  position: relative;
-}
-
-/* Inside the field, at its end. */
-.clear {
-  position: absolute;
-  top: 0;
-  right: 0;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 44px;
-  height: 100%;
-  border: 0;
-  background: none;
-  color: var(--text-secondary);
-}
-
-.clear:hover {
-  color: var(--text-primary);
-}
-
-.search strong {
-  color: var(--text-primary);
-}
-
-/* One line for each investment. */
-.group {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-  padding: 8px 0;
-  border-top: 1px solid var(--border-subtle);
-}
-
-.group:last-child {
-  padding-bottom: 0;
-}
-
-.groupName {
-  flex: none;
-  min-width: 48px;
-  margin: 0;
-  color: var(--text-primary);
-  font-size: 13px;
-  font-weight: 600;
-}
-
-.groupAlerts {
+.tags {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 6px;
 }
 
-.group .step {
+.tags .step {
   flex-direction: row;
   gap: 4px;
   min-height: 32px;
@@ -257,10 +200,10 @@
 }
 
 /* The change, the price and then the cross. */
-.group .stepPct {
+.tags .stepPct {
   display: contents;
 }
 
-.group .step svg {
+.tags .step svg {
   order: 1;
 }

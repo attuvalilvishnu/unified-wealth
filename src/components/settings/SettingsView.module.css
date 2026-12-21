@@ -204,6 +204,13 @@
   font-weight: 500;
 }
 
+.alertLink {
+  padding: 8px 0 8px 12px;
+  color: var(--accent-emerald-bright);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
 p.alertNote {
   margin: 0;
 }

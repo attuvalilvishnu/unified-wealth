@@ -294,3 +294,51 @@ describe('Target mix', () => {
     expect(normalizeTargetMix([{ symbol: 'xeqt', pct: '60' }])).toEqual([{ symbol: 'XEQT', pct: 60 }]);
   });
 });
+
+describe('Watchlist', () => {
+  it('keeps an investment when its alerts are removed or sent, and drops the alerts with it', async () => {
+    user.user_metadata.price_alerts = [{ id: 'old', symbol: 'VFV', currency: 'CAD', when: 'below', price: 9.5 }];
+    await addAlert(request({ symbol: 'XEQT', currency: 'CAD', alerts: [{ price: 12 }] }));
+    expect(user.user_metadata.watchlist).toEqual(['VFV', 'XEQT']);
+    mocks.fetchLiveQuotesBatch.mockResolvedValue({ XEQT: quote(0), VFV: quote(-6, 9.4) });
+    await checkAlerts(request());
+    const [{ id }] = user.user_metadata.price_alerts;
+    const removed = await (await removeAlert(request({ id }))).json();
+    expect(removed).toEqual({ priceAlerts: [], watchlist: ['VFV', 'XEQT'] });
+
+    mocks.fetchLiveQuotesBatch.mockResolvedValue({ XEQT: quote(0), VFV: quote(0) });
+    await addAlert(request({ symbol: 'VFV', currency: 'CAD', alerts: [{ price: 12 }] }));
+    await addAlert(request({ symbol: 'XEQT', currency: 'CAD', alerts: [{ price: 12 }, { price: 9 }] }));
+    await removeAlert(request({ symbol: 'XEQT' }));
+    expect(user.user_metadata.price_alerts.map((a) => a.symbol)).toEqual(['VFV']);
+    expect(user.user_metadata.watchlist).toEqual(['VFV', 'XEQT']);
+    expect((await removeAlert(request({}))).status).toBe(400);
+    await removeAlert(request({ symbol: 'VFV' }));
+
+    await addAlert(request({ symbol: 'XEQT', currency: 'CAD', alerts: [{ price: 12 }] }));
+    await saveProfile(request({ watch: { symbol: 'XEQT', on: false } }));
+    expect(user.user_metadata).toMatchObject({ watchlist: ['VFV'], price_alerts: [] });
+  });
+
+  it('adds and removes one symbol at a time, up to 30', async () => {
+    let user = { id: 'u1', user_metadata: { watchlist: ['VFV.TO'] } };
+    const updateUser = async ({ data }) => {
+      user = { ...user, user_metadata: { ...user.user_metadata, ...data } };
+      return {};
+    };
+    mocks.getAuthenticatedContext.mockImplementation(async () => ({
+      configured: true, user, supabase: { auth: { updateUser } },
+    }));
+    const watch = async (symbol, on) => {
+      const response = await saveProfile(request({ watch: { symbol, on } }));
+      return [response.status, await response.json()];
+    };
+    expect(await watch('aapl', true)).toEqual([200, { watchlist: ['VFV.TO', 'AAPL'], priceAlerts: [] }]);
+    expect(await watch('AAPL', true)).toEqual([200, { watchlist: ['VFV.TO', 'AAPL'], priceAlerts: [] }]);
+    expect(await watch('VFV.TO', false)).toEqual([200, { watchlist: ['AAPL'], priceAlerts: [] }]);
+    expect((await watch('<b>', true))[0]).toBe(400);
+    user.user_metadata.watchlist = Array.from({ length: 30 }, (_, i) => `S${i}`);
+    expect((await watch('AAPL', true))[0]).toBe(400);
+    expect((await watch('S1', false))[1].watchlist).toHaveLength(29);
+  });
+});

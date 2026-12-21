@@ -1,15 +1,19 @@
 import { NextResponse } from 'next/server';
 import { fetchLiveQuotesBatch } from '@/lib/market/instrumentMarketData';
 import { MAX_PRICE_ALERTS, pctBetween, readPriceAlerts } from '@/lib/portfolio/priceAlerts';
+import { readWatchlist } from '@/lib/portfolio/watchlist';
 import { getAuthenticatedContext } from '@/lib/supabase/server';
 
 const fail = (error, status) => NextResponse.json({ error }, { status });
 
-async function save(ctx, alerts) {
-  const { error } = await ctx.supabase.auth.updateUser({ data: { price_alerts: alerts } });
+/** Saves the alerts. Their investments are on the watchlist, and stay there without an alert. */
+async function save(ctx, alerts, watchlist) {
+  const { error } = await ctx.supabase.auth.updateUser({
+    data: { price_alerts: alerts, watchlist },
+  });
   return error
     ? fail('Could not save the price alert.', 500)
-    : NextResponse.json({ priceAlerts: alerts });
+    : NextResponse.json({ priceAlerts: alerts, watchlist });
 }
 
 /** Adds alerts. Whether each waits for a rise or a drop follows from the price right now. */
@@ -59,14 +63,22 @@ export async function POST(request) {
   if (alerts.length > MAX_PRICE_ALERTS) {
     return fail(`You can have ${MAX_PRICE_ALERTS} price alerts. Remove one first.`, 400);
   }
-  return save(ctx, alerts);
+  return save(ctx, alerts, [...new Set([...readWatchlist(ctx.user), symbol])]);
 }
 
+/** Removes the alert `id`, or every alert of `symbol`. */
 export async function DELETE(request) {
   const ctx = await getAuthenticatedContext();
   if (!ctx.configured) return fail('Supabase is not configured.', 503);
   if (!ctx.user) return fail('Unauthorized', 401);
   const body = await request.json().catch(() => null);
-  if (typeof body?.id !== 'string') return fail('id is required.', 400);
-  return save(ctx, readPriceAlerts(ctx.user).filter((alert) => alert.id !== body.id));
+  const { id, symbol } = body || {};
+  if (typeof (id ?? symbol) !== 'string') return fail('id or symbol is required.', 400);
+  return save(
+    ctx,
+    readPriceAlerts(ctx.user).filter((alert) =>
+      id ? alert.id !== id : alert.symbol !== symbol
+    ),
+    readWatchlist(ctx.user)
+  );
 }
