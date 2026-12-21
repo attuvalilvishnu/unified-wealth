@@ -232,7 +232,7 @@ export function buildContributionRoom({
       ...roomFigures(override, annual, contributed),
       note: Number.isFinite(override)
         ? 'Your CRA TFSA room for this year'
-        : `Estimate: this year's limit only, without unused room from earlier years. Copy your ${year} TFSA room from CRA My Account into Paste CRA Text for the exact figure.`,
+        : `Estimate: this year's limit only, without unused room from earlier years. Copy your ${year} TFSA room from CRA My Account into Paste CRA text for the exact figure.`,
     });
   }
 

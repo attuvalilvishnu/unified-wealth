@@ -142,16 +142,16 @@ describe('brokerage tabs', () => {
       ],
       contributionEntries: [{ id: 'e', accountType: 'TFSA', taxYear: 2024, amount: 700, currency: 'CAD', mode: 'additive' }],
     });
-    const totals = () => screen.getByRole('row', { name: /^Total Registered/ }).textContent;
-    expect(totals()).toBe('Total Registered$500.00$3,000.00$700.00$4,200.00$4,200.00');
+    const totals = () => screen.getByRole('row', { name: /^Total registered/ }).textContent;
+    expect(totals()).toBe('Total registered$500.00$3,000.00$700.00$4,200.00$4,200.00');
     pick('Wealthsimple');
-    expect(totals()).toBe('Total Registered$500.00$500.00$500.00');
+    expect(totals()).toBe('Total registered$500.00$500.00$500.00');
     expect(screen.getByText(/only counted under All/)).toBeInTheDocument();
     pick('Questrade');
     expect(totals()).toMatch(/\$3,000\.00\$3,000\.00$/);
     pick('Manual');
     expect(screen.getByText('No contributions recorded for Manual.')).toBeInTheDocument();
-    expect(screen.getByRole('tab', { name: /^Contribution History/ })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('tab', { name: /^Contribution history/ })).toHaveAttribute('aria-selected', 'true');
   });
 
   it('keeps the ways to add data of the Accounts page in one menu', () => {
@@ -231,13 +231,13 @@ describe('brokerage tabs', () => {
   it('drops an account filter the chosen brokerage does not have, and keeps one it has', () => {
     open(TransactionsView);
     choose('Filter by account', 'RRSP · Questrade');
-    expect(screen.getByRole('tab', { name: 'All Transactions (1)' })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'All transactions (1)' })).toBeInTheDocument();
     pick('Questrade');
     expect(screen.getByRole('button', { name: 'Filter by account' })).toHaveTextContent('RRSP');
     pick('Wealthsimple');
-    expect(screen.getByRole('button', { name: 'Filter by account' })).toHaveTextContent('All Accounts');
-    expect(screen.getByRole('button', { name: 'Filter by account type' })).toHaveTextContent('All Account Types');
-    expect(screen.getByRole('tab', { name: 'All Transactions (1)' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Filter by account' })).toHaveTextContent(/^Account:\s*All$/);
+    expect(screen.getByRole('button', { name: 'Filter by account type' })).toHaveTextContent('Account type:All');
+    expect(screen.getByRole('tab', { name: 'All transactions (1)' })).toBeInTheDocument();
   });
 
   it('puts unknown brokerages last, by name', () => {

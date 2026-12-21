@@ -3,6 +3,8 @@
 import { useMemo, useState } from 'react';
 import Link from 'next/link';
 import { Download, Plus, Search, SlidersHorizontal, Trash2 } from 'lucide-react';
+import { PageHeader } from '@/components/common/PageHeader';
+import { CurrencySwitch } from '@/components/common/CurrencySwitch';
 import { Badge } from '@/components/common/Badge';
 import { BrokerageTabs } from '@/components/common/BrokerageTabs';
 import { Button } from '@/components/common/Button';
@@ -405,16 +407,12 @@ export function HoldingsView({
 
   return (
     <div className={styles.page}>
-      <header className={styles.topBar}>
-        <div className={styles.titleGroup}>
-          <h1 className={styles.eyebrow}>Positions</h1>
-          {isSample && <Badge tone="amber">Sample Preview</Badge>}
-        </div>
+      <PageHeader title="Positions" isSample={isSample}>
         <Button variant="primary" size="sm" pill onClick={() => setModalOpen(true)}>
           <Plus size={14} aria-hidden="true" />
           <span>Add position</span>
         </Button>
-      </header>
+      </PageHeader>
 
       <BrokerageTabs
         brokerages={brokerages}
@@ -432,21 +430,7 @@ export function HoldingsView({
             </span>
             <span className={styles.heroCurrency}>{displayCurrency}</span>
           </div>
-          <div className={styles.currencySwitch} role="group" aria-label="Display currency">
-            {['CAD', 'USD'].map((curr) => (
-              <button
-                key={curr}
-                type="button"
-                className={`${styles.currencyBtn} ${
-                  displayCurrency === curr ? styles.currencyBtnActive : ''
-                }`}
-                aria-pressed={displayCurrency === curr}
-                onClick={() => setDisplayCurrency(curr)}
-              >
-                {curr}
-              </button>
-            ))}
-          </div>
+          <CurrencySwitch value={displayCurrency} onChange={setDisplayCurrency} />
         </div>
         {totals.reliableCount > 0 && (
           <div className={`${styles.heroReturn} tabular-nums`}>
@@ -617,7 +601,7 @@ export function HoldingsView({
         )}
       </section>
 
-      <Modal open={modalOpen} onClose={() => setModalOpen(false)} title="Add Position">
+      <Modal open={modalOpen} onClose={() => setModalOpen(false)} title="Add position">
         <form onSubmit={handleCreateManual}>
           <div className={styles.formGrid}>
             <label className={styles.field}>
@@ -642,7 +626,7 @@ export function HoldingsView({
               </select>
             </label>
             <label className={`${styles.field} ${styles.fieldFull}`}>
-              <span className={styles.fieldLabel}>Security Name</span>
+              <span className={styles.fieldLabel}>Security name</span>
               <input
                 className={styles.input}
                 value={form.securityName}
@@ -659,7 +643,7 @@ export function HoldingsView({
               />
             </label>
             <label className={styles.field}>
-              <span className={styles.fieldLabel}>Account Name</span>
+              <span className={styles.fieldLabel}>Account name</span>
               <input
                 className={styles.input}
                 value={form.accountName}
@@ -667,7 +651,7 @@ export function HoldingsView({
               />
             </label>
             <label className={styles.field}>
-              <span className={styles.fieldLabel}>Asset Type</span>
+              <span className={styles.fieldLabel}>Asset type</span>
               <select
                 className={styles.select}
                 value={form.assetType}
@@ -723,7 +707,7 @@ export function HoldingsView({
               Cancel
             </Button>
             <Button variant="solid" type="submit" disabled={submitting}>
-              {submitting ? 'Saving…' : 'Save Position'}
+              {submitting ? 'Saving…' : 'Save position'}
             </Button>
           </div>
         </form>

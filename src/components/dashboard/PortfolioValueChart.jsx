@@ -21,7 +21,7 @@ const RANGES = [
 // Comparing against an index over a few days says nothing useful.
 const MIN_BENCHMARK_DAYS = 90;
 const BENCHMARKS = [
-  { value: 'NONE', label: 'No Benchmark' },
+  { value: 'NONE', label: 'No benchmark' },
   { value: 'VOO', label: 'VOO (S&P 500)' },
   { value: 'XEQT.TO', label: 'XEQT.TO' },
   { value: 'QQQM', label: 'QQQM (Nasdaq)' },
@@ -160,6 +160,7 @@ export function PortfolioValueChart({
           prefix="vs:"
           ariaLabel="Compare with benchmark"
           value={benchmark}
+          isActive={benchmark !== 'NONE'}
           options={BENCHMARKS}
           onChange={setBenchmark}
         />

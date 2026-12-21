@@ -5,7 +5,6 @@
   gap: var(--space-5);
 }
 
-.topBar,
 .heroRow,
 .sectionHeading,
 .goalHeader {
@@ -15,25 +14,17 @@
   gap: 12px;
 }
 
-.topBar,
 .sectionHeading,
 .goalHeader {
   flex-wrap: wrap;
 }
 
-.titleGroup,
 .sectionActions,
 .goalForm {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: 8px;
-}
-
-.eyebrow {
-  color: var(--text-secondary);
-  font-size: 14px;
-  font-weight: 600;
 }
 
 .hero {
@@ -76,32 +67,6 @@
 
 .positive {
   color: var(--accent-emerald-bright);
-}
-
-.currencySwitch {
-  display: inline-flex;
-  flex: 0 0 auto;
-  gap: 2px;
-  padding: 3px;
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-pill);
-  background: var(--bg-surface);
-}
-
-.currencyBtn {
-  padding: 5px 11px;
-  border: 0;
-  border-radius: var(--radius-pill);
-  color: var(--text-muted);
-  background: transparent;
-  font-size: 12px;
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.currencyBtnActive {
-  color: var(--cta-fg);
-  background: var(--cta-bg);
 }
 
 /* Chart */

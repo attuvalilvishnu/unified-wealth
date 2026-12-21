@@ -20,10 +20,10 @@ import { formatCurrency, formatShortDate } from '@/utils/format';
 import styles from './ContributionUploadModal.module.css';
 
 const TABS = [
-  { id: 'cra_pdf', label: 'CRA Document (PDF)', icon: FileText },
-  { id: 'cra_text', label: 'Paste CRA Text', icon: FileText },
-  { id: 'manual', label: 'Manual Entry', icon: Plus },
-  { id: 'history', label: 'Upload History', icon: Clock },
+  { id: 'cra_pdf', label: 'CRA document (PDF)', icon: FileText },
+  { id: 'cra_text', label: 'Paste CRA text', icon: FileText },
+  { id: 'manual', label: 'Manual entry', icon: Plus },
+  { id: 'history', label: 'Upload history', icon: Clock },
 ];
 
 const SOURCE_LABELS = {
@@ -37,7 +37,7 @@ function statusBadge({ status, alreadySaved }) {
   if (alreadySaved) return { tone: 'emerald', label: 'Updated' };
   if (status === 'matched') return { tone: 'emerald', label: 'Matched' };
   if (status === 'mismatch') return { tone: 'amber', label: 'Mismatch' };
-  return { tone: 'blue', label: 'New / Prior Year' };
+  return { tone: 'blue', label: 'New / prior year' };
 }
 
 export function ContributionUploadModal({
@@ -133,7 +133,7 @@ export function ContributionUploadModal({
 
     try {
       if (isSample && file.name.toLowerCase().endsWith('.pdf')) {
-        throw new Error('Sign in to upload binary PDFs, or use Paste CRA Text in preview mode.');
+        throw new Error('Sign in to upload binary PDFs, or use Paste CRA text in preview mode.');
       }
 
       if (file.name.toLowerCase().endsWith('.txt')) {
@@ -283,7 +283,7 @@ export function ContributionUploadModal({
   const handleSaveReconciled = async () => {
     const toSave = reconciliation.rows.filter((r) => r.action !== 'skip');
     if (toSave.length === 0) {
-      setErrorMsg('No rows selected to save (change at least one action from Skip to Replace Auto or Add to Auto).');
+      setErrorMsg('No rows selected to save (change at least one action from Skip to Replace auto or Add to auto).');
       return;
     }
 
@@ -492,7 +492,7 @@ export function ContributionUploadModal({
                 Assessment lines.
               </span>
               <Button variant="primary" size="sm" onClick={handleParseCraText}>
-                Parse CRA Text
+                Parse CRA text
               </Button>
             </div>
           </div>
@@ -503,7 +503,7 @@ export function ContributionUploadModal({
             <div className={styles.manualGrid}>
               <div className={styles.field}>
                 <label className={styles.label} htmlFor="manual-acct-type">
-                  Account Type
+                  Account type
                 </label>
                 <select
                   id="manual-acct-type"
@@ -521,7 +521,7 @@ export function ContributionUploadModal({
               </div>
               <div className={styles.field}>
                 <label className={styles.label} htmlFor="manual-tax-year">
-                  Tax Year
+                  Tax year
                 </label>
                 <input
                   id="manual-tax-year"
@@ -537,7 +537,7 @@ export function ContributionUploadModal({
               </div>
               <div className={styles.field}>
                 <label className={styles.label} htmlFor="manual-amount">
-                  Contribution Amount
+                  Contribution amount
                 </label>
                 <input
                   id="manual-amount"
@@ -618,7 +618,7 @@ export function ContributionUploadModal({
             <div className={styles.footer}>
               <Button type="submit" variant="primary" size="sm">
                 <Plus size={14} />
-                <span>Add to Reconciliation Table</span>
+                <span>Add to reconciliation table</span>
               </Button>
             </div>
           </form>
@@ -696,7 +696,7 @@ export function ContributionUploadModal({
                 {reconciliation.summary.totalRows === 1 ? 'row' : 'rows'} to validate
               </Badge>
               {reconciliation.summary.newCount > 0 && (
-                <Badge tone="blue">{reconciliation.summary.newCount} New / Prior Year</Badge>
+                <Badge tone="blue">{reconciliation.summary.newCount} New / prior year</Badge>
               )}
               {reconciliation.summary.matchedCount > 0 && (
                 <Badge tone="emerald">
@@ -723,8 +723,8 @@ export function ContributionUploadModal({
                 <thead>
                   <tr>
                     <th>Account</th>
-                    <th>Tax Year</th>
-                    <th className={styles.numCol}>Auto Synced</th>
+                    <th>Tax year</th>
+                    <th className={styles.numCol}>Auto synced</th>
                     <th className={styles.numCol}>Document / Manual</th>
                     <th className={styles.numCol}>Difference</th>
                     <th>Status</th>
@@ -810,8 +810,8 @@ export function ContributionUploadModal({
                                 }))
                               }
                             >
-                              <option value="override">Replace Auto</option>
-                              <option value="additive">Add to Auto</option>
+                              <option value="override">Replace auto</option>
+                              <option value="additive">Add to auto</option>
                               <option value="skip">Skip</option>
                             </select>
                           )}
@@ -866,7 +866,7 @@ export function ContributionUploadModal({
                         </select>
                       </label>
                       <label className={styles.stagedField}>
-                        <span className={styles.stagedFieldLabel}>Tax Year</span>
+                        <span className={styles.stagedFieldLabel}>Tax year</span>
                         <input
                           aria-label={`Mobile tax year for ${row.accountType}`}
                           type="number"
@@ -915,8 +915,8 @@ export function ContributionUploadModal({
                               }))
                             }
                           >
-                            <option value="override">Replace Auto</option>
-                            <option value="additive">Add to Auto</option>
+                            <option value="override">Replace auto</option>
+                            <option value="additive">Add to auto</option>
                             <option value="skip">Skip</option>
                           </select>
                         )}
@@ -950,7 +950,7 @@ export function ContributionUploadModal({
                   setPreviewLines([]);
                 }}
               >
-                Clear Staged Rows
+                Clear staged rows
               </Button>
               <Button
                 variant="primary"
@@ -1021,7 +1021,7 @@ export function ContributionUploadModal({
                           </td>
                           <td>
                             <Badge tone={isCraFinalEntry(entry) ? 'emerald' : entry.mode === 'override' ? 'amber' : 'blue'}>
-                              {isCraFinalEntry(entry) ? 'CRA total' : entry.mode === 'override' ? 'Replace Auto' : 'Add to Auto'}
+                              {isCraFinalEntry(entry) ? 'CRA total' : entry.mode === 'override' ? 'Replace auto' : 'Add to auto'}
                             </Badge>
                           </td>
                           <td>{SOURCE_LABELS[entry.source] || entry.source}</td>
@@ -1069,7 +1069,7 @@ export function ContributionUploadModal({
                             {entry.createdAt ? formatShortDate(entry.createdAt) : '—'}
                           </span>
                           <Badge tone={isCraFinalEntry(entry) ? 'emerald' : entry.mode === 'override' ? 'amber' : 'blue'}>
-                            {isCraFinalEntry(entry) ? 'CRA total' : entry.mode === 'override' ? 'Replace Auto' : 'Add to Auto'}
+                            {isCraFinalEntry(entry) ? 'CRA total' : entry.mode === 'override' ? 'Replace auto' : 'Add to auto'}
                           </Badge>
                         </div>
                         <button

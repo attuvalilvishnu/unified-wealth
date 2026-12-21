@@ -74,7 +74,7 @@ describe('Responsive UI & financial component rendering', () => {
 
     const allocBtn = screen.getByRole('button', { name: 'Allocation breakdown dimension' });
     fireEvent.click(allocBtn);
-    const sectorOpt = screen.getByRole('option', { name: 'By Sector' });
+    const sectorOpt = screen.getByRole('option', { name: 'By sector' });
     expect(sectorOpt).toBeInTheDocument();
     fireEvent.click(sectorOpt);
     expect(screen.getByText('Information Technology')).toBeInTheDocument();
@@ -188,7 +188,7 @@ describe('Responsive UI & financial component rendering', () => {
       'aria-selected',
       'true'
     );
-    expect(screen.getByText('Investment Accounts')).toBeInTheDocument();
+    expect(screen.getByText('Investment accounts')).toBeInTheDocument();
   });
 
   it('shows only the masked account number in account details', () => {
@@ -428,8 +428,8 @@ describe('Responsive UI & financial component rendering', () => {
       .getAllByRole('tab')
       .map((tab) => tab.textContent.trim());
     expect(accountsTabs[0]).toMatch(/^Accounts \(/);
-    if (accountsTabs.some((tab) => tab.startsWith('Contribution History'))) {
-      expect(accountsTabs[1]).toMatch(/^Contribution History/);
+    if (accountsTabs.some((tab) => tab.startsWith('Contribution history'))) {
+      expect(accountsTabs[1]).toMatch(/^Contribution history/);
     }
 
     fireEvent.click(screen.getByRole('tab', { name: /^Accounts \(/ }));
@@ -448,7 +448,7 @@ describe('Responsive UI & financial component rendering', () => {
 
     expect(screen.getByText('Transactions')).toBeInTheDocument();
     expect(screen.getByText('Settings')).toBeInTheDocument();
-    expect(screen.getByText(/Missing historical transactions are never estimated/i)).toBeInTheDocument();
+    expect(screen.getByText(/Older ones may be missing/)).toBeInTheDocument();
   });
 
   it('groups crypto and cash accounts separately from accounts holding investments', () => {
@@ -570,7 +570,7 @@ describe('Responsive UI & financial component rendering', () => {
       </PreferencesProvider>
     );
 
-    expect(screen.getByRole('tab', { name: 'All Transactions (2)' })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'All transactions (2)' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Filter by account' })).toHaveTextContent(
       'FHSA · Wealthsimple'
     );
@@ -578,7 +578,7 @@ describe('Responsive UI & financial component rendering', () => {
       'FHSA'
     );
     expect(screen.getByRole('button', { name: 'Filter by activity type' })).toHaveTextContent(
-      'All Types'
+      'Activity:All'
     );
     const activityRow = screen.getByRole('button', { name: /Buy VFV/ });
     expect(activityRow).toHaveTextContent('FHSA · Wealthsimple');
@@ -592,7 +592,7 @@ describe('Responsive UI & financial component rendering', () => {
       target: { value: '2026-12-18' },
     });
 
-    expect(screen.getByText('1 recorded activities')).toBeInTheDocument();
+    expect(screen.getByText('1 transaction. Older ones may be missing if your brokerage does not share them.')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Buy VFV/ })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Deposit/ })).not.toBeInTheDocument();
   });
@@ -671,32 +671,32 @@ describe('Responsive UI & financial component rendering', () => {
       </PreferencesProvider>
     );
 
-    fireEvent.click(screen.getByRole('tab', { name: /Recurring Purchases/ }));
+    fireEvent.click(screen.getByRole('tab', { name: /Recurring purchases/ }));
     expect(screen.getByRole('link', { name: /VFV/ })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: /XEQT/ })).toBeInTheDocument();
     expect(screen.getByText('~$433.00/mo')).toBeInTheDocument();
     expect(screen.queryByText(/Total Est\. Monthly/)).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Filter recurring purchases by account' })).toHaveTextContent(
-      'All Accounts'
+      'Account:All'
     );
     expect(screen.getByRole('button', { name: 'Filter recurring purchases by account type' })).toHaveTextContent(
-      'All Account Types'
+      'Account type:All'
     );
-    expect(screen.queryByRole('button', { name: 'Include Paused' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Include paused' })).not.toBeInTheDocument();
     expect(screen.queryByRole('table')).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Filter recurring purchases by account' }));
     fireEvent.click(screen.getByRole('option', { name: 'My FHSA · Wealthsimple' }));
     expect(screen.queryByRole('link', { name: /XEQT/ })).not.toBeInTheDocument();
-    expect(screen.getByRole('tab', { name: 'Recurring Purchases (1)' })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Recurring purchases (1)' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'My FHSA' })).toBeInTheDocument();
     expect(screen.queryByText('Wealthsimple Trade FHSA')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Filter recurring purchases by account type' })).toHaveTextContent(
       'FHSA'
     );
 
-    fireEvent.click(screen.getByRole('tab', { name: /FX Conversions/ }));
-    expect(screen.getByRole('heading', { name: 'Currency Conversion History' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('tab', { name: /FX conversions/ }));
+    expect(screen.getByRole('heading', { name: 'Currency conversion history' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /CAD → USD/ })).toBeInTheDocument();
     expect(screen.queryByRole('table')).not.toBeInTheDocument();
   });
@@ -715,25 +715,26 @@ describe('Responsive UI & financial component rendering', () => {
       </PreferencesProvider>
     );
 
-    expect(screen.getByText('Portfolio Value')).toBeInTheDocument();
+    expect(screen.getByText('Portfolio value')).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: 'All' })).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: 'Wealthsimple' })).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: 'Questrade' })).toBeInTheDocument();
 
     const periodBtn = screen.getByRole('button', { name: 'Return timeframe' });
-    expect(periodBtn).toHaveTextContent("Today's Return");
+    expect(periodBtn).toHaveTextContent("Today's return");
     fireEvent.click(periodBtn);
     fireEvent.click(screen.getByRole('option', { name: '1M Return' }));
     expect(periodBtn).toHaveTextContent('1M Return');
 
-    expect(screen.getAllByText('All-Time Return')).toHaveLength(2);
+    // The card, the column heading, and the caption above the list on a phone.
+    expect(screen.getAllByText('All-time return')).toHaveLength(3);
     expect(screen.getByText('% of portfolio')).toBeInTheDocument();
     expect(screen.getByText('Position')).toBeInTheDocument();
-    expect(screen.getAllByText("Today's Return").length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByText("Today's return").length).toBeGreaterThanOrEqual(1);
 
     // Open Showing: account type dropdown and select TFSA
     const filterBtn = screen.getByRole('button', { name: 'Filter by account type' });
-    expect(filterBtn).toHaveTextContent('Showing:All Accounts');
+    expect(filterBtn).toHaveTextContent('Showing:All accounts');
     fireEvent.click(filterBtn);
 
     const listbox = screen.getByRole('listbox', { name: 'Account type options' });

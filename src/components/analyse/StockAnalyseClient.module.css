@@ -5,7 +5,6 @@
   gap: var(--space-5);
 }
 
-.topBar,
 .chartHeader {
   display: flex;
   align-items: center;
@@ -18,24 +17,10 @@
   margin-bottom: 12px;
 }
 
-.titleGroup {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-.eyebrow {
-  color: var(--text-secondary);
-  font-size: 14px;
-  font-weight: 600;
-}
-
 .note {
   color: var(--text-muted);
   font-size: 12px;
 }
-
 
 .currencyNote {
   margin-top: 10px;
@@ -366,29 +351,6 @@
 .segmentBtnActive {
   color: var(--text-primary);
   background: var(--bg-surface-elevated);
-}
-
-.currencySwitch {
-  display: inline-flex;
-  padding: 3px;
-  border-radius: var(--radius-pill);
-  background-color: var(--bg-surface);
-  border: 1px solid var(--border-subtle);
-}
-
-.currencyBtn {
-  padding: 5px 12px;
-  border-radius: var(--radius-pill);
-  border: none;
-  background: transparent;
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--text-muted);
-}
-
-.currencyBtnActive {
-  background-color: var(--cta-bg);
-  color: var(--cta-fg);
 }
 
 .list {

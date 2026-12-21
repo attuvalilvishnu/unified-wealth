@@ -114,6 +114,6 @@ describe('Allocation chart in a dialog', () => {
 
   it('keeps its own title on a page', () => {
     render(<AllocationDonutChart byAssetClass={data} />);
-    expect(screen.getByRole('heading', { name: 'Asset Allocation' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Asset allocation' })).toBeInTheDocument();
   });
 });

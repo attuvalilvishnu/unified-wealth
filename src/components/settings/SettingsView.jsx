@@ -4,6 +4,7 @@ import { useEffect, useState, useSyncExternalStore } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Bell, Fingerprint, LogOut, Moon, Sun, X } from 'lucide-react';
+import { PageHeader } from '@/components/common/PageHeader';
 import { Badge } from '@/components/common/Badge';
 import { Button } from '@/components/common/Button';
 import { Card } from '@/components/common/Card';
@@ -112,7 +113,7 @@ export function SettingsView({
       }
 
       setPushEnabled(true);
-      setPushMsg('Push notifications enabled! Tap "Send Test" to verify.');
+      setPushMsg('Push notifications enabled! Tap "Send test" to verify.');
     } catch (err) {
       setPushMsg(err?.message || 'Could not configure push notifications.');
     } finally {
@@ -307,41 +308,36 @@ export function SettingsView({
 
   return (
     <div className={styles.page}>
-      <header className={styles.header}>
-        <div>
-          <h1 className={styles.h1}>Settings</h1>
-          <p className={styles.subtitle}>
-            Profile preferences, default reporting currency, theme, brokerage links, and CSV imports.
-          </p>
-        </div>
-
-        <div className={styles.headerActions}>
-          <Button variant="danger" onClick={handleLogout}>
-            <LogOut size={15} />
-            <span>Log out</span>
-          </Button>
-          <button
-            type="button"
-            className={styles.closeBtn}
-            aria-label="Close settings"
-            title="Close"
-            onClick={() => router.push(previousPage('/settings'))}
-          >
-            <X size={18} aria-hidden="true" />
-          </button>
-        </div>
-      </header>
+      <PageHeader
+        className={styles.header}
+        title="Settings"
+        subtitle="Your profile, display, notifications, brokerages and imports."
+      >
+        <Button variant="danger" onClick={handleLogout}>
+          <LogOut size={15} />
+          <span>Log out</span>
+        </Button>
+        <button
+          type="button"
+          className={styles.closeBtn}
+          aria-label="Close settings"
+          title="Close"
+          onClick={() => router.push(previousPage('/settings'))}
+        >
+          <X size={18} aria-hidden="true" />
+        </button>
+      </PageHeader>
 
       <div className={styles.grid}>
-        <Card title="Profile & Display Preferences">
+        <Card title="Profile & display preferences">
           <form className={styles.form} onSubmit={handleSave}>
             <label className={styles.field}>
-              <span className={styles.label}>Account Email</span>
+              <span className={styles.label}>Account email</span>
               <input className={styles.input} value={user?.email || 'Not signed in'} disabled />
             </label>
 
             <label className={styles.field}>
-              <span className={styles.label}>Display Name</span>
+              <span className={styles.label}>Display name</span>
               <input
                 className={styles.input}
                 value={displayName}
@@ -351,7 +347,7 @@ export function SettingsView({
             </label>
 
             <div className={styles.field}>
-              <span className={styles.label}>Reporting Currency</span>
+              <span className={styles.label}>Reporting currency</span>
               <div className={styles.segmented}>
                 {['CAD', 'USD'].map((curr) => (
                   <button
@@ -369,7 +365,7 @@ export function SettingsView({
             </div>
 
             <div className={styles.field}>
-              <span className={styles.label}>Theme Preference</span>
+              <span className={styles.label}>Theme preference</span>
               <div className={styles.segmented}>
                 <button
                   type="button"
@@ -377,7 +373,7 @@ export function SettingsView({
                   onClick={() => setTheme('dark')}
                 >
                   <Moon size={14} style={{ marginRight: 6, verticalAlign: 'middle' }} />
-                  Dark (Default)
+                  Dark (default)
                 </button>
                 <button
                   type="button"
@@ -391,14 +387,14 @@ export function SettingsView({
             </div>
 
             <div className={styles.field}>
-              <span className={styles.label}>Community Allocation Sharing (% Only)</span>
+              <span className={styles.label}>Community allocation sharing (% only)</span>
               <div className={styles.segmented}>
                 <button
                   type="button"
                   className={`${styles.segBtn} ${sharePortfolioPct ? styles.segBtnActive : ''}`}
                   onClick={() => setSharePortfolioPct(true)}
                 >
-                  Share % Only
+                  Share % only
                 </button>
                 <button
                   type="button"
@@ -414,11 +410,11 @@ export function SettingsView({
             </div>
 
             <div className={styles.field}>
-              <span className={styles.label}>Community Dollar Totals</span>
+              <span className={styles.label}>Community dollar totals</span>
               <div className={styles.segmented} role="group" aria-label="Community dollar totals">
                 {[
                   [false, 'Hidden'],
-                  [true, 'Show Totals'],
+                  [true, 'Show totals'],
                 ].map(([value, label]) => (
                   <button
                     key={label}
@@ -448,7 +444,7 @@ export function SettingsView({
 
             <div>
               <Button variant="solid" type="submit" disabled={saving}>
-                {saving ? 'Saving…' : 'Save Preferences'}
+                {saving ? 'Saving…' : 'Save preferences'}
               </Button>
             </div>
           </form>
@@ -487,7 +483,7 @@ export function SettingsView({
           </div>
         </Card>
 
-        <Card title="Wealthsimple Plan">
+        <Card title="Wealthsimple plan">
           <div id="wealthsimple-plan" className={styles.form}>
             <p className={styles.muted}>
               Sets the interest rate on your Wealthsimple savings and chequing accounts. Premium
@@ -532,10 +528,10 @@ export function SettingsView({
           </div>
         </Card>
 
-        <Card title="Password & Security">
+        <Card title="Password & security">
           <form className={styles.form} onSubmit={handleUpdatePassword}>
             <label className={styles.field}>
-              <span className={styles.label}>New Password (min 8 chars)</span>
+              <span className={styles.label}>New password (min 8 chars)</span>
               <PasswordInput
                 value={newPassword}
                 onChange={(e) => setNewPassword(e.target.value)}
@@ -547,7 +543,7 @@ export function SettingsView({
             </label>
 
             <label className={styles.field}>
-              <span className={styles.label}>Confirm New Password</span>
+              <span className={styles.label}>Confirm new password</span>
               <PasswordInput
                 value={confirmPassword}
                 onChange={(e) => setConfirmPassword(e.target.value)}
@@ -563,7 +559,7 @@ export function SettingsView({
 
             <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
               <Button variant="solid" type="submit" disabled={passwordBusy}>
-                {passwordBusy ? 'Updating…' : 'Update Password'}
+                {passwordBusy ? 'Updating…' : 'Update password'}
               </Button>
               <Button
                 type="button"
@@ -571,13 +567,13 @@ export function SettingsView({
                 disabled={passwordBusy || !user?.email}
                 onClick={handleSendPasswordReset}
               >
-                Send Reset Email
+                Send reset email
               </Button>
             </div>
           </form>
         </Card>
 
-        <Card title="Push Notifications (Outside App)">
+        <Card title="Push notifications (outside the app)">
           <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
             <p style={{ margin: 0, fontSize: '13px', color: 'var(--text-secondary)' }}>
               Receive mobile &amp; desktop notifications when you get a new message, even when
@@ -601,8 +597,8 @@ export function SettingsView({
                       {pushBusy
                         ? 'Updating…'
                         : pushEnabled
-                          ? 'Disable Push Notifications'
-                          : 'Enable Push Notifications'}
+                          ? 'Disable push notifications'
+                          : 'Enable push notifications'}
                     </span>
                   </Button>
                   {pushEnabled && (
@@ -613,7 +609,7 @@ export function SettingsView({
                       disabled={pushBusy}
                       onClick={handleSendTestPush}
                     >
-                      Send Test
+                      Send test
                     </Button>
                   )}
                 </>
@@ -627,7 +623,7 @@ export function SettingsView({
           </div>
         </Card>
 
-        <Card title="Mobile Touch ID / Face ID Lock">
+        <Card title="Touch ID / Face ID lock">
           <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
             <p style={{ margin: 0, fontSize: '13px', color: 'var(--text-secondary)' }}>
               Require Touch ID, Face ID, or device fingerprint whenever you reopen UnifiedWealth on
@@ -665,11 +661,11 @@ export function SettingsView({
         </Card>
 
         <Card
-          title="Brokerage Connections"
+          title="Brokerage connections"
           actions={
             <Link href="/accounts">
               <Button variant="secondary" size="sm">
-                Manage Accounts
+                Manage accounts
               </Button>
             </Link>
           }
@@ -706,7 +702,7 @@ export function SettingsView({
       </div>
 
       <Card
-        title="Import History"
+        title="Import history"
         actions={
           <Link href="/accounts?action=csv">
             <Button variant="secondary" size="sm">

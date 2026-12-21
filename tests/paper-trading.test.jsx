@@ -99,11 +99,11 @@ describe('private Paper Trading page', () => {
     const { unmount } = nav({});
     fireEvent.click(screen.getByRole('button', { name: 'More' }));
     fireEvent.click(screen.getByLabelText('Open navigation menu'));
-    expect(screen.queryByText('Paper Trading')).not.toBeInTheDocument();
+    expect(screen.queryByText('Paper trading')).not.toBeInTheDocument();
     unmount();
     nav({ showPaperTrading: true });
     fireEvent.click(screen.getByRole('button', { name: 'More' }));
-    expect(screen.getByRole('menuitem', { name: 'Paper Trading' })).toHaveAttribute('href', '/paper-trading');
+    expect(screen.getByRole('menuitem', { name: 'Paper trading' })).toHaveAttribute('href', '/paper-trading');
   });
 
   it('has no broker library or service-role access', () => {

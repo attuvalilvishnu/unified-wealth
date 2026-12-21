@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { useCallback, useMemo, useState } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { AllocationDonutChart } from '@/components/charts/AllocationDonutChart';
+import { CurrencySwitch } from '@/components/common/CurrencySwitch';
 import { ActivityFeed } from '@/components/common/ActivityFeed';
 import { BrokerageTabs } from '@/components/common/BrokerageTabs';
 import { Card } from '@/components/common/Card';
@@ -220,21 +221,7 @@ export function CashView({ accounts = [], holdings = [], transactions = [], fxRa
             <span className={`${styles.heroAmount} tabular-nums`}>{money(total)}</span>
             <span className={styles.heroCurrency}>{displayCurrency}</span>
           </div>
-          <div className={styles.currencySwitch} role="group" aria-label="Display currency">
-            {['CAD', 'USD'].map((currency) => (
-              <button
-                key={currency}
-                type="button"
-                aria-pressed={displayCurrency === currency}
-                className={`${styles.currencyBtn} ${
-                  displayCurrency === currency ? styles.currencyBtnActive : ''
-                }`}
-                onClick={() => setDisplayCurrency(currency)}
-              >
-                {currency}
-              </button>
-            ))}
-          </div>
+          <CurrencySwitch value={displayCurrency} onChange={setDisplayCurrency} />
         </div>
         <p className={styles.heroMeta}>Not invested, across {accountCount(rows.length)}</p>
       </section>

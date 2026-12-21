@@ -10,6 +10,8 @@ import {
   ChevronRight,
   Search,
 } from 'lucide-react';
+import { CurrencySwitch } from '@/components/common/CurrencySwitch';
+import { PageHeader } from '@/components/common/PageHeader';
 import { Badge } from '@/components/common/Badge';
 import { BrokerageTabs } from '@/components/common/BrokerageTabs';
 import { compareBrokerages } from '@/lib/portfolio/brokerages';
@@ -49,7 +51,7 @@ import { BreakdownRing } from './BreakdownRing';
 import styles from './PortfolioBreakdownView.module.css';
 
 const ACCOUNT_TYPE_OPTIONS = [
-  { value: 'ALL', label: 'All Accounts' },
+  { value: 'ALL', label: 'All accounts' },
   { value: 'TFSA', label: 'TFSA' },
   { value: 'RRSP', label: 'RRSP' },
   { value: 'FHSA', label: 'FHSA' },
@@ -283,7 +285,7 @@ export function PortfolioBreakdownView({
   const marketDay = dayChange?.day ?? null;
   const isMarketToday = isFromToday(marketDay);
   const marketDayText = marketDayName(marketDay);
-  const dayReturnLabel = isMarketToday ? "Today's Return" : 'Last market day';
+  const dayReturnLabel = isMarketToday ? "Today's return" : 'Last market day';
 
   const scopedAccountIds = useMemo(() => new Set(scopedAccounts.map((a) => a.id)), [scopedAccounts]);
 
@@ -652,107 +654,99 @@ export function PortfolioBreakdownView({
 
   const activeAccountTypeLabel =
     ACCOUNT_TYPE_OPTIONS.find((opt) => opt.value === selectedAccountType)?.label ||
-    'All Accounts';
+    'All accounts';
 
   const allTimeEstimate = allTimeReturn.estimate;
   // Explains why the holdings below can add up to less than the total.
   const dividendsNotHeld =
     dividends.totalEarned - consolidatedHoldings.reduce((sum, h) => sum + h.dividendsEarned, 0);
 
+  // On a phone each row has room for one of these, so it shows the one the list is sorted by.
+  const phoneMetric = sortBy.startsWith('today')
+    ? 'today'
+    : sortBy.startsWith('dividends')
+      ? 'dividends'
+      : 'allTime';
+
   return (
     <div className={styles.page}>
-      {/* Top Blossom Desktop Filter Bar */}
-      <header className={styles.topBar}>
-        <div className={styles.tabsCluster}>
-          <BrokerageTabs
-            brokerages={brokerageTabs}
-            value={selectedBrokerage}
-            onChange={setSelectedBrokerage}
-          />
-          {isSample && <Badge tone="amber">Sample Preview</Badge>}
-        </div>
+      <PageHeader title="Portfolio" isSample={isSample}>
+        <CurrencySwitch value={displayCurrency} onChange={setDisplayCurrency} />
 
-        <div className={styles.topRightControls}>
-          <FilterPillDropdown
-            ariaLabel="Display currency"
-            value={displayCurrency}
-            isActive={false}
-            options={[
-              { value: 'CAD', label: '🇨🇦 CAD' },
-              { value: 'USD', label: '🇺🇸 USD' },
-            ]}
-            onChange={setDisplayCurrency}
-          />
-
-          {/* Showing: Account Type Dropdown */}
-          <div className={styles.accountDropdownWrap} ref={accountMenuRef}>
-            <button
-              type="button"
-              aria-haspopup="listbox"
-              aria-expanded={accountMenuOpen}
-              aria-label="Filter by account type"
-              className={`${styles.accountDropdownBtn} ${
-                selectedAccountType !== 'ALL' ? styles.accountDropdownBtnActive : ''
+        {/* Showing: Account Type Dropdown */}
+        <div className={styles.accountDropdownWrap} ref={accountMenuRef}>
+          <button
+            type="button"
+            aria-haspopup="listbox"
+            aria-expanded={accountMenuOpen}
+            aria-label="Filter by account type"
+            className={`${styles.accountDropdownBtn} ${
+              selectedAccountType !== 'ALL' ? styles.accountDropdownBtnActive : ''
+            }`}
+            onClick={() => setAccountMenuOpen((v) => !v)}
+          >
+            <span className={styles.dropdownPrefix}>Showing:</span>
+            <span className={styles.dropdownCurrent}>{activeAccountTypeLabel}</span>
+            <ChevronDown
+              size={15}
+              className={`${styles.dropdownChevron} ${
+                accountMenuOpen ? styles.dropdownChevronOpen : ''
               }`}
-              onClick={() => setAccountMenuOpen((v) => !v)}
-            >
-              <span className={styles.dropdownPrefix}>Showing:</span>
-              <span className={styles.dropdownCurrent}>{activeAccountTypeLabel}</span>
-              <ChevronDown
-                size={15}
-                className={`${styles.dropdownChevron} ${
-                  accountMenuOpen ? styles.dropdownChevronOpen : ''
-                }`}
-                aria-hidden="true"
-              />
-            </button>
+              aria-hidden="true"
+            />
+          </button>
 
-            {accountMenuOpen && (
-              <div
-                role="listbox"
-                aria-label="Account type options"
-                className={styles.accountDropdownMenu}
-              >
-                {ACCOUNT_TYPE_OPTIONS.map((opt) => {
-                  const isSelected = selectedAccountType === opt.value;
-                  const count = accountCountsByType[opt.value] || 0;
-                  return (
-                    <button
-                      key={opt.value}
-                      type="button"
-                      role="option"
-                      aria-selected={isSelected}
-                      className={`${styles.accountOption} ${
-                        isSelected ? styles.accountOptionActive : ''
-                      }`}
-                      onClick={() => {
-                        setSelectedAccountType(opt.value);
-                        setAccountMenuOpen(false);
-                      }}
-                    >
-                      <span className={styles.accountOptionLeft}>
-                        <span>{opt.label}</span>
-                        <span className={`${styles.accountCountBadge} tabular-nums`}>
-                          {count}
-                        </span>
+          {accountMenuOpen && (
+            <div
+              role="listbox"
+              aria-label="Account type options"
+              className={styles.accountDropdownMenu}
+            >
+              {ACCOUNT_TYPE_OPTIONS.map((opt) => {
+                const isSelected = selectedAccountType === opt.value;
+                const count = accountCountsByType[opt.value] || 0;
+                return (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    role="option"
+                    aria-selected={isSelected}
+                    className={`${styles.accountOption} ${
+                      isSelected ? styles.accountOptionActive : ''
+                    }`}
+                    onClick={() => {
+                      setSelectedAccountType(opt.value);
+                      setAccountMenuOpen(false);
+                    }}
+                  >
+                    <span className={styles.accountOptionLeft}>
+                      <span>{opt.label}</span>
+                      <span className={`${styles.accountCountBadge} tabular-nums`}>
+                        {count}
                       </span>
-                      {isSelected && (
-                        <Check size={14} className={styles.accountCheckIcon} aria-hidden="true" />
-                      )}
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-          </div>
+                    </span>
+                    {isSelected && (
+                      <Check size={14} className={styles.accountCheckIcon} aria-hidden="true" />
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          )}
         </div>
-      </header>
+      </PageHeader>
+
+      <BrokerageTabs
+        brokerages={brokerageTabs}
+        value={selectedBrokerage}
+        onChange={setSelectedBrokerage}
+      />
 
       {/* Bento Summary Grid: Donut Card Left, Return and Dividend KPIs Right */}
       <section className={styles.bentoGrid} aria-label="Portfolio overview">
         {/* Left: Interactive Donut Card */}
         <div className={styles.donutCard}>
-          <span className="sr-only">Portfolio Breakdown</span>
+          <span className="sr-only">Portfolio breakdown</span>
           {ringGeometry && (
             <div className={styles.ringSwitch} role="group" aria-label="Group the portfolio">
               {[
@@ -795,7 +789,7 @@ export function PortfolioBreakdownView({
           ) : ringView === 'focus' ? (
             <BreakdownRing
               slices={focusSlices}
-              title="Portfolio Value"
+              title="Portfolio value"
               ariaLabel="Portfolio by focus donut chart"
               note={
                 focusSlices.some((slice) => slice.key === 'world')
@@ -932,7 +926,7 @@ export function PortfolioBreakdownView({
                   {activeSlice
                     ? `${activeSlice.label} · ${activeSlice.pct.toFixed(1)}%`
                     : typeKey === 'all'
-                      ? 'Portfolio Value'
+                      ? 'Portfolio value'
                       : typeSharePct < MIN_SHOWN_PCT
                         ? typeFilter.label
                         : `${typeFilter.label} · ${typeSharePct.toFixed(1)}% of total`}
@@ -985,7 +979,7 @@ export function PortfolioBreakdownView({
 
             {/* Card 2: All-Time Return */}
             <div className={styles.kpiCard}>
-              <span className={styles.kpiTitle}>All-Time Return</span>
+              <span className={styles.kpiTitle}>All-time return</span>
 
               <span
                 className={`${styles.kpiValue} ${gainTone(allTimeEstimate?.totalReturnValue)} tabular-nums`}
@@ -1071,20 +1065,20 @@ export function PortfolioBreakdownView({
           >
             <div>
               <h2 style={{ fontSize: '14px', fontWeight: 600, color: 'var(--text-primary)', margin: 0 }}>
-                US Dividend Withholding &amp; Asset Location
+                US tax on dividends
               </h2>
               <p style={{ fontSize: '12px', color: 'var(--text-secondary)', margin: '2px 0 0' }}>
-                US-listed holdings in RRSP are exempt from the 15% IRS dividend withholding tax; TFSA/FHSA/RESP holdings are not recoverable.
+                The US takes 15% of dividends from US-listed stocks and ETFs, but not in an RRSP. In a TFSA, FHSA or RESP you cannot get it back.
               </p>
             </div>
             <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
               <Badge tone="emerald">
-                RRSP Exempt: {maskOrFormat(taxAnalysis.rrspUsValue)}
+                No US tax in RRSP: {maskOrFormat(taxAnalysis.rrspUsValue)}
               </Badge>
               {taxAnalysis.unrecoverableUsValue > 0 && (
                 <Badge tone="amber">
-                  TFSA/FHSA/RESP: {maskOrFormat(taxAnalysis.unrecoverableUsValue)} (Est. tax:{' '}
-                  {maskOrFormat(taxAnalysis.estAnnualWithholdingDrag)}/yr)
+                  TFSA/FHSA/RESP: {maskOrFormat(taxAnalysis.unrecoverableUsValue)} (about{' '}
+                  {maskOrFormat(taxAnalysis.estAnnualWithholdingDrag)} tax a year)
                 </Badge>
               )}
               {taxAnalysis.flaggedPositions.length > 0 && (
@@ -1178,10 +1172,10 @@ export function PortfolioBreakdownView({
             options={[
               { value: 'value_desc', label: 'Total value' },
               { value: 'pct_desc', label: 'All-time return (%)' },
-              { value: 'today_pct_desc', label: `${dayReturnLabel.replace('Return', 'return')} (%)` },
+              { value: 'today_pct_desc', label: `${dayReturnLabel} (%)` },
               { value: 'gain_desc', label: 'All-time gain ($)' },
               { value: 'gain_asc', label: 'All-time loss ($)' },
-              { value: 'today_desc', label: `${dayReturnLabel.replace('Return', 'return')} ($)` },
+              { value: 'today_desc', label: `${dayReturnLabel} ($)` },
               { value: 'dividends_desc', label: 'Dividends earned' },
               { value: 'symbol_asc', label: 'Symbol (A–Z)' },
             ]}
@@ -1209,11 +1203,19 @@ export function PortfolioBreakdownView({
               <span className={styles.colRight}>% of portfolio</span>
               <span className={styles.colRight}>Position</span>
               <span className={styles.colRight}>{isMarketToday ? dayReturnLabel : marketDayText}</span>
-              <span className={styles.colRight}>All-Time Return</span>
+              <span className={styles.colRight}>All-time return</span>
               <span className={styles.colRight}>Dividends earned</span>
             </div>
 
-            <div className={styles.tableBody}>
+            <p className={styles.phoneCaption} aria-hidden="true">
+              {phoneMetric === 'today'
+                ? dayReturnLabel
+                : phoneMetric === 'dividends'
+                  ? 'Dividends earned'
+                  : 'All-time return'}
+            </p>
+
+            <div className={styles.tableBody} data-metric={phoneMetric}>
               {visibleHoldings.map((item) => {
                 const showSecurityName =
                   item.securityName &&
@@ -1239,6 +1241,10 @@ export function PortfolioBreakdownView({
                         {showSecurityName && (
                           <span className={styles.holdingName}>{item.securityName}</span>
                         )}
+                        <span className={`${styles.phoneMeta} tabular-nums`}>
+                          {formatQuantity(item.quantity)} shares
+                          {item.weightPct >= MIN_SHOWN_PCT && ` · ${item.weightPct.toFixed(1)}%`}
+                        </span>
                       </div>
                     </div>
 
@@ -1253,7 +1259,8 @@ export function PortfolioBreakdownView({
                       <span className={styles.holdingValue}>
                         {hideBalances
                           ? '$••••••'
-                          : `${formatCurrency(item.marketValueDisplay, displayCurrency)} ${displayCurrency}`}
+                          : formatCurrency(item.marketValueDisplay, displayCurrency)}
+                        {!hideBalances && <span className={styles.valueCurrency}> {displayCurrency}</span>}
                       </span>
                       <span className={styles.sharesBadge}>
                         {formatQuantity(item.quantity)} shares
@@ -1261,7 +1268,7 @@ export function PortfolioBreakdownView({
                     </div>
 
                     {/* Col 4: Today's Return */}
-                    <div className={`${styles.cellStack} ${styles.colRight} tabular-nums`}>
+                    <div data-col="today" className={`${styles.cellStack} ${styles.colRight} tabular-nums`}>
                       <span className={styles.mobileColLabel}>{marketDayText}</span>
                       {hideBalances ? (
                         <span className={styles.holdingPnlMuted}>••••</span>
@@ -1286,7 +1293,7 @@ export function PortfolioBreakdownView({
                     </div>
 
                     {/* Col 5: All-Time Return */}
-                    <div className={`${styles.cellStack} ${styles.colRight} tabular-nums`}>
+                    <div data-col="allTime" className={`${styles.cellStack} ${styles.colRight} tabular-nums`}>
                       <span className={styles.mobileColLabel}>All-time</span>
                       {hideBalances ? (
                         <span className={styles.holdingPnlMuted}>••••</span>
@@ -1311,8 +1318,8 @@ export function PortfolioBreakdownView({
                     </div>
 
                     {/* Col 6: Dividends earned */}
-                    <div className={`${styles.cellStack} ${styles.colRight} tabular-nums`}>
-                      <span className={styles.mobileColLabel}>Dividends earned</span>
+                    <div data-col="dividends" className={`${styles.cellStack} ${styles.colRight} tabular-nums`}>
+                      <span className={styles.mobileColLabel}>Dividends</span>
                       <span
                         className={
                           item.dividendsEarned > 0 ? styles.holdingDividends : styles.holdingPnlMuted

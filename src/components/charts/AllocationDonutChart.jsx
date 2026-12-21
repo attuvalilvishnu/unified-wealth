@@ -14,7 +14,7 @@ export function AllocationDonutChart({
   byCurrency = [],
   bySector = [],
   currency = 'CAD',
-  assetLabel = 'By Asset Class',
+  assetLabel = 'By asset class',
   // Set when the surrounding dialog already supplies the title and frame.
   embedded = false,
 }) {
@@ -63,9 +63,9 @@ export function AllocationDonutChart({
       value={dimension}
       options={[
         { value: 'asset', label: assetLabel },
-        ...(bySector.length > 0 ? [{ value: 'sector', label: 'By Sector' }] : []),
-        { value: 'brokerage', label: 'By Brokerage' },
-        { value: 'currency', label: 'By Currency' },
+        ...(bySector.length > 0 ? [{ value: 'sector', label: 'By sector' }] : []),
+        { value: 'brokerage', label: 'By brokerage' },
+        { value: 'currency', label: 'By currency' },
       ]}
       onChange={(val) => {
         setDimension(val);
@@ -148,7 +148,7 @@ export function AllocationDonutChart({
   }
 
   return (
-    <Card title="Asset Allocation" actions={selector}>
+    <Card title="Asset allocation" actions={selector}>
       {content}
     </Card>
   );

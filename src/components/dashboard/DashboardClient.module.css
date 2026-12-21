@@ -5,60 +5,6 @@
 }
 
 /* Top compact utility bar */
-.topUtilityBar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-3);
-  flex-wrap: wrap;
-}
-
-.titleRow {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  flex-wrap: wrap;
-}
-
-.eyebrowTitle {
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--text-secondary);
-  letter-spacing: 0.01em;
-}
-
-.controls {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  flex-wrap: wrap;
-}
-
-.currencySwitch {
-  display: inline-flex;
-  flex: 0 0 auto;
-  padding: 3px;
-  border-radius: var(--radius-pill);
-  background-color: var(--bg-surface);
-  border: 1px solid var(--border-subtle);
-}
-
-.currencyBtn {
-  padding: 5px 12px;
-  border-radius: var(--radius-pill);
-  border: none;
-  background: transparent;
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--text-muted);
-  transition: background-color 0.15s ease, color 0.15s ease;
-}
-
-.currencyBtnActive {
-  background-color: var(--cta-bg);
-  color: var(--cta-fg);
-}
-
 .hero {
   display: flex;
   flex-direction: column;
@@ -422,10 +368,6 @@
 }
 
 @media (max-width: 640px) {
-  .currencyBtn {
-    min-height: 34px;
-    padding: 6px 12px;
-  }
 
 }
 

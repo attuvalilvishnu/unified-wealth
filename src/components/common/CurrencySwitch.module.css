@@ -1,0 +1,33 @@
+.switch {
+  display: inline-flex;
+  flex: 0 0 auto;
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-pill);
+  background-color: var(--bg-surface);
+}
+
+.option {
+  padding: 5px 12px;
+  border: none;
+  border-radius: var(--radius-pill);
+  color: var(--text-muted);
+  background: transparent;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.active {
+  color: var(--cta-fg);
+  background-color: var(--cta-bg);
+}
+
+@media (max-width: 720px) {
+  .option {
+    min-height: 34px;
+  }
+}

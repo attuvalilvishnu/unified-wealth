@@ -276,7 +276,7 @@ export function BiometricLockGuard() {
 
         <div>
           <h2 style={{ margin: 0, fontSize: '18px', fontWeight: 600, color: 'var(--text-primary)' }}>
-            UnifiedWealth Locked
+            UnifiedWealth is locked
           </h2>
           <p style={{ margin: '6px 0 0', fontSize: '13px', color: 'var(--text-secondary)' }}>
             Use Touch ID or Face ID to view your portfolio.

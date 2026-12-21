@@ -540,7 +540,7 @@ function parseNoaDocument(lines, fullText, defaultInstitution, sourceKind) {
   }
 
   warnings.push(
-    'CRA Notices of Assessment cover RRSP and FHSA figures only. Your TFSA room is on CRA My Account: copy that line into Paste CRA Text. For TFSA contribution history, upload your CRA TFSA Transaction Summary PDF.'
+    'CRA Notices of Assessment cover RRSP and FHSA figures only. Your TFSA room is on CRA My Account: copy that line into Paste CRA text. For TFSA contribution history, upload your CRA TFSA Transaction Summary PDF.'
   );
 
   const mergedRoomByYear = new Map(rrspRoomByYear);

@@ -5,18 +5,6 @@
   gap: var(--space-5);
 }
 
-.header {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.h1 {
-  color: var(--text-primary);
-  font-size: 22px;
-  font-weight: 600;
-}
-
 .note {
   color: var(--text-muted);
   font-size: 13px;
@@ -516,7 +504,7 @@
     grid-column: auto;
   }
 
-  .hideOnMobile {
+  .page .hideOnMobile {
     display: none;
   }
 

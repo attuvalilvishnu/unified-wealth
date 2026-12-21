@@ -3,6 +3,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { ArrowLeft, ChevronRight, TrendingDown, TrendingUp } from 'lucide-react';
+import { CurrencySwitch } from '@/components/common/CurrencySwitch';
 import { ActivityFeed } from '@/components/common/ActivityFeed';
 import { Badge } from '@/components/common/Badge';
 import { Card } from '@/components/common/Card';
@@ -718,22 +719,11 @@ export function HoldingDetailClient({
           <span>Positions</span>
         </Link>
         <div className={styles.topRight}>
-          {isSample && <Badge tone="amber">Sample Preview</Badge>}
-          <div className={styles.currencySwitch} role="group" aria-label="Display currency">
-            {['CAD', 'USD'].map((curr) => (
-              <button
-                key={curr}
-                type="button"
-                className={`${styles.currencyBtn} ${
-                  displayCurrency === curr ? styles.currencyBtnActive : ''
-                }`}
-                aria-pressed={displayCurrency === curr}
-                onClick={() => setCurrencyOverride({ ticker: lookupTicker, currency: curr })}
-              >
-                {curr}
-              </button>
-            ))}
-          </div>
+          {isSample && <Badge tone="amber">Sample data</Badge>}
+          <CurrencySwitch
+            value={displayCurrency}
+            onChange={(currency) => setCurrencyOverride({ ticker: lookupTicker, currency })}
+          />
         </div>
       </div>
 
@@ -1005,10 +995,10 @@ export function HoldingDetailClient({
             {liveData?.fundamentalsLive
               ? 'Live Yahoo Finance'
               : catalogProfile && liveData?.liveAvailable
-                ? 'Live Quote + Reference Profile'
+                ? 'Live Quote + Reference profile'
                 : catalogProfile
-                  ? 'Reference Profile'
-                  : 'Synced Brokerage Metadata'}
+                  ? 'Reference profile'
+                  : 'Synced brokerage data'}
           </span>
         }
       >
@@ -1033,7 +1023,7 @@ export function HoldingDetailClient({
           </div>
 
           <div className={styles.metricTile}>
-            <span className={styles.metricLabel}>Dividend Yield</span>
+            <span className={styles.metricLabel}>Dividend yield</span>
             <span className={`${styles.metricValue} tabular-nums`}>
               {effectiveDividendYieldPct !== null && effectiveDividendYieldPct !== undefined
                 ? `${effectiveDividendYieldPct.toFixed(2)}%`
@@ -1055,9 +1045,9 @@ export function HoldingDetailClient({
               {assetType === 'ETF'
                 ? 'Fund Size (AUM)'
                 : assetType === 'Crypto'
-                  ? 'Max Supply'
+                  ? 'Max supply'
                   : effectiveProfile?.marketCapLabel
-                    ? 'Market Cap'
+                    ? 'Market cap'
                     : 'Exchange'}
             </span>
             <span className={styles.metricValue}>
@@ -1081,7 +1071,7 @@ export function HoldingDetailClient({
           <div className={styles.metricTile}>
             <span className={styles.metricLabel}>
               {assetType === 'ETF'
-                ? 'Holdings Count'
+                ? 'Holdings count'
                 : assetType === 'Crypto'
                   ? 'Consensus'
                   : 'Category / Sector'}

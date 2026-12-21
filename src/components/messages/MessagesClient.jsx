@@ -3,6 +3,7 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { ChevronLeft, Loader2, Search, Send, Trash2 } from 'lucide-react';
+import { PageHeader } from '@/components/common/PageHeader';
 import { Button } from '@/components/common/Button';
 import { Modal } from '@/components/common/Modal';
 import { isMarketToday } from '@/lib/portfolio/dayChange';
@@ -353,13 +354,11 @@ function Community({ chatWith }) {
 
   return (
     <div className={styles.page}>
-      <header className={`${styles.header} ${hideOnMobile('people')}`}>
-        <h1 className={styles.h1}>Community</h1>
-        <p className={styles.note}>
-          Message other investors and compare portfolios. Dollar amounts stay hidden unless someone
-          chooses to show their totals in Settings.
-        </p>
-      </header>
+      <PageHeader
+        className={hideOnMobile('people')}
+        title="Community"
+        subtitle="Message other investors and compare portfolios. Dollar amounts stay hidden unless someone chooses to show their totals in Settings."
+      />
 
       {mobilePane !== 'people' && (
         <div className={styles.phoneBar}>

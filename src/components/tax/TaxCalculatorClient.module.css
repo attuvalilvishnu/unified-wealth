@@ -4,41 +4,6 @@
   gap: 20px;
 }
 
-.header {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 14px;
-}
-
-.titleGroup {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.title {
-  margin: 0;
-  font-size: 24px;
-  font-weight: 700;
-  letter-spacing: -0.02em;
-  color: var(--text-primary);
-}
-
-.subtitle {
-  margin: 0;
-  font-size: 13.5px;
-  color: var(--text-muted);
-}
-
-.headerControls {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-}
-
 .selectPill {
   min-height: 36px;
   max-width: 175px;
@@ -157,7 +122,6 @@
   cursor: pointer;
   transition: border-color 0.15s ease;
 }
-
 
 .dropTitle {
   font-size: 13px;
@@ -395,10 +359,6 @@
     gap: 14px;
   }
 
-  .title {
-    font-size: 20px;
-  }
-
   .card,
   .heroCard {
     padding: 14px;
@@ -411,14 +371,6 @@
   }
 
   /* Province, year and Save share one row */
-  .header {
-    gap: 12px;
-  }
-
-  .headerControls {
-    width: 100%;
-  }
-
   .selectPill {
     flex: 1 1 140px;
     min-width: 0;
@@ -434,7 +386,6 @@
     min-height: 44px;
   }
 }
-
 
 /* Summary of what was entered; opens the panel */
 .summary {

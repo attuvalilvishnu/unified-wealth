@@ -10,6 +10,7 @@ import {
   Sparkles,
   Upload,
 } from 'lucide-react';
+import { PageHeader } from '@/components/common/PageHeader';
 import { Badge } from '@/components/common/Badge';
 import { Button } from '@/components/common/Button';
 import { PlanSheet } from '@/components/calculator/PlanSheet';
@@ -525,39 +526,32 @@ export function TaxCalculatorClient({
 
   return (
     <div className={styles.page}>
-      <header className={styles.header}>
-        <div className={styles.titleGroup}>
-          <h1 className={styles.title}>Tax refund</h1>
-          <p className={styles.subtitle}>
-            See your refund or what you owe, from your T4 slip, RRSP, FHSA and other
-            deductions.
-          </p>
-        </div>
-
-        <div className={styles.headerControls}>
-          <select
-            aria-label="Province or territory"
-            className={styles.selectPill}
-            value={province}
-            onChange={(e) => setProvince(e.target.value)}
-          >
-            {PROVINCES.map((p) => (
-              <option key={p.code} value={p.code}>
-                {p.name} ({p.code})
-              </option>
-            ))}
-          </select>
-          <select
-            aria-label="Tax year"
-            className={`${styles.selectPill} ${styles.yearPill}`}
-            value={taxYear}
-            onChange={(e) => handleTaxYearChange(Number(e.target.value))}
-          >
-            <option value={2025}>2025</option>
-            <option value={2026}>2026</option>
-          </select>
-        </div>
-      </header>
+      <PageHeader
+        title="Tax refund"
+        subtitle="See your refund or what you owe, from your T4 slip, RRSP, FHSA and other deductions."
+      >
+        <select
+          aria-label="Province or territory"
+          className={styles.selectPill}
+          value={province}
+          onChange={(e) => setProvince(e.target.value)}
+        >
+          {PROVINCES.map((p) => (
+            <option key={p.code} value={p.code}>
+              {p.name} ({p.code})
+            </option>
+          ))}
+        </select>
+        <select
+          aria-label="Tax year"
+          className={`${styles.selectPill} ${styles.yearPill}`}
+          value={taxYear}
+          onChange={(e) => handleTaxYearChange(Number(e.target.value))}
+        >
+          <option value={2025}>2025</option>
+          <option value={2026}>2026</option>
+        </select>
+      </PageHeader>
 
       <section
         className={`${styles.heroCard} ${!isRefund ? styles.heroCardOwing : ''}`}

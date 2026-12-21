@@ -39,7 +39,7 @@ const renderDashboard = () =>
   );
 const rowOf = (symbol) => screen.getByRole('link', { name: symbol, description: `${symbol}.TO` }).closest('tr');
 
-describe('Top Holdings returns', () => {
+describe('Top holdings returns', () => {
   beforeEach(() => {
     vi.stubGlobal('fetch', vi.fn(async () =>
       Response.json({

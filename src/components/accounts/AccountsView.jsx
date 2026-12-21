@@ -16,6 +16,7 @@ import {
   Unlink,
   Upload,
 } from 'lucide-react';
+import { PageHeader } from '@/components/common/PageHeader';
 import { ActionMenu } from '@/components/common/ActionMenu';
 import { BrokerageTabs } from '@/components/common/BrokerageTabs';
 import { BrokerageIllustration, CsvIllustration } from '@/components/common/EmptyIllustrations';
@@ -512,56 +513,50 @@ export function AccountsView({
   return (
     <div className={styles.page}>
       <div className={styles.topRow}>
-        <header className={styles.header}>
-          <h1 className={styles.h1}>Accounts</h1>
-
-          <div className={styles.actions}>
-            {onSyncAll && (
-              <Button
-                variant="secondary"
-                size="sm"
-                disabled={busyAction !== null}
-                onClick={() => handleAction('sync', onSyncAll)}
-              >
-                <RefreshCw size={14} aria-hidden="true" />
-                <span>{busyAction === 'sync' ? 'Syncing…' : 'Sync'}</span>
-              </Button>
-            )}
-            <ActionMenu
-              label={busyAction === 'connect' ? 'Opening…' : 'Add'}
+        <PageHeader title="Accounts" isSample={isSample}>
+          {onSyncAll && (
+            <Button
+              variant="secondary"
+              size="sm"
               disabled={busyAction !== null}
-              items={[
-                onConnectBrokerage && {
-                  label: 'Connect a brokerage',
-                  detail: 'Link Wealthsimple or Questrade, read-only',
-                  icon: Link2,
-                  onSelect: () => handleAction('connect', () => onConnectBrokerage()),
-                },
-                onOpenCsvModal && {
-                  label: 'Import a brokerage statement',
-                  detail: 'PDF, or a CSV file',
-                  icon: Upload,
-                  onSelect: onOpenCsvModal,
-                },
-                {
-                  label: 'Upload a CRA document',
-                  detail: 'PDF with your contributions',
-                  icon: FileText,
-                  onSelect: () => setContribModalOpen(true),
-                },
-              ].filter(Boolean)}
-            />
-          </div>
-        </header>
+              onClick={() => handleAction('sync', onSyncAll)}
+            >
+              <RefreshCw size={14} aria-hidden="true" />
+              <span>{busyAction === 'sync' ? 'Syncing…' : 'Sync'}</span>
+            </Button>
+          )}
+          <ActionMenu
+            label={busyAction === 'connect' ? 'Opening…' : 'Add'}
+            disabled={busyAction !== null}
+            items={[
+              onConnectBrokerage && {
+                label: 'Connect a brokerage',
+                detail: 'Link Wealthsimple or Questrade, read-only',
+                icon: Link2,
+                onSelect: () => handleAction('connect', () => onConnectBrokerage()),
+              },
+              onOpenCsvModal && {
+                label: 'Import a brokerage statement',
+                detail: 'PDF, or a CSV file',
+                icon: Upload,
+                onSelect: onOpenCsvModal,
+              },
+              {
+                label: 'Upload a CRA document',
+                detail: 'PDF with your contributions',
+                icon: FileText,
+                onSelect: () => setContribModalOpen(true),
+              },
+            ].filter(Boolean)}
+          />
+        </PageHeader>
 
         {connections.length === 0 ? (
           <p className={styles.subtitle}>
-            Read-only SnapTrade connections for Wealthsimple & Questrade, plus CSV/manual accounts
-            {isSample ? ' (Sample Data)' : ''}.
+            Read-only SnapTrade connections for Wealthsimple & Questrade, plus CSV/manual accounts.
           </p>
         ) : (
           <div className={styles.connLine}>
-            {isSample && <Badge tone="amber">Sample Data</Badge>}
             {sortedConnections.map((conn) => (
               <span key={conn.id} className={styles.connStatus}>
                 <span
@@ -685,6 +680,12 @@ export function AccountsView({
         )}
       </div>
 
+      <BrokerageTabs
+        brokerages={brokerageNames}
+        value={brokerageFilter}
+        onChange={handleBrokerageChange}
+      />
+
       {errorMsg && <div className={styles.errorBanner}>{errorMsg}</div>}
 
       <RoomLeft
@@ -707,7 +708,7 @@ export function AccountsView({
                       variant="primary"
                       onClick={() => handleAction('connect', () => onConnectBrokerage())}
                     >
-                      Connect Brokerage
+                      Connect brokerage
                     </Button>
                   )}
                   {onOpenCsvModal && (
@@ -721,12 +722,6 @@ export function AccountsView({
           </Card>
         </section>
       )}
-
-      <BrokerageTabs
-        brokerages={brokerageNames}
-        value={brokerageFilter}
-        onChange={handleBrokerageChange}
-      />
 
       <div className={styles.viewTabs} role="tablist" aria-label="Accounts views">
         <button
@@ -746,7 +741,7 @@ export function AccountsView({
             className={`${styles.viewTab} ${activeTab === 'history' ? styles.viewTabActive : ''}`}
             onClick={() => setActiveTab('history')}
           >
-            Contribution History ({shownContributions.years.length} yrs)
+            Contribution history ({shownContributions.years.length} yrs)
           </button>
         )}
       </div>
@@ -754,7 +749,7 @@ export function AccountsView({
       {activeTab === 'history' && contributions.years.length > 0 && (
         <section aria-label="Registered account contributions" className={styles.contribSection}>
             <Card
-              title="Contributions by Year & Account"
+              title="Contributions by year and account"
               subtitle={`Gross deposits & contributions (${displayCurrency})`}
               actions={
                 <div className={styles.contribActionsRow}>
@@ -765,7 +760,7 @@ export function AccountsView({
                       onClick={() => setReviewOpen((open) => !open)}
                     >
                       {reviewOpen
-                        ? 'Hide Details'
+                        ? 'Hide details'
                         : `Review Transfers (${shownContributions.cashflowTransactions.length})`}
                     </Button>
                   )}
@@ -797,7 +792,7 @@ export function AccountsView({
                           {yr}
                         </th>
                       ))}
-                      <th className={styles.numCol}>Total Contributed</th>
+                      <th className={styles.numCol}>Total contributed</th>
                       <th className={styles.numCol}>Net</th>
                     </tr>
                   </thead>
@@ -928,7 +923,7 @@ export function AccountsView({
                   </tbody>
                   <tfoot>
                     <tr className={styles.contribTotalRow}>
-                      <td>Total Registered</td>
+                      <td>Total registered</td>
                       {shownContributions.years.map((yr) => {
                         const amt = shownContributions.totals.byYearMap[yr]?.contributions || 0;
                         return (
@@ -1071,7 +1066,7 @@ export function AccountsView({
       <section aria-label="Investment accounts" className={styles.accountsSection}>
         <div className={styles.sectionToolbar}>
           <div>
-            <h2 className={styles.sectionHeading}>Investment Accounts</h2>
+            <h2 className={styles.sectionHeading}>Investment accounts</h2>
             <p className={styles.subtitle}>
               {filteredAccounts.length} shown
               {hideZeroBalance && zeroBalanceCount > 0
@@ -1088,7 +1083,7 @@ export function AccountsView({
                     ariaLabel="Filter accounts by type"
                     value={typeFilter}
                     options={[
-                      { value: 'ALL', label: 'All Types' },
+                      { value: 'ALL', label: 'All types' },
                       ...typeOptions.map(([cat, count]) => ({
                         value: cat,
                         label: cat,

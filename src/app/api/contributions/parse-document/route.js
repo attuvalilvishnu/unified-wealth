@@ -80,7 +80,7 @@ export async function POST(request) {
         return NextResponse.json(
           {
             error:
-              'This PDF appears to be a scanned image without selectable text. Please download the original digital PDF from CRA My Account or paste the text into the Paste CRA Text tab.',
+              'This PDF appears to be a scanned image without selectable text. Please download the original digital PDF from CRA My Account or paste the text into the Paste CRA text tab.',
           },
           { status: 422 }
         );

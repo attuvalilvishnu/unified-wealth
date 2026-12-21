@@ -18,15 +18,16 @@ import {
   formatShortDate,
   formatSignedCurrency,
   formatSymbol,
+  formatTransactionType,
   getAccountDisplayName,
 } from '@/utils/format';
 import styles from './ActivityFeed.module.css';
 
 function formatDateGroupLabel(dateValue) {
-  if (!dateValue) return 'OTHER';
+  if (!dateValue) return 'Other';
   const raw = String(dateValue).slice(0, 10);
   const parsed = new Date(`${raw}T12:00:00`);
-  if (Number.isNaN(parsed.getTime())) return raw.toUpperCase();
+  if (Number.isNaN(parsed.getTime())) return raw === 'OTHER' ? 'Other' : raw;
 
   const now = new Date();
   const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(
@@ -39,16 +40,15 @@ function formatDateGroupLabel(dateValue) {
     '0'
   )}-${String(yesterday.getDate()).padStart(2, '0')}`;
 
-  if (raw === todayStr) return 'TODAY';
-  if (raw === yesterdayStr) return 'YESTERDAY';
+  if (raw === todayStr) return 'Today';
+  if (raw === yesterdayStr) return 'Yesterday';
 
   return parsed
     .toLocaleDateString('en-US', {
       month: 'long',
       day: 'numeric',
       year: 'numeric',
-    })
-    .toUpperCase();
+    });
 }
 
 function cleanLabel(text) {
@@ -150,7 +150,7 @@ export function TransactionDetailModal({
         <div className={styles.detailHero}>
           <div>
             <div style={{ fontSize: 11.5, color: 'var(--text-muted)', marginBottom: 4 }}>
-              Total Amount
+              Total amount
             </div>
             <div
               className={`${styles.detailAmount} ${isPos ? styles.amountPos : ''} tabular-nums`}
@@ -161,7 +161,7 @@ export function TransactionDetailModal({
             </div>
           </div>
           <Badge tone={isPos ? 'emerald' : 'neutral'}>
-            {String(tx.transactionType || 'ACTIVITY').toUpperCase()}
+            {formatTransactionType(tx.transactionType) || 'Activity'}
           </Badge>
         </div>
 
@@ -218,7 +218,7 @@ export function TransactionDetailModal({
           {tx.source && (
             <div className={styles.detailRow}>
               <span className={styles.detailKey}>Source</span>
-              <span className={styles.detailVal}>{String(tx.source).toUpperCase()}</span>
+              <span className={styles.detailVal}>{formatTransactionType(tx.source)}</span>
             </div>
           )}
         </div>
@@ -226,7 +226,7 @@ export function TransactionDetailModal({
         {tx.description && (
           <div>
             <div style={{ fontSize: 11.5, color: 'var(--text-muted)', marginBottom: 6 }}>
-              Brokerage Description / Memo
+              Brokerage description / memo
             </div>
             <div className={styles.detailDescBox}>{tx.description}</div>
           </div>
@@ -286,7 +286,7 @@ export function ActivityFeedRow({
 }
 
 /**
- * Date-grouped activity list (Wealthsimple-style) with uppercase date headers,
+ * Date-grouped activity list (Wealthsimple-style) with date headers,
  * left type icon tiles, and right-aligned amounts + unit metadata.
  */
 export function ActivityFeed({
@@ -334,12 +334,16 @@ export function ActivityFeed({
                   : '';
               if (showAccount && cleanAcct) subParts.push(cleanAcct);
               if (showAccount && tx.brokerageName) subParts.push(tx.brokerageName);
-              if (!showAccount && tx.transactionType) subParts.push(tx.transactionType);
+              if (!showAccount && tx.transactionType) {
+                subParts.push(formatTransactionType(tx.transactionType));
+              }
 
               const rightSub =
                 tx.quantity && tx.price && !hideBalances
                   ? `${formatQuantity(tx.quantity)} @ ${formatCurrency(tx.price, tx.currency)}`
-                  : tx.currency || '';
+                  : hideBalances
+                    ? tx.currency || ''
+                    : '';
 
               return (
                 <ActivityFeedRow

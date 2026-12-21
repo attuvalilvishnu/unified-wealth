@@ -81,7 +81,7 @@ export default function RegisterPage() {
 
         <form className={styles.form} onSubmit={handleSubmit}>
           <label className={styles.field}>
-            <span className={styles.label}>Display Name</span>
+            <span className={styles.label}>Display name</span>
             <input
               type="text"
               className={styles.input}

@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { AllocationDonutChart } from '@/components/charts/AllocationDonutChart';
 import { PerformanceAreaChart } from '@/components/charts/PerformanceAreaChart';
+import { CurrencySwitch } from '@/components/common/CurrencySwitch';
 import { ActivityFeed } from '@/components/common/ActivityFeed';
 import { Badge } from '@/components/common/Badge';
 import { Button } from '@/components/common/Button';
@@ -889,7 +890,7 @@ export function AccountDetailClient({
             description="This account may have been disconnected or closed."
             actions={
               <Link href="/accounts">
-                <Button variant="primary">View All Accounts</Button>
+                <Button variant="primary">View all accounts</Button>
               </Link>
             }
           />
@@ -936,7 +937,7 @@ export function AccountDetailClient({
 
   const activityCard = (
     <Card
-      title={isStockAccountView ? 'Recent activity' : 'Account Activity'}
+      title={isStockAccountView ? 'Recent activity' : 'Account activity'}
       subtitle={`${filteredActivity.length} ${activityFilter === 'ALL'
         ? 'recorded transactions'
         : `${ACTIVITY_FILTER_LABELS[activityFilter].toLowerCase()} transactions`
@@ -1540,19 +1541,7 @@ export function AccountDetailClient({
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-          <div className={styles.currencySwitch} role="group" aria-label="Display currency">
-            {['CAD', 'USD'].map((curr) => (
-              <button
-                key={curr}
-                type="button"
-                className={`${styles.currencyBtn} ${displayCurrency === curr ? styles.currencyBtnActive : ''
-                  }`}
-                onClick={() => setDisplayCurrency(curr)}
-              >
-                {curr}
-              </button>
-            ))}
-          </div>
+          <CurrencySwitch value={displayCurrency} onChange={setDisplayCurrency} />
         </div>
       </header>}
 
@@ -1949,7 +1938,7 @@ export function AccountDetailClient({
                       size="sm"
                       onClick={() => setReviewOpen((open) => !open)}
                     >
-                      {reviewOpen ? 'Hide Transfers' : `Review Transfers (${accountCashflows.length})`}
+                      {reviewOpen ? 'Hide transfers' : `Review Transfers (${accountCashflows.length})`}
                     </Button>
                   )
                 }
@@ -2007,7 +1996,7 @@ export function AccountDetailClient({
 
                   {accountContribution.totalWithdrawals > 0 && (
                     <div className={styles.contribKpi}>
-                      <span className={styles.contribKpiLabel}>Net Contributed</span>
+                      <span className={styles.contribKpiLabel}>Net contributed</span>
                       <span className={`${styles.contribKpiVal} tabular-nums`}>
                         {maskOrFormat(accountContribution.netContributions, displayCurrency)}
                       </span>
@@ -2019,7 +2008,7 @@ export function AccountDetailClient({
 
                   {accountContribution.totalTransfers > 0 && (
                     <div className={styles.contribKpi}>
-                      <span className={styles.contribKpiLabel}>Excluded Transfers</span>
+                      <span className={styles.contribKpiLabel}>Excluded transfers</span>
                       <span className={`${styles.contribKpiVal} tabular-nums`}>
                         {maskOrFormat(accountContribution.totalTransfers, displayCurrency)}
                       </span>
@@ -2029,7 +2018,7 @@ export function AccountDetailClient({
 
                   {accountContribution.totalGrants > 0 && (
                     <div className={styles.contribKpi}>
-                      <span className={styles.contribKpiLabel}>RESP Grants</span>
+                      <span className={styles.contribKpiLabel}>RESP grants</span>
                       <span className={`${styles.contribKpiVal} ${styles.gainPos} tabular-nums`}>
                         +{maskOrFormat(accountContribution.totalGrants, displayCurrency)}
                       </span>
@@ -2350,8 +2339,8 @@ export function AccountDetailClient({
                   {recurringByAccount.groups.every(
                     (g) => collapsedRecurringAccounts[g.accountId || g.accountName]
                   )
-                    ? 'Expand All'
-                    : 'Collapse All'}
+                    ? 'Expand all'
+                    : 'Collapse all'}
                 </Button>
               )}
               {recurringByAccount.totalCount > recurringByAccount.activeCount && (
@@ -2360,7 +2349,7 @@ export function AccountDetailClient({
                   size="sm"
                   onClick={() => setShowPausedRecurring((p) => !p)}
                 >
-                  {showPausedRecurring ? 'Hide Paused' : 'Include Paused'}
+                  {showPausedRecurring ? 'Hide paused' : 'Include paused'}
                 </Button>
               )}
             </div>
@@ -2488,13 +2477,13 @@ export function AccountDetailClient({
                           <thead>
                             <tr>
                               <th>Symbol</th>
-                              <th>Paid From</th>
-                              <th className={styles.recurringNum}>Order Amount</th>
+                              <th>Paid from</th>
+                              <th className={styles.recurringNum}>Order amount</th>
                               <th>Cadence</th>
                               <th className={styles.recurringNum}>Est. Monthly</th>
                               <th className={styles.recurringNum}>Executions</th>
-                              <th>Last Buy</th>
-                              <th>Balance Check</th>
+                              <th>Last buy</th>
+                              <th>Balance check</th>
                               <th>Status</th>
                             </tr>
                           </thead>

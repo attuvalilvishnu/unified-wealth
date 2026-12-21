@@ -24,7 +24,7 @@ export function HoldingsWatchStrip({ holdings = [] }) {
     <section className={styles.stripCard} aria-label="Positions watch">
       <div className={styles.header}>
         <div className={styles.titleRow}>
-          <h2 className={styles.title}>Positions Watch</h2>
+          <h2 className={styles.title}>Positions watch</h2>
           <span className={styles.subtitle}>Native currency prices & portfolio weights</span>
         </div>
         <div className={styles.arrows}>

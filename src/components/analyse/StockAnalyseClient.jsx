@@ -3,6 +3,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { Plus, Search, X } from 'lucide-react';
+import { PageHeader } from '@/components/common/PageHeader';
+import { CurrencySwitch } from '@/components/common/CurrencySwitch';
 import { Badge } from '@/components/common/Badge';
 import { Card } from '@/components/common/Card';
 import { EmptyState } from '@/components/common/EmptyState';
@@ -709,27 +711,9 @@ export function StockAnalyseClient({
 
   return (
     <div className={styles.page}>
-      <header className={styles.topBar}>
-        <div className={styles.titleGroup}>
-          <h1 className={styles.eyebrow}>Analyse</h1>
-          {isSample && <Badge tone="amber">Sample Preview</Badge>}
-        </div>
-        <div className={styles.currencySwitch} role="group" aria-label="Display currency">
-          {['CAD', 'USD'].map((curr) => (
-            <button
-              key={curr}
-              type="button"
-              aria-pressed={displayCurrency === curr}
-              className={`${styles.currencyBtn} ${
-                displayCurrency === curr ? styles.currencyBtnActive : ''
-              }`}
-              onClick={() => setDisplayCurrency(curr)}
-            >
-              {curr}
-            </button>
-          ))}
-        </div>
-      </header>
+      <PageHeader title="Analyse" isSample={isSample}>
+        <CurrencySwitch value={displayCurrency} onChange={setDisplayCurrency} />
+      </PageHeader>
 
       <section className={styles.picker} aria-label="Select securities to compare">
         <div className={styles.addControlWrap} ref={pickerRef}>

@@ -3,6 +3,8 @@
 import { useMemo, useState } from 'react';
 import Link from 'next/link';
 import { Download, Pencil } from 'lucide-react';
+import { PageHeader } from '@/components/common/PageHeader';
+import { CurrencySwitch } from '@/components/common/CurrencySwitch';
 import { Badge } from '@/components/common/Badge';
 import { BrokerageTabs } from '@/components/common/BrokerageTabs';
 import { Card } from '@/components/common/Card';
@@ -365,12 +367,7 @@ export function DividendsView({
 
   return (
     <div className={styles.page}>
-      <header className={styles.topBar}>
-        <div className={styles.titleGroup}>
-          <h1 className={styles.eyebrow}>Dividends</h1>
-          {isSample && <Badge tone="amber">Sample Preview</Badge>}
-        </div>
-      </header>
+      <PageHeader title="Dividends" isSample={isSample} />
 
       <BrokerageTabs
         brokerages={brokerOptions}
@@ -389,21 +386,7 @@ export function DividendsView({
             </span>
             <span className={styles.heroCurrency}>{displayCurrency}</span>
           </div>
-          <div className={styles.currencySwitch} role="group" aria-label="Display currency">
-            {['CAD', 'USD'].map((curr) => (
-              <button
-                key={curr}
-                type="button"
-                className={`${styles.currencyBtn} ${
-                  displayCurrency === curr ? styles.currencyBtnActive : ''
-                }`}
-                aria-pressed={displayCurrency === curr}
-                onClick={() => setDisplayCurrency(curr)}
-              >
-                {curr}
-              </button>
-            ))}
-          </div>
+          <CurrencySwitch value={displayCurrency} onChange={setDisplayCurrency} />
         </div>
         <div className={`${styles.heroReturn} tabular-nums`}>
           <span className={styles.positive}>

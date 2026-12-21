@@ -117,7 +117,7 @@ describe('Sharing dollar totals in Settings', () => {
   };
   const button = (name) => screen.getByRole('button', { name });
   const save = async (onSave) => {
-    fireEvent.click(button('Save Preferences'));
+    fireEvent.click(button('Save preferences'));
     await waitFor(() => expect(onSave).toHaveBeenCalled());
     return onSave.mock.calls.at(-1)[0];
   };
@@ -126,8 +126,8 @@ describe('Sharing dollar totals in Settings', () => {
     const onSave = open({});
     expect(button('Hidden')).toHaveAttribute('aria-pressed', 'true');
     expect(await save(onSave)).toMatchObject({ sharePortfolioValue: false });
-    await waitFor(() => expect(button('Save Preferences')).toBeEnabled());
-    fireEvent.click(button('Show Totals'));
+    await waitFor(() => expect(button('Save preferences')).toBeEnabled());
+    fireEvent.click(button('Show totals'));
     expect(screen.getByText(/every member can see your total portfolio value/)).toBeInTheDocument();
     onSave.mockClear();
     expect(await save(onSave)).toMatchObject({ sharePortfolioValue: true });
@@ -135,10 +135,10 @@ describe('Sharing dollar totals in Settings', () => {
 
   it('turns off when the allocation is made private', async () => {
     const onSave = open({ sharePortfolioValue: true });
-    expect(button('Show Totals')).toHaveAttribute('aria-pressed', 'true');
+    expect(button('Show totals')).toHaveAttribute('aria-pressed', 'true');
     fireEvent.click(button('Private'));
-    expect(button('Show Totals')).toBeDisabled();
-    fireEvent.click(button('Share % Only'));
+    expect(button('Show totals')).toBeDisabled();
+    fireEvent.click(button('Share % only'));
     expect(button('Hidden')).toHaveAttribute('aria-pressed', 'true');
     expect(await save(onSave)).toMatchObject({ sharePortfolioPct: true, sharePortfolioValue: false });
   });

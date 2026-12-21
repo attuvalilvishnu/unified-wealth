@@ -62,7 +62,7 @@ describe('Cash page', () => {
       'href',
       '/transactions?activity=cash'
     );
-    expect(screen.queryByText('Portfolio Performance')).not.toBeInTheDocument();
+    expect(screen.queryByText('Portfolio performance')).not.toBeInTheDocument();
   });
 
   it('filters everything by brokerage', () => {

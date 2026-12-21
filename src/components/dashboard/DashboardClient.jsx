@@ -9,6 +9,8 @@ import {
   Settings2,
   Upload,
 } from 'lucide-react';
+import { PageHeader } from '@/components/common/PageHeader';
+import { CurrencySwitch } from '@/components/common/CurrencySwitch';
 import { HoldingsIllustration, TransactionsIllustration } from '@/components/common/EmptyIllustrations';
 import { AllocationDonutChart } from '@/components/charts/AllocationDonutChart';
 import { ActivityFeed } from '@/components/common/ActivityFeed';
@@ -312,37 +314,30 @@ export function DashboardClient({
 
   return (
     <div className={styles.page}>
-      <header className={styles.topUtilityBar}>
-        <div className={styles.titleRow}>
-          <h1 className={styles.eyebrowTitle}>Dashboard</h1>
-          {isSample && <Badge tone="amber">Sample Preview</Badge>}
-        </div>
-
-        <div className={styles.controls}>
-          {!isCompact && (
-            <Link href="/accounts?action=csv">
-              <Button variant="secondary" size="sm">
-                <Upload size={14} />
-                <span>Import statement</span>
-              </Button>
-            </Link>
-          )}
-
-          {onSyncAll ? (
-            <Button variant="primary" size="sm" onClick={onSyncAll} disabled={syncing}>
-              <RefreshCw size={14} />
-              <span>{syncing ? 'Syncing…' : 'Sync'}</span>
+      <PageHeader title="Dashboard" isSample={isSample}>
+        {!isCompact && (
+          <Link href="/accounts?action=csv">
+            <Button variant="secondary" size="sm">
+              <Upload size={14} />
+              <span>Import statement</span>
             </Button>
-          ) : (
-            <Link href="/positions?action=add">
-              <Button variant="primary" size="sm">
-                <Plus size={14} />
-                <span>Add Holding</span>
-              </Button>
-            </Link>
-          )}
-        </div>
-      </header>
+          </Link>
+        )}
+
+        {onSyncAll ? (
+          <Button variant="primary" size="sm" onClick={onSyncAll} disabled={syncing}>
+            <RefreshCw size={14} />
+            <span>{syncing ? 'Syncing…' : 'Sync'}</span>
+          </Button>
+        ) : (
+          <Link href="/positions?action=add">
+            <Button variant="primary" size="sm">
+              <Plus size={14} />
+              <span>Add position</span>
+            </Button>
+          </Link>
+        )}
+      </PageHeader>
 
       <section className={styles.hero} aria-label="Net worth summary">
         <Link href="/accounts" className={styles.heroLabel}>
@@ -356,21 +351,7 @@ export function DashboardClient({
             </span>
             <span className={styles.heroCurrency}>{displayCurrency}</span>
           </div>
-          <div className={styles.currencySwitch} role="group" aria-label="Display currency">
-            {['CAD', 'USD'].map((curr) => (
-              <button
-                key={curr}
-                type="button"
-                aria-pressed={displayCurrency === curr}
-                className={`${styles.currencyBtn} ${
-                  displayCurrency === curr ? styles.currencyBtnActive : ''
-                }`}
-                onClick={() => setDisplayCurrency(curr)}
-              >
-                {curr}
-              </button>
-            ))}
-          </div>
+          <CurrencySwitch value={displayCurrency} onChange={setDisplayCurrency} />
         </div>
         {dayChange && !hideBalances && (
           <p className={`${styles.dayChange} tabular-nums`}>
@@ -426,11 +407,11 @@ export function DashboardClient({
 
       <div className={styles.ownedRow}>
         <Card
-          title="Top Holdings"
+          title="Top holdings"
           actions={
             <Link href="/portfolio">
               <Button variant="secondary" size="sm" pill>
-                View All
+                View all
               </Button>
             </Link>
           }
@@ -568,11 +549,11 @@ export function DashboardClient({
 
       <div className={styles.bottomRow}>
         <Card
-          title="Recent Transactions"
+          title="Recent transactions"
           actions={
             <Link href="/transactions">
               <Button variant="secondary" size="sm" pill>
-                View All
+                View all
               </Button>
             </Link>
           }
@@ -598,7 +579,7 @@ export function DashboardClient({
 
       {showSyncCard && (
         <Card
-          title="Accounts & Sync Status"
+          title="Accounts & sync status"
           actions={
             <Link href="/accounts">
               <Button variant="secondary" size="sm" pill>

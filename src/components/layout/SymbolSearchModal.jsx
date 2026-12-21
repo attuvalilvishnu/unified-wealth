@@ -156,7 +156,7 @@ export function SymbolSearchModal({ open, onClose }) {
               {filtered.length > 0 && (
                 <>
                   <div className={styles.sectionLabel}>
-                    {query.trim() ? 'Matching Holdings' : 'Your Holdings'}
+                    {query.trim() ? 'Matching holdings' : 'Your holdings'}
                   </div>
                   {filtered.map((item) => (
                     <button
@@ -193,7 +193,7 @@ export function SymbolSearchModal({ open, onClose }) {
 
               {directTicker && (
                 <>
-                  <div className={styles.sectionLabel}>Lookup Symbol</div>
+                  <div className={styles.sectionLabel}>Lookup symbol</div>
                   <button
                     type="button"
                     className={styles.itemBtn}

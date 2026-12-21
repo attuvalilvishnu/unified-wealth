@@ -146,3 +146,13 @@ export function maskAmount(formattedValue, hideBalances = false) {
   if (!hideBalances) return formattedValue;
   return '••••';
 }
+
+const TYPE_WORDS = { fx: 'FX', drip: 'DRIP', csv: 'CSV', pdf: 'PDF', snaptrade: 'SnapTrade' };
+
+/** Brokerages send types like "BUY" or "STOCK_SPLIT"; shows them as "Buy" and "Stock split". */
+export function formatTransactionType(type) {
+  const words = String(type || '').trim().toLowerCase().split(/[\s_]+/).filter(Boolean);
+  return words
+    .map((word, i) => TYPE_WORDS[word] || (i === 0 ? word[0].toUpperCase() + word.slice(1) : word))
+    .join(' ');
+}

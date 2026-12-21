@@ -12,7 +12,7 @@ import { formatCurrency, formatPercent, formatShortDate, HIDDEN_AMOUNT } from '@
 import styles from './PerformanceAreaChart.module.css';
 
 const BENCHMARKS = [
-  { value: 'NONE', label: 'No Benchmark' },
+  { value: 'NONE', label: 'No benchmark' },
   { value: 'VOO', label: 'VOO (S&P 500)' },
   { value: 'XEQT.TO', label: 'XEQT.TO' },
   { value: 'QQQM', label: 'QQQM (Nasdaq)' },
@@ -616,7 +616,7 @@ export function PerformanceAreaChart({
 
   return (
     <Card
-      title="Portfolio Performance"
+      title="Portfolio performance"
       subtitle={
         isSample
           ? 'Sample portfolio value history (includes deposits & market movement)'

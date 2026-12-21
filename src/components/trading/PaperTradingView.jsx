@@ -1,5 +1,6 @@
 'use client';
 
+import { PageHeader } from '@/components/common/PageHeader';
 import { Badge } from '@/components/common/Badge';
 import { Card } from '@/components/common/Card';
 import { EmptyState } from '@/components/common/EmptyState';
@@ -92,15 +93,11 @@ export function PaperTradingView({ accounts }) {
   const { hideBalances } = usePreferences();
   return (
     <div className={styles.page}>
-      <header>
-        <div className={styles.titleRow}>
-          <h1 className={styles.title}>Paper Trading</h1>
-          <Badge tone="amber">Not real money</Badge>
-        </div>
-        <p className={styles.note}>
-          Practice account at Interactive Brokers. View only, visible only to you, and not counted in your net worth.
-        </p>
-      </header>
+      <PageHeader
+        title="Paper trading"
+        badge={<Badge tone="amber">Not real money</Badge>}
+        subtitle="Practice account at Interactive Brokers. View only, visible only to you, and not counted in your net worth."
+      />
 
       {accounts === null && (
         <Card>

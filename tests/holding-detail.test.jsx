@@ -276,12 +276,12 @@ describe('Holding Detail & ETF Catalog', () => {
 
     const usdBtn = screen.getByRole('button', { name: 'USD' });
     const cadBtn = screen.getByRole('button', { name: 'CAD' });
-    expect(usdBtn.className).toContain('currencyBtnActive');
-    expect(cadBtn.className).not.toContain('currencyBtnActive');
+    expect(usdBtn).toHaveAttribute('aria-pressed', 'true');
+    expect(cadBtn).toHaveAttribute('aria-pressed', 'false');
     expect(container.textContent).not.toContain('US$');
 
     fireEvent.click(cadBtn);
-    expect(cadBtn.className).toContain('currencyBtnActive');
+    expect(cadBtn).toHaveAttribute('aria-pressed', 'true');
   });
 
   it('parses live Yahoo quoteSummary fundamentals (MER, yield, AUM, P/E, top holdings, sectors)', () => {

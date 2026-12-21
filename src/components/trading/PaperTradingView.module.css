@@ -4,19 +4,6 @@
   gap: var(--space-5);
 }
 
-.titleRow {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-3);
-}
-
-.title {
-  font-size: 28px;
-  font-weight: 700;
-  color: var(--text-primary);
-}
-
 .note {
   margin-top: var(--space-2);
   font-size: 13px;

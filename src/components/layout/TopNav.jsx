@@ -60,7 +60,7 @@ const NAV_ITEMS = [
 ];
 
 // Private page: shown only when the server says this user may open it.
-const PAPER_TRADING_ITEM = { href: '/paper-trading', label: 'Paper Trading', icon: FlaskConical };
+const PAPER_TRADING_ITEM = { href: '/paper-trading', label: 'Paper trading', icon: FlaskConical };
 
 // The phone's bottom bar, in this order.
 const MOBILE_BOTTOM_HREFS = [
@@ -522,7 +522,7 @@ export function TopNav({ unreadMessageCount: initialUnreadMessages = 0, onQuickS
                   aria-label="Notifications"
                 >
                   <div className={styles.notifHeader}>
-                    <span className={styles.notifTitle}>Recent Updates</span>
+                    <span className={styles.notifTitle}>Recent updates</span>
                     {notifItems.length > 0 &&
                       (unreadCount > 0 ? (
                         <button
@@ -639,7 +639,7 @@ export function TopNav({ unreadMessageCount: initialUnreadMessages = 0, onQuickS
                       setProfileMenuOpen(false);
                     }}
                   >
-                    <span>Display Currency</span>
+                    <span>Display currency</span>
                     <strong>{displayCurrency === 'CAD' ? 'Switch to USD' : 'Switch to CAD'}</strong>
                   </button>
                   {planLabel && (
@@ -753,7 +753,7 @@ export function TopNav({ unreadMessageCount: initialUnreadMessages = 0, onQuickS
                 className={styles.dropdownItem}
                 onClick={() => setDisplayCurrency(displayCurrency === 'CAD' ? 'USD' : 'CAD')}
               >
-                <span>Currency View</span>
+                <span>Currency view</span>
                 <strong>{displayCurrency}</strong>
               </button>
               <button

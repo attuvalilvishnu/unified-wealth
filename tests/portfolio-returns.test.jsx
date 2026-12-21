@@ -65,7 +65,7 @@ describe('Portfolio page returns', () => {
 
   it('does not count money moved in as a return', () => {
     const cards = open();
-    expect(cards()[1]).toBe('All-Time Return+$200.00+11.11%since Jun 1, 2026');
+    expect(cards()[1]).toBe('All-time return+$200.00+11.11%since Jun 1, 2026');
     expect(cards()[0]).toContain('+$400.00+25.00%Fri');
     choose('Return timeframe', '1M Return');
     expect(cards()[0]).toContain('+$50.00');
@@ -85,7 +85,7 @@ describe('Portfolio page returns', () => {
     expect(card()).toHaveAttribute('href', '/dividends');
     expect(card()).toHaveTextContent('$47.00');
     expect(card()).toHaveTextContent('Includes $5.00 from investments you no longer hold');
-    expect(row()).toHaveTextContent('Dividends earned$42.00');
+    expect(row()).toHaveTextContent('Dividends$42.00');
     // The same breakdown by investment as on the Dividends page.
     const payers = () => within(card()).getAllByRole('listitem').map((e) => e.textContent);
     expect(payers()).toEqual(['ABC$42.00', 'SOLD$5.00']);
@@ -93,7 +93,7 @@ describe('Portfolio page returns', () => {
     expect(card()).toHaveTextContent('$12.00');
     expect(card()).not.toHaveTextContent('no longer hold');
     expect(payers()).toEqual(['ABC$12.00']);
-    expect(row()).toHaveTextContent('Dividends earned$12.00');
+    expect(row()).toHaveTextContent('Dividends$12.00');
     expect(screen.queryByText('Edit Portfolio')).not.toBeInTheDocument();
   });
 
@@ -111,7 +111,7 @@ describe('Portfolio page returns', () => {
       screen.getAllByRole('link', { name: /shares/ }).map((row) => row.textContent.match(/UP|MID|NOQ/)[0]);
     expect(order()).toEqual(['MID', 'NOQ', 'UP']);
     // Holdings without dividends say so instead of leaving the line out.
-    expect(screen.getAllByRole('link', { name: /shares.*Dividends earned\s*\$0\.00/ })).toHaveLength(3);
+    expect(screen.getAllByRole('link', { name: /shares.*Dividends\s*\$0\.00/ })).toHaveLength(3);
     choose('Sort holdings', 'All-time return (%)');
     expect(order()).toEqual(['UP', 'MID', 'NOQ']);
     choose('Sort holdings', 'Last market day (%)');

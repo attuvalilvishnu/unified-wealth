@@ -31,14 +31,14 @@ describe('Uploading a CRA document', () => {
       />
     );
     const { rerender } = render(modal());
-    fireEvent.click(screen.getByRole('tab', { name: /Paste CRA Text/ }));
+    fireEvent.click(screen.getByRole('tab', { name: /Paste CRA text/ }));
     fireEvent.change(screen.getByRole('textbox'), {
       target: {
         value:
           'Notice of assessment\nTax year: 2024\nAllowable RRSP contributions deducted for 2024 12,000',
       },
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Parse CRA Text' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Parse CRA text' }));
 
     expect(await screen.findByText(/The app will use the CRA amount/)).toHaveTextContent(
       /\$20,000\.00.*\$12,000\.00/
@@ -60,7 +60,7 @@ describe('Uploading a CRA document', () => {
 
     // The same document again has nothing left to update.
     rerender(modal(posts[0].entries));
-    fireEvent.click(screen.getByRole('button', { name: 'Parse CRA Text' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Parse CRA text' }));
     expect(screen.getByRole('button', { name: 'Already up to date' })).toBeDisabled();
     expect(screen.getAllByText('Updated').length).toBeGreaterThan(0);
     expect(screen.queryByText(/The app will use the CRA amount/)).toBeNull();

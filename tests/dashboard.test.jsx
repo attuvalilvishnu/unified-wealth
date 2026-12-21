@@ -107,11 +107,11 @@ describe('Dashboard', () => {
   it('shows the sync box only when a connection needs attention', () => {
     const conn = { id: 'c', brokerageName: 'Questrade', accountCount: 1, lastSyncedAt: '2026-12-20T05:00:00Z' };
     const { unmount } = renderDashboard({ connections: [{ ...conn, connectionStatus: 'connected' }] });
-    expect(screen.queryByText('Accounts & Sync Status')).not.toBeInTheDocument();
+    expect(screen.queryByText('Accounts & sync status')).not.toBeInTheDocument();
     expect(screen.getByText(/^Questrade synced/)).toBeInTheDocument();
     unmount();
     renderDashboard({ connections: [{ ...conn, connectionStatus: 'needs_reauth' }] });
-    expect(screen.getByText('Accounts & Sync Status')).toBeInTheDocument();
+    expect(screen.getByText('Accounts & sync status')).toBeInTheDocument();
     expect(screen.getByText('Re-auth')).toBeInTheDocument();
   });
 
@@ -250,7 +250,7 @@ describe('Dashboard', () => {
     try {
       renderDashboard();
       expect(screen.getByRole('region', { name: 'Portfolio metrics' })).toBeInTheDocument();
-      expect(screen.getAllByText('Asset Allocation')).toHaveLength(1);
+      expect(screen.getAllByText('Asset allocation')).toHaveLength(1);
       expect(screen.queryByRole('button', { name: /portfolio metrics/i })).not.toBeInTheDocument();
     } finally {
       window.matchMedia = originalMatchMedia;

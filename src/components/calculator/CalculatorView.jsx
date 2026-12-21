@@ -2,6 +2,7 @@
 
 import { useCallback, useMemo, useState, useSyncExternalStore } from 'react';
 import { ChevronDown, SlidersHorizontal } from 'lucide-react';
+import { PageHeader } from '@/components/common/PageHeader';
 import { BrokerageTabs } from '@/components/common/BrokerageTabs';
 import { FilterPillDropdown } from '@/components/common/FilterPillDropdown';
 import { usePreferences } from '@/components/layout/PreferencesContext';
@@ -497,13 +498,10 @@ export function CalculatorView({
 
   return (
     <div className={styles.page}>
-      <header className={styles.header}>
-        <div>
-          <h1 className={styles.h1}>Calculator</h1>
-          <p className={styles.note}>
-            See what your portfolio could grow to, and what it would pay you each year.
-          </p>
-        </div>
+      <PageHeader
+        title="Calculator"
+        subtitle="See what your portfolio could grow to, and what it would pay you each year."
+      >
         {typesAt(broker).length > 0 && (
           <FilterPillDropdown
             prefix="Accounts:"
@@ -517,7 +515,7 @@ export function CalculatorView({
             isActive={accountType !== 'ALL'}
           />
         )}
-      </header>
+      </PageHeader>
 
       <BrokerageTabs brokerages={brokerages} value={broker} onChange={handleBrokerChange} />
 

@@ -107,7 +107,7 @@ export function PushPromptBanner() {
       </div>
       <div className={styles.actions}>
         <Button size="sm" onClick={handleEnable} disabled={busy}>
-          {busy ? 'Enabling...' : 'Enable Notifications'}
+          {busy ? 'Enabling...' : 'Enable notifications'}
         </Button>
         <button
           type="button"

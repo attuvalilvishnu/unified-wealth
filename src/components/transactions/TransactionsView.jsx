@@ -9,6 +9,7 @@ import {
   ActivityFeedRows,
   TransactionDetailModal,
 } from '@/components/common/ActivityFeed';
+import { PageHeader } from '@/components/common/PageHeader';
 import { Badge } from '@/components/common/Badge';
 import { BrokerageTabs } from '@/components/common/BrokerageTabs';
 import { Button } from '@/components/common/Button';
@@ -36,6 +37,7 @@ import {
   formatShortDate,
   formatSignedCurrency,
   formatSymbol,
+  formatTransactionType,
   getAccountDisplayName,
 } from '@/utils/format';
 import styles from './TransactionsView.module.css';
@@ -264,40 +266,32 @@ export function TransactionsView({
 
   return (
     <div className={styles.page}>
-      <header className={styles.header}>
-        <div>
-          <h1 className={styles.h1}>Transactions</h1>
-          <p className={styles.subtitle}>
-            {filtered.length.toLocaleString()} recorded activities{isSample ? ' (Sample Data)' : ''}
-          </p>
-        </div>
-
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-          {filtered.length > 0 && (
-            <Button variant="secondary" onClick={handleExportCsv}>
-              <Download size={15} />
-              <span>Export CSV</span>
-            </Button>
-          )}
-          <Link href="/accounts?action=csv">
-            <Button variant="secondary">
-              <Upload size={15} />
-              <span>Import statement</span>
-            </Button>
-          </Link>
-        </div>
-      </header>
+      <PageHeader
+        title="Transactions"
+        isSample={isSample}
+        subtitle={`${filtered.length.toLocaleString()} ${
+          filtered.length === 1 ? 'transaction' : 'transactions'
+        }. Older ones may be missing if your brokerage does not share them.`}
+      >
+        {filtered.length > 0 && (
+          <Button variant="secondary" onClick={handleExportCsv}>
+            <Download size={15} />
+            <span>Export CSV</span>
+          </Button>
+        )}
+        <Link href="/accounts?action=csv">
+          <Button variant="secondary">
+            <Upload size={15} />
+            <span>Import statement</span>
+          </Button>
+        </Link>
+      </PageHeader>
 
       <BrokerageTabs
         brokerages={brokerages}
         value={brokerageFilter}
         onChange={handleBrokerageChange}
       />
-
-      <p className={styles.notice}>
-        Transaction coverage depends on your brokerage API retention window or uploaded CSV statements.
-        Missing historical transactions are never estimated or synthesized.
-      </p>
 
       <div className={styles.viewTabs} role="tablist" aria-label="Transactions view">
         <button
@@ -307,7 +301,7 @@ export function TransactionsView({
           className={`${styles.viewTabBtn} ${activeTab === 'all' ? styles.viewTabActive : ''}`}
           onClick={() => setActiveTab('all')}
         >
-          All Transactions ({nonFxTransactions.length.toLocaleString()})
+          All transactions ({nonFxTransactions.length.toLocaleString()})
         </button>
         <button
           type="button"
@@ -319,7 +313,7 @@ export function TransactionsView({
           onClick={() => setActiveTab('recurring')}
         >
           <Repeat size={13} />
-          <span>Recurring Purchases ({recurringGroups.length})</span>
+          <span>Recurring purchases ({recurringGroups.length})</span>
         </button>
         <button
           type="button"
@@ -331,7 +325,7 @@ export function TransactionsView({
           onClick={() => setActiveTab('fx')}
         >
           <ArrowLeftRight size={13} />
-          <span>FX Conversions ({fxSummary.allTime.count})</span>
+          <span>FX conversions ({fxSummary.allTime.count})</span>
         </button>
       </div>
 
@@ -339,7 +333,7 @@ export function TransactionsView({
         <div className={styles.recurringSection}>
           <div className={styles.fxKpiGrid}>
             <div className={styles.fxKpiCard}>
-              <span className={styles.fxKpiLabel}>All-Time FX Cost Lost</span>
+              <span className={styles.fxKpiLabel}>All-time FX cost lost</span>
               <span className={`${styles.fxKpiVal} tabular-nums`}>
                 {hideBalances ? '$••••' : `-${formatCurrency(fxSummary.allTime.costCad, 'CAD')}`}
               </span>
@@ -349,7 +343,7 @@ export function TransactionsView({
               </span>
             </div>
             <div className={styles.fxKpiCard}>
-              <span className={styles.fxKpiLabel}>This Year FX Cost Lost</span>
+              <span className={styles.fxKpiLabel}>This year FX cost lost</span>
               <span className={`${styles.fxKpiVal} tabular-nums`}>
                 {hideBalances ? '$••••' : `-${formatCurrency(fxSummary.thisYear.costCad, 'CAD')}`}
               </span>
@@ -359,7 +353,7 @@ export function TransactionsView({
               </span>
             </div>
             <div className={styles.fxKpiCard}>
-              <span className={styles.fxKpiLabel}>This Month FX Cost Lost</span>
+              <span className={styles.fxKpiLabel}>This month FX cost lost</span>
               <span className={`${styles.fxKpiVal} tabular-nums`}>
                 {hideBalances ? '$••••' : `-${formatCurrency(fxSummary.thisMonth.costCad, 'CAD')}`}
               </span>
@@ -381,7 +375,7 @@ export function TransactionsView({
             <>
               {fxSummary.byMonth.length > 0 && (
                 <Card
-                  title="Monthly & Yearly FX Cost"
+                  title="Monthly & yearly FX cost"
                   subtitle={`Compared against market mid-rate (~${fxSummary.midRate.toFixed(4)} CAD/USD)`}
                 >
                   <div className={styles.pillGroup}>
@@ -402,7 +396,7 @@ export function TransactionsView({
               )}
 
               <Card
-                title="Currency Conversion History"
+                title="Currency conversion history"
                 subtitle={`${fxSummary.conversions.length} paired automatic conversions`}
               >
                 <ActivityFeedRows>
@@ -446,7 +440,7 @@ export function TransactionsView({
               align="left"
               value={accountFilter}
               options={[
-                { value: 'ALL', label: 'All Accounts' },
+                { value: 'ALL', label: 'All' },
                 ...buildAccountOptions(brokerageAccounts),
               ]}
               onChange={handleAccountFilterChange}
@@ -457,7 +451,7 @@ export function TransactionsView({
               align="left"
               value={accountTypeFilter}
               options={[
-                { value: 'ALL', label: 'All Account Types' },
+                { value: 'ALL', label: 'All' },
                 ...accountTypes.map((type) => ({ value: type, label: type })),
               ]}
               onChange={setAccountTypeFilter}
@@ -582,49 +576,12 @@ export function TransactionsView({
             <input
               type="search"
               aria-label="Search transactions"
-              placeholder="Search ticker, account, description..."
+              placeholder="Search symbol, account or description"
               className={`${styles.input} ${styles.searchInput}`}
               value={search}
               onChange={(e) => setSearch(e.target.value)}
             />
           </div>
-
-          <FilterPillDropdown
-            prefix="Account:"
-            ariaLabel="Filter by account"
-            align="left"
-            value={accountFilter}
-            options={[
-              { value: 'ALL', label: 'All Accounts' },
-              ...buildAccountOptions(brokerageAccounts),
-            ]}
-            onChange={handleAccountFilterChange}
-          />
-
-          <FilterPillDropdown
-            prefix="Account type:"
-            ariaLabel="Filter by account type"
-            align="left"
-            value={accountTypeFilter}
-            options={[
-              { value: 'ALL', label: 'All Account Types' },
-              ...accountTypes.map((type) => ({ value: type, label: type })),
-            ]}
-            onChange={setAccountTypeFilter}
-          />
-
-          <FilterPillDropdown
-            prefix="Activity:"
-            ariaLabel="Filter by activity type"
-            align="left"
-            value={typeFilter}
-            options={[
-              { value: 'ALL', label: 'All Types' },
-              { value: CASH_ACTIVITY, label: 'Cash activity' },
-              ...types.map((t) => ({ value: t, label: t })),
-            ]}
-            onChange={setTypeFilter}
-          />
 
           <div className={styles.dateRange}>
             <label className={styles.dateControl}>
@@ -652,12 +609,49 @@ export function TransactionsView({
           </div>
 
           <FilterPillDropdown
+            prefix="Account:"
+            ariaLabel="Filter by account"
+            align="left"
+            value={accountFilter}
+            options={[
+              { value: 'ALL', label: 'All' },
+              ...buildAccountOptions(brokerageAccounts),
+            ]}
+            onChange={handleAccountFilterChange}
+          />
+
+          <FilterPillDropdown
+            prefix="Account type:"
+            ariaLabel="Filter by account type"
+            align="left"
+            value={accountTypeFilter}
+            options={[
+              { value: 'ALL', label: 'All' },
+              ...accountTypes.map((type) => ({ value: type, label: type })),
+            ]}
+            onChange={setAccountTypeFilter}
+          />
+
+          <FilterPillDropdown
+            prefix="Activity:"
+            ariaLabel="Filter by activity type"
+            align="left"
+            value={typeFilter}
+            options={[
+              { value: 'ALL', label: 'All' },
+              { value: CASH_ACTIVITY, label: 'Cash activity' },
+              ...types.map((t) => ({ value: t, label: formatTransactionType(t) })),
+            ]}
+            onChange={setTypeFilter}
+          />
+
+          <FilterPillDropdown
             prefix="Currency:"
             ariaLabel="Filter by currency"
             align="left"
             value={currencyFilter}
             options={[
-              { value: 'ALL', label: 'CAD & USD' },
+              { value: 'ALL', label: 'All' },
               { value: 'CAD', label: 'CAD' },
               { value: 'USD', label: 'USD' },
             ]}
@@ -769,7 +763,9 @@ export function TransactionsView({
                             )}
                           </td>
                           <td>
-                            <Badge tone={typeTone(tx.transactionType)}>{tx.transactionType}</Badge>
+                            <Badge tone={typeTone(tx.transactionType)}>
+                              {formatTransactionType(tx.transactionType)}
+                            </Badge>
                           </td>
                           <td className={`${styles.num} tabular-nums`}>
                             {tx.quantity ? formatQuantity(tx.quantity) : '—'}
@@ -823,7 +819,7 @@ export function TransactionsView({
       <Modal
         open={Boolean(selectedFx)}
         onClose={() => setSelectedFx(null)}
-        title={selectedFx ? `FX Conversion · ${selectedFx.direction}` : 'FX Conversion Details'}
+        title={selectedFx ? `FX conversion · ${selectedFx.direction}` : 'FX conversion details'}
       >
         {selectedFx && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 14, fontSize: 13 }}>
@@ -854,13 +850,13 @@ export function TransactionsView({
                 </div>
               </div>
               <div>
-                <div className={styles.muted}>Rate Used vs. Mid-Rate</div>
+                <div className={styles.muted}>Rate used vs. mid-rate</div>
                 <div className="tabular-nums" style={{ fontWeight: 600 }}>
                   {selectedFx.impliedRate.toFixed(4)} vs. {selectedFx.midRate.toFixed(4)}
                 </div>
               </div>
               <div>
-                <div className={styles.muted}>Est. FX Cost Lost ({selectedFx.spreadPct.toFixed(2)}%)</div>
+                <div className={styles.muted}>Est. FX cost lost ({selectedFx.spreadPct.toFixed(2)}%)</div>
                 <div className={`${styles.fxNegative} tabular-nums`} style={{ fontWeight: 700 }}>
                   {hideBalances ? '$••••' : `-${formatCurrency(selectedFx.costCad, 'CAD')}`}
                 </div>
@@ -869,11 +865,11 @@ export function TransactionsView({
 
             <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
               <div style={{ fontWeight: 600, fontSize: 12, color: 'var(--text-secondary)' }}>
-                Paired Conversion Legs
+                Paired conversion legs
               </div>
               {[
-                { label: 'Outgoing Leg', leg: selectedFx.negLeg },
-                { label: 'Incoming Leg', leg: selectedFx.posLeg },
+                { label: 'Outgoing leg', leg: selectedFx.negLeg },
+                { label: 'Incoming leg', leg: selectedFx.posLeg },
               ]
                 .filter((entry) => entry.leg)
                 .map(({ label, leg }) => (
@@ -892,7 +888,7 @@ export function TransactionsView({
                   >
                     <div style={{ minWidth: 0 }}>
                       <div style={{ fontWeight: 600 }}>
-                        {label} · {leg.transactionType}
+                        {label} · {formatTransactionType(leg.transactionType)}
                       </div>
                       <div className={styles.muted} style={{ wordBreak: 'break-word' }}>
                         {leg.description || selectedFx.description}
