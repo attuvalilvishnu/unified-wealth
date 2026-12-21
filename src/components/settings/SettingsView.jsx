@@ -3,7 +3,7 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { Bell, Fingerprint, LogOut, Moon, RotateCcw, Save, Sun, X } from 'lucide-react';
+import { Bell, Fingerprint, Moon, RotateCcw, Save, Sun, X } from 'lucide-react';
 import { DashboardLayoutCard } from './DashboardLayoutCard';
 import { PageHeader } from '@/components/common/PageHeader';
 import { Badge } from '@/components/common/Badge';
@@ -18,7 +18,6 @@ import {
   WAITING_FOR_ACCOUNTS_NOTE,
 } from '@/lib/portfolio/brokerages';
 import { createClient } from '@/lib/supabase/client';
-import { clearStoredActivity } from '@/components/auth/IdleLogoutGuard';
 import {
   disableBiometricLock,
   isBiometricEnabled,
@@ -38,6 +37,7 @@ import { WEALTHSIMPLE_RATES_DATE } from '@/lib/portfolio/wealthsimplePlan';
 import { RelativeTime } from '@/components/common/RelativeTime';
 import { formatShortDate } from '@/utils/format';
 import { previousPage } from '@/lib/hooks/usePreviousPage';
+import { DeleteAccountCard } from './DeleteAccountCard';
 import styles from './SettingsView.module.css';
 
 const noopSubscribe = () => () => {};
@@ -47,6 +47,15 @@ const ON_OFF = [
   [true, 'On'],
   [false, 'Off'],
 ];
+
+const TABS = [
+  ['profile', 'Profile'],
+  ['notifications', 'Notifications'],
+  ['brokerages', 'Brokerages'],
+  ['security', 'Security'],
+];
+// Parts that are opened directly (/settings#id) and the tab they are on.
+const SECTION_TABS = { preferences: 'profile', 'wealthsimple-plan': 'profile' };
 
 export function SettingsView({
   connections = [],
@@ -114,6 +123,17 @@ export function SettingsView({
   const [passwordMsg, setPasswordMsg] = useState('');
   const [passwordError, setPasswordError] = useState('');
 
+  // The tab follows a part opened directly; otherwise the one picked stays.
+  const [tabState, setTabState] = useState(() => ({
+    section,
+    tab: SECTION_TABS[section] || 'profile',
+  }));
+  let tab = tabState.tab;
+  if (section && section !== tabState.section) {
+    tab = SECTION_TABS[section] || 'profile';
+    setTabState({ section, tab });
+  }
+  const setTab = (next) => setTabState((current) => ({ ...current, tab: next }));
   useEffect(() => {
     if (section) document.getElementById(section)?.scrollIntoView?.({ block: 'center' });
   }, [section]);
@@ -311,13 +331,6 @@ export function SettingsView({
   ].sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
   const planRates = wealthsimpleRates.plans[wealthsimplePlan?.plan];
 
-  const handleLogout = async () => {
-    clearStoredActivity();
-    await fetch('/api/auth/logout', { method: 'POST' });
-    router.push('/login');
-    router.refresh();
-  };
-
   const handleUpdatePassword = async (e) => {
     e.preventDefault();
     setPasswordMsg('');
@@ -421,14 +434,31 @@ export function SettingsView({
         </button>
       </PageHeader>
       <div className={styles.intro}>
-        <p>Your profile, display, notifications, brokerages and imports.</p>
-        <Button variant="danger" onClick={handleLogout}>
-          <LogOut size={15} />
-          <span>Log out</span>
-        </Button>
+        <div className={styles.tabs} role="tablist" aria-label="Settings">
+          {TABS.map(([key, label]) => (
+            <button
+              key={key}
+              type="button"
+              role="tab"
+              id={`settings-tab-${key}`}
+              aria-controls={`settings-panel-${key}`}
+              aria-selected={tab === key}
+              className={`${styles.tab} ${tab === key ? styles.tabActive : ''}`}
+              onClick={() => setTab(key)}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
       </div>
 
-      <div className={styles.grid}>
+      <div
+        className={styles.grid}
+        role="tabpanel"
+        id="settings-panel-profile"
+        aria-labelledby="settings-tab-profile"
+        hidden={tab !== 'profile'}
+      >
         <Card title="Profile & display preferences">
           <form id="preferences" className={styles.form} onSubmit={handleSave}>
             <label className={styles.field}>
@@ -627,51 +657,15 @@ export function SettingsView({
           </div>
         </Card>
 
-        <Card title="Password & security">
-          <form className={styles.form} onSubmit={handleUpdatePassword}>
-            <label className={styles.field}>
-              <span className={styles.label}>New password (min 8 chars)</span>
-              <PasswordInput
-                value={newPassword}
-                onChange={(e) => setNewPassword(e.target.value)}
-                placeholder="Enter new password"
-                minLength={8}
-                required
-                autoComplete="new-password"
-              />
-            </label>
+      </div>
 
-            <label className={styles.field}>
-              <span className={styles.label}>Confirm new password</span>
-              <PasswordInput
-                value={confirmPassword}
-                onChange={(e) => setConfirmPassword(e.target.value)}
-                placeholder="Re-enter new password"
-                minLength={8}
-                required
-                autoComplete="new-password"
-              />
-            </label>
-
-            {passwordMsg && <p className={styles.statusMsg}>{passwordMsg}</p>}
-            {passwordError && <p className={styles.errorMsg}>{passwordError}</p>}
-
-            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
-              <Button variant="solid" type="submit" disabled={passwordBusy}>
-                {passwordBusy ? 'Updating…' : 'Update password'}
-              </Button>
-              <Button
-                type="button"
-                variant="secondary"
-                disabled={passwordBusy || !user?.email}
-                onClick={handleSendPasswordReset}
-              >
-                Send reset email
-              </Button>
-            </div>
-          </form>
-        </Card>
-
+      <div
+        className={styles.grid}
+        role="tabpanel"
+        id="settings-panel-notifications"
+        aria-labelledby="settings-tab-notifications"
+        hidden={tab !== 'notifications'}
+      >
         <Card title="Push notifications (outside the app)">
           <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
             <p style={{ margin: 0, fontSize: '13px', color: 'var(--text-secondary)' }}>
@@ -765,43 +759,15 @@ export function SettingsView({
           </div>
         </Card>
 
-        <Card title="Touch ID / Face ID lock">
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-            <p style={{ margin: 0, fontSize: '13px', color: 'var(--text-secondary)' }}>
-              Require Touch ID, Face ID, or device fingerprint whenever you reopen UnifiedWealth on
-              this phone or browser.
-            </p>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
-              <Badge tone={biometricEnabled ? 'emerald' : 'neutral'}>
-                {biometricEnabled ? 'Enabled on this device' : 'Disabled'}
-              </Badge>
-              {biometricSupported || biometricEnabled ? (
-                <Button
-                  type="button"
-                  variant={biometricEnabled ? 'secondary' : 'primary'}
-                  size="sm"
-                  disabled={biometricBusy}
-                  onClick={handleToggleBiometric}
-                >
-                  <Fingerprint size={14} />
-                  <span>
-                    {biometricBusy
-                      ? 'Prompting…'
-                      : biometricEnabled
-                        ? 'Disable Touch ID Lock'
-                        : 'Enable Touch ID / Face ID'}
-                  </span>
-                </Button>
-              ) : (
-                <span style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
-                  Available on mobile &amp; tablet app only.
-                </span>
-              )}
-            </div>
-            {biometricMsg && <p className={styles.statusMsg}>{biometricMsg}</p>}
-          </div>
-        </Card>
+      </div>
 
+      <div
+        className={styles.grid}
+        role="tabpanel"
+        id="settings-panel-brokerages"
+        aria-labelledby="settings-tab-brokerages"
+        hidden={tab !== 'brokerages'}
+      >
         <Card
           title="Brokerage connections"
           actions={
@@ -843,46 +809,137 @@ export function SettingsView({
             </div>
           )}
         </Card>
-      </div>
-
-      <Card
-        title="Import history"
-        actions={
-          <Link href="/accounts?action=csv">
-            <Button variant="secondary" size="sm">
-              Import statement
-            </Button>
-          </Link>
-        }
-      >
-        {loadingNote ? (
-          <p className={styles.muted}>{loadingNote}</p>
-        ) : importHistory.length === 0 ? (
-          <EmptyState
-            title="No imports recorded"
-            description="Statements and CRA documents you import appear here."
-          />
-        ) : (
-          <div className={styles.historyList}>
-            {importHistory.map((item) => (
-              <div key={item.id} className={styles.historyRow}>
-                <div>
-                  <strong>{item.title}</strong>
-                  <div className={styles.muted}>
-                    {item.detail} · {formatShortDate(item.createdAt)}
+        <Card
+          title="Import history"
+          actions={
+            <Link href="/accounts?action=csv">
+              <Button variant="secondary" size="sm">
+                Import statement
+              </Button>
+            </Link>
+          }
+        >
+          {loadingNote ? (
+            <p className={styles.muted}>{loadingNote}</p>
+          ) : importHistory.length === 0 ? (
+            <EmptyState
+              title="No imports recorded"
+              description="Statements and CRA documents you import appear here."
+            />
+          ) : (
+            <div className={styles.historyList}>
+              {importHistory.map((item) => (
+                <div key={item.id} className={styles.historyRow}>
+                  <div>
+                    <strong>{item.title}</strong>
+                    <div className={styles.muted}>
+                      {item.detail} · {formatShortDate(item.createdAt)}
+                    </div>
+                  </div>
+                  <div className={styles.historyStatus}>
+                    <span className={`${styles.muted} ${styles.historyResult}`}>{item.result}</span>
+                    <Badge tone={item.status === 'completed' ? 'emerald' : 'amber'}>
+                      {item.status}
+                    </Badge>
                   </div>
                 </div>
-                <div className={styles.historyStatus}>
-                  <span className={`${styles.muted} ${styles.historyResult}`}>{item.result}</span>
-                  <Badge tone={item.status === 'completed' ? 'emerald' : 'amber'}>
-                    {item.status}
-                  </Badge>
-                </div>
-              </div>
-            ))}
+              ))}
+            </div>
+          )}
+        </Card>
+      </div>
+
+      <div
+        className={styles.grid}
+        role="tabpanel"
+        id="settings-panel-security"
+        aria-labelledby="settings-tab-security"
+        hidden={tab !== 'security'}
+      >
+        <Card title="Password & security">
+          <form className={styles.form} onSubmit={handleUpdatePassword}>
+            <label className={styles.field}>
+              <span className={styles.label}>New password (min 8 chars)</span>
+              <PasswordInput
+                value={newPassword}
+                onChange={(e) => setNewPassword(e.target.value)}
+                placeholder="Enter new password"
+                minLength={8}
+                required
+                autoComplete="new-password"
+              />
+            </label>
+
+            <label className={styles.field}>
+              <span className={styles.label}>Confirm new password</span>
+              <PasswordInput
+                value={confirmPassword}
+                onChange={(e) => setConfirmPassword(e.target.value)}
+                placeholder="Re-enter new password"
+                minLength={8}
+                required
+                autoComplete="new-password"
+              />
+            </label>
+
+            {passwordMsg && <p className={styles.statusMsg}>{passwordMsg}</p>}
+            {passwordError && <p className={styles.errorMsg}>{passwordError}</p>}
+
+            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+              <Button variant="solid" type="submit" disabled={passwordBusy}>
+                {passwordBusy ? 'Updating…' : 'Update password'}
+              </Button>
+              <Button
+                type="button"
+                variant="secondary"
+                disabled={passwordBusy || !user?.email}
+                onClick={handleSendPasswordReset}
+              >
+                Send reset email
+              </Button>
+            </div>
+          </form>
+        </Card>
+
+        <Card title="Touch ID / Face ID lock">
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+            <p style={{ margin: 0, fontSize: '13px', color: 'var(--text-secondary)' }}>
+              Require Touch ID, Face ID, or device fingerprint whenever you reopen UnifiedWealth on
+              this phone or browser.
+            </p>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+              <Badge tone={biometricEnabled ? 'emerald' : 'neutral'}>
+                {biometricEnabled ? 'Enabled on this device' : 'Disabled'}
+              </Badge>
+              {biometricSupported || biometricEnabled ? (
+                <Button
+                  type="button"
+                  variant={biometricEnabled ? 'secondary' : 'primary'}
+                  size="sm"
+                  disabled={biometricBusy}
+                  onClick={handleToggleBiometric}
+                >
+                  <Fingerprint size={14} />
+                  <span>
+                    {biometricBusy
+                      ? 'Prompting…'
+                      : biometricEnabled
+                        ? 'Disable Touch ID Lock'
+                        : 'Enable Touch ID / Face ID'}
+                  </span>
+                </Button>
+              ) : (
+                <span style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
+                  Available on mobile &amp; tablet app only.
+                </span>
+              )}
+            </div>
+            {biometricMsg && <p className={styles.statusMsg}>{biometricMsg}</p>}
           </div>
-        )}
-      </Card>
+        </Card>
+
+        {user?.id && <DeleteAccountCard />}
+      </div>
     </div>
   );
 }

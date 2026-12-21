@@ -5,7 +5,7 @@ import { beforeEach, expect, it, vi } from 'vitest';
 
 vi.mock('@/lib/supabase/server', () => ({ getAuthenticatedContext: vi.fn() }));
 vi.mock('@/lib/supabase/admin', () => ({ createAdminClient: vi.fn() }));
-vi.mock('next/navigation', () => ({ notFound: () => { throw new Error('NOT_FOUND'); } }));
+vi.mock('next/navigation', () => ({ notFound: () => { throw new Error('NOT_FOUND'); }, useRouter: () => ({ refresh: () => {} }) }));
 
 import { AdminLoader } from '@/components/admin/AdminLoader';
 import { AdminView } from '@/components/admin/AdminView';

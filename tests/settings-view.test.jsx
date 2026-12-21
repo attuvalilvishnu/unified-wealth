@@ -136,6 +136,7 @@ describe('Market notifications in Settings', () => {
         <SettingsView />
       </PreferencesProvider>
     );
+    fireEvent.click(screen.getByRole('tab', { name: 'Notifications' }));
     const on = within(
       screen.getByRole('group', { name: 'Market open and close' })
     ).getByRole('button', { name: 'On' });
@@ -164,6 +165,7 @@ describe('Notification choices in Settings', () => {
         <SettingsView />
       </PreferencesProvider>
     );
+    fireEvent.click(screen.getByRole('tab', { name: 'Notifications' }));
     const button = (group, name) =>
       within(screen.getByRole('group', { name: group })).getByRole('button', { name });
     expect(screen.getByText(/off on this device/)).toBeInTheDocument();
@@ -185,6 +187,7 @@ describe('Price alerts in Settings', () => {
         <SettingsView />
       </PreferencesProvider>
     );
+    fireEvent.click(screen.getByRole('tab', { name: 'Notifications' }));
     expect(screen.getByText('1 set')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Open Watchlist' })).toHaveAttribute('href', '/watchlist');
   });
@@ -246,5 +249,33 @@ describe('Sharing dollar totals in Settings', () => {
     fireEvent.click(button('Share % only'));
     expect(button('Hidden')).toHaveAttribute('aria-pressed', 'true');
     expect(await save(onSave)).toMatchObject({ sharePortfolioPct: true, sharePortfolioValue: false });
+  });
+});
+
+describe('Settings tabs', () => {
+  it('shows one group at a time, and opens a part linked to directly on its tab', () => {
+    const { unmount } = render(
+      <PreferencesProvider initialUser={{ id: 'u', displayName: 'Sam' }}>
+        <SettingsView />
+      </PreferencesProvider>
+    );
+    expect(screen.getByRole('tab', { name: 'Profile' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('heading', { name: 'Profile & display preferences' })).toBeVisible();
+    expect(screen.queryByRole('heading', { name: 'Password & security' })).toBeNull();
+    fireEvent.click(screen.getByRole('tab', { name: 'Security' }));
+    expect(screen.getByRole('heading', { name: 'Password & security' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Delete account' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Profile & display preferences' })).toBeNull();
+    // Saving still works from another tab: the form stays on the page.
+    expect(document.getElementById('preferences')).not.toBeNull();
+    unmount();
+
+    render(
+      <PreferencesProvider initialUser={{ id: 'u', displayName: 'Sam' }}>
+        <SettingsView section="wealthsimple-plan" />
+      </PreferencesProvider>
+    );
+    expect(screen.getByRole('tab', { name: 'Profile' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('heading', { name: 'Wealthsimple plan' })).toBeInTheDocument();
   });
 });

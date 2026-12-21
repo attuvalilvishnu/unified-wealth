@@ -28,6 +28,57 @@
   margin: 0;
 }
 
+.tabs {
+  display: flex;
+  gap: 2px;
+  min-width: 0;
+  padding: 3px;
+  overflow-x: auto;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-pill);
+  background-color: var(--bg-surface);
+  scrollbar-width: none;
+}
+
+.tab {
+  padding: 7px 14px;
+  border: none;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.tab:hover {
+  color: var(--text-primary);
+}
+
+.tabActive,
+.tabActive:hover {
+  background-color: var(--cta-bg);
+  color: var(--cta-fg);
+}
+
+@media (max-width: 480px) {
+  .tabs {
+    flex: 1;
+  }
+
+  .tab {
+    flex: 1;
+    padding: 7px 8px;
+    font-size: 12.5px;
+  }
+}
+
+.grid[hidden] {
+  display: none;
+}
+
 .intro button {
   flex-shrink: 0;
 }

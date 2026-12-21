@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { createAdminClient } from '@/lib/supabase/admin';
+import { deletionBellItems } from '@/lib/account/deletionNotices';
 import { getAuthenticatedContext } from '@/lib/supabase/server';
 import { SAMPLE_CONNECTIONS, SAMPLE_TRANSACTIONS } from '@/lib/sample/portfolioSample';
 import { mergeReadStates, normalizeReadState } from '@/lib/notifications/readState';
@@ -204,6 +205,8 @@ export async function GET() {
         priority: 'high',
       });
     }
+
+    items.push(...(await deletionBellItems({ admin: createAdminClient(), user })));
 
     for (const imp of csvImports || []) {
       items.push({

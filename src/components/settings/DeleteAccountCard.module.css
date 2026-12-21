@@ -1,0 +1,19 @@
+.text {
+  margin: 0 0 12px;
+  color: var(--text-secondary);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.error {
+  margin: 10px 0 0;
+  color: var(--accent-red-text);
+  font-size: 12px;
+  font-weight: 600;
+}

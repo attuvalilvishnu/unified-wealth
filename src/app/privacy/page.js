@@ -103,8 +103,9 @@ export default function PrivacyPage() {
       <h2>Keeping and deleting your data</h2>
       <p>
         We keep your data while you have an account. Disconnecting a brokerage stops new updates, but
-        what was already imported stays. To get a copy of your data, correct it, or delete your
-        account and everything in it, email us from the address you signed up with.
+        what was already imported stays. You can ask for your account and everything in it to be
+        deleted in Settings; see <Link href="/delete-account">how to delete your account</Link>. To
+        get a copy of your data or correct it, email us from the address you signed up with.
       </p>
       <p>
         Connections to the app are encrypted, and each member&apos;s financial records are kept

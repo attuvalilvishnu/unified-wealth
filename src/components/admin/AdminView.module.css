@@ -90,6 +90,59 @@
 
 /* Members */
 
+.notice {
+  margin: 0 0 var(--space-3);
+  padding: 10px 14px;
+  border: 1px solid var(--accent-red-bg);
+  border-radius: var(--radius-md);
+  background-color: var(--accent-red-bg);
+  color: var(--accent-red-text);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.done {
+  margin: 0 0 var(--space-3);
+  padding: 10px 14px;
+  border-radius: var(--radius-md);
+  background-color: var(--accent-emerald-bg);
+  color: var(--accent-emerald-bright);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.notice button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.deletion {
+  display: flex;
+  flex-basis: 100%;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.selfNote {
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.deleteError {
+  flex-basis: 100%;
+  color: var(--accent-red-text);
+  font-size: 12px;
+  font-weight: 600;
+  text-align: right;
+}
+
 .toolbar {
   display: flex;
   flex-wrap: wrap;
@@ -131,6 +184,12 @@
 
 .search input::placeholder {
   color: var(--text-muted);
+}
+
+.filters {
+  max-width: 100%;
+  overflow-x: auto;
+  scrollbar-width: none;
 }
 
 .count {
@@ -313,6 +372,14 @@
   .tags {
     justify-content: flex-start;
     padding-left: 52px;
+  }
+
+  .deletion {
+    justify-content: flex-start;
+  }
+
+  .deleteError {
+    text-align: left;
   }
 
   .signIn {

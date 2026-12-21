@@ -36,6 +36,8 @@ const PreferencesContext = createContext({
   showAiButton: false,
   setShowAiButton: async () => {},
   saveProfile: async () => {},
+  deletionRequestedAt: null,
+  setDeletionRequestedAt: () => {},
   user: null,
   userLoading: false,
 });
@@ -79,6 +81,10 @@ export function PreferencesProvider({
   );
   const [targetMix, setTargetMixState] = useState(initialUser?.targetMix || []);
   const [showAiButton, setShowAiButtonState] = useState(initialUser?.showAiButton === true);
+  // Kept here so Settings still shows the request after it is closed and opened again.
+  const [deletionRequestedAt, setDeletionRequestedAt] = useState(
+    initialUser?.deletionRequestedAt || null
+  );
   const [theme, setThemeState] = useState(initialTheme === 'light' ? 'light' : 'dark');
   const [hideBalances, setHideBalancesState] = useState(false);
 
@@ -358,6 +364,8 @@ export function PreferencesProvider({
         showAiButton,
         setShowAiButton,
         saveProfile,
+        deletionRequestedAt,
+        setDeletionRequestedAt,
         user,
         userLoading,
       }}

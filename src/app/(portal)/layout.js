@@ -11,6 +11,7 @@ import { readPriceAlerts } from '@/lib/portfolio/priceAlerts';
 import { normalizeTargetMix } from '@/lib/portfolio/targetMix';
 import { readWatchlist } from '@/lib/portfolio/watchlist';
 import { isAdmin } from '@/lib/admin/access';
+import { deletionRequestOf } from '@/lib/account/deleteAccount';
 
 async function PortalSessionShell({ children }) {
   const ctx = await getAuthenticatedContext();
@@ -42,6 +43,7 @@ async function PortalSessionShell({ children }) {
         targetMix: normalizeTargetMix(ctx.user.user_metadata?.target_mix) || [],
         sharePortfolioPct: ctx.profile?.share_portfolio_pct !== false,
         sharePortfolioValue: ctx.user.user_metadata?.share_portfolio_value === true,
+        deletionRequestedAt: deletionRequestOf(ctx.user),
         // Added only for the admin, so nobody else is sent any trace of the page.
         ...(isAdmin(ctx.user) ? { isAdmin: true } : {}),
       }

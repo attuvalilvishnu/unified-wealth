@@ -24,10 +24,15 @@
   margin: 0 0 12px;
 }
 
-.page ul {
+.page ul,
+.page ol {
   margin: 0 0 12px;
   padding-left: 20px;
   list-style: disc;
+}
+
+.page ol {
+  list-style: decimal;
 }
 
 .page li {

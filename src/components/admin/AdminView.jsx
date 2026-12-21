@@ -1,18 +1,22 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { useRouter } from 'next/navigation';
 import { Link2, Mail, Search, Sparkles, UserCheck, Users } from 'lucide-react';
 import { GoogleLogo } from '@/components/auth/GoogleLogo';
 import { Badge } from '@/components/common/Badge';
+import { Button } from '@/components/common/Button';
 import { Card } from '@/components/common/Card';
 import { PageHeader } from '@/components/common/PageHeader';
 import { PillSwitch } from '@/components/common/PillSwitch';
 import { RelativeTime } from '@/components/common/RelativeTime';
 import { ProfilePicture } from '@/components/layout/ProfilePicture';
+import { DELETION_REQUEST_EVENT } from '@/lib/account/deleteAccount';
 import { formatShortDate } from '@/utils/format';
 import styles from './AdminView.module.css';
 
 const WEEK = 7 * 86400000;
+const REFRESH_GAP_MS = 10000;
 
 const initialsOf = (text) =>
   text
@@ -40,6 +44,7 @@ const FILTERS = [
   ['brokerage', 'Brokerage'],
   ['unconfirmed', 'Not confirmed'],
 ];
+const DELETION_FILTER = ['deletion', 'Asked to delete'];
 
 const isActive = (member, now) =>
   Boolean(member.lastSignInAt) && now - new Date(member.lastSignInAt).getTime() < WEEK;
@@ -49,7 +54,64 @@ const MATCHES = {
   active: isActive,
   brokerage: (member) => member.brokerages.length > 0,
   unconfirmed: (member) => !member.isConfirmed,
+  deletion: (member) => Boolean(member.deletionRequestedAt),
 };
+
+/** Deletes a member who asked for it, after a second click. */
+function DeleteMember({ member, isSelf, onDeleted }) {
+  const [confirming, setConfirming] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+
+  const remove = async () => {
+    setBusy(true);
+    setError('');
+    try {
+      const res = await fetch(`/api/admin/members/${member.id}`, { method: 'DELETE' });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(body.error || 'Could not delete the account.');
+      onDeleted(member);
+    } catch (err) {
+      setError(err.message);
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className={styles.deletion}>
+      <Badge tone="red" dot>
+        Asked to delete · {formatShortDate(member.deletionRequestedAt)}
+      </Badge>
+      {isSelf ? (
+        // The admin's own account is not deleted from here.
+        <span className={styles.selfNote}>That is you: cancel it in Settings.</span>
+      ) : confirming ? (
+        <>
+          <Button variant="danger" size="sm" disabled={busy} onClick={remove}>
+            {busy ? 'Deleting…' : 'Delete for good'}
+          </Button>
+          <Button
+            variant="secondary"
+            size="sm"
+            disabled={busy}
+            onClick={() => setConfirming(false)}
+          >
+            Cancel
+          </Button>
+        </>
+      ) : (
+        <Button variant="secondary" size="sm" onClick={() => setConfirming(true)}>
+          Delete account
+        </Button>
+      )}
+      {error && (
+        <span className={styles.deleteError} role="alert">
+          {error}
+        </span>
+      )}
+    </div>
+  );
+}
 
 function StatTile({ icon: Icon, tone, label, value, detail }) {
   return (
@@ -64,7 +126,7 @@ function StatTile({ icon: Icon, tone, label, value, detail }) {
   );
 }
 
-function MemberRow({ member, now }) {
+function MemberRow({ member, now, isSelf, onDeleted }) {
   const active = isActive(member, now);
   return (
     <li className={styles.member}>
@@ -90,6 +152,9 @@ function MemberRow({ member, now }) {
         </div>
       </div>
       <div className={styles.tags}>
+        {member.deletionRequestedAt && (
+          <DeleteMember member={member} isSelf={isSelf} onDeleted={onDeleted} />
+        )}
         {!member.isConfirmed && <Badge tone="amber">Email not confirmed</Badge>}
         {member.brokerages.map((brokerage, index) => {
           const [tone, label] = STATUS[brokerage.status] || ['neutral', brokerage.status];
@@ -121,12 +186,55 @@ function MemberRow({ member, now }) {
   );
 }
 
-export function AdminView({ overview }) {
+export function AdminView({ overview, selfId = null }) {
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState('all');
   const [now] = useState(() => Date.now());
+  const [deletedIds, setDeletedIds] = useState([]);
+  const router = useRouter();
 
-  const members = overview?.members;
+  // A copy kept from an earlier visit can miss a new request: fetch it again.
+  const loadedAt = overview?.loadedAt;
+  useEffect(() => {
+    if (loadedAt && Date.now() - loadedAt > 5000) router.refresh();
+  }, [loadedAt, router]);
+
+  // Fetch again when a request changes in Settings over this page, or on coming back to the
+  // window (another tab or device may have changed one), at most every 10 seconds.
+  useEffect(() => {
+    let last = Date.now();
+    const again = (force) => {
+      if (!force && Date.now() - last < REFRESH_GAP_MS) return;
+      last = Date.now();
+      router.refresh();
+    };
+    const onRequest = () => again(true);
+    const onBack = () => {
+      if (document.visibilityState === 'visible') again(false);
+    };
+    window.addEventListener(DELETION_REQUEST_EVENT, onRequest);
+    window.addEventListener('focus', onBack);
+    document.addEventListener('visibilitychange', onBack);
+    return () => {
+      window.removeEventListener(DELETION_REQUEST_EVENT, onRequest);
+      window.removeEventListener('focus', onBack);
+      document.removeEventListener('visibilitychange', onBack);
+    };
+  }, [router]);
+
+  const members = useMemo(
+    () => overview?.members.filter((member) => !deletedIds.includes(member.id)),
+    [overview, deletedIds],
+  );
+  const [deletedNote, setDeletedNote] = useState('');
+  const onDeleted = (member) => {
+    setDeletedIds((ids) => [...ids, member.id]);
+    setDeletedNote(`Deleted ${member.name || member.email}'s account and everything in it.`);
+    // The totals are worked out on the server.
+    router.refresh();
+  };
+  const deletionCount = members?.filter(MATCHES.deletion).length || 0;
+  const filters = deletionCount > 0 ? [...FILTERS, DELETION_FILTER] : FILTERS;
   const shown = useMemo(() => {
     if (!members) return [];
     const text = query.trim().toLowerCase();
@@ -193,6 +301,21 @@ export function AdminView({ overview }) {
         title="Members"
         subtitle="Last signed in first. Balances and holdings are never shown here."
       >
+        {deletedNote && (
+          <p className={styles.done} role="status">
+            {deletedNote}
+          </p>
+        )}
+        {deletionCount > 0 && (
+          <p className={styles.notice} role="status">
+            {deletionCount === 1
+              ? '1 member asked for their account to be deleted.'
+              : `${deletionCount} members asked for their accounts to be deleted.`}{' '}
+            <button type="button" onClick={() => setFilter('deletion')}>
+              Show
+            </button>
+          </p>
+        )}
         <div className={styles.toolbar}>
           <label className={styles.search}>
             <Search size={15} aria-hidden="true" />
@@ -204,7 +327,9 @@ export function AdminView({ overview }) {
               aria-label="Search members"
             />
           </label>
-          <PillSwitch label="Show" value={filter} options={FILTERS} onChange={setFilter} />
+          <div className={styles.filters}>
+            <PillSwitch label="Show" value={filter} options={filters} onChange={setFilter} />
+          </div>
           <span className={styles.count}>
             {shown.length === members.length
               ? `${members.length} ${members.length === 1 ? 'member' : 'members'}`
@@ -215,7 +340,13 @@ export function AdminView({ overview }) {
         {shown.length > 0 ? (
           <ul className={styles.list}>
             {shown.map((member) => (
-              <MemberRow key={member.id} member={member} now={now} />
+              <MemberRow
+                key={member.id}
+                member={member}
+                now={now}
+                isSelf={member.id === selfId}
+                onDeleted={onDeleted}
+              />
             ))}
           </ul>
         ) : (

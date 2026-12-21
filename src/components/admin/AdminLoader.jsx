@@ -17,5 +17,5 @@ export async function AdminLoader() {
   } catch (error) {
     console.error('[admin]', error.message);
   }
-  return <AdminView overview={overview} />;
+  return <AdminView overview={overview} selfId={ctx.user.id} />;
 }

@@ -1,4 +1,5 @@
 import { googlePictureOf } from '@/lib/auth/googlePicture';
+import { deletionRequestOf } from '@/lib/account/deleteAccount';
 import { aiQuestionsThisMonth } from './aiUsage';
 
 const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
@@ -44,6 +45,7 @@ export function buildAdminOverview({
       signInWith: user.app_metadata?.providers || [user.app_metadata?.provider].filter(Boolean),
       brokerages: brokeragesOf.get(user.id) || [],
       aiQuestions: aiQuestionsThisMonth(user.app_metadata, now),
+      deletionRequestedAt: deletionRequestOf(user),
     }))
     .sort((a, b) => String(b.lastSignInAt || b.createdAt).localeCompare(String(a.lastSignInAt || a.createdAt)));
 
@@ -58,6 +60,7 @@ export function buildAdminOverview({
       aiQuestions: members.reduce((sum, member) => sum + member.aiQuestions, 0),
     },
     members,
+    loadedAt: now,
   };
 }
 

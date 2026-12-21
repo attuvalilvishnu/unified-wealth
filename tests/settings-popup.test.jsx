@@ -71,6 +71,7 @@ it('saves without refreshing the app, and shows the new name behind it', async (
 
 it('closes when a link in it is followed', async () => {
   await open();
+  fireEvent.click(screen.getByRole('tab', { name: 'Notifications' }));
   fireEvent.click(screen.getByRole('link', { name: 'Open Watchlist' }));
   isClosed();
   expect(router.replace).toHaveBeenCalledWith('/watchlist');
