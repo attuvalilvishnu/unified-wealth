@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import Link from 'next/link';
 import { Search, Star } from 'lucide-react';
 import { Card } from '@/components/common/Card';
@@ -10,62 +10,24 @@ import { PageHeader } from '@/components/common/PageHeader';
 import { PriceAlertButton, PriceAlertTags } from '@/components/holdings/PriceAlertButton';
 import { usePreferences } from '@/components/layout/PreferencesContext';
 import { SymbolSearchModal } from '@/components/layout/SymbolSearchModal';
-import { useMarketRefresh } from '@/lib/hooks/useMarketRefresh';
-import { marketDayName, marketDayOf, quoteSymbolOf } from '@/lib/portfolio/dayChange';
+import { quoteSymbolOf } from '@/lib/portfolio/dayChange';
 import { nearestAlertPct } from '@/lib/portfolio/watchlist';
 import { formatCurrency, formatPercent, formatSymbol } from '@/utils/format';
 import { RemoveAlertsButton } from './RemoveAlertsButton';
 import { RemoveFromWatchlist } from './RemoveFromWatchlist';
+import { loadQuotes, useWatchlistRows } from './useWatchlistRows';
 import styles from './WatchlistClient.module.css';
-
-async function loadQuotes(symbols) {
-  const response = await fetch(
-    `/api/instruments/quotes?symbols=${encodeURIComponent(symbols.join(','))}`
-  );
-  return (response.ok && (await response.json()).quotes) || {};
-}
 
 /** The investments with a star, held or not, with their price alerts. */
 export function WatchlistClient({ holdings }) {
-  const { watchlist, setWatched, priceAlerts } = usePreferences();
-  const [quotes, setQuotes] = useState({});
+  const { watchlist, setWatched } = usePreferences();
   const [isSearching, setIsSearching] = useState(false);
   const [status, setStatus] = useState(null);
-  const marketRefresh = useMarketRefresh();
 
-  const symbolKey = [...watchlist].sort().join(',');
-  useEffect(() => {
-    if (!symbolKey) return undefined;
-    let active = true;
-    loadQuotes(symbolKey.split(','))
-      .then((loaded) => {
-        // One that did not load this time keeps the price it had.
-        if (active) setQuotes((before) => ({ ...before, ...loaded }));
-      })
-      .catch(() => {});
-    return () => {
-      active = false;
-    };
-  }, [symbolKey, marketRefresh]);
-
-  const held = new Map(holdings.map((holding) => [quoteSymbolOf(holding), holding]));
-  const rows = [...watchlist].sort().map((symbol) => {
-    const quote = quotes[symbol];
-    const holding = held.get(symbol);
-    const alerts = priceAlerts.filter((alert) => alert.symbol === symbol);
-    const price = Number(quote?.price || holding?.currentPrice) || null;
-    return {
-      symbol,
-      holding,
-      alerts,
-      price,
-      name: holding?.name || quote?.name || '',
-      currency: quote?.currency || holding?.currency || alerts[0]?.currency || 'CAD',
-      dayPct: Number.isFinite(quote?.dayChangePct) ? quote.dayChangePct : null,
-      day: quote?.marketTime ? marketDayName(marketDayOf(quote.marketTime)) : '',
-      alertPct: nearestAlertPct(alerts, price),
-    };
-  });
+  const rows = useWatchlistRows(holdings).map((row) => ({
+    ...row,
+    alertPct: nearestAlertPct(row.alerts, row.price),
+  }));
 
   const showError = (text) => setStatus(text ? { text, isError: true } : null);
 
@@ -78,7 +40,7 @@ export function WatchlistClient({ holdings }) {
     setStatus({ text: `Adding ${formatSymbol(symbol)}…` });
     try {
       const quote = (await loadQuotes([symbol]))[symbol];
-      if (!quote && !held.has(symbol)) {
+      if (!quote && !holdings.some((holding) => quoteSymbolOf(holding) === symbol)) {
         throw new Error(
           `No live price found for ${symbol}. Check the symbol, or add .TO for one listed in Toronto.`
         );
@@ -138,7 +100,7 @@ export function WatchlistClient({ holdings }) {
             {rows.map((row) => (
               <li key={row.symbol} className={styles.row}>
                 <Link
-                  href={`/positions/${encodeURIComponent(row.holding?.ticker || row.symbol)}`}
+                  href={row.href}
                   className={styles.identity}
                 >
                   <InstrumentLogo

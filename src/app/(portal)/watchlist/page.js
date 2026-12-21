@@ -16,7 +16,7 @@ async function WatchlistDataLoader() {
     <WatchlistClient
       holdings={data.holdings.map((holding) => ({
         ticker: holding.ticker,
-        name: holding.securityName || holding.name || '',
+        securityName: holding.securityName,
         assetType: holding.assetType,
         currency: holding.currency,
         currentPrice: holding.currentPrice,

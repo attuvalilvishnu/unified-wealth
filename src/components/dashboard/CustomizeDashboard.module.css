@@ -27,6 +27,16 @@
   list-style: none;
 }
 
+.button.open {
+  gap: 6px;
+  width: auto;
+  height: 32px;
+  padding: 0 12px 0 10px;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
 .list:not(.readOnly) .row {
   cursor: grab;
   user-select: none;

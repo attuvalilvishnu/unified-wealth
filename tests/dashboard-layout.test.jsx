@@ -38,9 +38,12 @@ const titles = () =>
 it('reads what was saved, whatever is in it', () => {
   expect(readDashboardLayout(undefined)).toEqual(DEFAULT_LAYOUT);
   const mine = readDashboardLayout({ isMine: true, order: ['movers', 'x', 'kpis', 'movers'], hidden: ['holdings', 5] });
-  expect(mine.order).toEqual(['movers', 'kpis', 'holdings', 'allocation', 'accounts', 'comingUp', 'transactions']);
-  expect(visibleSections(mine)).toEqual(['movers', 'kpis', 'allocation', 'accounts', 'comingUp', 'transactions']);
+  expect(mine.order).toEqual(['movers', 'kpis', 'watchlist', 'holdings', 'allocation', 'accounts', 'comingUp', 'transactions']);
+  expect(visibleSections(mine)).toEqual(['movers', 'kpis', 'watchlist', 'allocation', 'accounts', 'comingUp', 'transactions']);
   expect(visibleSections({ ...mine, isMine: false })).toEqual(DEFAULT_LAYOUT.order);
+  // A part that is new since the layout was saved comes after the same one as by default.
+  const old = ['movers', 'accounts', 'kpis', 'holdings', 'allocation', 'comingUp', 'transactions'];
+  expect(readDashboardLayout({ isMine: true, order: old }).order.slice(2, 5)).toEqual(['kpis', 'watchlist', 'holdings']);
   expect(toRows(['holdings', 'kpis', 'movers', 'allocation', 'transactions'])).toEqual([
     ['holdings'], ['kpis'], ['movers', 'allocation'], ['transactions'],
   ]);
@@ -49,12 +52,12 @@ it('reads what was saved, whatever is in it', () => {
 it('moves and hides sections, saves them, and switches back to the default', async () => {
   show();
   expect(titles()).toEqual(['Top holdings', 'Asset allocation', 'Recent transactions']);
-  fireEvent.click(screen.getByRole('button', { name: 'Customize dashboard' }));
+  fireEvent.click(screen.getByRole('button', { name: /Customize$/ }));
   const dialog = within(screen.getByRole('dialog', { name: 'Dashboard layout' }));
   fireEvent.click(dialog.getByRole('button', { name: 'My layout' }));
   const grip = () => dialog.getByRole('button', { name: /^Move Asset allocation/ });
   fireEvent.keyDown(grip(), { key: 'ArrowUp' });
-  expect(grip()).toHaveAccessibleName('Move Asset allocation, 2 of 7');
+  expect(grip()).toHaveAccessibleName('Move Asset allocation, 3 of 8');
   expect(grip()).toHaveFocus();
   fireEvent.click(dialog.getByRole('button', { name: 'Show Recent transactions' }));
   await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
@@ -64,10 +67,12 @@ it('moves and hides sections, saves them, and switches back to the default', asy
   expect(titles()).toEqual(['Top holdings', 'Asset allocation', 'Recent transactions']);
   fireEvent.click(dialog.getByRole('button', { name: 'Save layout' }));
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  // The Dashboard itself says which layout it uses.
+  expect(screen.getByRole('button', { name: /Customize$/ })).toHaveTextContent('My layout');
   expect(titles()).toEqual(['Asset allocation', 'Top holdings']);
   const { dashboard } = save.mock.calls.at(-1)[0];
   expect(dashboard).toMatchObject({ isMine: true, hidden: ['transactions'] });
-  expect(dashboard.order.slice(0, 3)).toEqual(['kpis', 'allocation', 'holdings']);
+  expect(dashboard.order.slice(0, 4)).toEqual(['kpis', 'watchlist', 'allocation', 'holdings']);
 
   fireEvent.click(screen.getByRole('button', { name: 'Default' }));
   await waitFor(() => expect(titles()).toEqual(['Top holdings', 'Asset allocation', 'Recent transactions']));
@@ -79,7 +84,7 @@ it('moves and hides sections, saves them, and switches back to the default', asy
 it('switches to the default in the window and keeps the own layout', async () => {
   show({ isMine: true, order: ['allocation'], hidden: ['movers'] });
   expect(titles()[0]).toBe('Asset allocation');
-  fireEvent.click(screen.getByRole('button', { name: 'Customize dashboard' }));
+  fireEvent.click(screen.getByRole('button', { name: /Customize$/ }));
   const dialog = within(screen.getByRole('dialog', { name: 'Dashboard layout' }));
   fireEvent.click(dialog.getByRole('button', { name: 'Default' }));
   // At once, before it is saved.
@@ -99,12 +104,31 @@ it('switches to the default in the window and keeps the own layout', async () =>
   fireEvent.click(dialog.getByRole('button', { name: 'Default' }));
   expect(await dialog.findByRole('alert')).toHaveTextContent('No connection.');
   expect(titles()[0]).toBe('Asset allocation');
-  expect(dialog.getByRole('button', { name: 'Move Asset allocation, 1 of 7' })).toBeInTheDocument();
+  expect(dialog.getByRole('button', { name: 'Move Asset allocation, 1 of 8' })).toBeInTheDocument();
+});
+
+it('shows the Watchlist with prices, only when something is on it', async () => {
+  const quotes = { AAPL: { price: 200, currency: 'USD', dayChangePct: -1.25, marketTime: new Date().toISOString() } };
+  vi.stubGlobal('fetch', async () => Response.json({ quotes }));
+  const page = (watchlist) => (
+    <PreferencesProvider initialUser={{ id: 'u', watchlist }}>
+      <DashboardClient fxRate={{ rate: 1.4 }} />
+    </PreferencesProvider>
+  );
+  const { unmount } = render(page([]));
+  expect(screen.queryByRole('heading', { name: 'Watchlist' })).toBeNull();
+  unmount();
+  render(page(['AAPL', ...'BCDEFG']));
+  const list = within(screen.getByRole('list', { name: 'Watchlist' }));
+  expect(await list.findByText('-1.25%')).toBeInTheDocument();
+  expect(list.getAllByRole('link')).toHaveLength(6);
+  expect(list.getAllByRole('link')[0]).toHaveAttribute('href', '/positions/AAPL');
+  expect(screen.getByRole('link', { name: 'View all (7)' })).toHaveAttribute('href', '/watchlist');
 });
 
 it('drags a section to another place', () => {
   show({ isMine: true });
-  fireEvent.click(screen.getByRole('button', { name: 'Customize dashboard' }));
+  fireEvent.click(screen.getByRole('button', { name: /Customize$/ }));
   const dialog = within(screen.getByRole('dialog', { name: 'Dashboard layout' }));
   const rows = () => dialog.getAllByRole('listitem');
   const names = () => rows().map((row) => row.textContent);
@@ -120,7 +144,7 @@ it('drags a section to another place', () => {
     at(end, row, 25 + y);
   };
   drag(0, 110);
-  expect(names().slice(0, 3)).toEqual(['Top holdings', 'Asset allocation', 'Returns, dividends and cash']);
+  expect(names().slice(0, 3)).toEqual(['Watchlist', 'Top holdings', 'Returns, dividends and cash']);
   drag(2, -60);
   expect(names()[1]).toBe('Returns, dividends and cash');
   // Neither a drag that is broken off, nor a finger outside the handle.

@@ -61,6 +61,7 @@ import {
 import { CustomizeDashboard } from './CustomizeDashboard';
 import { KpiGrid } from './KpiGrid';
 import { ComingUpCard } from './ComingUpCard';
+import { WatchlistCard } from '@/components/watchlist/WatchlistCard';
 import { PortfolioValueChart } from './PortfolioValueChart';
 import { EditFavoritesModal } from './modals/EditFavoritesModal';
 import styles from './DashboardClient.module.css';
@@ -92,6 +93,7 @@ export function DashboardClient({
     favoriteAccounts,
     setFavoriteAccounts,
     dashboardLayout,
+    watchlist,
   } = usePreferences();
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
   const isCompact = useCompactViewport(768);
@@ -440,6 +442,7 @@ export function DashboardClient({
         )}
       </Card>
     ),
+    watchlist: watchlist.length > 0 && <WatchlistCard holdings={holdings} />,
     allocation: allocationChart,
     accounts: (
       <section className={styles.wsAccountsSection} aria-label={accountsHeading}>

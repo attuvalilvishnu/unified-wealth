@@ -93,18 +93,21 @@ function LayoutForm({ onSaved }) {
 
 /** The button on the Dashboard to move and hide its sections. */
 export function CustomizeDashboard() {
+  const { dashboardLayout } = usePreferences();
+  const name = dashboardLayout.isMine ? 'My layout' : 'Default';
   const [open, setOpen] = useState(false);
   const close = () => setOpen(false);
   return (
     <>
       <button
         type="button"
-        className={styles.button}
-        aria-label="Customize dashboard"
+        className={`${styles.button} ${styles.open}`}
+        aria-label={`Dashboard layout: ${name}. Customize`}
         title="Customize dashboard"
         onClick={() => setOpen(true)}
       >
-        <LayoutDashboard size={16} aria-hidden="true" />
+        <LayoutDashboard size={14} aria-hidden="true" />
+        {name}
       </button>
       <Modal open={open} onClose={close} title="Dashboard layout">
         <LayoutSwitch />

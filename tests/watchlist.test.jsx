@@ -9,7 +9,7 @@ const ensurePush = vi.hoisted(() => vi.fn());
 vi.mock('@/lib/push/client', () => ({ ensurePush }));
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push }) }));
 
-const held = { ticker: 'XEQT.TO', name: 'iShares All-Equity', assetType: 'ETF', currency: 'CAD', currentPrice: 41 };
+const held = { ticker: 'XEQT.TO', securityName: 'iShares All-Equity', assetType: 'ETF', currency: 'CAD', currentPrice: 41 };
 const below = { id: 'a', symbol: 'XEQT.TO', currency: 'CAD', when: 'below', price: 38, pct: -5 };
 const above = { ...below, id: 'b', when: 'above', price: 42.6, pct: 6.5 };
 const quote = (price, dayChangePct, currency, name) => ({
