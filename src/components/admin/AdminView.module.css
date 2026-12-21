@@ -1,0 +1,328 @@
+.page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+}
+
+/* Totals */
+
+.stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--space-3);
+  margin: 0;
+}
+
+.stat {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  grid-template-areas:
+    'icon label'
+    'value value'
+    'detail detail';
+  align-items: center;
+  column-gap: 10px;
+  row-gap: 6px;
+  padding: 18px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+  background-color: var(--bg-surface);
+  box-shadow: var(--shadow-card);
+  transition: border-color 0.18s ease;
+}
+
+.stat:hover {
+  border-color: var(--border-default);
+}
+
+.statIcon {
+  grid-area: icon;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border-radius: var(--radius-sm);
+}
+
+.emerald {
+  background: var(--accent-emerald-bg);
+  color: var(--accent-emerald);
+}
+
+.blue {
+  background: var(--accent-blue-bg);
+  color: var(--accent-blue-text);
+}
+
+.amber {
+  background: var(--accent-amber-bg);
+  color: var(--accent-amber-text);
+}
+
+.purple {
+  background: var(--accent-purple-bg);
+  color: var(--accent-purple-text);
+}
+
+.stat dt {
+  grid-area: label;
+  color: var(--text-secondary);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.stat dd {
+  grid-area: value;
+  margin: 6px 0 0;
+  color: var(--text-primary);
+  font-size: 30px;
+  font-weight: 700;
+  letter-spacing: -0.025em;
+  line-height: 1.1;
+}
+
+.statDetail {
+  grid-area: detail;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+/* Members */
+
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  margin-bottom: var(--space-3);
+}
+
+.search {
+  display: flex;
+  flex: 1 1 240px;
+  align-items: center;
+  gap: 8px;
+  max-width: 340px;
+  height: 36px;
+  padding: 0 12px;
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-pill);
+  background-color: var(--bg-surface-elevated);
+  color: var(--text-muted);
+  transition: border-color 0.18s ease;
+}
+
+.search:focus-within {
+  border-color: var(--border-strong);
+  color: var(--text-secondary);
+}
+
+.search input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 13px;
+}
+
+.search input::placeholder {
+  color: var(--text-muted);
+}
+
+.count {
+  margin-left: auto;
+  color: var(--text-muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.list {
+  margin: 0 calc(-1 * var(--space-3));
+  padding: 0;
+  list-style: none;
+}
+
+.member {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  padding: 14px var(--space-3);
+  border-radius: var(--radius-md);
+  transition: background-color 0.15s ease;
+}
+
+/* A line between rows, inset to the text, hidden next to the row under the pointer. */
+.member + .member::before {
+  position: absolute;
+  top: 0;
+  right: var(--space-3);
+  left: var(--space-3);
+  height: 1px;
+  background-color: var(--border-subtle);
+  content: '';
+}
+
+.member:hover {
+  background-color: var(--bg-surface-elevated);
+}
+
+.member:hover::before,
+.member:hover + .member::before {
+  opacity: 0;
+}
+
+.person {
+  display: flex;
+  flex: 0 1 38%;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.avatar {
+  position: relative;
+  display: inline-flex;
+  flex-shrink: 0;
+}
+
+.avatar > span:first-child {
+  width: 40px;
+  height: 40px;
+  font-size: 14px;
+}
+
+.onlineDot {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 11px;
+  height: 11px;
+  border: 2px solid var(--bg-surface);
+  border-radius: var(--radius-pill);
+  background-color: var(--accent-emerald-bright);
+}
+
+.who {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.name {
+  color: var(--text-primary);
+  font-size: 14px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.email {
+  color: var(--text-secondary);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.dates {
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.sep {
+  margin: 0 6px;
+}
+
+.tags {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+  min-width: 0;
+}
+
+/* How they sign in: top right, level with the name, lined up down the list. */
+.signIn {
+  display: flex;
+  flex-shrink: 0;
+  align-self: flex-start;
+  justify-content: flex-end;
+  gap: 6px;
+  width: 64px;
+}
+
+.way {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-pill);
+  background-color: var(--bg-surface-elevated);
+  color: var(--text-secondary);
+}
+
+.muted {
+  color: var(--text-muted);
+  font-size: 13px;
+}
+
+.empty {
+  margin: 0;
+  padding: var(--space-6) 0;
+  color: var(--text-muted);
+  font-size: 13px;
+  text-align: center;
+}
+
+@media (max-width: 960px) {
+  .stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 720px) {
+  .search {
+    max-width: none;
+  }
+
+  .count {
+    margin-left: 0;
+  }
+
+  .member {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 10px;
+  }
+
+  .person {
+    flex-basis: auto;
+  }
+
+  .name {
+    padding-right: 72px;
+  }
+
+  .tags {
+    justify-content: flex-start;
+    padding-left: 52px;
+  }
+
+  .signIn {
+    position: absolute;
+    top: 14px;
+    right: var(--space-3);
+    width: auto;
+  }
+
+  .tags:empty {
+    display: none;
+  }
+}

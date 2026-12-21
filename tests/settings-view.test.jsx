@@ -91,10 +91,16 @@ describe('AI button on screen', () => {
     );
   afterEach(() => vi.unstubAllGlobals());
 
-  it('shows by default, and stays when turning it off is not saved', async () => {
+  it('is off unless turned on', () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({})));
+    open();
+    expect(fab()).toBeNull();
+  });
+
+  it('shows once turned on, and stays when turning it off is not saved', async () => {
     const save = vi.fn().mockResolvedValue(Response.json({ error: 'Nope' }, { status: 500 }));
     vi.stubGlobal('fetch', save);
-    open();
+    open({ showAiButton: true });
     expect(fab()).toBeInTheDocument();
     fireEvent.click(off());
     expect(await screen.findByRole('alert')).toHaveTextContent('Nope');

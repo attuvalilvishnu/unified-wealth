@@ -10,7 +10,7 @@ import { alertsOff } from '@/lib/push/alertKinds';
 import { readPriceAlerts } from '@/lib/portfolio/priceAlerts';
 import { normalizeTargetMix } from '@/lib/portfolio/targetMix';
 import { readWatchlist } from '@/lib/portfolio/watchlist';
-import { canViewPaperTrading } from '@/lib/trading/access';
+import { isAdmin } from '@/lib/admin/access';
 
 async function PortalSessionShell({ children }) {
   const ctx = await getAuthenticatedContext();
@@ -32,7 +32,8 @@ async function PortalSessionShell({ children }) {
         craRoomOverrides: ctx.profile?.cra_room_overrides || {},
         favoriteAccounts: ctx.profile?.favorite_accounts || [],
         wealthsimplePlan: ctx.user.user_metadata?.wealthsimple_plan || null,
-        showAiButton: ctx.user.user_metadata?.show_ai_button !== false,
+        // Off until the member turns it on in Settings.
+        showAiButton: ctx.user.user_metadata?.show_ai_button === true,
         marketAlerts: ctx.user.user_metadata?.market_alerts === true,
         pushOff: alertsOff(ctx.user),
         priceAlerts: readPriceAlerts(ctx.user),
@@ -41,8 +42,8 @@ async function PortalSessionShell({ children }) {
         targetMix: normalizeTargetMix(ctx.user.user_metadata?.target_mix) || [],
         sharePortfolioPct: ctx.profile?.share_portfolio_pct !== false,
         sharePortfolioValue: ctx.user.user_metadata?.share_portfolio_value === true,
-        // Added only for the owner, so nobody else is sent any trace of the page.
-        ...(canViewPaperTrading(ctx.user) ? { showPaperTrading: true } : {}),
+        // Added only for the admin, so nobody else is sent any trace of the page.
+        ...(isAdmin(ctx.user) ? { isAdmin: true } : {}),
       }
     : null;
 

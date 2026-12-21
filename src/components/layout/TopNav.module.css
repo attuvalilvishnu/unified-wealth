@@ -136,9 +136,8 @@
   min-width: 185px;
   padding: 6px;
   border-radius: var(--radius-lg);
-  background-color: var(--bg-nav);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
+  /* Solid: inside the top bar, a see-through menu shows the page through it, unblurred. */
+  background-color: var(--bg-surface);
   border: 1px solid var(--border-subtle);
   box-shadow: var(--shadow-popover);
   display: flex;
@@ -282,9 +281,8 @@
   top: calc(100% + 8px);
   right: 0;
   width: 220px;
-  background-color: var(--bg-nav);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
+  /* Solid: inside the top bar, a see-through menu shows the page through it, unblurred. */
+  background-color: var(--bg-surface);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-popover);
@@ -328,9 +326,8 @@
   top: calc(100% + 8px);
   right: 0;
   width: min(360px, calc(100vw - 24px));
-  background-color: var(--bg-nav);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
+  /* Solid: inside the top bar, a see-through menu shows the page through it, unblurred. */
+  background-color: var(--bg-surface);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-popover);

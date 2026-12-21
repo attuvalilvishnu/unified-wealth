@@ -50,6 +50,10 @@ describe('private Paper Trading page', () => {
     expect(canViewPaperTrading(null)).toBe(false);
     expect(canViewPaperTrading({ email: '' }, {})).toBe(false);
     expect(canViewPaperTrading({}, { PAPER_TRADING_OWNER_EMAIL: ' ' })).toBe(false);
+    // The admin email wins when both are set.
+    const env = { ADMIN_EMAIL: 'admin@example.com', PAPER_TRADING_OWNER_EMAIL: 'owner@example.com' };
+    expect(canViewPaperTrading({ email: 'admin@example.com' }, env)).toBe(true);
+    expect(canViewPaperTrading({ email: 'owner@example.com' }, env)).toBe(false);
   });
 
   it('answers "not found" to everyone else without reading any data', async () => {
@@ -101,9 +105,10 @@ describe('private Paper Trading page', () => {
     fireEvent.click(screen.getByLabelText('Open navigation menu'));
     expect(screen.queryByText('Paper trading')).not.toBeInTheDocument();
     unmount();
-    nav({ showPaperTrading: true });
+    nav({ isAdmin: true });
     fireEvent.click(screen.getByRole('button', { name: 'More' }));
     expect(screen.getByRole('menuitem', { name: 'Paper trading' })).toHaveAttribute('href', '/paper-trading');
+    expect(screen.getByRole('menuitem', { name: 'Admin' })).toHaveAttribute('href', '/admin');
   });
 
   it('has no broker library or service-role access', () => {

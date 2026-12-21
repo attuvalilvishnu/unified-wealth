@@ -32,7 +32,7 @@ export default function PrivacyPage() {
         <li>
           <strong>Google sign-in:</strong> if you use it, Google gives us your name, email address
           and profile picture. We use these only to sign you in, set up your account and show your
-          picture to you in the app. We cannot see your Google password, emails, contacts or files.
+          picture in the app, to you and to the person who runs it. We cannot see your Google password, emails, contacts or files.
         </li>
         <li>
           <strong>Your investments:</strong> accounts, balances, holdings and transactions from the

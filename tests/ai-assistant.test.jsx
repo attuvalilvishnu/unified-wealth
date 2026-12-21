@@ -118,7 +118,7 @@ describe('AI Portfolio Context & Agent', () => {
     );
 
     render(
-      <PreferencesProvider>
+      <PreferencesProvider initialUser={{ showAiButton: true }}>
         <AssistantDrawer />
       </PreferencesProvider>
     );

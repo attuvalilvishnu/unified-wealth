@@ -2,6 +2,8 @@ import { NextResponse } from 'next/server';
 import { getAuthenticatedContext } from '@/lib/supabase/server';
 import { loadPortalPortfolioData } from '@/lib/portfolio/repository';
 import { buildAiPortfolioContext } from '@/lib/ai/portfolioContext';
+import { countAiQuestion } from '@/lib/admin/aiUsage';
+import { createAdminClient } from '@/lib/supabase/admin';
 import { getConfiguredAiProvider, runPortfolioAssistant } from '@/lib/ai/agent';
 
 const MAX_HISTORY_MESSAGES = 14;
@@ -70,6 +72,7 @@ export async function POST(request) {
       messages: sanitizedMessages,
       context,
     });
+    await countAiQuestion(createAdminClient(), ctx.user);
 
     return NextResponse.json({
       reply: result.reply,

@@ -14,6 +14,7 @@ import {
   Eye,
   EyeOff,
   FlaskConical,
+  ShieldCheck,
   LayoutDashboard,
   Link2,
   Loader2,
@@ -62,8 +63,11 @@ const NAV_ITEMS = [
   { href: '/settings', label: 'Settings', icon: Settings },
 ];
 
-// Private page: shown only when the server says this user may open it.
-const PAPER_TRADING_ITEM = { href: '/paper-trading', label: 'Paper trading', icon: FlaskConical };
+// Private pages: shown only when the server says this user is the admin.
+const ADMIN_ITEMS = [
+  { href: '/admin', label: 'Admin', icon: ShieldCheck },
+  { href: '/paper-trading', label: 'Paper trading', icon: FlaskConical },
+];
 
 // The phone's bottom bar, in this order.
 const MOBILE_BOTTOM_HREFS = [
@@ -136,7 +140,7 @@ export function TopNav({ unreadMessageCount: initialUnreadMessages = 0, onQuickS
     user,
     userLoading,
   } = usePreferences();
-  const navItems = user?.showPaperTrading ? [...NAV_ITEMS, PAPER_TRADING_ITEM] : NAV_ITEMS;
+  const navItems = user?.isAdmin ? [...NAV_ITEMS, ...ADMIN_ITEMS] : NAV_ITEMS;
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [moreMenuOpen, setMoreMenuOpen] = useState(false);
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);

@@ -33,7 +33,7 @@ const PreferencesContext = createContext({
   setDashboardLayout: async () => {},
   targetMix: [],
   setTargetMix: async () => {},
-  showAiButton: true,
+  showAiButton: false,
   setShowAiButton: async () => {},
   saveProfile: async () => {},
   user: null,
@@ -78,7 +78,7 @@ export function PreferencesProvider({
     readDashboardLayout(initialUser?.dashboard)
   );
   const [targetMix, setTargetMixState] = useState(initialUser?.targetMix || []);
-  const [showAiButton, setShowAiButtonState] = useState(initialUser?.showAiButton !== false);
+  const [showAiButton, setShowAiButtonState] = useState(initialUser?.showAiButton === true);
   const [theme, setThemeState] = useState(initialTheme === 'light' ? 'light' : 'dark');
   const [hideBalances, setHideBalancesState] = useState(false);
 
