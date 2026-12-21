@@ -40,16 +40,16 @@ function usHolidays(year) {
   const newYear = utc(year, 1, 1);
   return [
     // The exchange stays open on the Friday before a Saturday New Year's Day.
-    newYear.getUTCDay() === 6 ? null : observed(newYear, true),
-    nthWeekday(year, 1, 1, 3), // Martin Luther King Jr. Day
-    nthWeekday(year, 2, 1, 3), // Presidents' Day
-    goodFriday(year),
-    nthWeekday(year, 5, 1, -1), // Memorial Day
-    observed(utc(year, 6, 19), true), // Juneteenth
-    observed(utc(year, 7, 4), true), // Independence Day
-    nthWeekday(year, 9, 1, 1), // Labor Day
-    nthWeekday(year, 11, 4, 4), // Thanksgiving
-    observed(utc(year, 12, 25), true), // Christmas
+    ["New Year's Day", newYear.getUTCDay() === 6 ? null : observed(newYear, true)],
+    ['Martin Luther King Jr. Day', nthWeekday(year, 1, 1, 3)],
+    ["Presidents' Day", nthWeekday(year, 2, 1, 3)],
+    ['Good Friday', goodFriday(year)],
+    ['Memorial Day', nthWeekday(year, 5, 1, -1)],
+    ['Juneteenth', observed(utc(year, 6, 19), true)],
+    ['Independence Day', observed(utc(year, 7, 4), true)],
+    ['Labor Day', nthWeekday(year, 9, 1, 1)],
+    ['Thanksgiving', nthWeekday(year, 11, 4, 4)],
+    ['Christmas', observed(utc(year, 12, 25), true)],
   ];
 }
 
@@ -58,20 +58,24 @@ function canadaHolidays(year) {
   // Christmas and Boxing Day take the first two weekdays from December 25.
   const christmas = observed(utc(year, 12, 25), false);
   return [
-    observed(utc(year, 1, 1), false),
-    nthWeekday(year, 2, 1, 3), // Family Day
-    goodFriday(year),
-    addDays(beforeMay25, -((beforeMay25.getUTCDay() + 6) % 7)), // Victoria Day
-    observed(utc(year, 7, 1), false), // Canada Day
-    nthWeekday(year, 8, 1, 1), // Civic Holiday
-    nthWeekday(year, 9, 1, 1), // Labour Day
-    nthWeekday(year, 10, 1, 2), // Thanksgiving
-    christmas,
-    christmas.getUTCDay() === 5 ? addDays(christmas, 3) : addDays(christmas, 1),
+    ["New Year's Day", observed(utc(year, 1, 1), false)],
+    ['Family Day', nthWeekday(year, 2, 1, 3)],
+    ['Good Friday', goodFriday(year)],
+    ['Victoria Day', addDays(beforeMay25, -((beforeMay25.getUTCDay() + 6) % 7))],
+    ['Canada Day', observed(utc(year, 7, 1), false)],
+    ['Civic Holiday', nthWeekday(year, 8, 1, 1)],
+    ['Labour Day', nthWeekday(year, 9, 1, 1)],
+    ['Thanksgiving', nthWeekday(year, 10, 1, 2)],
+    ['Christmas', christmas],
+    ['Boxing Day', christmas.getUTCDay() === 5 ? addDays(christmas, 3) : addDays(christmas, 1)],
   ];
 }
 
-const isIn = (holidays, day) => holidays.some((date) => date && iso(date) === day);
+/** The name of the holiday that closes a market on a day (YYYY-MM-DD), else null. */
+function holidayOn(market, day) {
+  const holidays = (market === 'us' ? usHolidays : canadaHolidays)(Number(day.slice(0, 4)));
+  return holidays.find(([, date]) => date && iso(date) === day)?.[0] ?? null;
+}
 
 const OPENS = 9 * 60 + 30;
 const CLOSES = 16 * 60;
@@ -90,9 +94,38 @@ function closesEarly(market, date) {
 export function marketHoursOn(market, day) {
   const date = new Date(`${day}T00:00:00Z`);
   if (date.getUTCDay() % 6 === 0) return null;
-  const holidays = (market === 'us' ? usHolidays : canadaHolidays)(date.getUTCFullYear());
-  if (holidays.some((holiday) => holiday && iso(holiday) === day)) return null;
+  if (holidayOn(market, day)) return null;
   return { opens: OPENS, closes: closesEarly(market, date) ? CLOSES_EARLY : CLOSES };
+}
+
+/** The day itself when the market is open on it, else the next day that it is. */
+export function marketDayFrom(market, day) {
+  let date = new Date(`${day}T00:00:00Z`);
+  while (!marketHoursOn(market, iso(date))) date = addDays(date, 1);
+  return iso(date);
+}
+
+/** The calendar day `days` after a day (YYYY-MM-DD). */
+export const dayAfter = (day, days = 1) => iso(addDays(new Date(`${day}T00:00:00Z`), days));
+
+/** What is unusual about a weekday at the exchanges: { title, detail }, or null. */
+export function marketNoteOn(day) {
+  if (new Date(`${day}T00:00:00Z`).getUTCDay() % 6 === 0) return null;
+  const us = marketHoursOn('us', day);
+  const canada = marketHoursOn('canada', day);
+  if (!us || !canada) {
+    return {
+      title: us ? 'Canadian market closed' : canada ? 'US market closed' : 'Markets closed',
+      detail: holidayOn(us ? 'canada' : 'us', day),
+    };
+  }
+  const usEarly = us.closes === CLOSES_EARLY;
+  const canadaEarly = canada.closes === CLOSES_EARLY;
+  if (!usEarly && !canadaEarly) return null;
+  return {
+    title: usEarly && canadaEarly ? 'Markets close early' : `${usEarly ? 'US' : 'Canadian'} market closes early`,
+    detail: `at ${clockLabel(CLOSES_EARLY)}`,
+  };
 }
 
 // Toronto and New York share the same time.
@@ -102,14 +135,25 @@ const easternTime = new Intl.DateTimeFormat('en-GB', {
   minute: '2-digit',
 });
 
-/** The notification when a market opened or closed in the last `within` minutes, else null. */
+function minuteOfDay(now) {
+  const [hours, minutes] = easternTime.format(new Date(now)).split(':').map(Number);
+  return hours * 60 + minutes;
+}
+
+/** Whether it is 4 p.m. in New York, or at most `within` minutes later. */
+export function isFourOClock(now = Date.now(), within = 30) {
+  const since = minuteOfDay(now) - CLOSES;
+  return since >= 0 && since < within;
+}
+
+/**
+ * The notification when a market opened or closed in the last `within` minutes, else null.
+ * `dayDone` is set once no market trades any more that day.
+ */
 export function marketBell(now = Date.now(), within = 30) {
   const day = marketDayOf(now);
-  const [hours, minutes] = easternTime.format(new Date(now)).split(':').map(Number);
-  const isNow = (time) => {
-    const since = hours * 60 + minutes - time;
-    return since >= 0 && since < within;
-  };
+  const minute = minuteOfDay(now);
+  const isNow = (time) => minute >= time && minute < time + within;
   const us = marketHoursOn('us', day);
   const canada = marketHoursOn('canada', day);
 
@@ -128,19 +172,26 @@ export function marketBell(now = Date.now(), within = 30) {
   const early = (market) => (market.closes === CLOSES_EARLY ? ' It closed early today.' : '');
   const usCloses = us && isNow(us.closes);
   const canadaCloses = canada && isNow(canada.closes);
+  const dayDone = [us, canada].every((market) => !market || minute >= market.closes);
   if (usCloses && canadaCloses) {
     return {
       title: 'The market is closed',
       body: `Canadian and US trading is done for the day.${early(us)}`,
+      dayDone,
     };
   }
   if (usCloses) {
-    return { title: 'The US market is closed', body: `US trading is done for the day.${early(us)}` };
+    return {
+      title: 'The US market is closed',
+      body: `US trading is done for the day.${early(us)}`,
+      dayDone,
+    };
   }
   if (canadaCloses) {
     return {
       title: 'The Canadian market is closed',
       body: `Canadian trading is done for the day.${early(canada)}`,
+      dayDone,
     };
   }
   return null;
@@ -160,8 +211,7 @@ const marketName = (us, canada) =>
 /** Whether stocks trade right now, and when that changes next: { isOpen, label, detail }. */
 export function marketStatus(now = Date.now()) {
   const today = marketDayOf(now);
-  const [hours, minutes] = easternTime.format(new Date(now)).split(':').map(Number);
-  const time = hours * 60 + minutes;
+  const time = minuteOfDay(now);
   const us = marketHoursOn('us', today);
   const canada = marketHoursOn('canada', today);
   const usOpen = Boolean(us) && time >= us.opens && time < us.closes;

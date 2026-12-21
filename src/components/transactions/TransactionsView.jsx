@@ -68,10 +68,11 @@ export function TransactionsView({
   initialAccountType = null,
   initialBrokerage = null,
   initialActivity = null,
+  initialTab = 'all',
 }) {
   const { hideBalances } = usePreferences();
   const initialAccount = accounts.find((account) => account.id === initialAccountId);
-  const [activeTab, setActiveTab] = useState('all');
+  const [activeTab, setActiveTab] = useState(initialTab === 'recurring' ? 'recurring' : 'all');
   const [selectedTx, setSelectedTx] = useState(null);
   const [selectedFx, setSelectedFx] = useState(null);
   const [search, setSearch] = useState('');

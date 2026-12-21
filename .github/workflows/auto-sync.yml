@@ -19,3 +19,11 @@ jobs:
           curl -sfS -X POST "${{ secrets.APP_URL }}/api/cron/sync" \
             -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}" \
             -H "Content-Type: application/json"
+      - name: Send the price alerts that were reached
+        if: always()
+        run: |
+          if [ -z "${{ secrets.APP_URL }}" ] || [ -z "${{ secrets.CRON_SECRET }}" ]; then
+            exit 0
+          fi
+          curl -sfS --max-time 60 -X POST "${{ secrets.APP_URL }}/api/cron/price-alerts" \
+            -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}"

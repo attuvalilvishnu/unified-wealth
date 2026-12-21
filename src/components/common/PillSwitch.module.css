@@ -31,3 +31,7 @@
     min-height: 34px;
   }
 }
+
+.option:disabled {
+  opacity: 0.6;
+}

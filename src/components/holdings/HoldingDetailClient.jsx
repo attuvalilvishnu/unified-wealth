@@ -10,6 +10,7 @@ import { Card } from '@/components/common/Card';
 import { EmptyState } from '@/components/common/EmptyState';
 import { InstrumentLogo } from '@/components/common/InstrumentLogo';
 import { SectorPieChart } from '@/components/charts/SectorPieChart';
+import { PriceAlertButton } from './PriceAlertButton';
 import { usePreferences } from '@/components/layout/PreferencesContext';
 import { useCompactViewport } from '@/lib/hooks/useCompactViewport';
 import { getAvailableChartRanges } from '@/lib/market/analyseMetrics';
@@ -25,7 +26,7 @@ import {
   formatSymbol,
   HIDDEN_AMOUNT,
 } from '@/utils/format';
-import { marketDayName, marketDayOf } from '@/lib/portfolio/dayChange';
+import { marketDayName, marketDayOf, quoteSymbolOf } from '@/lib/portfolio/dayChange';
 import { useMarketRefresh } from '@/lib/hooks/useMarketRefresh';
 import styles from './HoldingDetailClient.module.css';
 
@@ -720,6 +721,18 @@ export function HoldingDetailClient({
         </Link>
         <div className={styles.topRight}>
           {isSample && <Badge tone="amber">Sample data</Badge>}
+          {!isSample && shownPrice > 0 && (
+            <PriceAlertButton
+              key={lookupTicker}
+              symbol={quoteSymbolOf({
+                ticker: lookupTicker,
+                assetType,
+                currency: nativeCurrency,
+              })}
+              currency={nativeCurrency}
+              price={Number(shownPrice)}
+            />
+          )}
           <CurrencySwitch
             value={displayCurrency}
             onChange={(currency) => setCurrencyOverride({ ticker: lookupTicker, currency })}

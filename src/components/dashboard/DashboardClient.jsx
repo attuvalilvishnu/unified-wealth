@@ -19,6 +19,7 @@ import { Badge } from '@/components/common/Badge';
 import { Button } from '@/components/common/Button';
 import { Card } from '@/components/common/Card';
 import { EmptyState } from '@/components/common/EmptyState';
+import { PillSwitch } from '@/components/common/PillSwitch';
 import { RelativeTime } from '@/components/common/RelativeTime';
 import { usePreferences } from '@/components/layout/PreferencesContext';
 import {
@@ -57,6 +58,7 @@ import {
   HIDDEN_AMOUNT,
 } from '@/utils/format';
 import { KpiGrid } from './KpiGrid';
+import { ComingUpCard } from './ComingUpCard';
 import { PortfolioValueChart } from './PortfolioValueChart';
 import { EditFavoritesModal } from './modals/EditFavoritesModal';
 import styles from './DashboardClient.module.css';
@@ -192,11 +194,24 @@ export function DashboardClient({
     return returns;
   }, [summary.holdings, transactions, displayCurrency, fxRate]);
 
+  const [moversPeriod, setMoversPeriod] = useState('today');
+  const moversToday = useMemo(() => {
+    const bySymbol = new Map();
+    for (const holding of summary.holdings) {
+      const change = findDayChange(holding, quotes.bySymbol);
+      if (change && change.day === dayChange?.day) bySymbol.set(formatSymbol(holding.ticker), change.pct);
+    }
+    return Array.from(bySymbol, ([symbol, pct]) => ({ symbol, pct }));
+  }, [summary.holdings, quotes, dayChange]);
+  // Until there are prices of the last market day, only the total return can be shown.
+  const showsMoversToday = moversPeriod === 'today' && moversToday.length > 0;
   const topMovers = useMemo(() => {
-    const all = Array.from(returnBySymbol, ([symbol, { totalReturnPct }]) => ({
-      symbol,
-      pct: totalReturnPct,
-    }));
+    const all = showsMoversToday
+      ? moversToday
+      : Array.from(returnBySymbol, ([symbol, { totalReturnPct }]) => ({
+          symbol,
+          pct: totalReturnPct,
+        }));
     return {
       gainers: all
         .filter((m) => m.pct >= 0)
@@ -207,7 +222,7 @@ export function DashboardClient({
         .sort((a, b) => a.pct - b.pct)
         .slice(0, 3),
     };
-  }, [returnBySymbol]);
+  }, [returnBySymbol, moversToday, showsMoversToday]);
 
   const topHoldings = summary.topHoldings.map((item) => ({
     ...item,
@@ -301,7 +316,23 @@ export function DashboardClient({
     connections.some((c) => c.connectionStatus !== 'connected' && c.connectionStatus !== 'manual');
 
   const moversCard = moverGroups.length > 0 && (
-    <Card title="Best and worst" subtitle="Total return on each holding">
+    <Card
+      title="Best and worst"
+      subtitle={showsMoversToday ? 'Price change of each holding' : 'Total return on each holding'}
+      actions={
+        moversToday.length > 0 && (
+          <PillSwitch
+            label="Period"
+            value={moversPeriod}
+            onChange={setMoversPeriod}
+            options={[
+              ['today', marketDayName(dayChange.day)],
+              ['all', 'All time'],
+            ]}
+          />
+        )
+      }
+    >
       <div className={styles.movers}>
         {moverGroups.map((group) => (
           <ul key={group.key} className={styles.moverList} aria-label={group.label}>
@@ -414,6 +445,13 @@ export function DashboardClient({
         dividends={dividendSummary}
         accountsWithCash={accountsWithCash}
         investmentReturn={investmentReturn}
+      />
+
+      <ComingUpCard
+        dividends={dividendSummary}
+        transactions={transactions}
+        accounts={accounts}
+        fxRate={fxRate}
       />
 
       <div className={styles.ownedRow}>

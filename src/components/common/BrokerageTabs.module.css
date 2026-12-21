@@ -1,4 +1,11 @@
 .tabs {
+  /* Stays below the top bar, so the brokerage can be changed from anywhere on the page. */
+  position: sticky;
+  /* A page with its own fixed title bar sets --title-bar to the height of it. */
+  top: calc(var(--nav-height) + env(safe-area-inset-top) + var(--title-bar, 0px));
+  z-index: 20;
+  flex-shrink: 0;
+  background-color: var(--bg-canvas);
   display: flex;
   align-items: center;
   gap: 24px;

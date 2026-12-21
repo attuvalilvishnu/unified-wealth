@@ -1,0 +1,116 @@
+.amount {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+
+.amount .input {
+  max-width: 140px;
+  text-align: right;
+}
+
+.input {
+  width: 100%;
+  min-width: 0;
+  min-height: 42px;
+  padding: 0 12px;
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-md);
+  background-color: var(--bg-surface);
+  color: var(--text-primary);
+  font-size: 16px;
+}
+
+.table {
+  width: 100%;
+  margin: 12px 0;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+
+.table th,
+.table td {
+  padding: 9px 0 9px 10px;
+  color: var(--text-secondary);
+  text-align: right;
+}
+
+.table th:first-child {
+  padding-left: 0;
+  text-align: left;
+}
+
+.table thead th {
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.table tbody tr {
+  border-top: 1px solid var(--border-subtle);
+}
+
+.table tbody th {
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+.table td.buy {
+  color: var(--accent-emerald-bright);
+  font-weight: 700;
+}
+
+.table td.none {
+  color: var(--text-muted);
+}
+
+.note,
+.error {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.error {
+  color: var(--accent-red-text);
+  font-weight: 600;
+}
+
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.formRow,
+.formFoot,
+.pctField {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.formFoot {
+  justify-content: space-between;
+}
+
+.pctField {
+  flex: 0 0 104px;
+  color: var(--text-muted);
+}
+
+.remove {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-pill);
+  background-color: var(--bg-surface-elevated);
+  color: var(--text-secondary);
+}

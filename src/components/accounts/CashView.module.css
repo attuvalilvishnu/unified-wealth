@@ -18,6 +18,10 @@
   border-bottom: 1px solid var(--border-subtle);
 }
 
+.header ~ * {
+  --title-bar: 48px;
+}
+
 .backButton {
   display: inline-flex;
   align-items: center;
@@ -285,6 +289,10 @@
   .header {
     margin: calc(-1 * var(--space-4)) calc(-1 * var(--space-4)) 0;
     padding: 8px var(--space-4);
+  }
+
+  .header ~ * {
+    --title-bar: 53px;
   }
 }
 

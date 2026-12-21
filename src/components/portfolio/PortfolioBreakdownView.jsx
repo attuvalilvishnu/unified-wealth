@@ -1,10 +1,12 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
+  ArrowDown,
   ArrowLeft,
+  ArrowUp,
   Check,
   ChevronDown,
   ChevronRight,
@@ -52,6 +54,7 @@ import {
 import { RETURN_UNAVAILABLE_REASONS } from '@/components/dashboard/KpiGrid';
 import { DividendBreakdown } from '@/components/dividends/DividendBreakdown';
 import { DividendsHeading } from '@/components/dividends/DividendsHeading';
+import { TargetMixCard } from './TargetMixCard';
 import { hoverProps, OTHER_SLICE_COLOR, RingSlices, sliceColor } from '@/components/charts/RingSlices';
 import { BreakdownRing } from './BreakdownRing';
 import styles from './PortfolioBreakdownView.module.css';
@@ -124,6 +127,18 @@ function getSliceHref(slice) {
   return `/positions/${encodeURIComponent(slice.rawTicker || slice.label)}`;
 }
 
+/** What the holdings can be sorted by, and the column that shows it. */
+const SORTS = {
+  value: { column: 'value', value: (h) => h.marketValueDisplay },
+  today_pct: { column: 'today', value: (h) => h.todayGainPct },
+  today: { column: 'today', value: (h) => h.todayGainDisplay },
+  pct: { column: 'allTime', value: (h) => h.allTimeGainPct },
+  gain: { column: 'allTime', value: (h) => h.allTimeGainDisplay },
+  dividends: { column: 'dividends', value: (h) => h.dividendsEarned },
+  symbol: { column: 'symbol', value: (h) => h.symbol },
+};
+const firstDirection = (by) => (by === 'symbol' ? 'asc' : 'desc');
+
 export function PortfolioBreakdownView({
   accounts = [],
   holdings = [],
@@ -156,7 +171,9 @@ export function PortfolioBreakdownView({
   );
   const [returnPeriod, setReturnPeriod] = useState('TODAY');
   const [typeChoice, setTypeChoice] = useState('all');
-  const [sortBy, setSortBy] = useState('value_desc');
+  const [sort, setSort] = useState({ by: 'value', dir: 'desc' });
+  // A return picked in the dropdown is shown without the other one.
+  const [onlyReturn, setOnlyReturn] = useState(null); // 'today' | 'allTime' | null
   const [search, setSearch] = useState('');
   const [hoveredSlice, setHoveredSlice] = useState(null);
   const [ringView, setRingView] = useState('investment'); // 'investment' | 'other' | 'focus'
@@ -451,30 +468,15 @@ export function PortfolioBreakdownView({
   }, [summary.holdings, summary.totals.totalPortfolioDisplay, liveQuotes, marketDay, dividends]);
 
   const sortedHoldings = useMemo(() => {
-    const copy = [...consolidatedHoldings];
-    if (sortBy === 'today_desc') {
-      return copy.sort((a, b) => (b.todayGainDisplay ?? -Infinity) - (a.todayGainDisplay ?? -Infinity));
-    }
-    if (sortBy === 'today_pct_desc') {
-      return copy.sort((a, b) => (b.todayGainPct ?? -Infinity) - (a.todayGainPct ?? -Infinity));
-    }
-    if (sortBy === 'gain_desc') {
-      return copy.sort((a, b) => (b.allTimeGainDisplay ?? -Infinity) - (a.allTimeGainDisplay ?? -Infinity));
-    }
-    if (sortBy === 'gain_asc') {
-      return copy.sort((a, b) => (a.allTimeGainDisplay ?? Infinity) - (b.allTimeGainDisplay ?? Infinity));
-    }
-    if (sortBy === 'pct_desc') {
-      return copy.sort((a, b) => (b.allTimeGainPct ?? -Infinity) - (a.allTimeGainPct ?? -Infinity));
-    }
-    if (sortBy === 'dividends_desc') {
-      return copy.sort((a, b) => b.dividendsEarned - a.dividendsEarned);
-    }
-    if (sortBy === 'symbol_asc') {
-      return copy.sort((a, b) => a.symbol.localeCompare(b.symbol));
-    }
-    return copy.sort((a, b) => b.marketValueDisplay - a.marketValueDisplay);
-  }, [consolidatedHoldings, sortBy]);
+    const { value } = SORTS[sort.by];
+    const direction = sort.dir === 'asc' ? 1 : -1;
+    return [...consolidatedHoldings].sort((a, b) => {
+      const [left, right] = [value(a), value(b)];
+      // Without a known return it goes last, whichever way the list is sorted.
+      if (left == null || right == null) return (left == null) - (right == null);
+      return direction * (typeof left === 'string' ? left.localeCompare(right) : left - right);
+    });
+  }, [consolidatedHoldings, sort]);
 
   const cashTotal = Math.max(0, Number(summary.totals.totalCashDisplay || 0));
   const wholeTotal =
@@ -636,6 +638,19 @@ export function PortfolioBreakdownView({
 
   // "View all" on the Dashboard links to #holdings, which is not on the page yet while it loads.
   const holdingsRef = useRef(null);
+  // What is above the list differs per brokerage, so without this the list would jump away.
+  const holdingsTop = useRef(null);
+  const changeBrokerage = (name) => {
+    const top = holdingsRef.current?.getBoundingClientRect().top;
+    holdingsTop.current = top < window.innerHeight / 2 ? top : null;
+    setSelectedBrokerage(name);
+  };
+  useLayoutEffect(() => {
+    if (holdingsTop.current === null) return;
+    const moved = holdingsRef.current.getBoundingClientRect().top - holdingsTop.current;
+    holdingsTop.current = null;
+    if (moved) window.scrollBy({ top: moved, behavior: 'instant' });
+  }, [selectedBrokerage]);
   useEffect(() => {
     if (window.location.hash === '#holdings') holdingsRef.current?.scrollIntoView?.();
   }, []);
@@ -679,7 +694,22 @@ export function PortfolioBreakdownView({
 
   // A phone has room for the columns of Top holdings on the Dashboard. Dividends take the
   // place of the day when the list is sorted by them.
-  const phoneColumn = sortBy.startsWith('dividends') ? 'dividends' : 'today';
+  const sortedColumn = SORTS[sort.by].column;
+  const phoneColumn = sortedColumn === 'dividends' ? 'dividends' : 'today';
+  const chooseSort = (by) => {
+    const { column } = SORTS[by];
+    setSort({ by, dir: firstDirection(by) });
+    setOnlyReturn(column === 'today' || column === 'allTime' ? column : null);
+  };
+  // A second tap on a heading turns the order around, so the worst come first.
+  const sortByColumn = (by) => {
+    if (SORTS[by].column === sortedColumn) {
+      setSort({ by: sort.by, dir: sort.dir === 'asc' ? 'desc' : 'asc' });
+      return;
+    }
+    setSort({ by, dir: firstDirection(by) });
+    setOnlyReturn(null);
+  };
   const heading = (label, phoneLabel) => (
     <>
       <span className={styles.wideLabel}>{label}</span>
@@ -688,6 +718,27 @@ export function PortfolioBreakdownView({
       </span>
     </>
   );
+
+  const sortHeading = (by, label, phoneLabel) => {
+    const isSorted = SORTS[by].column === sortedColumn;
+    const Arrow = sort.dir === 'asc' ? ArrowUp : ArrowDown;
+    return (
+      <button
+        type="button"
+        className={`${styles.sortHeading} ${isSorted ? styles.sortHeadingActive : ''}`}
+        aria-pressed={isSorted}
+        onClick={() => sortByColumn(by)}
+      >
+        {heading(label, phoneLabel)}
+        {isSorted && (
+          <>
+            <Arrow size={12} aria-hidden="true" />
+            <span className="sr-only">{sort.dir === 'asc' ? 'lowest first' : 'highest first'}</span>
+          </>
+        )}
+      </button>
+    );
+  };
 
   return (
     <div className={styles.page}>
@@ -760,7 +811,7 @@ export function PortfolioBreakdownView({
       <BrokerageTabs
         brokerages={brokerageTabs}
         value={selectedBrokerage}
-        onChange={setSelectedBrokerage}
+        onChange={changeBrokerage}
       />
 
       {/* Bento Summary Grid: Donut Card Left, Return and Dividend KPIs Right */}
@@ -1073,6 +1124,8 @@ export function PortfolioBreakdownView({
         </div>
       </section>
 
+      {!isFiltered && <TargetMixCard holdings={summary.holdings} currency={displayCurrency} />}
+
       {taxAnalysis.totalUsValue > 0 && (
         <section
           aria-label="US withholding tax and asset location"
@@ -1205,19 +1258,18 @@ export function PortfolioBreakdownView({
           <FilterPillDropdown
             prefix="Sort:"
             ariaLabel="Sort holdings"
-            isActive={sortBy !== 'value_desc'}
-            value={sortBy}
+            isActive={sort.by !== 'value'}
+            value={sort.by}
             options={[
-              { value: 'value_desc', label: 'Total value' },
-              { value: 'pct_desc', label: 'All-time return (%)' },
-              { value: 'today_pct_desc', label: `${dayReturnLabel} (%)` },
-              { value: 'gain_desc', label: 'All-time gain ($)' },
-              { value: 'gain_asc', label: 'All-time loss ($)' },
-              { value: 'today_desc', label: `${dayReturnLabel} ($)` },
-              { value: 'dividends_desc', label: 'Dividends earned' },
-              { value: 'symbol_asc', label: 'Symbol (A–Z)' },
+              { value: 'value', label: 'Total value' },
+              { value: 'today_pct', label: `${dayReturnLabel} (%)` },
+              { value: 'today', label: `${dayReturnLabel} ($)` },
+              { value: 'pct', label: 'All-time return (%)' },
+              { value: 'gain', label: 'All-time return ($)' },
+              { value: 'dividends', label: 'Dividends earned' },
+              { value: 'symbol', label: 'Symbol (A–Z)' },
             ]}
-            onChange={setSortBy}
+            onChange={chooseSort}
           />
         </div>
 
@@ -1235,23 +1287,27 @@ export function PortfolioBreakdownView({
             />
           </div>
         ) : (
-          <div className={styles.table} data-phone-column={phoneColumn}>
+          <div className={styles.table} data-phone-column={phoneColumn} data-only={onlyReturn}>
             <div className={styles.tableHeader} role="row">
-              <span>{heading('Holdings', 'Holding')}</span>
+              <span>{sortHeading('symbol', 'Holdings', 'Holding')}</span>
               <span className={styles.colRight} data-col="weight">
                 % of portfolio
               </span>
               <span className={styles.colRight} data-col="value">
-                {heading('Position', 'Value')}
+                {sortHeading('value', 'Position', 'Value')}
               </span>
               <span className={styles.colRight} data-col="today">
-                {heading(isMarketToday ? dayReturnLabel : marketDayText, marketDayText)}
+                {sortHeading(
+                  'today_pct',
+                  isMarketToday ? dayReturnLabel : marketDayText,
+                  marketDayText
+                )}
               </span>
               <span className={styles.colRight} data-col="allTime">
-                {heading('All-time return', 'All time')}
+                {sortHeading('pct', 'All-time return', 'All time')}
               </span>
               <span className={styles.colRight} data-col="dividends">
-                {heading('Dividends earned', 'Dividends')}
+                {sortHeading('dividends', 'Dividends earned', 'Dividends')}
               </span>
             </div>
 

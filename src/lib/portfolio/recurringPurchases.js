@@ -1,3 +1,4 @@
+import { dayAfter, marketDayFrom } from '@/lib/market/marketHours';
 import { convertCurrency } from '@/lib/portfolio/calculator';
 import { formatSymbol } from '@/utils/format';
 
@@ -207,7 +208,8 @@ export function detectRecurringPurchases(transactions = [], { now = new Date() }
     const firstDate = g.executions[0].dateStr;
     const lastDate = g.executions[g.executions.length - 1].dateStr;
     const daysSinceLast = daysBetween(lastDate, todayStr);
-    const isActive = daysSinceLast <= 21;
+    // A monthly buy is still running when the last one was weeks ago.
+    const isActive = daysSinceLast <= (cadence === 'Monthly' ? 40 : 21);
 
     allItems.push({
       id: g.id,
@@ -430,4 +432,92 @@ export function evaluateRecurringFunding({
   }
 
   return { byItemId, byAccountId };
+}
+
+const DEPOSIT_TYPES = new Set([
+  'DEPOSIT',
+  'CONTRIBUTION',
+  'INTERNAL_CASH_TRANSFER_IN',
+  'INTERNAL_TRANSFER',
+  'TRANSFER_IN',
+  'CASH_TRANSFER_IN',
+  'TRANSFER',
+]);
+
+/** Whether money came into the account on the day of, or before, each of the last three buys. */
+function isPaidByDeposit(item, transactions) {
+  const inAccount = transactions.filter((tx) => tx.accountId === item.accountId);
+  const dayOf = (tx) => String(tx.transactionDate || '').slice(0, 10);
+  const depositDays = new Set(
+    inAccount
+      .filter(
+        (tx) =>
+          DEPOSIT_TYPES.has(String(tx.transactionType || '').toUpperCase()) &&
+          Number(tx.totalAmount) > 0
+      )
+      .map(dayOf)
+  );
+  const buyDays = Array.from(
+    new Set(
+      inAccount
+        .filter(
+          (tx) =>
+            ['BUY', 'PURCHASE'].includes(String(tx.transactionType || '').toUpperCase()) &&
+            formatSymbol(tx.ticker) === item.symbol
+        )
+        .map(dayOf)
+    )
+  )
+    .sort()
+    .slice(-3);
+  return (
+    buyDays.length > 0 &&
+    buyDays.every((day) => depositDays.has(day) || depositDays.has(dayAfter(day, -1)))
+  );
+}
+
+const CADENCE_DAYS = { Daily: 1, Weekly: 7, 'Bi-weekly': 14, Monthly: 31 };
+
+/**
+ * The recurring buys on each market day of the `days` days from `from` (YYYY-MM-DD), with the
+ * accounts that will not have enough cash by then:
+ * [{ day, items, short: [{ accountId, amount, currency }] }].
+ */
+export function recurringBuysBetween({ transactions = [], accounts = [], fxRate = null, from, days }) {
+  // One that missed its last turn was stopped, or goes on with another amount.
+  const items = getStockRecurringItems(
+    detectRecurringPurchases(transactions, { now: new Date(`${from}T00:00:00Z`) }).allItems
+  ).filter((item) => daysBetween(item.lastDate, from) <= CADENCE_DAYS[item.cadence] + 5);
+  const last = dayAfter(from, days - 1);
+  const byDay = new Map();
+  for (const item of items) {
+    const market = item.currency === 'USD' ? 'us' : 'canada';
+    for (let start = from; start <= last; ) {
+      const planned = estimateNextRecurringDate(item, new Date(`${start}T00:00:00Z`));
+      const day = planned && marketDayFrom(market, planned);
+      if (!day || day > last) break;
+      if (!byDay.has(day)) byDay.set(day, new Set());
+      byDay.get(day).add(item);
+      start = dayAfter(day);
+    }
+  }
+
+  // Later buys have to be paid from what the earlier ones leave.
+  const paidFromCash = [];
+  return Array.from(byDay, ([day, dayItems]) => ({ day, items: [...dayItems] }))
+    .sort((a, b) => a.day.localeCompare(b.day))
+    .map(({ day, items: dayItems }) => {
+      const needCash = dayItems.filter((item) => !isPaidByDeposit(item, transactions));
+      paidFromCash.push(...needCash);
+      const { byAccountId } = evaluateRecurringFunding({ items: paidFromCash, accounts, fxRate });
+      const short = Array.from(new Set(needCash.map((item) => item.accountId)))
+        .map((accountId) => ({ accountId, funding: byAccountId.get(accountId) }))
+        .filter(({ funding }) => funding?.hasAccountAccess && funding.isInsufficientForAccount)
+        .map(({ accountId, funding }) => ({
+          accountId,
+          amount: funding.shortfallAccountNative,
+          currency: funding.accountCashCurrency,
+        }));
+      return { day, items: dayItems, short };
+    });
 }

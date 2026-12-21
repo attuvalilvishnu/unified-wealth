@@ -203,6 +203,7 @@ export async function POST(request) {
   try {
     await sendPushToUser({
       userId: recipientId,
+      kind: 'messages',
       title: `New message from ${senderName}`,
       body: body.length > 120 ? `${body.slice(0, 117)}…` : body,
       url: `/community?chat=${ctx.user.id}`,

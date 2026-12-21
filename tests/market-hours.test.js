@@ -95,7 +95,7 @@ describe('Market notification', () => {
       auth: {
         admin: {
           getUserById: async (id) => ({
-            data: { user: { user_metadata: { market_alerts: alerts[id] } } },
+            data: { user: { id, user_metadata: { market_alerts: alerts[id] } } },
           }),
         },
       },

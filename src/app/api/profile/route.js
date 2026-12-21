@@ -1,6 +1,8 @@
 import { NextResponse } from 'next/server';
 import { loadWealthsimpleRates } from '@/lib/market/wealthsimpleRates';
 import { normalizePlan, ratesKeyOf } from '@/lib/portfolio/wealthsimplePlan';
+import { withAlert } from '@/lib/push/alertKinds';
+import { normalizeTargetMix } from '@/lib/portfolio/targetMix';
 import { getAuthenticatedContext } from '@/lib/supabase/server';
 import { isPlanKey, withCalculatorPlan } from '@/lib/portfolio/calculatorPlan';
 
@@ -84,6 +86,33 @@ export async function PATCH(request) {
       return NextResponse.json({ error: 'Failed to save your choice' }, { status: 500 });
     }
     return NextResponse.json({ marketAlerts: body.marketAlerts });
+  }
+
+  // Also kept with the login and saved on its own.
+  if (body.pushAlert !== undefined) {
+    const off = withAlert(ctx.user, body.pushAlert?.kind, body.pushAlert?.on);
+    if (!off) return NextResponse.json({ error: 'Unknown notification' }, { status: 400 });
+    const { error } = await ctx.supabase.auth.updateUser({ data: { push_off: off } });
+    if (error) {
+      return NextResponse.json({ error: 'Failed to save your choice' }, { status: 500 });
+    }
+    return NextResponse.json({ pushOff: off });
+  }
+
+  // Also kept with the login and saved on its own. An empty list removes it.
+  if (body.targetMix !== undefined) {
+    const mix = normalizeTargetMix(body.targetMix);
+    if (!mix) {
+      return NextResponse.json(
+        { error: 'Give each investment a share, together at most 100%.' },
+        { status: 400 }
+      );
+    }
+    const { error } = await ctx.supabase.auth.updateUser({ data: { target_mix: mix } });
+    if (error) {
+      return NextResponse.json({ error: 'Failed to save your target' }, { status: 500 });
+    }
+    return NextResponse.json({ targetMix: mix });
   }
 
   const updates = {};

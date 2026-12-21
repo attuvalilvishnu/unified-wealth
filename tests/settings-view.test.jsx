@@ -79,6 +79,8 @@ describe('Import history', () => {
 
 describe('AI button on screen', () => {
   const fab = () => screen.queryByRole('button', { name: 'Open AI Portfolio Assistant' });
+  const off = () =>
+    within(screen.getByRole('group', { name: 'AI button on screen' })).getByRole('button', { name: 'Off' });
   const open = (user) =>
     render(
       <PreferencesProvider initialUser={{ id: 'u', displayName: 'Sam', ...user }}>
@@ -93,12 +95,12 @@ describe('AI button on screen', () => {
     vi.stubGlobal('fetch', save);
     open();
     expect(fab()).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Off' }));
+    fireEvent.click(off());
     expect(await screen.findByRole('alert')).toHaveTextContent('Nope');
     expect(fab()).toBeInTheDocument();
 
     save.mockResolvedValue(Response.json({ showAiButton: false }));
-    fireEvent.click(screen.getByRole('button', { name: 'Off' }));
+    fireEvent.click(off());
     await waitFor(() => expect(fab()).toBeNull());
     expect(JSON.parse(save.mock.calls.at(-1)[1].body)).toEqual({ showAiButton: false });
   });
@@ -128,7 +130,7 @@ describe('Market notifications in Settings', () => {
       </PreferencesProvider>
     );
     const on = within(
-      screen.getByRole('group', { name: 'Notify me when the market opens and closes' })
+      screen.getByRole('group', { name: 'Market open and close' })
     ).getByRole('button', { name: 'On' });
 
     pushClient.subscribeToPush.mockResolvedValue({ ok: false, reason: 'Blocked.' });
@@ -141,6 +143,30 @@ describe('Market notifications in Settings', () => {
     fireEvent.click(on);
     await waitFor(() => expect(on).toHaveAttribute('aria-pressed', 'true'));
     expect(JSON.parse(save.mock.calls.at(-1)[1].body)).toEqual({ marketAlerts: true });
+  });
+});
+
+describe('Notification choices in Settings', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('lists every notification, also while they are off on this device', async () => {
+    const save = vi.fn().mockResolvedValue(Response.json({ pushOff: ['dividends', 'deposits'] }));
+    vi.stubGlobal('fetch', save);
+    render(
+      <PreferencesProvider initialUser={{ id: 'u', displayName: 'Sam', pushOff: ['dividends'] }}>
+        <SettingsView />
+      </PreferencesProvider>
+    );
+    const button = (group, name) =>
+      within(screen.getByRole('group', { name: group })).getByRole('button', { name });
+    expect(screen.getByText(/off on this device/)).toBeInTheDocument();
+    expect(screen.getByText(/Tap the bell on a position/)).toBeInTheDocument();
+    expect(button('Messages', 'On')).toHaveAttribute('aria-pressed', 'true');
+    expect(button(/^Low cash/, 'On')).toHaveAttribute('aria-pressed', 'true');
+    expect(button('Dividends', 'Off')).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(button('Deposits', 'Off'));
+    await waitFor(() => expect(button('Deposits', 'Off')).toHaveAttribute('aria-pressed', 'true'));
+    expect(JSON.parse(save.mock.calls[0][1].body)).toEqual({ pushAlert: { kind: 'deposits', on: false } });
   });
 });
 

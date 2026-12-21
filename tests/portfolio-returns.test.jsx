@@ -114,8 +114,24 @@ describe('Portfolio page returns', () => {
     expect(screen.getAllByRole('link', { name: /shares.*Dividends\s*\$0\.00/ })).toHaveLength(3);
     choose('Sort holdings', 'All-time return (%)');
     expect(order()).toEqual(['UP', 'MID', 'NOQ']);
+    const table = () => document.querySelector('[data-phone-column]').dataset.only;
+    expect(table()).toBe('allTime');
     choose('Sort holdings', 'Last market day (%)');
     expect(order()).toEqual(['MID', 'UP', 'NOQ']);
+    expect(table()).toBe('today');
+
+    // The headings sort too: a second tap puts the worst first, unknown ones stay last.
+    const tap = (name) => fireEvent.click(screen.getByRole('button', { name }));
+    tap(/^Fri.*highest first/);
+    expect(order()).toEqual(['UP', 'MID', 'NOQ']);
+    expect(table()).toBe('today');
+    tap(/^Position/);
+    expect(order()).toEqual(['MID', 'NOQ', 'UP']);
+    expect(table()).toBeUndefined();
+    tap('All-time return');
+    tap(/^All-time return.*highest first/);
+    expect(order()).toEqual(['NOQ', 'MID', 'UP']);
+    expect(table()).toBeUndefined();
   });
 
   it('searches holdings by symbol or name', () => {

@@ -1,5 +1,6 @@
 import * as webpush from 'web-push';
 import { createAdminClient } from '@/lib/supabase/admin';
+import { alertsOff } from './alertKinds';
 
 let vapidConfigured = false;
 
@@ -16,11 +17,13 @@ function ensureVapid() {
 
 /**
  * Sends a Web Push notification to all registered devices of a given user.
+ * With a `kind` (see ALERT_KINDS) nothing is sent when the user turned that kind off.
  * `delivery` holds web-push options, such as `urgency` and `TTL`.
  * Silently cleans up expired (404 / 410) subscriptions.
  */
 export async function sendPushToUser({
   userId,
+  kind = null,
   title = 'UnifiedWealth',
   body = '',
   url = '/community',
@@ -29,6 +32,11 @@ export async function sendPushToUser({
   if (!userId || !ensureVapid()) return { sent: 0 };
   const admin = createAdminClient();
   if (!admin) return { sent: 0 };
+
+  if (kind) {
+    const { data } = await admin.auth.admin.getUserById(userId);
+    if (alertsOff(data?.user).includes(kind)) return { sent: 0 };
+  }
 
   const { data: subs } = await admin
     .from('push_subscriptions')

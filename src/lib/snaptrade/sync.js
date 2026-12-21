@@ -1,9 +1,10 @@
 import { getLatestUsdToCadRate } from '../currency/fx';
 import { convertCurrency } from '../portfolio/calculator';
+import { isDividendTransaction } from '../portfolio/dividends';
 import { mapAccountRow } from '../portfolio/snapshots';
 import { sendPushToUser } from '../push/sendPush';
 import { createAdminClient } from '../supabase/admin';
-import { formatCurrency, getAccountDisplayName } from '@/utils/format';
+import { formatCurrency, formatSymbol, getAccountDisplayName } from '@/utils/format';
 import { createSnapTradeClient } from './client';
 import {
   mapAuthorizationToConnection,
@@ -20,6 +21,35 @@ const tradeKey = (row) =>
     row.transaction_type,
     Math.abs(Number(row.quantity || 0)).toFixed(4),
   ].join('|');
+
+/** The notification for new deposits or dividends: [{ amount, currency, symbol }]. */
+export function moneyInMessage(kind, items, accountLabel) {
+  const totals = new Map();
+  for (const { amount, currency } of items) {
+    totals.set(currency, (totals.get(currency) || 0) + amount);
+  }
+  const total = Array.from(
+    totals,
+    ([currency, amount]) => `+${formatCurrency(amount, currency, { showCode: totals.size > 1 })}`
+  ).join(' and ');
+  if (kind === 'deposits') {
+    return {
+      title: items.length === 1 ? 'Deposit Received' : `${items.length} Deposits Received`,
+      body:
+        items.length === 1
+          ? `${total} deposited into ${accountLabel}`
+          : `${total} deposited across your accounts`,
+      url: '/transactions',
+    };
+  }
+  const symbols = Array.from(new Set(items.map((item) => item.symbol).filter(Boolean)));
+  const from = symbols.length > 3 ? `${symbols.slice(0, 3).join(', ')} and more` : symbols.join(', ');
+  return {
+    title: items.length === 1 ? 'Dividend Received' : `${items.length} Dividends Received`,
+    body: `${total}${from ? ` from ${from}` : ''}${items.length === 1 ? ` in ${accountLabel}` : ''}`,
+    url: '/dividends',
+  };
+}
 
 /**
  * A filled order is stored straight away, and the brokerage reports the same trade again
@@ -197,6 +227,7 @@ export async function syncSnapTradePortfolio({
   let holdingsSynced = 0;
   let transactionsSynced = 0;
   const newDeposits = [];
+  const newDividends = [];
   const accountHistories = [];
 
   // Messages use the names shown in the app, not the brokerage's own.
@@ -484,7 +515,7 @@ export async function syncSnapTradePortfolio({
             settledKeys.add(`${t.transaction_date}|${t.ticker || ''}|${t.transaction_type}`);
           }
 
-          // Detect genuinely new recent deposits/contributions (within 7 days) for push alerts
+          // Detect genuinely new recent deposits/contributions and dividends (within 7 days) for push alerts
           const sevenDaysAgoStr = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000)
             .toISOString()
             .slice(0, 10);
@@ -497,20 +528,21 @@ export async function syncSnapTradePortfolio({
             'CASH_TRANSFER_IN',
             'TRANSFER',
           ]);
-          const candidateDeposits = mappedTx.filter((t) => {
+          const isDividend = (t) => isDividendTransaction({ transactionType: t.transaction_type });
+          const candidates = mappedTx.filter((t) => {
             const type = String(t.transaction_type || '').toUpperCase();
             const desc = String(t.description || '').toUpperCase();
             const isTransferType =
               DEPOSIT_TYPES.has(type) ||
               (desc.includes('INTERNAL') && desc.includes('TRANSFER'));
             return (
-              isTransferType &&
+              (isTransferType || isDividend(t)) &&
               Number(t.total_amount || 0) > 0 &&
               String(t.transaction_date || '') >= sevenDaysAgoStr
             );
           });
-          let newDepositHashes = new Set();
-          if (candidateDeposits.length > 0) {
+          let newHashes = new Set();
+          if (candidates.length > 0) {
             try {
               const txTable = supabase.from('transactions');
               if (typeof txTable?.select === 'function') {
@@ -519,19 +551,19 @@ export async function syncSnapTradePortfolio({
                   .eq('user_id', userId)
                   .in(
                     'dedup_hash',
-                    candidateDeposits.map((d) => d.dedup_hash)
+                    candidates.map((d) => d.dedup_hash)
                   );
                 if (!lookupErr && Array.isArray(existingRows)) {
                   const existingSet = new Set(existingRows.map((r) => r.dedup_hash));
-                  newDepositHashes = new Set(
-                    candidateDeposits
+                  newHashes = new Set(
+                    candidates
                       .map((d) => d.dedup_hash)
                       .filter((h) => !existingSet.has(h))
                   );
                 }
               }
             } catch {
-              // Ignore deposit lookup errors so sync never fails
+              // Ignore lookup errors so sync never fails
             }
           }
 
@@ -548,10 +580,11 @@ export async function syncSnapTradePortfolio({
               warnings.push(`Transactions error for ${shownName}: ${txErr.message}`);
             } else {
               transactionsSynced += batch.length;
-              if (newDepositHashes.size > 0) {
+              if (newHashes.size > 0) {
                 for (const row of batch) {
-                  if (newDepositHashes.has(row.dedup_hash)) {
-                    newDeposits.push({
+                  if (newHashes.has(row.dedup_hash)) {
+                    (isDividend(row) ? newDividends : newDeposits).push({
+                      symbol: row.ticker ? formatSymbol(row.ticker) : null,
                       amount: Number(row.total_amount || 0),
                       currency: (row.currency || accountPayload.currency || 'CAD').toUpperCase(),
                       accountId: dbAccount.id,
@@ -725,37 +758,23 @@ export async function syncSnapTradePortfolio({
     }
   }
 
-  if (newDeposits.length > 0) {
+  for (const [kind, items] of [
+    ['deposits', newDeposits],
+    ['dividends', newDividends],
+  ]) {
+    if (items.length === 0) continue;
     try {
-      const first = newDeposits[0];
       const { data: accountRow } = await supabase
         .from('investment_accounts')
         .select('id, brokerage_name, account_name, account_type, nickname')
-        .eq('id', first.accountId)
+        .eq('id', items[0].accountId)
         .eq('user_id', userId)
         .maybeSingle();
       const account = accountRow ? mapAccountRow(accountRow) : null;
       const accountLabel = account
         ? `${account.accountName} (${account.brokerageName})`
         : 'your account';
-      const title =
-        newDeposits.length === 1
-          ? 'Deposit Received'
-          : `${newDeposits.length} Deposits Received`;
-      const body =
-        newDeposits.length === 1
-          ? `+${formatCurrency(first.amount, first.currency)} deposited into ${accountLabel}`
-          : `+${formatCurrency(
-              newDeposits.reduce((sum, d) => sum + d.amount, 0),
-              first.currency
-            )} deposited across your accounts`;
-      await sendPushToUser({
-        userId,
-        title,
-        body,
-        url: '/transactions',
-        tag: `deposit-${Date.now()}`,
-      });
+      await sendPushToUser({ userId, kind, ...moneyInMessage(kind, items, accountLabel) });
     } catch {
       // Never fail sync if push notification fails
     }

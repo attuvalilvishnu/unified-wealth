@@ -21,11 +21,29 @@ const PreferencesContext = createContext({
   setWealthsimplePlan: async () => {},
   marketAlerts: false,
   setMarketAlerts: async () => {},
+  pushOff: [],
+  setPushAlert: async () => {},
+  priceAlerts: [],
+  addPriceAlert: async () => {},
+  removePriceAlert: async () => {},
+  targetMix: [],
+  setTargetMix: async () => {},
   showAiButton: true,
   setShowAiButton: async () => {},
   user: null,
   userLoading: false,
 });
+
+async function sendJson(url, method, body) {
+  const res = await fetch(url, {
+    method,
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || 'Unable to save your choice.');
+  return data;
+}
 
 export function PreferencesProvider({
   initialCurrency = 'CAD',
@@ -47,6 +65,9 @@ export function PreferencesProvider({
   const [marketAlerts, setMarketAlertsState] = useState(
     initialUser?.marketAlerts === true
   );
+  const [pushOff, setPushOffState] = useState(initialUser?.pushOff || []);
+  const [priceAlerts, setPriceAlertsState] = useState(initialUser?.priceAlerts || []);
+  const [targetMix, setTargetMixState] = useState(initialUser?.targetMix || []);
   const [showAiButton, setShowAiButtonState] = useState(initialUser?.showAiButton !== false);
   const [theme, setThemeState] = useState(initialTheme === 'light' ? 'light' : 'dark');
   const [hideBalances, setHideBalancesState] = useState(false);
@@ -177,6 +198,33 @@ export function PreferencesProvider({
     setMarketAlertsState(on);
   };
 
+  /** Turns one of ALERT_KINDS on or off. Throws when it is not saved. */
+  const setPushAlert = async (kind, on) => {
+    const data = await sendJson('/api/profile', 'PATCH', { pushAlert: { kind, on } });
+    setPushOffState(data.pushOff);
+  };
+
+  /** Asks for a notification when `symbol` reaches `price`. Throws when it is not saved. */
+  const addPriceAlert = async ({ symbol, currency, price }) => {
+    const data = await sendJson('/api/price-alerts', 'POST', { symbol, currency, price });
+    setPriceAlertsState(data.priceAlerts);
+  };
+
+  const removePriceAlert = async (id) => {
+    const data = await sendJson('/api/price-alerts', 'DELETE', { id });
+    setPriceAlertsState(data.priceAlerts);
+  };
+
+  /** The mix to aim for, [{ symbol, pct }]; empty for none. Throws when it is not saved. */
+  const setTargetMix = async (mix) => {
+    if (!initialUser?.id) {
+      setTargetMixState(mix);
+      return;
+    }
+    const data = await sendJson('/api/profile', 'PATCH', { targetMix: mix });
+    setTargetMixState(data.targetMix);
+  };
+
   // When Wealthsimple changes the rates, save the plan again: the new rates then count from
   // today, rather than after the next payments.
   const resavedRates = useRef(null);
@@ -239,6 +287,13 @@ export function PreferencesProvider({
         setWealthsimplePlan,
         marketAlerts,
         setMarketAlerts,
+        pushOff,
+        setPushAlert,
+        priceAlerts,
+        addPriceAlert,
+        removePriceAlert,
+        targetMix,
+        setTargetMix,
         showAiButton,
         setShowAiButton,
         user: initialUser,

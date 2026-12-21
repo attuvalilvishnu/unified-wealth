@@ -5,6 +5,9 @@ import { AppShell } from '@/components/layout/AppShell';
 import { PreferencesProvider } from '@/components/layout/PreferencesContext';
 import { loadWealthsimpleRates } from '@/lib/market/wealthsimpleRates';
 import { getAuthenticatedContext } from '@/lib/supabase/server';
+import { alertsOff } from '@/lib/push/alertKinds';
+import { readPriceAlerts } from '@/lib/portfolio/priceAlerts';
+import { normalizeTargetMix } from '@/lib/portfolio/targetMix';
 import { canViewPaperTrading } from '@/lib/trading/access';
 
 async function PortalSessionShell({ children }) {
@@ -26,6 +29,9 @@ async function PortalSessionShell({ children }) {
         wealthsimplePlan: ctx.user.user_metadata?.wealthsimple_plan || null,
         showAiButton: ctx.user.user_metadata?.show_ai_button !== false,
         marketAlerts: ctx.user.user_metadata?.market_alerts === true,
+        pushOff: alertsOff(ctx.user),
+        priceAlerts: readPriceAlerts(ctx.user),
+        targetMix: normalizeTargetMix(ctx.user.user_metadata?.target_mix) || [],
         sharePortfolioPct: ctx.profile?.share_portfolio_pct !== false,
         sharePortfolioValue: ctx.user.user_metadata?.share_portfolio_value === true,
         // Added only for the owner, so nobody else is sent any trace of the page.

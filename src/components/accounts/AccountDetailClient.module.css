@@ -244,6 +244,10 @@
   border-bottom: 1px solid var(--border-subtle);
 }
 
+.stockAccountHeader ~ * {
+  --title-bar: 48px;
+}
+
 .stockBackLink,
 .stockSettingsButton,
 .stockAllocationButton {
@@ -1512,6 +1516,10 @@
   .stockAccountHeader {
     margin: calc(-1 * var(--space-4)) calc(-1 * var(--space-4)) 0;
     padding: 8px var(--space-4);
+  }
+
+  .stockAccountHeader ~ * {
+    --title-bar: 53px;
   }
 
   .stockChartButton {

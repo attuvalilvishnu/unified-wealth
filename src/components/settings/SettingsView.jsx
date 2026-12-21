@@ -8,6 +8,7 @@ import { PageHeader } from '@/components/common/PageHeader';
 import { Badge } from '@/components/common/Badge';
 import { Button } from '@/components/common/Button';
 import { Card } from '@/components/common/Card';
+import { PillSwitch } from '@/components/common/PillSwitch';
 import { EmptyState } from '@/components/common/EmptyState';
 import { PasswordInput } from '@/components/common/PasswordInput';
 import {
@@ -24,6 +25,8 @@ import {
   registerBiometricLock,
 } from '@/lib/auth/biometric';
 import { usePreferences } from '@/components/layout/PreferencesContext';
+import { ALERT_KINDS } from '@/lib/push/alertKinds';
+import { describePriceAlert } from '@/lib/portfolio/priceAlerts';
 import {
   getExistingPushSubscription,
   isPushSupported,
@@ -32,12 +35,17 @@ import {
 } from '@/lib/push/client';
 import { WEALTHSIMPLE_RATES_DATE } from '@/lib/portfolio/wealthsimplePlan';
 import { RelativeTime } from '@/components/common/RelativeTime';
-import { formatShortDate } from '@/utils/format';
+import { formatShortDate, formatSymbol } from '@/utils/format';
 import { previousPage } from '@/lib/hooks/usePreviousPage';
 import styles from './SettingsView.module.css';
 
 const noopSubscribe = () => () => {};
 const getServerFalse = () => false;
+
+const ON_OFF = [
+  [true, 'On'],
+  [false, 'Off'],
+];
 
 export function SettingsView({
   connections = [],
@@ -46,7 +54,7 @@ export function SettingsView({
   onSavePreferences,
 }) {
   const router = useRouter();
-  const { displayCurrency, setDisplayCurrency, theme, setTheme, user, wealthsimplePlan, setWealthsimplePlan, wealthsimpleRates, showAiButton, setShowAiButton, marketAlerts, setMarketAlerts } =
+  const { displayCurrency, setDisplayCurrency, theme, setTheme, user, wealthsimplePlan, setWealthsimplePlan, wealthsimpleRates, showAiButton, setShowAiButton, marketAlerts, setMarketAlerts, pushOff, setPushAlert, priceAlerts, removePriceAlert } =
     usePreferences();
   const [aiBusy, setAiBusy] = useState(false);
   const [aiError, setAiError] = useState('');
@@ -143,6 +151,30 @@ export function SettingsView({
       );
     } catch (err) {
       setPushMsg(err?.message || 'Could not save your choice.');
+    } finally {
+      setPushBusy(false);
+    }
+  };
+
+  const handlePushAlert = async (kind, on) => {
+    setPushMsg('');
+    setPushBusy(true);
+    try {
+      await setPushAlert(kind, on);
+    } catch (err) {
+      setPushMsg(err?.message || 'Could not save your choice.');
+    } finally {
+      setPushBusy(false);
+    }
+  };
+
+  const handleRemovePriceAlert = async (id) => {
+    setPushMsg('');
+    setPushBusy(true);
+    try {
+      await removePriceAlert(id);
+    } catch (err) {
+      setPushMsg(err?.message || 'Could not remove the price alert.');
     } finally {
       setPushBusy(false);
     }
@@ -335,15 +367,7 @@ export function SettingsView({
 
   return (
     <div className={styles.page}>
-      <PageHeader
-        className={styles.header}
-        title="Settings"
-        subtitle="Your profile, display, notifications, brokerages and imports."
-      >
-        <Button variant="danger" onClick={handleLogout}>
-          <LogOut size={15} />
-          <span>Log out</span>
-        </Button>
+      <PageHeader className={styles.header} title="Settings">
         <button
           type="button"
           className={styles.closeBtn}
@@ -354,6 +378,13 @@ export function SettingsView({
           <X size={18} aria-hidden="true" />
         </button>
       </PageHeader>
+      <div className={styles.intro}>
+        <p>Your profile, display, notifications, brokerages and imports.</p>
+        <Button variant="danger" onClick={handleLogout}>
+          <LogOut size={15} />
+          <span>Log out</span>
+        </Button>
+      </div>
 
       <div className={styles.grid}>
         <Card title="Profile & display preferences">
@@ -603,8 +634,7 @@ export function SettingsView({
         <Card title="Push notifications (outside the app)">
           <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
             <p style={{ margin: 0, fontSize: '13px', color: 'var(--text-secondary)' }}>
-              Receive mobile &amp; desktop notifications when you get a new message or deposit, even when
-              UnifiedWealth is closed. (On iPhone, open from your Home Screen app icon.)
+              Get notifications on your phone or computer, even when UnifiedWealth is closed. (On iPhone, open from your Home Screen app icon.)
             </p>
             <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
               <Badge tone={pushEnabled ? 'emerald' : 'neutral'}>
@@ -646,34 +676,64 @@ export function SettingsView({
                 </span>
               )}
             </div>
-            {pushSupported && (
-              <div className={styles.field}>
-                <span className={styles.label}>When the market opens and closes</span>
-                <div
-                  className={styles.segmented}
-                  role="group"
-                  aria-label="Notify me when the market opens and closes"
-                >
-                  {[
-                    [true, 'On'],
-                    [false, 'Off'],
-                  ].map(([value, label]) => (
-                    <button
-                      key={label}
-                      type="button"
-                      aria-pressed={marketAlerts === value}
-                      disabled={pushBusy}
-                      className={`${styles.segBtn} ${
-                        marketAlerts === value ? styles.segBtnActive : ''
-                      }`}
-                      onClick={() => handleMarketAlerts(value)}
-                    >
-                      {label}
-                    </button>
-                  ))}
-                </div>
-              </div>
+            {!pushEnabled && (
+              <p className={styles.alertNote}>
+                Push notifications are off on this device, so nothing arrives here yet.
+              </p>
             )}
+            <ul className={styles.alertList}>
+              <li className={styles.alertRow}>
+                <span>
+                  Market open and close
+                  <span className={styles.alertNote}>With how your day went, at the close</span>
+                </span>
+                <PillSwitch
+                  label="Market open and close"
+                  value={marketAlerts}
+                  disabled={pushBusy}
+                  onChange={handleMarketAlerts}
+                  options={ON_OFF}
+                />
+              </li>
+              {ALERT_KINDS.map(({ kind, label }) => (
+                <li key={kind} className={styles.alertRow}>
+                  <span>{label}</span>
+                  <PillSwitch
+                    label={label}
+                    value={!pushOff.includes(kind)}
+                    disabled={pushBusy}
+                    onChange={(on) => handlePushAlert(kind, on)}
+                    options={ON_OFF}
+                  />
+                </li>
+              ))}
+              {priceAlerts.length === 0 && (
+                <li className={styles.alertRow}>
+                  <span>
+                    Price alerts
+                    <span className={styles.alertNote}>
+                      None yet. Tap the bell on a position to add one.
+                    </span>
+                  </span>
+                </li>
+              )}
+              {priceAlerts.map((alert) => (
+                <li key={alert.id} className={styles.alertRow}>
+                  <span>
+                    {formatSymbol(alert.symbol)} {describePriceAlert(alert)}
+                    <span className={styles.alertNote}>Price alert</span>
+                  </span>
+                  <Button
+                    size="sm"
+                    disabled={pushBusy}
+                    aria-label={`Remove the ${formatSymbol(alert.symbol)} price alert`}
+                    onClick={() => handleRemovePriceAlert(alert.id)}
+                  >
+                    Remove
+                  </Button>
+                </li>
+              ))}
+            </ul>
             {pushMsg && <p className={styles.statusMsg}>{pushMsg}</p>}
           </div>
         </Card>

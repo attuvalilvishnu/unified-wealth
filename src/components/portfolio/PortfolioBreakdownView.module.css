@@ -2,6 +2,8 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-5);
+  /* The list is kept in place by the page itself when the brokerage changes. */
+  overflow-anchor: none;
 }
 
 /* Showing: Account Type Dropdown */
@@ -436,7 +438,7 @@
 /* Holdings Table Section */
 .holdingsSection {
   /* Clears the bar at the top when a link jumps here, also while the page slides in. */
-  scroll-margin-top: calc(var(--nav-height) + 36px);
+  scroll-margin-top: calc(var(--nav-height) + 72px);
   display: flex;
   flex-direction: column;
   gap: 12px;
@@ -537,6 +539,38 @@
   font-size: 12px;
   font-weight: 600;
   color: var(--text-muted);
+}
+
+.sortHeading {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 6px 0;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  white-space: nowrap;
+}
+
+.sortHeading:hover,
+.sortHeadingActive {
+  color: var(--text-primary);
+}
+
+.table[data-only='today'] [data-col='allTime'],
+.table[data-only='allTime'] [data-col='today'] {
+  display: none;
+}
+
+.table[data-only] .tableHeader,
+.table[data-only] .tableRow {
+  grid-template-columns:
+    minmax(200px, 2fr)
+    minmax(84px, 0.8fr)
+    minmax(140px, 1.2fr)
+    minmax(112px, 1fr)
+    minmax(104px, 0.9fr);
 }
 
 .tableBody {
@@ -708,6 +742,18 @@
   padding: 20px;
 }
 
+@media (min-width: 801px) and (max-width: 920px) {
+  .table[data-only] .tableHeader,
+  .table[data-only] .tableRow {
+    grid-template-columns:
+      minmax(150px, 1.8fr)
+      minmax(66px, 0.7fr)
+      minmax(126px, 1.2fr)
+      minmax(92px, 1fr)
+      minmax(84px, 0.9fr);
+  }
+}
+
 @media (max-width: 920px) {
   .bentoGrid {
     grid-template-columns: 1fr;
@@ -744,10 +790,16 @@
     column-gap: 10px;
   }
 
+  .table[data-only] {
+    grid-template-columns: minmax(0, 1fr) auto auto;
+  }
+
   /* Every row shares the columns above, so they line up whatever the amounts. */
   .tableHeader,
   .tableBody,
-  .tableRow {
+  .tableRow,
+  .table[data-only] .tableHeader,
+  .table[data-only] .tableRow {
     display: grid;
     grid-column: 1 / -1;
     grid-template-columns: subgrid;
@@ -790,6 +842,23 @@
 
   .table [data-col='value'] {
     grid-column: 4;
+  }
+
+  .table[data-only] {
+    column-gap: 24px;
+  }
+
+  .table[data-only='allTime'] [data-col='allTime'] {
+    grid-column: 2;
+  }
+
+  .table[data-only] [data-col='value'] {
+    grid-column: 3;
+  }
+
+  /* Easy to hit with a finger. */
+  .sortHeading {
+    min-height: 40px;
   }
 
   .wideLabel,

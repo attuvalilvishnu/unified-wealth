@@ -4,12 +4,32 @@
   gap: var(--space-5);
 }
 
-.header {
+/* Stays below the top bar, so Settings can be closed from anywhere on the page. */
+.page .header {
+  position: sticky;
+  top: calc(var(--nav-height) + env(safe-area-inset-top));
+  z-index: 20;
+  flex-wrap: nowrap;
+  padding: 8px 0;
+  background: var(--bg-canvas);
+}
+
+.intro {
   display: flex;
-  align-items: flex-end;
+  align-items: center;
   justify-content: space-between;
-  gap: var(--space-4);
-  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: calc(-1 * var(--space-4));
+  color: var(--text-muted);
+  font-size: 13.5px;
+}
+
+.intro p {
+  margin: 0;
+}
+
+.intro button {
+  flex-shrink: 0;
 }
 
 .closeBtn {
@@ -26,20 +46,6 @@
 
 .closeBtn:hover {
   color: var(--text-primary);
-}
-
-/* On a phone the close button sits beside the title, the way a sheet closes. */
-@media (max-width: 640px) {
-  .header {
-    position: relative;
-    padding-right: 52px;
-  }
-
-  .closeBtn {
-    position: absolute;
-    top: 0;
-    right: 0;
-  }
 }
 
 .grid {
@@ -166,4 +172,33 @@
   .grid {
     grid-template-columns: 1fr;
   }
+}
+
+.alertList {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.alertRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 0;
+  border-top: 1px solid var(--border-subtle);
+  color: var(--text-primary);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+p.alertNote {
+  margin: 0;
+}
+
+.alertNote {
+  display: block;
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 400;
 }
