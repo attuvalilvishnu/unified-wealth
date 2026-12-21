@@ -52,9 +52,10 @@ export async function handleAuthProxy(request, createSupabaseClient = createServ
     },
   });
 
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  // Checked on the server itself against the project's public key: no trip to Supabase.
+  // An expired session is still refreshed here, as before.
+  const { data } = await supabase.auth.getClaims();
+  const user = data?.claims?.sub ? data.claims : null;
 
   const { pathname } = request.nextUrl;
 

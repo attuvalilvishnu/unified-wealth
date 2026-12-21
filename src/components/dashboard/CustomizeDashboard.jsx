@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { Eye, EyeOff, GripVertical, LayoutDashboard, Save } from 'lucide-react';
+import { Eye, EyeOff, GripVertical, Save, SlidersHorizontal } from 'lucide-react';
 import { Modal, ModalHeaderButton } from '@/components/common/Modal';
 import { usePreferences } from '@/components/layout/PreferencesContext';
 import { useDragOrder } from '@/lib/hooks/useDragOrder';
@@ -93,26 +93,25 @@ function LayoutForm({ onSaved }) {
 
 /** The button on the Dashboard to move and hide its sections. */
 export function CustomizeDashboard() {
-  const { dashboardLayout } = usePreferences();
-  const name = dashboardLayout.isMine ? 'My layout' : 'Default';
   const [open, setOpen] = useState(false);
   const close = () => setOpen(false);
   return (
-    <>
+    <div className={styles.inline}>
+      {/* Switching needs no window; it is only for moving or hiding sections. */}
+      <LayoutSwitch inline />
       <button
         type="button"
         className={`${styles.button} ${styles.open}`}
-        aria-label={`Dashboard layout: ${name}. Customize`}
-        title="Customize dashboard"
+        aria-label="Customize"
+        title="Move or hide sections"
         onClick={() => setOpen(true)}
       >
-        <LayoutDashboard size={14} aria-hidden="true" />
-        {name}
+        <SlidersHorizontal size={14} aria-hidden="true" />
       </button>
       <Modal open={open} onClose={close} title="Dashboard layout">
         <LayoutSwitch />
         <LayoutForm onSaved={close} />
       </Modal>
-    </>
+    </div>
   );
 }

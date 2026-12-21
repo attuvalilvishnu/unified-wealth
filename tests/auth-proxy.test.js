@@ -45,7 +45,7 @@ describe('Auth proxy & route protection', () => {
 
     const mockSupabaseFactory = vi.fn(() => ({
       auth: {
-        getUser: vi.fn().mockResolvedValue({ data: { user: null } }),
+        getClaims: vi.fn().mockResolvedValue({ data: null }),
       },
     }));
 
@@ -64,7 +64,7 @@ describe('Auth proxy & route protection', () => {
 
     const mockSupabaseFactory = vi.fn(() => ({
       auth: {
-        getUser: vi.fn().mockResolvedValue({ data: { user: { id: 'user-1' } } }),
+        getClaims: vi.fn().mockResolvedValue({ data: { claims: { sub: 'user-1' } } }),
       },
     }));
 

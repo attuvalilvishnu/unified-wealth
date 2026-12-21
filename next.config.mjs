@@ -2,6 +2,11 @@
 const nextConfig = {
   cacheComponents: true,
   partialPrefetching: true,
+  experimental: {
+    // Going back to a page opened in the last 30 seconds shows it at once instead of reloading it.
+    // Syncing and saving still refresh it straight away.
+    staleTimes: { dynamic: 30 },
+  },
   serverExternalPackages: ['unpdf'],
   // Pages that were renamed; keeps bookmarks and old notifications working.
   async redirects() {

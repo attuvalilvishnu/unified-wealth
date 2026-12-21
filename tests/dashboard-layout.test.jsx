@@ -22,6 +22,9 @@ beforeEach(() => {
 });
 afterEach(() => vi.unstubAllGlobals());
 
+// The switch beside the Dashboard title (the window keeps its own).
+const bar = () => within(screen.getAllByRole('group', { name: 'Dashboard layout' })[0]);
+
 const show = (dashboard) =>
   render(
     <PreferencesProvider initialUser={{ id: 'u', dashboard }}>
@@ -67,17 +70,17 @@ it('moves and hides sections, saves them, and switches back to the default', asy
   expect(titles()).toEqual(['Top holdings', 'Asset allocation', 'Recent transactions']);
   fireEvent.click(dialog.getByRole('button', { name: 'Save layout' }));
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-  // The Dashboard itself says which layout it uses.
-  expect(screen.getByRole('button', { name: /Customize$/ })).toHaveTextContent('My layout');
+  // The Dashboard itself says which layout it uses, and switches without the window.
+  expect(bar().getByRole('button', { name: 'My layout' })).toHaveAttribute('aria-pressed', 'true');
   expect(titles()).toEqual(['Asset allocation', 'Top holdings']);
   const { dashboard } = save.mock.calls.at(-1)[0];
   expect(dashboard).toMatchObject({ isMine: true, hidden: ['transactions'] });
   expect(dashboard.order.slice(0, 4)).toEqual(['kpis', 'watchlist', 'allocation', 'holdings']);
 
-  fireEvent.click(screen.getByRole('button', { name: 'Default' }));
+  fireEvent.click(bar().getByRole('button', { name: 'Default' }));
   await waitFor(() => expect(titles()).toEqual(['Top holdings', 'Asset allocation', 'Recent transactions']));
-  await waitFor(() => expect(screen.getByRole('button', { name: 'My layout' })).toBeEnabled());
-  fireEvent.click(screen.getByRole('button', { name: 'My layout' }));
+  await waitFor(() => expect(bar().getByRole('button', { name: 'My layout' })).toBeEnabled());
+  fireEvent.click(bar().getByRole('button', { name: 'My layout' }));
   await waitFor(() => expect(titles()).toEqual(['Asset allocation', 'Top holdings']));
 });
 
@@ -163,4 +166,16 @@ it('is saved with the login, cleaned up', async () => {
   expect(response.status).toBe(200);
   const { dashboard } = updateUser.mock.calls[0][0].data;
   expect(dashboard).toEqual({ isMine: true, order: ['movers', ...DEFAULT_LAYOUT.order.slice(0, -1)], hidden: ['kpis'] });
+});
+
+it('switches layout from the Dashboard itself, without opening the window', async () => {
+  show({ isMine: true, order: ['allocation'] });
+  expect(titles()[0]).toBe('Asset allocation');
+  const [beside] = screen.getAllByRole('group', { name: 'Dashboard layout' });
+  expect(beside.closest('[role="dialog"]')).toBeNull();
+  fireEvent.click(within(beside).getByRole('button', { name: 'Default' }));
+  expect(titles()[0]).toBe('Top holdings');
+  expect(screen.queryByRole('dialog')).toBeNull();
+  await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
+  expect(save.mock.calls[0][0].dashboard).toMatchObject({ isMine: false });
 });

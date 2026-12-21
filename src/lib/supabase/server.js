@@ -1,3 +1,4 @@
+import { cache } from 'react';
 import { createServerClient } from '@supabase/ssr';
 import { cookies } from 'next/headers';
 import { connection } from 'next/server';
@@ -29,27 +30,44 @@ export async function createClient() {
   });
 }
 
-export async function getAuthenticatedContext() {
+/**
+ * The signed-in member and their profile. Shared by the layout and the page within one request.
+ * The sign-in is checked first on the server itself (the project signs with asymmetric keys), so
+ * the profile loads at the same time as the full user instead of after it.
+ */
+export const getAuthenticatedContext = cache(async function getAuthenticatedContext() {
   await connection();
   const supabase = await createClient();
   if (!supabase) {
     return { configured: false, supabase: null, user: null, profile: null };
   }
 
-  const {
-    data: { user },
-    error,
-  } = await supabase.auth.getUser();
-
-  if (error || !user) {
+  const { data: claimsData } = await supabase.auth.getClaims();
+  const userId = claimsData?.claims?.sub;
+  if (!userId) {
     return { configured: true, supabase, user: null, profile: null };
   }
 
-  const { data: profile } = await supabase
-    .from('profiles')
-    .select('id, email, display_name, preferred_currency, theme_preference, cra_room_overrides, favorite_accounts, share_portfolio_pct')
-    .eq('id', user.id)
-    .maybeSingle();
+  const [
+    {
+      data: { user },
+      error,
+    },
+    { data: profile },
+  ] = await Promise.all([
+    supabase.auth.getUser(),
+    supabase
+      .from('profiles')
+      .select(
+        'id, email, display_name, preferred_currency, theme_preference, cra_room_overrides, favorite_accounts, share_portfolio_pct'
+      )
+      .eq('id', userId)
+      .maybeSingle(),
+  ]);
+
+  if (error || !user || user.id !== userId) {
+    return { configured: true, supabase, user: null, profile: null };
+  }
 
   return {
     configured: true,
@@ -66,4 +84,4 @@ export async function getAuthenticatedContext() {
       share_portfolio_pct: true,
     },
   };
-}
+});
