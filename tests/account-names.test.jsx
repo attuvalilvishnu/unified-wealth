@@ -12,6 +12,7 @@ import { HoldingsView } from '@/components/holdings/HoldingsView';
 import { PreferencesProvider } from '@/components/layout/PreferencesContext';
 import { buildAccountOptions, formatAccountBrokerLabel } from '@/lib/portfolio/accountLabel';
 import { buildDividendAnalytics } from '@/lib/portfolio/dividends';
+import { analyzeTaxLocation } from '@/lib/portfolio/taxLocation';
 import { mapAccountRow, mapHoldingRow, mapTransactionRow } from '@/lib/portfolio/snapshots';
 
 const row = (id, overrides = {}) => ({
@@ -115,5 +116,17 @@ describe('Allocation chart in a dialog', () => {
   it('keeps its own title on a page', () => {
     render(<AllocationDonutChart byAssetClass={data} />);
     expect(screen.getByRole('heading', { name: 'Asset allocation' })).toBeInTheDocument();
+  });
+});
+
+describe('A name of your own', () => {
+  it('does not change how US tax on dividends is worked out', () => {
+    const account = mapAccountRow(row('A009', { nickname: 'Holiday fund' }));
+    const holding = mapHoldingRow(
+      { id: 'h', account_id: account.id, ticker: 'VOO', quantity: 1, current_price: 100, currency: 'USD' },
+      new Map([[account.id, account]])
+    );
+    const [flagged] = analyzeTaxLocation({ holdings: [holding], fxRate: { rate: 1.4 } }).flaggedPositions;
+    expect(flagged).toMatchObject({ accountType: 'TFSA', accountName: 'Holiday fund' });
   });
 });

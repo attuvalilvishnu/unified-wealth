@@ -763,22 +763,14 @@ export function AccountDetailClient({
       return {
         ...source,
         name: account ? cleanAccountLabel(account) : source.accountName,
-        number: String(account?.maskedAccountNumber || '').slice(-4),
       };
     });
-    // Accounts that share a name are told apart by their number.
-    const nameKey = (source) => `${source.brokerageName}::${source.name}`;
-    const labelFor = (source) =>
-      source.number && sources.filter((s) => nameKey(s) === nameKey(source)).length > 1
-        ? `${source.name} (${source.number})`
-        : source.name;
-
     return years.map((yr) => {
       const from = sources
         .map((source) => ({
           accountId: source.accountId,
           brokerageName: source.brokerageName,
-          label: labelFor(source),
+          label: source.name,
           amount: source.byYearMap?.[yr.year]?.contributions || 0,
         }))
         .filter((source) => source.amount > 0)

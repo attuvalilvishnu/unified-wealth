@@ -3,7 +3,7 @@ import { convertCurrency } from '../portfolio/calculator';
 import { mapAccountRow } from '../portfolio/snapshots';
 import { sendPushToUser } from '../push/sendPush';
 import { createAdminClient } from '../supabase/admin';
-import { formatCurrency } from '@/utils/format';
+import { formatCurrency, getAccountDisplayName } from '@/utils/format';
 import { createSnapTradeClient } from './client';
 import {
   mapAuthorizationToConnection,
@@ -199,6 +199,15 @@ export async function syncSnapTradePortfolio({
   const newDeposits = [];
   const accountHistories = [];
 
+  // Messages use the names shown in the app, not the brokerage's own.
+  const { data: savedNames } = await supabase
+    .from('investment_accounts')
+    .select('external_account_id, nickname')
+    .eq('user_id', userId);
+  const nicknames = new Map(
+    (Array.isArray(savedNames) ? savedNames : []).map((row) => [row.external_account_id, row.nickname])
+  );
+
   for (const acct of rawAccounts) {
     const acctStatus = String(acct.status || '').trim().toLowerCase();
     if (acctStatus === 'closed' || acctStatus === 'archived' || acctStatus === 'inactive') {
@@ -220,9 +229,9 @@ export async function syncSnapTradePortfolio({
       balances = balRes?.data || null;
     } catch (err) {
       if (err?.response?.status === 429) {
-        warnings.push(`Rate limit reached: could not update the cash balance of ${acct.display_name || acct.id}.`);
+        warnings.push(`Rate limit reached: could not update the cash balance of ${nicknames.get(acct.id) || getAccountDisplayName(acct.display_name || acct.id)}.`);
       } else {
-        warnings.push(`Could not update the cash balance of ${acct.display_name || acct.id}.`);
+        warnings.push(`Could not update the cash balance of ${nicknames.get(acct.id) || getAccountDisplayName(acct.display_name || acct.id)}.`);
       }
     }
 
@@ -234,6 +243,11 @@ export async function syncSnapTradePortfolio({
       userId,
       nowIso,
     });
+    const shownName = `${getAccountDisplayName({
+      nickname: nicknames.get(acct.id),
+      accountType: accountPayload.account_type,
+      accountName: accountPayload.account_name,
+    })} (${accountPayload.brokerage_name})`;
 
     if (
       (!acct.kind || acct.kind === 'investment') &&
@@ -264,7 +278,7 @@ export async function syncSnapTradePortfolio({
             accountPayload.broker_return_as_of = allTimeReturn.created_date || nowIso;
           } else {
             notices.push(
-              `Broker-reported all-time return unavailable for ${accountPayload.account_name}.`
+              `Broker-reported all-time return unavailable for ${shownName}.`
             );
           }
         } catch (err) {
@@ -273,12 +287,12 @@ export async function syncSnapTradePortfolio({
               ? `HTTP ${err.response?.status || err.status}`
               : String(err?.message || 'request failed').slice(0, 160);
           notices.push(
-            `Broker-reported all-time return unavailable for ${accountPayload.account_name}: ${reason}.`
+            `Broker-reported all-time return unavailable for ${shownName}: ${reason}.`
           );
         }
       } else {
         notices.push(
-          `Broker-reported all-time return endpoint unavailable for ${accountPayload.account_name}.`
+          `Broker-reported all-time return endpoint unavailable for ${shownName}.`
         );
       }
     }
@@ -291,7 +305,7 @@ export async function syncSnapTradePortfolio({
 
     if (acctErr || !dbAccount) {
       warnings.push(
-        `Failed saving account ${accountPayload.account_name}${acctErr?.message ? `: ${acctErr.message}` : '.'}`
+        `Failed saving account ${shownName}${acctErr?.message ? `: ${acctErr.message}` : '.'}`
       );
       continue;
     }
@@ -337,14 +351,14 @@ export async function syncSnapTradePortfolio({
             .upsert(mappedPositions, { onConflict: 'account_id,ticker,currency,source' });
 
           if (holdErr) {
-            warnings.push(`Holdings error for ${accountPayload.account_name}: ${holdErr.message}`);
+            warnings.push(`Holdings error for ${shownName}: ${holdErr.message}`);
           } else {
             holdingsSynced += mappedPositions.length;
           }
         }
       } catch (err) {
         warnings.push(
-          `Could not update the holdings of ${accountPayload.account_name} (${err?.response?.status || 'error'}).`
+          `Could not update the holdings of ${shownName} (${err?.response?.status || 'error'}).`
         );
       }
 
@@ -531,7 +545,7 @@ export async function syncSnapTradePortfolio({
 
             if (txErr) {
               allSaved = false;
-              warnings.push(`Transactions error for ${accountPayload.account_name}: ${txErr.message}`);
+              warnings.push(`Transactions error for ${shownName}: ${txErr.message}`);
             } else {
               transactionsSynced += batch.length;
               if (newDepositHashes.size > 0) {
@@ -562,7 +576,7 @@ export async function syncSnapTradePortfolio({
           }
         }
       } catch {
-        warnings.push(`Could not update the transactions of ${accountPayload.account_name}.`);
+        warnings.push(`Could not update the transactions of ${shownName}.`);
       }
 
       if (

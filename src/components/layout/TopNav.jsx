@@ -701,7 +701,7 @@ export function TopNav({ unreadMessageCount: initialUnreadMessages = 0, onQuickS
           }}
         >
           <aside className={styles.drawer} aria-label="Mobile navigation">
-            <div>
+            <div className={styles.drawerPages}>
               <div className={styles.drawerHeader}>
                 <span className={styles.logoLink}>UnifiedWealth</span>
                 <button

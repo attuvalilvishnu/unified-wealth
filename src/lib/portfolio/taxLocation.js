@@ -4,8 +4,14 @@ import { formatSymbol } from '@/utils/format';
 
 const WITHHOLDING_RATE = 0.15; // 15% US-Canada treaty withholding rate
 
-function classifyAccountBucket(accountName = '') {
-  const upper = String(accountName).toUpperCase();
+function classifyAccountBucket({ accountType, accountName }) {
+  // The name can be anything the user likes, so it only counts without a registered type.
+  const byType = bucketOf(accountType);
+  return byType === 'TAXABLE' ? bucketOf(accountName) : byType;
+}
+
+function bucketOf(text) {
+  const upper = String(text || '').toUpperCase();
   if (upper.includes('RRSP') || upper.includes('RRIF') || upper.includes('LIRA')) {
     return 'RRSP';
   }
@@ -46,7 +52,7 @@ export function analyzeTaxLocation({
     if (!Number.isFinite(mvNative) || mvNative <= 0) continue;
 
     const mvDisplay = convertCurrency(mvNative, 'USD', target, usdToCad) ?? 0;
-    const bucket = classifyAccountBucket(h.accountName);
+    const bucket = classifyAccountBucket(h);
     const divProfile = getInstrumentCatalogProfile(h.ticker);
     const annualYield = Number(divProfile?.dividendYieldPct || 0) / 100;
     const estAnnualDiv = mvDisplay * annualYield;

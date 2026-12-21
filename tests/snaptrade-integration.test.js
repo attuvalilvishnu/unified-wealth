@@ -235,6 +235,7 @@ describe('SnapTrade client, mapper, and sync service', () => {
         }
         if (table === 'investment_accounts') {
           return {
+            select: () => ({ eq: async () => ({ data: [{ external_account_id: 'acct-1', nickname: 'Holiday fund' }] }) }),
             upsert: (payload) => {
               savedAccountPayloads.push(payload);
               return ({
@@ -267,6 +268,7 @@ describe('SnapTrade client, mapper, and sync service', () => {
     expect(result.accountsSynced).toBe(1);
     expect(result.holdingsSynced).toBe(1); // filtered out cash_equivalent
     expect(result.warnings[0]).toContain('Rate limit reached');
+    expect(result.warnings[0]).toContain('Holiday fund');
     expect(getUserAccountReturnRates).toHaveBeenCalledWith({
       userId: 'snap-user-1',
       userSecret: 'secret-user-1',
@@ -346,6 +348,7 @@ describe('SnapTrade client, mapper, and sync service', () => {
         }
         if (table === 'investment_accounts') {
           return {
+            select: () => ({ eq: async () => ({ data: [] }) }),
             upsert: () => ({
               select: () => ({
                 single: async () => ({ data: { id: 'db-acct-1' }, error: null }),
@@ -443,6 +446,7 @@ describe('SnapTrade client, mapper, and sync service', () => {
         }
         if (table === 'investment_accounts') {
           return {
+            select: () => ({ eq: async () => ({ data: [] }) }),
             upsert: () => ({
               select: () => ({
                 single: async () => ({ data: { id: 'db-acct-qt' }, error: null }),

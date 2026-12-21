@@ -155,8 +155,8 @@ describe('Account detail page', () => {
     const sources = screen.getByRole('group', { name: 'Accounts contributed to for 2025' });
     expect(Array.from(sources.children).map((row) => row.textContent)).toEqual([
       'Questrade · FHSA$5,500.00',
-      'Wealthsimple · FHSA (2222)$2,000.00',
-      'Wealthsimple · FHSA (1111)$1,000.00',
+      'Wealthsimple · FHSA$2,000.00',
+      'Wealthsimple · FHSA$1,000.00',
       'Difference from the CRA total-$500.00',
     ]);
     expect(within(sources).getAllByRole('link')[0]).toHaveAttribute('href', '/accounts/q1');

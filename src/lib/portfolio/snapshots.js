@@ -59,6 +59,7 @@ export function mapHoldingRow(row, accountMap = new Map()) {
     accountId: row.account_id,
     accountName: acct?.accountName || 'Account',
     brokerageName: acct?.brokerageName || 'Brokerage',
+    accountType: acct?.accountType || null,
     ticker: row.ticker,
     securityName: row.security_name || row.ticker,
     assetType: row.asset_type || 'Other',
