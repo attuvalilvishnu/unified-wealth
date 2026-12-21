@@ -360,6 +360,47 @@ export function DashboardClient({
   );
 
   const sections = {
+    netWorth: (
+      <section className={styles.hero} aria-label="Net worth summary">
+        <Link href="/accounts" className={styles.heroLabel}>
+          <span>Net worth</span>
+          <ChevronRight size={15} aria-hidden="true" />
+        </Link>
+        <div className={styles.heroRow}>
+          <div className={styles.heroAmountRow}>
+            <span className={`${styles.heroAmount} tabular-nums`}>
+              {maskOrFormat(summary.totals.totalPortfolioDisplay)}
+            </span>
+            <span className={styles.heroCurrency}>{displayCurrency}</span>
+          </div>
+          <CurrencySwitch value={displayCurrency} onChange={setDisplayCurrency} />
+        </div>
+        {dayChange && !hideBalances && (
+          <p className={`${styles.dayChange} tabular-nums`}>
+            <span className={dayChange.amount >= 0 ? styles.positive : styles.negative}>
+              {formatSignedCurrency(dayChange.amount, displayCurrency)} (
+              {formatPercent(dayChange.pct, { signed: true, decimals: 2 })})
+            </span>{' '}
+            {isMarketToday(dayChange.day) ? 'today' : `on ${marketDayName(dayChange.day)}`}
+          </p>
+        )}
+        <p className={`${styles.heroMeta} tabular-nums`}>
+          {otherTotal !== null && `${maskOrFormat(otherTotal, otherCurrency)} ${otherCurrency} · `}
+          {summary.fxRate.rate
+            ? `1 USD = ${summary.fxRate.rate.toFixed(4)} CAD${summary.fxRate.stale ? ' (cached)' : ''}`
+            : 'Exchange rate unavailable'}
+        </p>
+      </section>
+    ),
+    chart: (
+      <PortfolioValueChart
+        snapshots={snapshots}
+        transactions={transactions}
+        fxRate={fxRate}
+        currency={displayCurrency}
+        isSample={isSample}
+      />
+    ),
     kpis: (
       <KpiGrid
         summary={summary}
@@ -577,36 +618,6 @@ export function DashboardClient({
         )}
       </PageHeader>
 
-      <section className={styles.hero} aria-label="Net worth summary">
-        <Link href="/accounts" className={styles.heroLabel}>
-          <span>Net worth</span>
-          <ChevronRight size={15} aria-hidden="true" />
-        </Link>
-        <div className={styles.heroRow}>
-          <div className={styles.heroAmountRow}>
-            <span className={`${styles.heroAmount} tabular-nums`}>
-              {maskOrFormat(summary.totals.totalPortfolioDisplay)}
-            </span>
-            <span className={styles.heroCurrency}>{displayCurrency}</span>
-          </div>
-          <CurrencySwitch value={displayCurrency} onChange={setDisplayCurrency} />
-        </div>
-        {dayChange && !hideBalances && (
-          <p className={`${styles.dayChange} tabular-nums`}>
-            <span className={dayChange.amount >= 0 ? styles.positive : styles.negative}>
-              {formatSignedCurrency(dayChange.amount, displayCurrency)} (
-              {formatPercent(dayChange.pct, { signed: true, decimals: 2 })})
-            </span>{' '}
-            {isMarketToday(dayChange.day) ? 'today' : `on ${marketDayName(dayChange.day)}`}
-          </p>
-        )}
-        <p className={`${styles.heroMeta} tabular-nums`}>
-          {otherTotal !== null && `${maskOrFormat(otherTotal, otherCurrency)} ${otherCurrency} · `}
-          {summary.fxRate.rate
-            ? `1 USD = ${summary.fxRate.rate.toFixed(4)} CAD${summary.fxRate.stale ? ' (cached)' : ''}`
-            : 'Exchange rate unavailable'}
-        </p>
-      </section>
 
       {syncMessage && (
         <div className={styles.syncNotice} role="status">
@@ -628,13 +639,6 @@ export function DashboardClient({
         </div>
       )}
 
-      <PortfolioValueChart
-        snapshots={snapshots}
-        transactions={transactions}
-        fxRate={fxRate}
-        currency={displayCurrency}
-        isSample={isSample}
-      />
 
       {rows.map((ids) => (
         <div

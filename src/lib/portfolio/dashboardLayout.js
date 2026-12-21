@@ -1,5 +1,7 @@
-/** The parts of the Dashboard below the chart, in the default order. Two halves share a row. */
+/** The parts of the Dashboard, in the default order. Two halves share a row. */
 export const DASHBOARD_SECTIONS = [
+  { id: 'netWorth', label: 'Net worth' },
+  { id: 'chart', label: 'Portfolio value chart' },
   { id: 'kpis', label: 'Returns, dividends and cash' },
   { id: 'watchlist', label: 'Watchlist' },
   { id: 'holdings', label: 'Top holdings', isHalf: true },
@@ -10,6 +12,8 @@ export const DASHBOARD_SECTIONS = [
   { id: 'movers', label: 'Best and worst', isHalf: true },
 ];
 const IDS = DASHBOARD_SECTIONS.map(({ id }) => id);
+const TOP = ['netWorth', 'chart'];
+const REST = IDS.filter((id) => !TOP.includes(id));
 const HALVES = new Set(DASHBOARD_SECTIONS.filter(({ isHalf }) => isHalf).map(({ id }) => id));
 
 export const DEFAULT_LAYOUT = { isMine: false, order: IDS, hidden: [] };
@@ -22,10 +26,14 @@ export const DEFAULT_LAYOUT = { isMine: false, order: IDS, hidden: [] };
 export function readDashboardLayout(saved) {
   const known = (list) => [...new Set(Array.isArray(list) ? list : [])].filter((id) => IDS.includes(id));
   const order = known(saved?.order);
-  IDS.forEach((id, i) => {
+  REST.forEach((id, i) => {
     if (order.includes(id)) return;
-    const before = order.indexOf(IDS[i - 1]);
+    const before = order.indexOf(REST[i - 1]);
     order.splice(before < 0 ? order.length : before + 1, 0, id);
+  });
+  // The net worth and chart were always at the top before they could be moved: they start there.
+  TOP.forEach((id, i) => {
+    if (!order.includes(id)) order.splice(i === 0 ? 0 : order.indexOf(TOP[i - 1]) + 1, 0, id);
   });
   return {
     isMine: saved?.isMine === true,

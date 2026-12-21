@@ -41,12 +41,17 @@ const titles = () =>
 it('reads what was saved, whatever is in it', () => {
   expect(readDashboardLayout(undefined)).toEqual(DEFAULT_LAYOUT);
   const mine = readDashboardLayout({ isMine: true, order: ['movers', 'x', 'kpis', 'movers'], hidden: ['holdings', 5] });
-  expect(mine.order).toEqual(['movers', 'kpis', 'watchlist', 'holdings', 'allocation', 'accounts', 'comingUp', 'transactions']);
-  expect(visibleSections(mine)).toEqual(['movers', 'kpis', 'watchlist', 'allocation', 'accounts', 'comingUp', 'transactions']);
+  expect(mine.order).toEqual(['netWorth', 'chart', 'movers', 'kpis', 'watchlist', 'holdings', 'allocation', 'accounts', 'comingUp', 'transactions']);
+  expect(visibleSections(mine)).toEqual(['netWorth', 'chart', 'movers', 'kpis', 'watchlist', 'allocation', 'accounts', 'comingUp', 'transactions']);
   expect(visibleSections({ ...mine, isMine: false })).toEqual(DEFAULT_LAYOUT.order);
   // A part that is new since the layout was saved comes after the same one as by default.
   const old = ['movers', 'accounts', 'kpis', 'holdings', 'allocation', 'comingUp', 'transactions'];
-  expect(readDashboardLayout({ isMine: true, order: old }).order.slice(2, 5)).toEqual(['kpis', 'watchlist', 'holdings']);
+  expect(readDashboardLayout({ isMine: true, order: old }).order.slice(4, 7)).toEqual(['kpis', 'watchlist', 'holdings']);
+  // Saved before they could be moved: the net worth and chart start at the top.
+  expect(readDashboardLayout({ isMine: true, order: old }).order.slice(0, 2)).toEqual(['netWorth', 'chart']);
+  // Once moved, they stay where they were put.
+  const moved = readDashboardLayout({ isMine: true, order: ['kpis', 'chart', 'netWorth'] }).order;
+  expect([moved[0], ...moved.slice(-2)]).toEqual(['kpis', 'chart', 'netWorth']);
   expect(toRows(['holdings', 'kpis', 'movers', 'allocation', 'transactions'])).toEqual([
     ['holdings'], ['kpis'], ['movers', 'allocation'], ['transactions'],
   ]);
@@ -60,7 +65,7 @@ it('moves and hides sections, saves them, and switches back to the default', asy
   fireEvent.click(dialog.getByRole('button', { name: 'My layout' }));
   const grip = () => dialog.getByRole('button', { name: /^Move Asset allocation/ });
   fireEvent.keyDown(grip(), { key: 'ArrowUp' });
-  expect(grip()).toHaveAccessibleName('Move Asset allocation, 3 of 8');
+  expect(grip()).toHaveAccessibleName('Move Asset allocation, 5 of 10');
   expect(grip()).toHaveFocus();
   fireEvent.click(dialog.getByRole('button', { name: 'Show Recent transactions' }));
   await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
@@ -75,7 +80,7 @@ it('moves and hides sections, saves them, and switches back to the default', asy
   expect(titles()).toEqual(['Asset allocation', 'Top holdings']);
   const { dashboard } = save.mock.calls.at(-1)[0];
   expect(dashboard).toMatchObject({ isMine: true, hidden: ['transactions'] });
-  expect(dashboard.order.slice(0, 4)).toEqual(['kpis', 'watchlist', 'allocation', 'holdings']);
+  expect(dashboard.order.slice(2, 6)).toEqual(['kpis', 'watchlist', 'allocation', 'holdings']);
 
   fireEvent.click(bar().getByRole('button', { name: 'Default' }));
   await waitFor(() => expect(titles()).toEqual(['Top holdings', 'Asset allocation', 'Recent transactions']));
@@ -94,11 +99,11 @@ it('switches to the default in the window and keeps the own layout', async () =>
   expect(titles()[0]).toBe('Top holdings');
   expect(dialog.getByRole('button', { name: 'Save layout' })).toBeDisabled();
   // The window lists the default too, with nothing to change.
-  expect(dialog.getAllByRole('listitem').map((li) => li.textContent)[0]).toBe('Returns, dividends and cash');
+  expect(dialog.getAllByRole('listitem').map((li) => li.textContent)[0]).toBe('Net worth');
   expect(dialog.getByRole('list').className).toMatch(/readOnly/);
   await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
   expect(save.mock.calls[0][0].dashboard).toMatchObject({ isMine: false });
-  expect(save.mock.calls[0][0].dashboard.order[0]).toBe('allocation');
+  expect(save.mock.calls[0][0].dashboard.order[2]).toBe('allocation');
   fireEvent.click(dialog.getByRole('button', { name: 'My layout' }));
   expect(titles()[0]).toBe('Asset allocation');
   await waitFor(() => expect(save).toHaveBeenCalledTimes(2));
@@ -107,7 +112,7 @@ it('switches to the default in the window and keeps the own layout', async () =>
   fireEvent.click(dialog.getByRole('button', { name: 'Default' }));
   expect(await dialog.findByRole('alert')).toHaveTextContent('No connection.');
   expect(titles()[0]).toBe('Asset allocation');
-  expect(dialog.getByRole('button', { name: 'Move Asset allocation, 1 of 8' })).toBeInTheDocument();
+  expect(dialog.getByRole('button', { name: 'Move Asset allocation, 3 of 10' })).toBeInTheDocument();
 });
 
 it('shows the Watchlist with prices, only when something is on it', async () => {
@@ -146,15 +151,15 @@ it('drags a section to another place', () => {
     at('pointerMove', row, 25 + y);
     at(end, row, 25 + y);
   };
-  drag(0, 110);
-  expect(names().slice(0, 3)).toEqual(['Watchlist', 'Top holdings', 'Returns, dividends and cash']);
-  drag(2, -60);
-  expect(names()[1]).toBe('Returns, dividends and cash');
+  drag(2, 110);
+  expect(names().slice(2, 5)).toEqual(['Watchlist', 'Top holdings', 'Returns, dividends and cash']);
+  drag(4, -60);
+  expect(names()[3]).toBe('Returns, dividends and cash');
   // Neither a drag that is broken off, nor a finger outside the handle.
   const before = names();
-  drag(0, 110, 'pointerCancel');
-  drag(0, 110, 'pointerUp', null);
-  drag(0, 110, 'pointerUp', 'button');
+  drag(2, 110, 'pointerCancel');
+  drag(2, 110, 'pointerUp', null);
+  drag(2, 110, 'pointerUp', 'button');
   expect(names()).toEqual(before);
 });
 
@@ -165,7 +170,7 @@ it('is saved with the login, cleaned up', async () => {
   const response = await PATCH(new Request('http://localhost/api/profile', { method: 'PATCH', body }));
   expect(response.status).toBe(200);
   const { dashboard } = updateUser.mock.calls[0][0].data;
-  expect(dashboard).toEqual({ isMine: true, order: ['movers', ...DEFAULT_LAYOUT.order.slice(0, -1)], hidden: ['kpis'] });
+  expect(dashboard).toEqual({ isMine: true, order: ['netWorth', 'chart', 'movers', ...DEFAULT_LAYOUT.order.slice(2, -1)], hidden: ['kpis'] });
 });
 
 it('switches layout from the Dashboard itself, without opening the window', async () => {
@@ -178,4 +183,13 @@ it('switches layout from the Dashboard itself, without opening the window', asyn
   expect(screen.queryByRole('dialog')).toBeNull();
   await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
   expect(save.mock.calls[0][0].dashboard).toMatchObject({ isMine: false });
+});
+
+it('moves and hides the net worth and the chart like the rest', () => {
+  show({ isMine: true, order: ['kpis', 'netWorth'], hidden: ['chart'] });
+  const summary = screen.getByRole('region', { name: 'Net worth summary' });
+  const returns = screen.getByText(/Returns|Total return/i, { selector: 'h2, h3, span' });
+  // The net worth now comes after the returns, and the chart is hidden.
+  expect(returns.compareDocumentPosition(summary) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(screen.queryByRole('heading', { name: /Portfolio value/i })).toBeNull();
 });

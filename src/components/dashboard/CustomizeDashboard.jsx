@@ -43,7 +43,7 @@ function LayoutForm({ onSaved }) {
       <p className={styles.note}>
         {isOff
           ? 'This is the default order. Pick My layout to move or hide sections; yours is kept.'
-          : 'Drag sections to move them, or hide them. Your net worth and chart stay at the top.'}
+          : 'Drag sections to move them, or hide them.'}
       </p>
       {error && (
         <p className={styles.error} role="alert">
