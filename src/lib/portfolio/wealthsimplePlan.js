@@ -37,6 +37,7 @@ function savingsKindOf(account) {
   const type = String(account.accountType || '').trim().toUpperCase();
   if (['TFSA', 'RRSP', 'FHSA'].includes(type)) return 'registered';
   if (type === 'MSB') return 'chequing';
+  if (account.accountUse) return account.accountUse === 'cash' ? 'savings' : null;
   return /\bsavings?\b/i.test(`${account.nickname || ''} ${account.accountName || ''}`)
     ? 'savings'
     : null;

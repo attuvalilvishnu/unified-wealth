@@ -25,9 +25,10 @@ import { Card } from '@/components/common/Card';
 import { EmptyState } from '@/components/common/EmptyState';
 import { BrokerageTabs } from '@/components/common/BrokerageTabs';
 import { InstrumentLogo } from '@/components/common/InstrumentLogo';
-import { Modal } from '@/components/common/Modal';
+import { Modal, ModalHeaderButton } from '@/components/common/Modal';
 import { DividendBreakdown } from '@/components/dividends/DividendBreakdown';
 import { DividendsHeading } from '@/components/dividends/DividendsHeading';
+import { AccountSettingsForm } from './AccountSettingsForm';
 import { usePreferences } from '@/components/layout/PreferencesContext';
 import {
   buildPortfolioSummary,
@@ -36,7 +37,11 @@ import {
   hasUnmarkedTransfer,
   convertCurrency,
 } from '@/lib/portfolio/calculator';
-import { cleanAccountLabel, getInvestedAccountIds } from '@/lib/portfolio/accountLabel';
+import {
+  cleanAccountLabel,
+  getInvestedAccountIds,
+  isSavingsAccount,
+} from '@/lib/portfolio/accountLabel';
 import { ACTIVITY_FILTER_LABELS, classifyActivityFilter } from '@/lib/portfolio/activityFilters';
 import { listBrokerages } from '@/lib/portfolio/brokerages';
 import { maskAccountNumber } from '@/lib/portfolio/accountNumber';
@@ -262,7 +267,10 @@ export function AccountDetailClient({
   );
   const isBankAccount = Boolean(
     targetAccount &&
-      (String(targetAccount.accountType || '').trim().toUpperCase() === 'CASH' ||
+      // The user's own choice comes before what the name suggests.
+      (targetAccount.accountUse && !getInvestedAccountIds(holdings).has(targetAccount.id)
+        ? targetAccount.accountUse === 'cash'
+        : String(targetAccount.accountType || '').trim().toUpperCase() === 'CASH' ||
         /\b(checking|chequing|savings|deposit|bank|msb)\b|cash\s*(?:&|and)\s*save/i.test(
           `${targetAccount.accountType || ''} ${
             targetAccount.nickname || targetAccount.rawAccountName || targetAccount.accountName || ''
@@ -1024,6 +1032,24 @@ export function AccountDetailClient({
     Boolean(targetAccount) &&
     getInvestedAccountIds(scopedHoldings).size === 0 &&
     (isBankAccountView || Number(targetAccount.cashBalance || 0) > 0);
+  // Money in a savings account cannot buy investments, so it is not available to trade.
+  const scopedInvestedIds = getInvestedAccountIds(scopedHoldings);
+  const isSavingsView = isSavingsAccount(targetAccount, scopedInvestedIds);
+  const savingsCash = targetAccount
+    ? 0
+    : scopedAccounts
+        .filter((acct) => isSavingsAccount(acct, scopedInvestedIds))
+        .reduce(
+          (sum, acct) =>
+            sum +
+            (convertCurrency(
+              Number(acct.cashBalance || 0),
+              acct.currency || 'CAD',
+              displayCurrency,
+              fxRate?.rate || null
+            ) ?? 0),
+          0
+        );
   const recentAccountTransactions = [...scopedTransactions]
     .sort((a, b) => String(b.transactionDate || '').localeCompare(String(a.transactionDate || '')))
     .slice(0, 4);
@@ -1851,7 +1877,9 @@ export function AccountDetailClient({
                     displayCurrency,
                     fxRate?.rate || null
                   )
-                : summary.totals.totalCashDisplay;
+                : summary.totals.totalCashDisplay === null
+                  ? null
+                  : Math.max(0, summary.totals.totalCashDisplay - savingsCash);
               const useNative = converted === null && targetAccount;
               const currency = useNative ? targetAccount.currency : displayCurrency;
               return (
@@ -1864,6 +1892,11 @@ export function AccountDetailClient({
               );
             })()}
           </div>
+          {savingsCash >= 0.01 && (
+            <p className={`${styles.stockContributionFootnote} tabular-nums`}>
+              Does not include {maskOrFormat(savingsCash, displayCurrency)} in savings
+            </p>
+          )}
         </Card>
       )}
 
@@ -2653,6 +2686,25 @@ export function AccountDetailClient({
       >
         {displayTargetAccount && (
           <div className={styles.stockAccountDetails}>
+            <ModalHeaderButton
+              label={hideBalances ? 'Show balances' : 'Hide balances'}
+              onClick={toggleHideBalances}
+            >
+              {hideBalances ? (
+                <Eye size={16} aria-hidden="true" />
+              ) : (
+                <EyeOff size={16} aria-hidden="true" />
+              )}
+            </ModalHeaderButton>
+            <AccountSettingsForm
+              key={displayTargetAccount.id}
+              account={displayTargetAccount}
+              name={getAccountPageDisplayName(displayTargetAccount)}
+              investedAccountIds={scopedInvestedIds}
+              isSample={isSample}
+              onSampleRename={setNicknameOverride}
+            />
+
             <dl className={styles.stockAccountDetailGrid}>
               <div>
                 <dt>Account</dt>
@@ -2681,7 +2733,7 @@ export function AccountDetailClient({
                 <dd>{maskOrFormat(heroTotalDisplay, displayCurrency)}</dd>
               </div>
               <div>
-                <dt>Available to trade</dt>
+                <dt>{isSavingsView ? 'Cash balance' : 'Available to trade'}</dt>
                 <dd>
                   {maskOrFormat(
                     displayTargetAccount.cashBalance,
@@ -2701,59 +2753,6 @@ export function AccountDetailClient({
               )}
             </dl>
 
-            {editingNickname ? (
-              <form className={styles.stockRenameForm} onSubmit={handleSaveAccountNickname}>
-                <label htmlFor="stock-account-nickname">Account name</label>
-                <input
-                  id="stock-account-nickname"
-                  type="text"
-                  className={styles.heroRenameInput}
-                  value={nicknameDraft}
-                  onChange={(event) => setNicknameDraft(event.target.value)}
-                  maxLength={60}
-                  autoFocus
-                />
-                <div>
-                  <button type="submit" className={styles.renameSaveBtn} disabled={savingNickname}>
-                    Save
-                  </button>
-                  <button
-                    type="button"
-                    className={styles.renameCancelBtn}
-                    onClick={() => setEditingNickname(false)}
-                  >
-                    Cancel
-                  </button>
-                </div>
-              </form>
-            ) : (
-              <div className={styles.stockDetailsActions}>
-                <button
-                  type="button"
-                  className={styles.stockDetailsAction}
-                  onClick={() => {
-                    setNicknameDraft(getAccountPageDisplayName(displayTargetAccount));
-                    setEditingNickname(true);
-                  }}
-                >
-                  <Pencil size={15} aria-hidden="true" />
-                  Rename account
-                </button>
-                <button
-                  type="button"
-                  className={styles.stockDetailsAction}
-                  onClick={toggleHideBalances}
-                >
-                  {hideBalances ? (
-                    <Eye size={16} aria-hidden="true" />
-                  ) : (
-                    <EyeOff size={16} aria-hidden="true" />
-                  )}
-                  {hideBalances ? 'Show balances' : 'Hide balances'}
-                </button>
-              </div>
-            )}
-            {transferError && <p className={styles.transferErr}>{transferError}</p>}
           </div>
         )}
       </Modal>

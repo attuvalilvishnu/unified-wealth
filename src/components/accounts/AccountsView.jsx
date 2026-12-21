@@ -27,6 +27,7 @@ import { EmptyState } from '@/components/common/EmptyState';
 import { FilterPillDropdown } from '@/components/common/FilterPillDropdown';
 import { Modal } from '@/components/common/Modal';
 import { RelativeTime } from '@/components/common/RelativeTime';
+import { AccountSettingsForm } from './AccountSettingsForm';
 import { usePreferences } from '@/components/layout/PreferencesContext';
 import {
   REGISTERED_ACCOUNT_TYPES,
@@ -49,6 +50,7 @@ import {
   formatAccountBrokerLabel,
   getAccountCategory,
   getInvestedAccountIds,
+  isSavingsAccount,
 } from '@/lib/portfolio/accountLabel';
 import { maskAccountNumber } from '@/lib/portfolio/accountNumber';
 import { formatCurrency, formatShortDate } from '@/utils/format';
@@ -103,8 +105,6 @@ export function AccountsView({
   const router = useRouter();
   const [nicknameOverrides, setNicknameOverrides] = useState({});
   const [accountDetailsId, setAccountDetailsId] = useState(null);
-  const [nicknameDraft, setNicknameDraft] = useState('');
-  const [savingNickname, setSavingNickname] = useState(false);
   const [savedEntries, setSavedEntries] = useState(contributionEntries);
   const [contribModalOpen, setContribModalOpen] = useState(initialCraUploadOpen);
   const [contribTableCollapsed, setContribTableCollapsed] = useState(false);
@@ -153,56 +153,11 @@ export function AccountsView({
   const openAccountDetails = (acct) => {
     setErrorMsg('');
     setAccountDetailsId(acct.id);
-    setNicknameDraft(acct.nickname || acct.shortLabel);
   };
 
   const closeAccountDetails = () => {
     setAccountDetailsId(null);
-    setNicknameDraft('');
     setErrorMsg('');
-  };
-
-  const handleSaveNickname = async (acct) => {
-    if (!acct?.id || savingNickname) return;
-    const trimmed = nicknameDraft.trim().slice(0, 60);
-    const nextNickname = trimmed.length > 0 ? trimmed : null;
-    setSavingNickname(true);
-    setErrorMsg('');
-    setNicknameOverrides((prev) => ({ ...prev, [acct.id]: nextNickname }));
-
-    if (isSample) {
-      setSavingNickname(false);
-      return;
-    }
-
-    try {
-      const res = await fetch('/api/accounts/nickname', {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ accountId: acct.id, nickname: nextNickname }),
-      });
-      if (!res.ok) {
-        throw new Error('Could not save account nickname.');
-      }
-      // Reloads this page and drops the copies kept of the others, which show the old name.
-      startTransition(() => {
-        router.refresh();
-        setNicknameOverrides((prev) => {
-          const copy = { ...prev };
-          delete copy[acct.id];
-          return copy;
-        });
-      });
-    } catch (err) {
-      setNicknameOverrides((prev) => {
-        const copy = { ...prev };
-        delete copy[acct.id];
-        return copy;
-      });
-      setErrorMsg(err?.message || 'Could not save account nickname.');
-    } finally {
-      setSavingNickname(false);
-    }
   };
 
   const excludedTransferIds = useSyncExternalStore(
@@ -1171,6 +1126,8 @@ export function AccountsView({
                               >
                                 <span className={styles.acctName}>{acct.shortLabel}</span>
                               </Link>
+                              {/* Keeps the button on the line of the last word. */}
+                              {'\u00A0'}
                               <button
                                 type="button"
                                 className={styles.acctSettingsBtn}
@@ -1225,42 +1182,16 @@ export function AccountsView({
       >
         {accountDetailsAccount && (
           <div className={styles.accountDetailsPanel}>
-            <form
-              className={styles.accountDetailsNameForm}
-              onSubmit={(event) => {
-                event.preventDefault();
-                handleSaveNickname(accountDetailsAccount);
-              }}
-            >
-              <label htmlFor="account-display-name">Display name</label>
-              <div className={styles.accountDetailsNameRow}>
-                <input
-                  id="account-display-name"
-                  type="text"
-                  className={styles.renameInput}
-                  value={nicknameDraft}
-                  placeholder={accountDetailsAccount.shortLabel}
-                  onChange={(event) => setNicknameDraft(event.target.value)}
-                  maxLength={60}
-                />
-                <button
-                  type="submit"
-                  className={styles.renameSaveBtn}
-                  disabled={savingNickname}
-                >
-                  {savingNickname ? 'Saving…' : 'Save display name'}
-                </button>
-              </div>
-              <p className={styles.accountDetailsHelp}>
-                Leave blank to use the default account name.
-              </p>
-            </form>
-
-            {errorMsg && (
-              <div className={styles.errorBanner} role="alert">
-                {errorMsg}
-              </div>
-            )}
+            <AccountSettingsForm
+              key={accountDetailsAccount.id}
+              account={accountDetailsAccount}
+              name={accountDetailsAccount.nickname || accountDetailsAccount.shortLabel}
+              investedAccountIds={getInvestedAccountIds(holdings)}
+              isSample={isSample}
+              onSampleRename={(nickname) =>
+                setNicknameOverrides((prev) => ({ ...prev, [accountDetailsAccount.id]: nickname }))
+              }
+            />
 
             <dl className={styles.accountDetailsGrid}>
               <div>
@@ -1290,7 +1221,11 @@ export function AccountsView({
                 <dd>{maskCurrency(accountDetailsAccount.totalBalance, accountDetailsAccount.currency)}</dd>
               </div>
               <div>
-                <dt>Available to trade</dt>
+                <dt>
+                  {isSavingsAccount(accountDetailsAccount, getInvestedAccountIds(holdings))
+                    ? 'Cash balance'
+                    : 'Available to trade'}
+                </dt>
                 <dd>{maskCurrency(accountDetailsAccount.cashBalance, accountDetailsAccount.currency)}</dd>
               </div>
               <div>

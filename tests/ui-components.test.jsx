@@ -442,7 +442,7 @@ describe('Responsive UI & financial component rendering', () => {
     expect(within(accountDetails).getByText('Available to trade')).toBeInTheDocument();
     const renameInput = within(accountDetails).getByRole('textbox', { name: 'Display name' });
     fireEvent.change(renameInput, { target: { value: 'Core Retirement' } });
-    fireEvent.click(within(accountDetails).getByRole('button', { name: 'Save display name' }));
+    fireEvent.click(within(accountDetails).getByRole('button', { name: 'Save' }));
     expect(screen.getAllByText('Core Retirement').length).toBeGreaterThanOrEqual(1);
     fireEvent.click(within(accountDetails).getByRole('button', { name: 'Close modal' }));
 

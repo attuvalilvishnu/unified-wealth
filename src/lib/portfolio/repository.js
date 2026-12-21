@@ -178,7 +178,11 @@ export async function loadPortalPortfolioData(ctx) {
   const connections = (rawConnections || []).map((c) =>
     mapConnectionRow(c, accountCountByConn)
   );
-  const accounts = (rawAccounts || []).map((a) => mapAccountRow(a, connectionStatusMap));
+  const accountUses = user.user_metadata?.account_uses || {};
+  const accounts = (rawAccounts || []).map((a) => ({
+    ...mapAccountRow(a, connectionStatusMap),
+    accountUse: accountUses[a.id] || null,
+  }));
   const accountMap = new Map(accounts.map((a) => [a.id, a]));
 
   const manualHoldings = (rawManual || []).map(mapManualHoldingRow);

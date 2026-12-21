@@ -42,3 +42,23 @@ export function getAccountCategory(acct, investedAccountIds) {
   if (upper === 'MSB' || !investedAccountIds.has(acct.id)) return 'Cash';
   return 'Others';
 }
+
+// The official names of registered accounts, which say "savings" but can hold investments.
+const REGISTERED_NAMES =
+  /(tax[- ]free|first home) savings account|(retirement|education) savings plan/gi;
+
+/** What the user can set an account to; saved as `accountUse`. */
+export const ACCOUNT_USES = ['trading', 'cash'];
+
+/**
+ * A savings or chequing account: its cash earns interest but cannot buy investments.
+ * The user's own choice decides. Without one it goes by the name, because brokers report a
+ * registered savings account like any other TFSA or RRSP. An account that holds investments always counts as a trading one.
+ */
+export function isSavingsAccount(acct, investedAccountIds = new Set()) {
+  if (!acct || investedAccountIds.has(acct.id)) return false;
+  if (ACCOUNT_USES.includes(acct.accountUse)) return acct.accountUse === 'cash';
+  if (String(acct.accountType || '').trim().toUpperCase() === 'MSB') return true;
+  const names = `${acct.nickname || ''} ${acct.accountName || ''}`.replace(REGISTERED_NAMES, '');
+  return /\bsavings?\b/i.test(names);
+}

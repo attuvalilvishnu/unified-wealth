@@ -1,0 +1,114 @@
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.label {
+  color: var(--text-primary);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.switch {
+  display: inline-flex;
+  flex: 0 0 auto;
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-pill);
+  background-color: var(--bg-surface);
+}
+
+.option {
+  min-height: 34px;
+  padding: 5px 14px;
+  border: none;
+  border-radius: var(--radius-pill);
+  color: var(--text-muted);
+  background: transparent;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.option:disabled {
+  opacity: 0.6;
+}
+
+.active {
+  color: var(--cta-fg);
+  background-color: var(--cta-bg);
+}
+
+.note {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.input {
+  width: 100%;
+  min-height: 42px;
+  padding: 0 12px;
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-md);
+  background-color: var(--bg-surface);
+  color: var(--text-primary);
+  font-size: 14px;
+}
+
+.saved,
+.error {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.saved {
+  color: var(--accent-emerald-bright);
+}
+
+.error {
+  color: var(--accent-red-text);
+}
+
+.save {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border: 1px solid var(--cta-bg);
+  border-radius: var(--radius-pill);
+  background-color: var(--cta-bg);
+  color: var(--cta-fg);
+}
+
+/* Quiet, like the close button, until there is something to save. */
+.save:disabled {
+  border-color: var(--border-subtle);
+  background-color: var(--bg-surface-elevated);
+  color: var(--text-muted);
+  opacity: 0.6;
+}
+
+/* While it is empty it takes no room between the buttons. */
+.saved:empty {
+  margin-right: -8px;
+}

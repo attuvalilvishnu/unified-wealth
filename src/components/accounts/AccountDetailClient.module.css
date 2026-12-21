@@ -126,8 +126,9 @@
 
 .heroRenameInput {
   min-width: 180px;
-  padding: 5px 9px;
-  border-radius: 6px;
+  min-height: 40px;
+  padding: 0 12px;
+  border-radius: var(--radius-md);
   border: 1px solid var(--border-default, var(--border-subtle));
   background-color: var(--bg-surface);
   color: var(--text-primary);
@@ -136,18 +137,18 @@
 
 .renameSaveBtn,
 .renameCancelBtn {
-  appearance: none;
-  border-radius: 6px;
-  padding: 5px 10px;
-  font-size: 12px;
+  flex: 0 0 auto;
+  min-height: 40px;
+  padding: 0 18px;
+  border-radius: var(--radius-pill);
+  font-size: 13px;
   font-weight: 600;
-  cursor: pointer;
 }
 
 .renameSaveBtn {
   border: none;
-  background-color: var(--accent-primary, #10b981);
-  color: #06130e;
+  background-color: var(--cta-bg);
+  color: var(--cta-fg);
 }
 
 .renameCancelBtn {
@@ -811,47 +812,6 @@
   font-size: 13px;
   font-weight: 600;
   overflow-wrap: anywhere;
-}
-
-.stockDetailsActions {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px;
-  padding-top: 16px;
-  border-top: 1px solid var(--border-subtle);
-}
-
-.stockDetailsAction {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  min-height: 36px;
-  padding: 7px 10px;
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-md);
-  color: var(--text-primary);
-  background: var(--bg-surface);
-  font-size: 12px;
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.stockRenameForm {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.stockRenameForm label {
-  color: var(--text-secondary);
-  font-size: 12px;
-  font-weight: 600;
-}
-
-.stockRenameForm > div {
-  display: flex;
-  gap: 8px;
 }
 
 .stockQuoteNotice {

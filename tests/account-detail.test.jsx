@@ -7,6 +7,7 @@ vi.mock('next/navigation', () => ({
   useSearchParams: () => new URLSearchParams(),
 }));
 
+import { isSavingsAccount } from '@/lib/portfolio/accountLabel';
 import { AccountDetailClient } from '@/components/accounts/AccountDetailClient';
 import { PreferencesProvider } from '@/components/layout/PreferencesContext';
 import {
@@ -40,6 +41,41 @@ describe('Account detail page', () => {
       `/transactions?accountType=${type}`
     );
     expect(screen.queryByRole('tablist', { name: 'Account sections' })).not.toBeInTheDocument();
+  });
+
+  it('leaves savings accounts out of the cash available to trade', () => {
+    const tfsa = (id, cashBalance, nickname) => ({
+      id, cashBalance, nickname, totalBalance: cashBalance, currency: 'CAD', accountType: 'TFSA',
+      brokerageName: 'Wealthsimple', accountName: 'Wealthsimple Trade TFSA',
+    });
+    const accounts = [tfsa('trade', 120, null), tfsa('save', 5000, 'TFSA- Registered savings account')];
+    const open = (accountId) =>
+      render(
+        <PreferencesProvider initialCurrency="CAD" initialTheme="dark">
+          <AccountDetailClient accountId={accountId} accounts={accounts} fxRate={SAMPLE_FX_RATE} />
+        </PreferencesProvider>
+      );
+    const { unmount } = open('TFSA');
+    const card = screen.getByText('Available to trade').closest('section');
+    expect(card).toHaveTextContent('$120.00');
+    expect(card).toHaveTextContent('Does not include $5,000.00 in savings');
+    unmount();
+
+    open('save');
+    expect(screen.queryByText('Available to trade')).not.toBeInTheDocument();
+  });
+
+  it('tells savings accounts from registered accounts with an official name', () => {
+    const named = (accountName, extra) => ({ id: 'a', accountType: 'TFSA', accountName, ...extra });
+    expect(isSavingsAccount(named('TFSA', { nickname: 'My savings' }))).toBe(true);
+    expect(isSavingsAccount({ id: 'a', accountType: 'MSB' })).toBe(true);
+    expect(isSavingsAccount(named('Tax-Free Savings Account'))).toBe(false);
+    expect(isSavingsAccount(named('Registered Retirement Savings Plan'))).toBe(false);
+    expect(isSavingsAccount(named('Savings'), new Set(['a']))).toBe(false);
+    // A choice made by the user stays, whatever the name.
+    expect(isSavingsAccount(named('TFSA', { accountUse: 'cash' }))).toBe(true);
+    expect(isSavingsAccount(named('Savings', { accountUse: 'trading' }))).toBe(false);
+    expect(isSavingsAccount(named('TFSA', { accountUse: 'cash' }), new Set(['a']))).toBe(false);
   });
 
   it('totals cash and lists every account on a combined page', () => {

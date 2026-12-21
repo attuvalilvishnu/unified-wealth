@@ -295,10 +295,8 @@
 }
 
 .acctNameRow {
-  display: flex;
-  align-items: center;
-  gap: 6px;
   min-width: 0;
+  line-height: 24px;
 }
 
 .acctNameLink {
@@ -364,32 +362,13 @@ a.acctNameLink[href]:active {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  vertical-align: top;
   cursor: pointer;
-  flex-shrink: 0;
 }
 
 .acctSettingsBtn:hover {
   color: var(--text-primary);
   background-color: var(--bg-surface);
-}
-
-.renameForm {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex-wrap: wrap;
-  margin-bottom: 4px;
-}
-
-.renameInput {
-  flex: 1;
-  min-width: 140px;
-  padding: 5px 8px;
-  border-radius: 6px;
-  border: 1px solid var(--border-default, var(--border-subtle));
-  background-color: var(--bg-surface);
-  color: var(--text-primary);
-  font-size: 13px;
 }
 
 .accountDetailsPanel {
@@ -398,46 +377,15 @@ a.acctNameLink[href]:active {
   gap: var(--space-4);
 }
 
-.accountDetailsNameForm {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.accountDetailsNameForm label {
-  color: var(--text-secondary);
-  font-size: 13px;
-  font-weight: 600;
-}
-
-.accountDetailsNameRow {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.accountDetailsNameRow .renameInput {
-  min-width: 0;
-}
-
-.accountDetailsHelp {
-  margin: 0;
-  color: var(--text-muted);
-  font-size: 12px;
-}
-
 .accountDetailsGrid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px;
+  gap: 14px 12px;
   margin: 0;
 }
 
 .accountDetailsGrid > div {
   min-width: 0;
-  padding: 10px 12px;
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-md);
 }
 
 .accountDetailsGrid dt {
@@ -449,29 +397,8 @@ a.acctNameLink[href]:active {
   margin: 4px 0 0;
   color: var(--text-primary);
   font-size: 13px;
-  overflow-wrap: anywhere;
-}
-
-.renameSaveBtn,
-.renameCancelBtn {
-  appearance: none;
-  border-radius: 6px;
-  padding: 5px 9px;
-  font-size: 12px;
   font-weight: 600;
-  cursor: pointer;
-}
-
-.renameSaveBtn {
-  border: none;
-  background-color: var(--accent-primary, #10b981);
-  color: #06130e;
-}
-
-.renameCancelBtn {
-  border: 1px solid var(--border-subtle);
-  background: transparent;
-  color: var(--text-secondary);
+  overflow-wrap: anywhere;
 }
 
 .acctMeta {
@@ -511,14 +438,6 @@ a.acctNameLink[href]:active {
 }
 
 @media (max-width: 520px) {
-  .accountDetailsNameRow {
-    align-items: stretch;
-    flex-direction: column;
-  }
-
-  .accountDetailsGrid {
-    grid-template-columns: 1fr;
-  }
 }
 
 /* Contribution summary shown above each registered account group */

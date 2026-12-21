@@ -42,6 +42,17 @@
   color: var(--text-primary);
 }
 
+.headerActions,
+.headerSlot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.headerSlot:empty {
+  display: none;
+}
+
 .closeBtn {
   width: 34px;
   height: 34px;
