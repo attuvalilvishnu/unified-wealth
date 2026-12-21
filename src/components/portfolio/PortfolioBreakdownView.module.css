@@ -414,6 +414,7 @@
 }
 
 .dividendsCard {
+  position: relative;
   justify-content: flex-start;
   gap: 6px;
   font-size: 13px;
@@ -422,12 +423,6 @@
 
 .dividendsCard:hover {
   border-color: var(--border-default);
-}
-
-.dividendsTitle {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
 }
 
 .dividendsChart:not(:empty) {
@@ -440,6 +435,8 @@
 
 /* Holdings Table Section */
 .holdingsSection {
+  /* Clears the bar at the top when a link jumps here, also while the page slides in. */
+  scroll-margin-top: calc(var(--nav-height) + 36px);
   display: flex;
   flex-direction: column;
   gap: 12px;
@@ -673,7 +670,7 @@
 
 .mobileColLabel,
 .phoneMeta,
-.phoneCaption {
+.phoneLabel {
   display: none;
 }
 
@@ -684,11 +681,11 @@
 }
 
 .gainGreen {
-  color: #4cd964;
+  color: var(--accent-emerald-bright);
 }
 
 .gainRed {
-  color: #f43f5e;
+  color: var(--accent-red-text);
 }
 
 [data-theme="light"] .gainGreen {
@@ -730,7 +727,7 @@
   }
 }
 
-/* Six columns do not fit: one compact row per holding, in a single card. */
+/* Six columns do not fit: the four of Top holdings on the Dashboard, in a single card. */
 @media (max-width: 800px) {
   .holdingsHeader {
     flex-wrap: wrap;
@@ -741,15 +738,29 @@
     flex: 1 0 100%;
   }
 
+  .table {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto auto;
+    column-gap: 10px;
+  }
+
+  /* Every row shares the columns above, so they line up whatever the amounts. */
   .tableHeader,
-  .sharesBadge,
-  .valueCurrency,
-  .tableRow > .cellMetric {
-    display: none;
+  .tableBody,
+  .tableRow {
+    display: grid;
+    grid-column: 1 / -1;
+    grid-template-columns: subgrid;
+    column-gap: inherit;
+    row-gap: 0;
+  }
+
+  .tableHeader {
+    padding: 4px 15px 8px;
+    font-weight: 500;
   }
 
   .tableBody {
-    gap: 0;
     border: 1px solid var(--border-subtle);
     border-radius: var(--radius-lg);
     background-color: var(--bg-surface);
@@ -757,10 +768,7 @@
   }
 
   .tableRow {
-    grid-template-columns: minmax(0, 1fr) auto;
-    grid-template-rows: auto auto;
-    gap: 2px 12px;
-    padding: 12px 14px;
+    padding: 10px 14px;
     border: none;
     border-radius: 0;
     background: transparent;
@@ -770,18 +778,39 @@
     border-top: 1px solid var(--border-subtle);
   }
 
-  .cellHolding {
-    grid-row: 1 / 3;
-    gap: 12px;
+  .table [data-col] {
+    grid-row: 1;
+    grid-column: 2;
+    white-space: nowrap;
   }
 
-  .holdingAvatar {
-    width: 38px;
-    height: 38px;
+  .table [data-col='allTime'] {
+    grid-column: 3;
+  }
+
+  .table [data-col='value'] {
+    grid-column: 4;
+  }
+
+  .wideLabel,
+  .sharesBadge,
+  .valueCurrency,
+  .table [data-col='weight'],
+  .table[data-phone-column='today'] [data-col='dividends'],
+  .table[data-phone-column='dividends'] [data-col='today'] {
+    display: none;
+  }
+
+  .phoneLabel {
+    display: inline;
   }
 
   .holdingSymbol {
-    font-size: 15px;
+    font-size: 14px;
+    font-weight: 600;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .holdingName {
@@ -790,35 +819,15 @@
 
   .phoneMeta {
     display: block;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
     color: var(--text-muted);
-    font-size: 12px;
+    font-size: 11px;
   }
 
   .cellStack {
-    grid-column: 2;
-    align-self: end;
+    gap: 2px;
   }
 
-  /* Only the return or dividends the list is sorted by. */
-  .cellStack[data-col] {
-    display: none;
-    flex-direction: row;
-    align-items: baseline;
-    align-self: start;
-    justify-content: flex-end;
-    gap: 5px;
-  }
-
-  .tableBody[data-metric='today'] [data-col='today'],
-  .tableBody[data-metric='allTime'] [data-col='allTime'],
-  .tableBody[data-metric='dividends'] [data-col='dividends'] {
-    display: flex;
-  }
-
-  /* The caption above the list says this for everyone else. */
+  /* The column headings say this for everyone else. */
   .mobileColLabel {
     display: block;
     position: absolute;
@@ -829,18 +838,35 @@
     white-space: nowrap;
   }
 
-  .phoneCaption {
-    display: block;
-    padding: 0 15px 8px;
-    color: var(--text-muted);
-    font-size: 12px;
-    text-align: right;
+  .holdingValue,
+  .pnlPrimary,
+  .holdingDividends,
+  .holdingPnlMuted {
+    font-size: 13px;
+    font-weight: 600;
   }
 
-  .pnlPrimary,
-  .pnlSecondary,
-  .holdingDividends {
-    font-size: 12.5px;
+  .pnlSecondary {
+    font-size: 12px;
+    font-weight: 500;
+  }
+}
+
+/* No room for logos and names beside four columns. */
+@media (max-width: 480px) {
+  .table {
+    column-gap: 8px;
+  }
+
+  .table .holdingAvatar,
+  .holdingName {
+    display: none;
+  }
+}
+
+@media (max-width: 420px) {
+  .ofTotal {
+    display: none;
   }
 }
 

@@ -5,7 +5,6 @@
   gap: var(--space-5);
 }
 
-.heroRow,
 .sectionHeading,
 .goalHeader {
   display: flex;

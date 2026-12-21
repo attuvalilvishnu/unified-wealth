@@ -1,8 +1,16 @@
 'use client';
 
+import { useState } from 'react';
 import Link from 'next/link';
 import { ChevronRight } from 'lucide-react';
+import { DividendsHeading } from '@/components/dividends/DividendsHeading';
 import { usePreferences } from '@/components/layout/PreferencesContext';
+import {
+  buildDividendAnalytics,
+  dividendsForPeriod,
+  EXPECTED_PERIOD,
+  formatPayoutCount,
+} from '@/lib/portfolio/dividends';
 import {
   formatCurrency,
   formatPercent,
@@ -19,12 +27,27 @@ export const RETURN_UNAVAILABLE_REASONS = {
   'no-history': 'Transaction history unavailable',
 };
 
+function StatText({ stat, money }) {
+  return (
+    <>
+      <span className={styles.primaryValue}>
+        {stat.value === null || stat.value === undefined ? 'Unavailable' : money(stat.value)}
+      </span>
+      <span className={styles.detail}>{stat.detail}</span>
+      {stat.note && <span className={styles.note}>{stat.note}</span>}
+    </>
+  );
+}
+
 /** One row: investments with their total return, dividends and cash. */
 export function KpiGrid({ summary, dividends, accountsWithCash = 0, investmentReturn }) {
   const { hideBalances } = usePreferences();
+  const [dividendPeriod, setDividendPeriod] = useState('ALL');
   const { totals, displayCurrency, holdings = [] } = summary;
   const money = (value, currency = displayCurrency) =>
     hideBalances ? HIDDEN_AMOUNT : formatCurrency(value, currency);
+
+  const periodDividends = dividendsForPeriod(dividends, dividendPeriod);
 
   const total = totals.totalPortfolioDisplay;
   // Same rule as the net worth figure: no total without an exchange rate.
@@ -75,16 +98,30 @@ export function KpiGrid({ summary, dividends, accountsWithCash = 0, investmentRe
     },
     {
       id: 'dividends',
-      label: 'Dividends earned',
-      href: '/dividends',
-      value: dividends.totals.totalEarned,
-      detail: (
-        <>
-          <span className={styles.pos}>{money(dividends.totals.expectedNextYear)}</span> expected in{' '}
-          {dividends.nextYear}
-        </>
+      value: periodDividends.total,
+      heading: (
+        <DividendsHeading
+          analytics={dividends}
+          period={dividendPeriod}
+          onChange={setDividendPeriod}
+          linked
+        />
       ),
-      note: `About ${money(dividends.totals.expectedNextYearMonthly)} a month`,
+      detail:
+        dividendPeriod === 'ALL' ? (
+          <>
+            <span className={styles.pos}>{money(dividends.totals.expectedNextYear)}</span> expected
+            in {dividends.nextYear}
+          </>
+        ) : dividendPeriod === EXPECTED_PERIOD ? (
+          'Estimate from the last 12 months'
+        ) : (
+          formatPayoutCount(periodDividends.payouts.length)
+        ),
+      note:
+        dividendPeriod === 'ALL' || dividendPeriod === EXPECTED_PERIOD
+          ? `About ${money(dividends.totals.expectedNextYearMonthly)} a month`
+          : null,
     },
     {
       id: 'cash',
@@ -100,17 +137,20 @@ export function KpiGrid({ summary, dividends, accountsWithCash = 0, investmentRe
     <section className={styles.kpiGrid} aria-label="Portfolio metrics">
       {stats.map((stat) => (
         <div key={stat.id} className={styles.stat}>
-          <Link href={stat.href} className={`${styles.statLink} tabular-nums`}>
-            <span className={styles.label}>
-              {stat.label}
-              <ChevronRight size={15} aria-hidden="true" />
-            </span>
-            <span className={styles.primaryValue}>
-              {stat.value === null || stat.value === undefined ? 'Unavailable' : money(stat.value)}
-            </span>
-            <span className={styles.detail}>{stat.detail}</span>
-            {stat.note && <span className={styles.note}>{stat.note}</span>}
-          </Link>
+          {stat.heading ? (
+            <div className={`${styles.statLink} tabular-nums`}>
+              {stat.heading}
+              <StatText stat={stat} money={money} />
+            </div>
+          ) : (
+            <Link href={stat.href} className={`${styles.statLink} tabular-nums`}>
+              <span className={styles.label}>
+                {stat.label}
+                <ChevronRight size={15} aria-hidden="true" />
+              </span>
+              <StatText stat={stat} money={money} />
+            </Link>
+          )}
           {stat.action && (
             <Link href={stat.action.href} className={styles.action}>
               {stat.action.label}

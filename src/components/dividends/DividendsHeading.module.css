@@ -1,0 +1,46 @@
+.heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 20px;
+  color: var(--text-secondary);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 20px;
+}
+
+.link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  color: inherit;
+}
+
+.link::after {
+  position: absolute;
+  inset: 0;
+  content: '';
+}
+
+/* The press effect would shrink the area above to the title and lose the click. */
+a.link[href]:active {
+  transform: none;
+}
+
+.chevron {
+  flex: 0 0 auto;
+}
+
+.link:hover .chevron {
+  color: var(--text-primary);
+}
+
+/* Above the link's area; the margin keeps the amount level with the cards beside it. */
+.period {
+  position: relative;
+  z-index: 1;
+  flex: 0 0 auto;
+  margin: -5px 0;
+}

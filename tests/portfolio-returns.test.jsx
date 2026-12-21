@@ -80,9 +80,9 @@ describe('Portfolio page returns', () => {
       tx('q', 'DIVIDEND', 5, '2026-08-01', { ticker: 'SOLD.TO' }),
     ];
     open({ transactions });
-    const card = () => screen.getByRole('link', { name: /^Dividends earned/ });
+    const card = () => screen.getByRole('region', { name: 'Dividends' });
     const row = () => screen.getByRole('link', { name: /^ABC.*shares/ });
-    expect(card()).toHaveAttribute('href', '/dividends');
+    expect(within(card()).getByRole('link')).toHaveAttribute('href', '/dividends');
     expect(card()).toHaveTextContent('$47.00');
     expect(card()).toHaveTextContent('Includes $5.00 from investments you no longer hold');
     expect(row()).toHaveTextContent('Dividends$42.00');

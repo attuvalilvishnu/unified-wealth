@@ -338,12 +338,16 @@ describe('Account detail page', () => {
         />
       </PreferencesProvider>
     );
-    const card = () => screen.getByRole('region', { name: 'Dividends earned for all time' });
+    const card = () => screen.getByRole('region', { name: 'Dividends' });
 
     const { rerender } = render(page('FHSA'));
     expect(card()).toHaveTextContent('$47.00 CAD');
     expect(card()).toHaveTextContent(`$17.00 earned in ${year}`);
+    fireEvent.click(within(card()).getByRole('button', { name: 'Dividend period' }));
+    fireEvent.click(screen.getByRole('option', { name: String(year - 1) }));
+    expect(card()).toHaveTextContent('$30.00 CAD');
     const list = screen.getByRole('region', { name: 'FHSA accounts' });
+    // The amounts of each account stay for all time.
     expect(within(list).getByText(/Dividends so far: \$42\.00/)).toBeInTheDocument();
     expect(within(list).getByText(/Dividends so far: \$5\.00/)).toBeInTheDocument();
 
@@ -373,7 +377,7 @@ describe('Account detail page', () => {
         />
       </PreferencesProvider>
     );
-    const card = screen.getByRole('region', { name: 'Dividends earned for all time' });
+    const card = screen.getByRole('region', { name: 'Dividends' });
     expect(card).toHaveTextContent('$220.34 CAD');
     expect(within(card).getAllByRole('listitem').map((li) => li.textContent)).toEqual([
       'YNVD$101.63', 'XEQT$52.38', 'VFV$41.09', 'VDY$9.02', 'ENB$7.93', 'Other$8.29',

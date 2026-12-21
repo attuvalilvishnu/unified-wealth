@@ -27,6 +27,7 @@ import { BrokerageTabs } from '@/components/common/BrokerageTabs';
 import { InstrumentLogo } from '@/components/common/InstrumentLogo';
 import { Modal } from '@/components/common/Modal';
 import { DividendBreakdown } from '@/components/dividends/DividendBreakdown';
+import { DividendsHeading } from '@/components/dividends/DividendsHeading';
 import { usePreferences } from '@/components/layout/PreferencesContext';
 import {
   buildPortfolioSummary,
@@ -39,7 +40,12 @@ import { cleanAccountLabel, getInvestedAccountIds } from '@/lib/portfolio/accoun
 import { ACTIVITY_FILTER_LABELS, classifyActivityFilter } from '@/lib/portfolio/activityFilters';
 import { listBrokerages } from '@/lib/portfolio/brokerages';
 import { maskAccountNumber } from '@/lib/portfolio/accountNumber';
-import { buildDividendAnalytics } from '@/lib/portfolio/dividends';
+import {
+  buildDividendAnalytics,
+  dividendsForPeriod,
+  EXPECTED_PERIOD,
+  formatPayoutCount,
+} from '@/lib/portfolio/dividends';
 import { computeEstimatedHoldingReturn } from '@/lib/portfolio/holdingReturns';
 import {
   buildContributionRoom,
@@ -242,6 +248,7 @@ export function AccountDetailClient({
   const { displayCurrency, setDisplayCurrency, hideBalances, toggleHideBalances } = usePreferences();
   const [brokerFilter, setBrokerFilter] = useState('ALL');
   const [activityFilter, setActivityFilter] = useState('ALL');
+  const [dividendPeriod, setDividendPeriod] = useState('ALL');
   const [showAllActivity, setShowAllActivity] = useState(false);
 
   const typeViewMatch = REGISTERED_ACCOUNT_TYPES.includes(String(accountId || '').toUpperCase())
@@ -305,12 +312,10 @@ export function AccountDetailClient({
 
   // Same calculation as the Dividends page, so the two always agree.
   const dividends = useMemo(() => {
-    const analyse = (rows) =>
-      buildDividendAnalytics({ transactions: rows, fxRate, displayCurrency });
-    const { totals, topLifetimeSymbols } = analyse(scopedTransactions);
+    const analyse = (rows, held = []) =>
+      buildDividendAnalytics({ transactions: rows, holdings: held, fxRate, displayCurrency });
     return {
-      ...totals,
-      bySymbol: topLifetimeSymbols,
+      ...analyse(scopedTransactions, scopedHoldings),
       byAccountId: new Map(
         scopedAccounts.map((account) => [
           account.id,
@@ -319,7 +324,7 @@ export function AccountDetailClient({
         ])
       ),
     };
-  }, [scopedTransactions, scopedAccounts, fxRate, displayCurrency]);
+  }, [scopedTransactions, scopedHoldings, scopedAccounts, fxRate, displayCurrency]);
 
   const summary = useMemo(
     () =>
@@ -1193,27 +1198,43 @@ export function AccountDetailClient({
       </section>
     ) : null;
 
+  const periodDividends = dividendsForPeriod(dividends, dividendPeriod);
   const dividendsCard = isStockAccountView ? (
     <section className={styles.dividendsCard} aria-labelledby="account-dividends-title">
-      <h2 id="account-dividends-title" className={styles.dividendsTitle}>
-        <Link href="/dividends">
-          <span>Dividends earned for all time</span>
-          <ChevronRight size={15} aria-hidden="true" />
-        </Link>
+      <h2 className="sr-only" id="account-dividends-title">
+        Dividends
       </h2>
+      <DividendsHeading
+        analytics={dividends}
+        period={dividendPeriod}
+        onChange={setDividendPeriod}
+        linked
+      />
       <div className={`${styles.dividendsTotal} tabular-nums`}>
-        {maskOrFormat(dividends.totalEarned, displayCurrency)} <span>{displayCurrency}</span>
+        {maskOrFormat(periodDividends.total, displayCurrency)} <span>{displayCurrency}</span>
       </div>
-      {dividends.bySymbol.length > 0 ? (
+      {dividends.payouts.length > 0 ? (
         <>
           <DividendBreakdown
-            symbols={dividends.bySymbol}
+            symbols={periodDividends.payers}
             max={5}
             formatAmount={(value) => maskOrFormat(value, displayCurrency)}
           />
           <p className={`${styles.stockContributionFootnote} tabular-nums`}>
-            {maskOrFormat(dividends.totalEarnedYtd, displayCurrency)} earned in{' '}
-            {new Date().getUTCFullYear()}
+            {dividendPeriod === 'ALL'
+              ? `${maskOrFormat(dividends.totals.totalEarnedYtd, displayCurrency)} earned in ${
+                  dividends.currentYear
+                }${
+                  dividends.totals.expectedNextYear > 0
+                    ? ` · ${maskOrFormat(
+                        dividends.totals.expectedNextYear,
+                        displayCurrency
+                      )} expected in ${dividends.nextYear}`
+                    : ''
+                }`
+              : dividendPeriod === EXPECTED_PERIOD
+                ? 'Estimate from the last 12 months'
+                : formatPayoutCount(periodDividends.payouts.length)}
             {isTypeView && scopedAccounts.length > 1
               ? ` · Combined across the ${scopedAccounts.length} accounts shown`
               : ''}

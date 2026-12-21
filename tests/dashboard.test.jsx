@@ -87,6 +87,9 @@ describe('Dashboard', () => {
     expect(tile(/^Cash/)).toHaveTextContent('$5,100.75 CAD · $2,790.00 USD');
     expect(tile(/^Cash/)).toHaveAttribute('href', '/accounts/cash');
     expect(tile(/^Dividends earned/)).toHaveAttribute('href', '/dividends');
+    fireEvent.click(within(metrics).getByRole('button', { name: 'Dividend period' }));
+    fireEvent.click(screen.getByRole('option', { name: /expected/ }));
+    expect(tile(/^Dividends expected/)).toHaveAttribute('href', '/dividends?period=expected');
   });
 
   it('links to the transfer review when money moved between brokerages is unmarked', () => {

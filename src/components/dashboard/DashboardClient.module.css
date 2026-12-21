@@ -288,6 +288,11 @@
   font-weight: 600;
 }
 
+/* The press effect would shrink the area below to the symbol and lose the click. */
+a.holdingLink[href]:active {
+  transform: none;
+}
+
 /* The whole row opens the holding. */
 .holdingLink::after {
   position: absolute;
@@ -309,6 +314,13 @@
 
 .holdingVal {
   color: var(--text-primary);
+}
+
+.holdingPct {
+  display: block;
+  margin-top: 2px;
+  font-size: 12px;
+  font-weight: 500;
 }
 
 .syncGrid {
@@ -372,6 +384,20 @@
 }
 
 @media (max-width: 420px) {
+  /* Room for four columns with amounts. */
+  .ofTotal {
+    display: none;
+  }
+
+  .holdingsTable th,
+  .holdingsTable td {
+    padding-left: 8px;
+  }
+
+  .holdingPct {
+    font-size: 11.5px;
+  }
+
   .wsAccountFilterPill {
     min-height: 38px;
     padding: 6px 12px;

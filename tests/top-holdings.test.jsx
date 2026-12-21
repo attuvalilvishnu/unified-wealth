@@ -56,8 +56,8 @@ describe('Top holdings returns', () => {
     renderDashboard();
     expect(await screen.findByRole('columnheader', { name: 'Today' })).toBeInTheDocument();
     const cells = (symbol) => within(rowOf(symbol)).getAllByRole('cell').map((c) => c.textContent);
-    expect(cells('XEQT')).toEqual(['-0.8%', '+20.0%', '$1,200.00']);
-    expect(cells('VFV')).toEqual(['—', '-10.0%', '$900.00']);
+    expect(cells('XEQT')).toEqual(['-$9.68-0.8%', '+$200.00+20.0%', '$1,200.00']);
+    expect(cells('VFV')).toEqual(['—', '-$100.00-10.0%', '$900.00']);
   });
 
   it('leaves the day out when there are no prices', async () => {
@@ -65,5 +65,11 @@ describe('Top holdings returns', () => {
     renderDashboard();
     expect(await screen.findByRole('columnheader', { name: 'All time' })).toBeInTheDocument();
     expect(screen.queryByRole('columnheader', { name: 'Today' })).not.toBeInTheDocument();
+  });
+
+  it('opens the holdings list on the Portfolio page from View all', () => {
+    renderDashboard();
+    const links = screen.getAllByRole('link', { name: 'View all' }).map((a) => a.getAttribute('href'));
+    expect(links).toContain('/portfolio#holdings');
   });
 });

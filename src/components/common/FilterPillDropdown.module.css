@@ -28,6 +28,14 @@
   border-color: #2dd4bf;
 }
 
+/* Smaller, for beside a card title. */
+.btnCompact {
+  gap: 4px;
+  height: 30px;
+  padding: 0 11px;
+  font-size: 12px;
+}
+
 .prefix {
   color: var(--text-secondary);
   font-weight: 500;

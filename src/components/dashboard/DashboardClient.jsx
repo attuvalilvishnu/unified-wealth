@@ -186,13 +186,16 @@ export function DashboardClient({
         currency: displayCurrency,
         usdToCadRate: fxRate?.rate || null,
       });
-      if (returnEstimate !== null) returns.set(symbol, returnEstimate.totalReturnPct);
+      if (returnEstimate !== null) returns.set(symbol, returnEstimate);
     }
     return returns;
   }, [summary.holdings, transactions, displayCurrency, fxRate]);
 
   const topMovers = useMemo(() => {
-    const all = Array.from(returnBySymbol, ([symbol, pct]) => ({ symbol, pct }));
+    const all = Array.from(returnBySymbol, ([symbol, { totalReturnPct }]) => ({
+      symbol,
+      pct: totalReturnPct,
+    }));
     return {
       gainers: all
         .filter((m) => m.pct >= 0)
@@ -208,7 +211,7 @@ export function DashboardClient({
   const topHoldings = summary.topHoldings.map((item) => ({
     ...item,
     dayChange: findDayChange(item, quotes.bySymbol),
-    totalReturnPct: returnBySymbol.get(formatSymbol(item.ticker)) ?? null,
+    totalReturn: returnBySymbol.get(formatSymbol(item.ticker)) ?? null,
   }));
   // One heading for the column, so a change from any other day is left out.
   const topHoldingsDay =
@@ -218,16 +221,23 @@ export function DashboardClient({
       .filter(Boolean)
       .sort()
       .at(-1);
-  const returnCell = (pct) =>
-    pct === null || pct === undefined ? (
-      <span className={styles.holdingSub}>—</span>
-    ) : (
-      <span
-        className={`${styles.holdingReturn} ${pct >= 0 ? styles.positive : styles.negative} tabular-nums`}
-      >
-        {formatPercent(pct, { signed: true, decimals: 1 })}
-      </span>
+  // The amount sits above its own percentage, so it is clear which period it is for.
+  const returnCell = (pct, amount) => {
+    if (pct === null || pct === undefined) return <span className={styles.holdingSub}>—</span>;
+    const tone = pct >= 0 ? styles.positive : styles.negative;
+    return (
+      <>
+        {!hideBalances && (
+          <span className={`${styles.holdingReturn} ${tone} tabular-nums`}>
+            {formatSignedCurrency(amount, displayCurrency)}
+          </span>
+        )}
+        <span className={`${styles.holdingPct} ${tone} tabular-nums`}>
+          {formatPercent(pct, { signed: true, decimals: 1 })}
+        </span>
+      </>
     );
+  };
 
   const activeAccountsWithReturn = useMemo(() => {
     const allProcessed = computeEstimatedAccountReturns({
@@ -409,7 +419,7 @@ export function DashboardClient({
         <Card
           title="Top holdings"
           actions={
-            <Link href="/portfolio">
+            <Link href="/portfolio#holdings">
               <Button variant="secondary" size="sm" pill>
                 View all
               </Button>
@@ -448,17 +458,27 @@ export function DashboardClient({
                         {formatSymbol(item.ticker)}
                       </Link>
                       <span className={`${styles.holdingSub} tabular-nums`}>
-                        {formatPercent(item.weightPct, { decimals: 1 })} of total
+                        {formatPercent(item.weightPct, { decimals: 1 })}
+                        <span className={styles.ofTotal}> of total</span>
                       </span>
                     </th>
                     {topHoldingsDay && (
                       <td>
-                        {returnCell(
-                          item.dayChange?.day === topHoldingsDay ? item.dayChange.pct : null
-                        )}
+                        {item.dayChange?.day === topHoldingsDay
+                          ? returnCell(
+                              item.dayChange.pct,
+                              item.marketValueDisplay -
+                                item.marketValueDisplay / (1 + item.dayChange.pct / 100)
+                            )
+                          : returnCell(null)}
                       </td>
                     )}
-                    <td>{returnCell(item.totalReturnPct)}</td>
+                    <td>
+                      {returnCell(
+                        item.totalReturn?.totalReturnPct,
+                        item.totalReturn?.totalReturnValue
+                      )}
+                    </td>
                     <td className={`${styles.holdingVal} tabular-nums`}>
                       {maskOrFormat(item.marketValueDisplay, displayCurrency)}
                     </td>

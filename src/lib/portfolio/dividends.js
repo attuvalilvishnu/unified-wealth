@@ -511,3 +511,50 @@ export function buildDividendAnalytics({
     payouts: payoutsWithAssetType,
   };
 }
+
+/** The period for next year's estimate, which is not money earned. */
+export const EXPECTED_PERIOD = 'EXPECTED';
+
+/** The Dividends page showing the given period; all time has no address of its own. */
+export const dividendsHref = (period = 'ALL') =>
+  period === 'ALL' ? '/dividends' : `/dividends?period=${period.toLowerCase()}`;
+
+/** The period in the address of the Dividends page. Anything unknown means all time. */
+export function parseDividendPeriod(value) {
+  const period = String(value || '').toUpperCase();
+  return period === EXPECTED_PERIOD || /^\d{4}$/.test(period) ? period : 'ALL';
+}
+
+export const formatPayoutCount = (count) => `${count} ${count === 1 ? 'payout' : 'payouts'}`;
+
+/**
+ * Dividends earned in one year, or for all time with 'ALL', and which holdings paid them.
+ * EXPECTED_PERIOD gives next year's estimate in the same shape, without payouts.
+ */
+export function dividendsForPeriod(analytics, period = 'ALL') {
+  if (period === EXPECTED_PERIOD) {
+    return {
+      payouts: [],
+      total: analytics.totals.expectedNextYear,
+      payers: analytics.projectedBySymbol.map((p) => ({ symbol: p.symbol, total: p.expectedAnnual })),
+    };
+  }
+  const payouts = analytics.payouts.filter(
+    (p) => period === 'ALL' || p.date.startsWith(`${period}-`)
+  );
+  const bySymbol = new Map();
+  for (const p of payouts) {
+    const payer = bySymbol.get(p.symbol) || { symbol: p.symbol, total: 0, count: 0 };
+    payer.total += p.displayAmount;
+    payer.count += 1;
+    bySymbol.set(p.symbol, payer);
+  }
+  return {
+    payouts,
+    total: Number(payouts.reduce((sum, p) => sum + p.displayAmount, 0).toFixed(2)),
+    payers: Array.from(bySymbol.values(), (payer) => ({
+      ...payer,
+      total: Number(payer.total.toFixed(2)),
+    })).sort((a, b) => b.total - a.total),
+  };
+}

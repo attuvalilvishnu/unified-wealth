@@ -726,8 +726,7 @@ describe('Responsive UI & financial component rendering', () => {
     fireEvent.click(screen.getByRole('option', { name: '1M Return' }));
     expect(periodBtn).toHaveTextContent('1M Return');
 
-    // The card, the column heading, and the caption above the list on a phone.
-    expect(screen.getAllByText('All-time return')).toHaveLength(3);
+    expect(screen.getAllByText('All-time return')).toHaveLength(2);
     expect(screen.getByText('% of portfolio')).toBeInTheDocument();
     expect(screen.getByText('Position')).toBeInTheDocument();
     expect(screen.getAllByText("Today's return").length).toBeGreaterThanOrEqual(1);

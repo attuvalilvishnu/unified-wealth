@@ -17,6 +17,7 @@ export function FilterPillDropdown({
   ariaLabel = 'Filter options',
   align = 'right',
   isActive = null,
+  compact = false,
 }) {
   const [open, setOpen] = useState(false);
   const [menuPos, setMenuPos] = useState({ top: 0, left: 12, minWidth: 210 });
@@ -129,13 +130,13 @@ export function FilterPillDropdown({
         aria-haspopup="listbox"
         aria-expanded={open}
         aria-label={ariaLabel}
-        className={`${styles.btn} ${activeState ? styles.btnActive : ''}`}
+        className={`${styles.btn} ${compact ? styles.btnCompact : ''} ${activeState ? styles.btnActive : ''}`}
         onClick={() => setOpen((v) => !v)}
       >
         {prefix && <span className={styles.prefix}>{prefix}</span>}
         <span className={styles.current}>{currentOpt?.label ?? value}</span>
         <ChevronDown
-          size={15}
+          size={compact ? 13 : 15}
           className={`${styles.chevron} ${open ? styles.chevronOpen : ''}`}
           aria-hidden="true"
         />

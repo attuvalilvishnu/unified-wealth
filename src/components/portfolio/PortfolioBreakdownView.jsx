@@ -32,7 +32,12 @@ import {
   quoteSymbolOf,
 } from '@/lib/portfolio/dayChange';
 import { useMarketRefresh } from '@/lib/hooks/useMarketRefresh';
-import { buildDividendAnalytics } from '@/lib/portfolio/dividends';
+import {
+  buildDividendAnalytics,
+  dividendsForPeriod,
+  EXPECTED_PERIOD,
+  formatPayoutCount,
+} from '@/lib/portfolio/dividends';
 import { buildFocusBreakdown } from '@/lib/portfolio/focus';
 import { computePeriodReturn } from '@/lib/portfolio/valuePoints';
 import { analyzeTaxLocation } from '@/lib/portfolio/taxLocation';
@@ -46,6 +51,7 @@ import {
 } from '@/utils/format';
 import { RETURN_UNAVAILABLE_REASONS } from '@/components/dashboard/KpiGrid';
 import { DividendBreakdown } from '@/components/dividends/DividendBreakdown';
+import { DividendsHeading } from '@/components/dividends/DividendsHeading';
 import { hoverProps, OTHER_SLICE_COLOR, RingSlices, sliceColor } from '@/components/charts/RingSlices';
 import { BreakdownRing } from './BreakdownRing';
 import styles from './PortfolioBreakdownView.module.css';
@@ -290,8 +296,9 @@ export function PortfolioBreakdownView({
   const scopedAccountIds = useMemo(() => new Set(scopedAccounts.map((a) => a.id)), [scopedAccounts]);
 
   // Same calculation as the Dividends page, so the two always agree.
+  const [dividendPeriod, setDividendPeriod] = useState('ALL');
   const dividends = useMemo(() => {
-    const { totals, currentYear, nextYear, payouts, topLifetimeSymbols } = buildDividendAnalytics({
+    const analytics = buildDividendAnalytics({
       transactions: isFiltered
         ? transactions.filter((tx) => scopedAccountIds.has(tx.accountId))
         : transactions,
@@ -300,11 +307,11 @@ export function PortfolioBreakdownView({
       displayCurrency,
     });
     const bySymbol = new Map();
-    for (const payout of payouts) {
+    for (const payout of analytics.payouts) {
       if (!payout.rawTicker) continue;
       bySymbol.set(payout.symbol, (bySymbol.get(payout.symbol) || 0) + payout.displayAmount);
     }
-    return { ...totals, currentYear, nextYear, bySymbol, payers: topLifetimeSymbols };
+    return { ...analytics, bySymbol };
   }, [transactions, isFiltered, scopedAccountIds, scopedHoldings, fxRate, displayCurrency]);
 
   const allTimeReturn = useMemo(() => {
@@ -627,6 +634,12 @@ export function PortfolioBreakdownView({
 
   const [taxExpanded, setTaxExpanded] = useState(false);
 
+  // "View all" on the Dashboard links to #holdings, which is not on the page yet while it loads.
+  const holdingsRef = useRef(null);
+  useEffect(() => {
+    if (window.location.hash === '#holdings') holdingsRef.current?.scrollIntoView?.();
+  }, []);
+
   const maskOrFormat = (val, curr = displayCurrency, opts = {}) => {
     if (hideBalances) return '$••••••';
     return formatCurrency(val, curr, opts);
@@ -657,16 +670,24 @@ export function PortfolioBreakdownView({
     'All accounts';
 
   const allTimeEstimate = allTimeReturn.estimate;
+  const periodDividends = dividendsForPeriod(dividends, dividendPeriod);
   // Explains why the holdings below can add up to less than the total.
-  const dividendsNotHeld =
-    dividends.totalEarned - consolidatedHoldings.reduce((sum, h) => sum + h.dividendsEarned, 0);
+  const heldSymbols = new Set(consolidatedHoldings.map((h) => h.symbol));
+  const dividendsNotHeld = periodDividends.payouts
+    .filter((p) => !p.rawTicker || !heldSymbols.has(p.symbol))
+    .reduce((sum, p) => sum + p.displayAmount, 0);
 
-  // On a phone each row has room for one of these, so it shows the one the list is sorted by.
-  const phoneMetric = sortBy.startsWith('today')
-    ? 'today'
-    : sortBy.startsWith('dividends')
-      ? 'dividends'
-      : 'allTime';
+  // A phone has room for the columns of Top holdings on the Dashboard. Dividends take the
+  // place of the day when the list is sorted by them.
+  const phoneColumn = sortBy.startsWith('dividends') ? 'dividends' : 'today';
+  const heading = (label, phoneLabel) => (
+    <>
+      <span className={styles.wideLabel}>{label}</span>
+      <span className={styles.phoneLabel} aria-hidden="true">
+        {phoneLabel}
+      </span>
+    </>
+  );
 
   return (
     <div className={styles.page}>
@@ -1012,31 +1033,43 @@ export function PortfolioBreakdownView({
             </div>
           </div>
 
-          <Link href="/dividends" className={`${styles.kpiCard} ${styles.dividendsCard} tabular-nums`}>
-            <span className={`${styles.kpiTitle} ${styles.dividendsTitle}`}>
-              Dividends earned
-              <ChevronRight size={16} aria-hidden="true" />
-            </span>
+          <section
+            aria-label="Dividends"
+            className={`${styles.kpiCard} ${styles.dividendsCard} tabular-nums`}
+          >
+            <DividendsHeading
+              analytics={dividends}
+              period={dividendPeriod}
+              onChange={setDividendPeriod}
+              linked
+            />
             <span className={`${styles.kpiValue} ${styles.dividendsValue}`}>
-              {maskOrFormat(dividends.totalEarned)}
+              {maskOrFormat(periodDividends.total)}
             </span>
             <div className={styles.dividendsChart}>
               <DividendBreakdown
-                symbols={dividends.payers}
+                symbols={periodDividends.payers}
                 max={5}
                 formatAmount={(value) => maskOrFormat(value)}
               />
             </div>
             <span className={styles.kpiSubMuted}>
-              {maskOrFormat(dividends.totalEarnedYtd)} in {dividends.currentYear} ·{' '}
-              {maskOrFormat(dividends.expectedNextYear)} expected in {dividends.nextYear}
+              {dividendPeriod === 'ALL'
+                ? `${maskOrFormat(dividends.totals.totalEarnedYtd)} in ${
+                    dividends.currentYear
+                  } · ${maskOrFormat(dividends.totals.expectedNextYear)} expected in ${
+                    dividends.nextYear
+                  }`
+                : dividendPeriod === EXPECTED_PERIOD
+                  ? 'Estimate from the last 12 months'
+                  : formatPayoutCount(periodDividends.payouts.length)}
             </span>
             {dividendsNotHeld >= 0.01 && (
               <span className={styles.kpiSubMuted}>
                 Includes {maskOrFormat(dividendsNotHeld)} from investments you no longer hold
               </span>
             )}
-          </Link>
+          </section>
         </div>
       </section>
 
@@ -1147,7 +1180,12 @@ export function PortfolioBreakdownView({
       )}
 
       {/* Holdings Table */}
-      <section className={styles.holdingsSection} aria-label="Consolidated holdings">
+      <section
+        id="holdings"
+        ref={holdingsRef}
+        className={styles.holdingsSection}
+        aria-label="Consolidated holdings"
+      >
         <div className={styles.holdingsHeader}>
           <h2 className={styles.sectionTitle}>
             {typeKey === 'all' ? 'Holdings' : `Holdings · ${typeFilter.label}`}
@@ -1197,25 +1235,27 @@ export function PortfolioBreakdownView({
             />
           </div>
         ) : (
-          <div>
+          <div className={styles.table} data-phone-column={phoneColumn}>
             <div className={styles.tableHeader} role="row">
-              <span>Holdings</span>
-              <span className={styles.colRight}>% of portfolio</span>
-              <span className={styles.colRight}>Position</span>
-              <span className={styles.colRight}>{isMarketToday ? dayReturnLabel : marketDayText}</span>
-              <span className={styles.colRight}>All-time return</span>
-              <span className={styles.colRight}>Dividends earned</span>
+              <span>{heading('Holdings', 'Holding')}</span>
+              <span className={styles.colRight} data-col="weight">
+                % of portfolio
+              </span>
+              <span className={styles.colRight} data-col="value">
+                {heading('Position', 'Value')}
+              </span>
+              <span className={styles.colRight} data-col="today">
+                {heading(isMarketToday ? dayReturnLabel : marketDayText, marketDayText)}
+              </span>
+              <span className={styles.colRight} data-col="allTime">
+                {heading('All-time return', 'All time')}
+              </span>
+              <span className={styles.colRight} data-col="dividends">
+                {heading('Dividends earned', 'Dividends')}
+              </span>
             </div>
 
-            <p className={styles.phoneCaption} aria-hidden="true">
-              {phoneMetric === 'today'
-                ? dayReturnLabel
-                : phoneMetric === 'dividends'
-                  ? 'Dividends earned'
-                  : 'All-time return'}
-            </p>
-
-            <div className={styles.tableBody} data-metric={phoneMetric}>
+            <div className={styles.tableBody}>
               {visibleHoldings.map((item) => {
                 const showSecurityName =
                   item.securityName &&
@@ -1241,21 +1281,23 @@ export function PortfolioBreakdownView({
                         {showSecurityName && (
                           <span className={styles.holdingName}>{item.securityName}</span>
                         )}
-                        <span className={`${styles.phoneMeta} tabular-nums`}>
-                          {formatQuantity(item.quantity)} shares
-                          {item.weightPct >= MIN_SHOWN_PCT && ` · ${item.weightPct.toFixed(1)}%`}
-                        </span>
+                        {item.weightPct >= MIN_SHOWN_PCT && (
+                          <span className={`${styles.phoneMeta} tabular-nums`}>
+                            {item.weightPct.toFixed(1)}%
+                            <span className={styles.ofTotal}> of total</span>
+                          </span>
+                        )}
                       </div>
                     </div>
 
                     {/* Col 2: % of portfolio */}
-                    <div className={`${styles.cellMetric} ${styles.colRight} tabular-nums`}>
+                    <div data-col="weight" className={`${styles.cellMetric} ${styles.colRight} tabular-nums`}>
                       <span className={styles.mobileColLabel}>Portfolio</span>
                       <span className={styles.weightText}>{item.weightPct.toFixed(2)}%</span>
                     </div>
 
                     {/* Col 3: Position */}
-                    <div className={`${styles.cellStack} ${styles.colRight} tabular-nums`}>
+                    <div data-col="value" className={`${styles.cellStack} ${styles.colRight} tabular-nums`}>
                       <span className={styles.holdingValue}>
                         {hideBalances
                           ? '$••••••'

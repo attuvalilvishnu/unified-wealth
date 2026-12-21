@@ -1,8 +1,31 @@
-import { fireEvent, render, screen, within } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { useSyncExternalStore } from 'react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { DividendsView } from '@/components/dividends/DividendsView';
 import { PreferencesProvider, usePreferences } from '@/components/layout/PreferencesContext';
 import { SAMPLE_FX_RATE, SAMPLE_HOLDINGS } from '@/lib/sample/portfolioSample';
+
+// Like Next.js, follow the address when the page changes it.
+const listeners = new Set();
+const replaceState = window.history.replaceState.bind(window.history);
+window.history.replaceState = (...args) => {
+  replaceState(...args);
+  act(() => listeners.forEach((listener) => listener()));
+};
+vi.mock('next/navigation', () => ({
+  useSearchParams: () =>
+    new URLSearchParams(
+      useSyncExternalStore(
+        (listener) => {
+          listeners.add(listener);
+          return () => listeners.delete(listener);
+        },
+        () => window.location.search
+      )
+    ),
+}));
+
+beforeEach(() => window.history.replaceState(null, '', '/dividends'));
 
 const transactions = Array.from({ length: 14 }, (_, i) => ({
   id: `d${i}`,
@@ -50,6 +73,58 @@ describe('Dividends page', () => {
       headings.indexOf('Upcoming dividends')
     );
     expect(screen.queryByRole('table')).not.toBeInTheDocument();
+  });
+
+  it('shows one year, or the estimate for next year, when picked', () => {
+    renderPage();
+    const pick = (name) => {
+      fireEvent.click(screen.getByRole('button', { name: 'Dividend period' }));
+      fireEvent.click(screen.getByRole('option', { name }));
+    };
+    pick('2026');
+    const hero = screen.getByRole('region', { name: 'Dividends earned' });
+    expect(hero).toHaveTextContent('$140.00');
+    expect(hero).not.toHaveTextContent('all time');
+    expect(screen.getByText('Dividends earned in 2026')).toBeInTheDocument();
+    // Only 2026 is left on the page.
+    const page = screen.getByRole('main');
+    expect(page).not.toHaveTextContent('2025');
+    expect(page).not.toHaveTextContent('$231.00');
+    for (const name of [/^Expected in/, 'Dividends by year']) {
+      expect(screen.queryByRole('heading', { name })).not.toBeInTheDocument();
+    }
+    expect(screen.queryByRole('group', { name: 'Dividend chart period' })).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Payout history (7)' })).toBeInTheDocument();
+    const holdings = screen.getByRole('region', { name: 'By holding (2)' });
+    expect(within(holdings).getAllByRole('listitem')[0]).toHaveTextContent('4 payouts');
+
+    // Nothing is upcoming in a year that is over.
+    pick('2025');
+    expect(page).not.toHaveTextContent('Jan 2027');
+    expect(page).toHaveTextContent('$91.00');
+    expect(screen.queryByRole('heading', { name: 'Upcoming dividends' })).not.toBeInTheDocument();
+
+    pick('2027 expected');
+    const expected = screen.getByRole('region', { name: 'Dividends expected' });
+    expect(expected).toHaveTextContent('Estimate from the last 12 months');
+    expect(screen.queryByRole('region', { name: 'Dividends earned' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: /^Payout history/ })).not.toBeInTheDocument();
+
+    pick('All time');
+    expect(screen.getByRole('heading', { name: 'Dividends by year' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Payout history (14)' })).toBeInTheDocument();
+  });
+
+  it('opens on the period in the address', () => {
+    window.history.replaceState(null, '', '/dividends?period=2025');
+    const { unmount } = renderPage();
+    expect(screen.getByRole('button', { name: 'Dividend period' })).toHaveTextContent('2025');
+    expect(screen.getByRole('heading', { name: 'Payout history (7)' })).toBeInTheDocument();
+    unmount();
+
+    window.history.replaceState(null, '', '/dividends?period=nonsense');
+    renderPage();
+    expect(screen.getByRole('button', { name: 'Dividend period' })).toHaveTextContent('All time');
   });
 
   it('expands, searches and sorts the payout history', () => {

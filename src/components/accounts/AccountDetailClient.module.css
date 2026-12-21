@@ -627,6 +627,7 @@
 }
 
 .dividendsCard {
+  position: relative;
   padding: 18px 16px;
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-lg);
@@ -634,20 +635,8 @@
   box-shadow: var(--shadow-card);
 }
 
-.dividendsTitle a {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  color: var(--text-secondary);
-  font-size: 14px;
-  font-weight: 600;
-}
-
-.dividendsTitle a:hover {
-  color: var(--text-primary);
-}
-
 .dividendsTotal {
+  white-space: nowrap;
   margin-top: 6px;
   color: var(--text-primary);
   font-size: clamp(26px, 7vw, 32px);
