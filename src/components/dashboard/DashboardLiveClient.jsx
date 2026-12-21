@@ -1,19 +1,36 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { DashboardClient } from './DashboardClient';
+
+/** The value of a promise once it is in: null until then, and the last value while a newer one loads. */
+function useArrived(promise) {
+  const [value, setValue] = useState(null);
+  useEffect(() => {
+    let active = true;
+    Promise.resolve(promise).then(
+      (result) => active && setValue(result),
+      () => active && setValue([])
+    );
+    return () => {
+      active = false;
+    };
+  }, [promise]);
+  return value;
+}
 
 export function DashboardLiveClient({
   accounts,
   holdings,
-  transactions,
+  transactionsPromise,
   snapshots,
   connections,
   fxRate,
   isSample = false,
 }) {
   const router = useRouter();
+  const transactions = useArrived(transactionsPromise);
   const [syncing, setSyncing] = useState(false);
   const [syncMessage, setSyncMessage] = useState('');
   const [syncWarnings, setSyncWarnings] = useState([]);

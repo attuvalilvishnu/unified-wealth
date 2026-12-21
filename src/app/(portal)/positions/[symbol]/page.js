@@ -13,7 +13,7 @@ async function HoldingDetailLoader({ paramsPromise }) {
     paramsPromise,
     getAuthenticatedContext(),
   ]);
-  const data = await loadPortalPortfolioData(ctx);
+  const data = await loadPortalPortfolioData(ctx, { snapshots: false, contributionEntries: false });
 
   return (
     <HoldingDetailClient

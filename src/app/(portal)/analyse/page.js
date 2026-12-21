@@ -10,7 +10,11 @@ export const metadata = {
 
 async function AnalyseDataLoader() {
   const ctx = await getAuthenticatedContext();
-  const data = await loadPortalPortfolioData(ctx);
+  const data = await loadPortalPortfolioData(ctx, {
+    transactions: false,
+    snapshots: false,
+    contributionEntries: false,
+  });
 
   return (
     <StockAnalyseClient

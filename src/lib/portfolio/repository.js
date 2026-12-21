@@ -60,61 +60,103 @@ export function mapContributionEntryRow(row) {
   };
 }
 
+// Only what mapTransactionRow reads: the rest (hashes, ids from the brokerage) more than doubles the size.
+const TRANSACTION_COLUMNS =
+  'id, account_id, ticker, transaction_type, quantity, price, fees, total_amount, currency, description, source, transaction_date, is_transfer_excluded';
+
+// A few pages are asked for at once, so a long history costs one round trip in place of one a page.
 async function fetchAllUserTransactions(
   supabase,
   userId,
-  { pageSize = 1000, maxPages = 20 } = {}
+  { pageSize = 1000, maxPages = 20, pagesAtOnce = 3 } = {}
 ) {
   const allRows = [];
-  for (let page = 0; page < maxPages; page += 1) {
-    const from = page * pageSize;
-    const to = from + pageSize - 1;
-    const { data, error } = await supabase
-      .from('transactions')
-      .select('*')
-      .eq('user_id', userId)
-      .order('transaction_date', { ascending: false })
-      .order('id', { ascending: true })
-      .range(from, to);
-
-    if (error || !Array.isArray(data) || data.length === 0) {
-      break;
+  for (let first = 0; first < maxPages; first += pagesAtOnce) {
+    const pages = [];
+    for (let page = first; page < Math.min(first + pagesAtOnce, maxPages); page += 1) {
+      pages.push(
+        supabase
+          .from('transactions')
+          .select(TRANSACTION_COLUMNS)
+          .eq('user_id', userId)
+          .order('transaction_date', { ascending: false })
+          .order('id', { ascending: true })
+          .range(page * pageSize, page * pageSize + pageSize - 1)
+      );
     }
-    allRows.push(...data);
-    if (data.length < pageSize) {
-      break;
+    const results = await Promise.all(pages);
+    for (const { data, error } of results) {
+      if (error || !Array.isArray(data) || data.length === 0) return allRows;
+      allRows.push(...data);
+      if (data.length < pageSize) return allRows;
     }
   }
   return allRows;
 }
 
+const SAMPLE_DATA = {
+  isSample: true,
+  connections: SAMPLE_CONNECTIONS,
+  accounts: SAMPLE_ACCOUNTS,
+  holdings: SAMPLE_HOLDINGS,
+  snapshots: SAMPLE_SNAPSHOTS,
+  csvHistory: [],
+  contributionEntries: [],
+  fxRate: SAMPLE_FX_RATE,
+};
+
+const EMPTY = { data: [] };
+
 /**
- * Loads all user portfolio entities from Supabase when configured + authenticated,
- * or returns realistic sample data when running without Supabase env configuration.
+ * Starts loading a member's portfolio in two parts, so a page can show what is quick
+ * (accounts, holdings, history of values) while the long transaction history is still on its way.
+ * Tables a page does not use can be left out. Neither promise rejects.
+ *
+ * @returns {{ core: Promise<object>, transactions: Promise<object[]> }}
  */
-export async function loadPortalPortfolioData(ctx) {
+export function startPortalPortfolioLoad(
+  ctx,
+  { transactions = true, snapshots = true, csvHistory = false, contributionEntries = true } = {}
+) {
   if (!ctx?.configured || !ctx?.supabase || !ctx?.user) {
     return {
-      isSample: true,
-      connections: SAMPLE_CONNECTIONS,
-      accounts: SAMPLE_ACCOUNTS,
-      holdings: SAMPLE_HOLDINGS,
-      transactions: SAMPLE_TRANSACTIONS,
-      snapshots: SAMPLE_SNAPSHOTS,
-      csvHistory: [],
-      contributionEntries: [],
-      fxRate: SAMPLE_FX_RATE,
+      core: Promise.resolve(SAMPLE_DATA),
+      transactions: Promise.resolve(transactions ? SAMPLE_TRANSACTIONS : []),
     };
   }
 
   const { supabase, user } = ctx;
+  const core = loadCore(supabase, user, { snapshots, csvHistory, contributionEntries });
+  const rawTransactions = transactions
+    ? fetchAllUserTransactions(supabase, user.id).catch(() => [])
+    : Promise.resolve([]);
+  const mappedTransactions = Promise.all([core, rawTransactions]).then(
+    ([{ accountMap }, rows]) => rows.map((t) => mapTransactionRow(t, accountMap)),
+    () => []
+  );
+  return {
+    core: core.then(({ data }) => data),
+    transactions: mappedTransactions,
+  };
+}
 
+/**
+ * Loads all user portfolio entities from Supabase when configured + authenticated,
+ * or returns realistic sample data when running without Supabase env configuration.
+ * The options leave out tables the caller does not use (see startPortalPortfolioLoad).
+ */
+export async function loadPortalPortfolioData(ctx, options) {
+  const { core, transactions } = startPortalPortfolioLoad(ctx, options);
+  const [data, list] = await Promise.all([core, transactions]);
+  return { ...data, transactions: list };
+}
+
+async function loadCore(supabase, user, { snapshots, csvHistory, contributionEntries }) {
   const [
     { data: rawConnections },
     { data: rawAccounts },
     { data: rawHoldings },
     { data: rawManual },
-    rawTransactions,
     { data: rawSnapshots },
     { data: rawCsvHistory },
     { data: rawContributionEntries },
@@ -140,25 +182,30 @@ export async function loadPortalPortfolioData(ctx) {
       .select('*')
       .eq('user_id', user.id)
       .order('created_at', { ascending: false }),
-    fetchAllUserTransactions(supabase, user.id),
-    supabase
-      .from('portfolio_snapshots')
-      .select('*')
-      .eq('user_id', user.id)
-      .order('snapshot_date', { ascending: true })
-      .limit(1000),
-    supabase
-      .from('csv_imports')
-      .select('*')
-      .eq('user_id', user.id)
-      .order('created_at', { ascending: false })
-      .limit(50),
-    supabase
-      .from('contribution_entries')
-      .select('*')
-      .eq('user_id', user.id)
-      .order('tax_year', { ascending: false })
-      .limit(500),
+    snapshots
+      ? supabase
+          .from('portfolio_snapshots')
+          .select('*')
+          .eq('user_id', user.id)
+          .order('snapshot_date', { ascending: true })
+          .limit(1000)
+      : EMPTY,
+    csvHistory
+      ? supabase
+          .from('csv_imports')
+          .select('*')
+          .eq('user_id', user.id)
+          .order('created_at', { ascending: false })
+          .limit(50)
+      : EMPTY,
+    contributionEntries
+      ? supabase
+          .from('contribution_entries')
+          .select('*')
+          .eq('user_id', user.id)
+          .order('tax_year', { ascending: false })
+          .limit(500)
+      : EMPTY,
     getLatestUsdToCadRate({ supabase }),
   ]);
 
@@ -215,20 +262,15 @@ export async function loadPortalPortfolioData(ctx) {
     ...(rawHoldings || []).map((h) => mapHoldingRow(h, accountMap)),
     ...manualHoldings,
   ];
-  const transactions = (rawTransactions || []).map((t) => mapTransactionRow(t, accountMap));
-  const snapshots = (rawSnapshots || []).map(mapSnapshotRow);
-  const csvHistory = (rawCsvHistory || []).map(mapCsvImportRow);
-  const contributionEntries = (rawContributionEntries || []).map(mapContributionEntryRow);
-
-  return {
+  const data = {
     isSample: false,
     connections,
     accounts: allAccounts,
     holdings,
-    transactions,
-    snapshots,
-    csvHistory,
-    contributionEntries,
+    snapshots: (rawSnapshots || []).map(mapSnapshotRow),
+    csvHistory: (rawCsvHistory || []).map(mapCsvImportRow),
+    contributionEntries: (rawContributionEntries || []).map(mapContributionEntryRow),
     fxRate,
   };
+  return { data, accountMap };
 }

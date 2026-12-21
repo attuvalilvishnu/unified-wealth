@@ -19,7 +19,10 @@ export async function GET(request) {
       ? currencyParam
       : ctx.profile?.preferred_currency || 'CAD';
 
-  const data = await loadPortalPortfolioData(ctx);
+  const data = await loadPortalPortfolioData(ctx, {
+    transactions: false,
+    contributionEntries: false,
+  });
   const summary = buildPortfolioSummary({
     holdings: data.holdings,
     accounts: data.accounts,

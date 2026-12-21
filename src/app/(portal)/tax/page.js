@@ -10,7 +10,7 @@ export const metadata = {
 
 async function TaxDataLoader() {
   const ctx = await getAuthenticatedContext();
-  const data = await loadPortalPortfolioData(ctx);
+  const data = await loadPortalPortfolioData(ctx, { snapshots: false });
 
   return (
     <TaxCalculatorClient

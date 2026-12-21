@@ -11,7 +11,7 @@ export const metadata = {
 
 async function PortfolioDataLoader() {
   const ctx = await getAuthenticatedContext();
-  const data = await loadPortalPortfolioData(ctx);
+  const data = await loadPortalPortfolioData(ctx, { contributionEntries: false });
 
   let initialLiveQuotes = {};
   if (!data.isSample && data.holdings?.length > 0) {

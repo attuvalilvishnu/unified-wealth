@@ -21,6 +21,7 @@ import { Card } from '@/components/common/Card';
 import { EmptyState } from '@/components/common/EmptyState';
 import { PillSwitch } from '@/components/common/PillSwitch';
 import { RelativeTime } from '@/components/common/RelativeTime';
+import { Skeleton, SkeletonCard, SkeletonText } from '@/components/common/Skeleton';
 import { usePreferences } from '@/components/layout/PreferencesContext';
 import {
   isWaitingForAccounts,
@@ -73,10 +74,13 @@ function statusTone(status) {
   return 'neutral';
 }
 
+const NO_TRANSACTIONS = [];
+
 export function DashboardClient({
   accounts = [],
   holdings = [],
-  transactions = [],
+  // null while the history is still loading: what depends on it waits instead of showing a wrong figure.
+  transactions: transactionsProp = [],
   snapshots = [],
   connections = [],
   fxRate,
@@ -96,6 +100,8 @@ export function DashboardClient({
     watchlist,
   } = usePreferences();
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
+  const transactionsLoading = transactionsProp === null;
+  const transactions = transactionsProp ?? NO_TRANSACTIONS;
   const isCompact = useCompactViewport(768);
 
   const summary = useMemo(
@@ -401,7 +407,9 @@ export function DashboardClient({
         isSample={isSample}
       />
     ),
-    kpis: (
+    kpis: transactionsLoading ? (
+      <SkeletonCard height={132} />
+    ) : (
       <KpiGrid
         summary={summary}
         dividends={dividendSummary}
@@ -468,7 +476,9 @@ export function DashboardClient({
                     </td>
                   )}
                   <td>
-                    {returnCell(
+                    {transactionsLoading ? (
+                      <Skeleton width={56} />
+                    ) : returnCell(
                       item.totalReturn?.totalReturnPct,
                       item.totalReturn?.totalReturnValue
                     )}
@@ -533,7 +543,8 @@ export function DashboardClient({
                   <span className={`${styles.wsAccountBal} tabular-nums`}>
                     {maskOrFormat(acct.totalBalance, acct.currency)}
                   </span>
-                  {acct.returnPct !== null && !hideBalances && (
+                  {transactionsLoading && !hideBalances && <Skeleton width={96} />}
+                  {!transactionsLoading && acct.returnPct !== null && !hideBalances && (
                     <span
                       className={`${
                         acct.returnPct >= 0
@@ -552,7 +563,9 @@ export function DashboardClient({
         </div>
       </section>
     ),
-    comingUp: (
+    comingUp: transactionsLoading ? (
+      <SkeletonCard height={180} />
+    ) : (
       <ComingUpCard
         dividends={dividendSummary}
         transactions={transactions}
@@ -571,7 +584,9 @@ export function DashboardClient({
           </Link>
         }
       >
-        {transactions.length === 0 ? (
+        {transactionsLoading ? (
+          <SkeletonText lines={5} />
+        ) : transactions.length === 0 ? (
           <EmptyState
             title="No transactions yet"
             illustration={<TransactionsIllustration />}
