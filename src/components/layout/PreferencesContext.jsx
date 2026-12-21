@@ -238,10 +238,28 @@ export function PreferencesProvider({
     setPriceAlertsState(data.priceAlerts);
   };
 
-  /** The order and hidden parts of the Dashboard, and whether to use them. Throws when not saved. */
-  const setDashboardLayout = async (layout) => {
-    if (initialUser?.id) await sendJson('/api/profile', 'PATCH', { dashboard: layout });
+  // What the server has, and the saves on their way, one after the other.
+  const savedLayout = useRef(dashboardLayout);
+  const layoutSaves = useRef(Promise.resolve());
+  /**
+   * The order and hidden parts of the Dashboard, and whether to use them. Shown right away; when it
+   * cannot be saved it goes back to what was saved, and this throws.
+   */
+  const setDashboardLayout = (layout) => {
     setDashboardLayoutState(layout);
+    if (!initialUser?.id) return Promise.resolve();
+    const save = layoutSaves.current.then(async () => {
+      try {
+        await sendJson('/api/profile', 'PATCH', { dashboard: layout });
+        savedLayout.current = layout;
+      } catch (err) {
+        // Unless something else was picked meanwhile.
+        setDashboardLayoutState((now) => (now === layout ? savedLayout.current : now));
+        throw err;
+      }
+    });
+    layoutSaves.current = save.catch(() => {});
+    return save;
   };
 
   /** The mix to aim for, [{ symbol, pct }]; empty for none. Throws when it is not saved. */

@@ -1,10 +1,12 @@
 'use client';
 
 import { useState } from 'react';
-import { ArrowDown, ArrowUp, Eye, EyeOff, LayoutDashboard, RotateCcw, Save } from 'lucide-react';
+import { Eye, EyeOff, GripVertical, LayoutDashboard, Save } from 'lucide-react';
 import { Modal, ModalHeaderButton } from '@/components/common/Modal';
 import { usePreferences } from '@/components/layout/PreferencesContext';
+import { useDragOrder } from '@/lib/hooks/useDragOrder';
 import { DASHBOARD_SECTIONS, DEFAULT_LAYOUT } from '@/lib/portfolio/dashboardLayout';
+import { LayoutSwitch } from './LayoutSwitch';
 import styles from './CustomizeDashboard.module.css';
 
 const LABELS = Object.fromEntries(DASHBOARD_SECTIONS.map(({ id, label }) => [id, label]));
@@ -13,15 +15,11 @@ function LayoutForm({ onSaved }) {
   const { dashboardLayout, setDashboardLayout } = usePreferences();
   const [order, setOrder] = useState(dashboardLayout.order);
   const [hidden, setHidden] = useState(dashboardLayout.hidden);
+  const isOff = !dashboardLayout.isMine;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
-  const move = (index, by) =>
-    setOrder((all) => {
-      const next = [...all];
-      [next[index], next[index + by]] = [next[index + by], next[index]];
-      return next;
-    });
+  const { draggedIndex, rowProps, handleProps } = useDragOrder(order, setOrder);
   const toggle = (id) =>
     setHidden((all) => (all.includes(id) ? all.filter((item) => item !== id) : [...all, id]));
 
@@ -39,51 +37,33 @@ function LayoutForm({ onSaved }) {
 
   return (
     <>
-      <ModalHeaderButton
-        label="Back to default order"
-        disabled={busy}
-        onClick={() => {
-          setOrder(DEFAULT_LAYOUT.order);
-          setHidden(DEFAULT_LAYOUT.hidden);
-        }}
-      >
-        <RotateCcw size={16} aria-hidden="true" />
-      </ModalHeaderButton>
-      <ModalHeaderButton label="Save layout" disabled={busy} onClick={save}>
+      <ModalHeaderButton label="Save layout" disabled={busy || isOff} onClick={save}>
         <Save size={16} aria-hidden="true" />
       </ModalHeaderButton>
       <p className={styles.note}>
-        Move sections up or down, or hide them. Your net worth and chart always stay at the top.
+        {isOff
+          ? 'This is the default order. Pick My layout to move or hide sections; yours is kept.'
+          : 'Drag sections to move them, or hide them. Your net worth and chart stay at the top.'}
       </p>
       {error && (
         <p className={styles.error} role="alert">
           {error}
         </p>
       )}
-      <ol className={styles.list}>
-        {order.map((id, index) => {
-          const isHidden = hidden.includes(id);
+      <ol className={`${styles.list} ${isOff ? styles.readOnly : ''} ${
+          draggedIndex === null ? '' : styles.dragging
+        }`}>
+        {(isOff ? DEFAULT_LAYOUT.order : order).map((id, index) => {
+          const isHidden = !isOff && hidden.includes(id);
           return (
-            <li key={id} className={`${styles.row} ${isHidden ? styles.hidden : ''}`}>
+            <li
+              key={id}
+              className={`${styles.row} ${isHidden ? styles.hidden : ''} ${
+                draggedIndex === index ? styles.dragged : ''
+              }`}
+              {...(isOff ? {} : rowProps(index))}
+            >
               <span className={styles.label}>{LABELS[id]}</span>
-              <button
-                type="button"
-                className={styles.button}
-                aria-label={`Move ${LABELS[id]} up`}
-                disabled={index === 0}
-                onClick={() => move(index, -1)}
-              >
-                <ArrowUp size={16} aria-hidden="true" />
-              </button>
-              <button
-                type="button"
-                className={styles.button}
-                aria-label={`Move ${LABELS[id]} down`}
-                disabled={index === order.length - 1}
-                onClick={() => move(index, 1)}
-              >
-                <ArrowDown size={16} aria-hidden="true" />
-              </button>
               <button
                 type="button"
                 className={styles.button}
@@ -93,6 +73,15 @@ function LayoutForm({ onSaved }) {
                 onClick={() => toggle(id)}
               >
                 {isHidden ? <EyeOff size={16} aria-hidden="true" /> : <Eye size={16} aria-hidden="true" />}
+              </button>
+              <button
+                type="button"
+                className={`${styles.button} ${styles.grip}`}
+                aria-label={`Move ${LABELS[id]}, ${index + 1} of ${order.length}`}
+                title="Drag, or use the arrow keys"
+                {...handleProps(index)}
+              >
+                <GripVertical size={18} aria-hidden="true" />
               </button>
             </li>
           );
@@ -118,6 +107,7 @@ export function CustomizeDashboard() {
         <LayoutDashboard size={16} aria-hidden="true" />
       </button>
       <Modal open={open} onClose={close} title="Dashboard layout">
+        <LayoutSwitch />
         <LayoutForm onSaved={close} />
       </Modal>
     </>

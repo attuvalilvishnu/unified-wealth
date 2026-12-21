@@ -70,6 +70,10 @@
   border-color: var(--border-default);
 }
 
+.closeBtn:disabled {
+  opacity: 0.4;
+}
+
 .body {
   padding: var(--space-5);
   overflow-y: auto;

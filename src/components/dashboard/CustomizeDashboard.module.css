@@ -10,10 +10,62 @@
   font-weight: 600;
 }
 
+.switch {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.switch + .note {
+  margin-top: 12px;
+}
+
 .list {
   margin: 0;
   padding: 0;
   list-style: none;
+}
+
+.list:not(.readOnly) .row {
+  cursor: grab;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+/* The others make room. */
+.dragging .row {
+  transition: transform 0.15s ease;
+}
+
+.dragging .dragged {
+  position: relative;
+  z-index: 1;
+  margin: 0 -10px;
+  padding: 8px 10px;
+  border-color: transparent;
+  border-radius: var(--radius-md);
+  background-color: var(--bg-surface-elevated);
+  box-shadow: var(--shadow-popover);
+  cursor: grabbing;
+  transition: none;
+}
+
+/* A finger on it drags instead of scrolling. */
+.grip {
+  border-color: transparent;
+  background: none;
+  cursor: inherit;
+  touch-action: none;
+}
+
+.dragging .grip:active {
+  transform: none;
+}
+
+/* The default order: the buttons only keep their room, so that the window stays the same size. */
+.readOnly .button {
+  visibility: hidden;
 }
 
 .row {

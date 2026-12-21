@@ -51,9 +51,13 @@ it('moves and hides sections, saves them, and switches back to the default', asy
   expect(titles()).toEqual(['Top holdings', 'Asset allocation', 'Recent transactions']);
   fireEvent.click(screen.getByRole('button', { name: 'Customize dashboard' }));
   const dialog = within(screen.getByRole('dialog', { name: 'Dashboard layout' }));
-  expect(dialog.getByRole('button', { name: /^Move Returns.* up$/ })).toBeDisabled();
-  fireEvent.click(dialog.getByRole('button', { name: 'Move Asset allocation up' }));
+  fireEvent.click(dialog.getByRole('button', { name: 'My layout' }));
+  const grip = () => dialog.getByRole('button', { name: /^Move Asset allocation/ });
+  fireEvent.keyDown(grip(), { key: 'ArrowUp' });
+  expect(grip()).toHaveAccessibleName('Move Asset allocation, 2 of 7');
+  expect(grip()).toHaveFocus();
   fireEvent.click(dialog.getByRole('button', { name: 'Show Recent transactions' }));
+  await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
   save.mockReturnValueOnce(Response.json({ error: 'No connection.' }, { status: 500 }));
   fireEvent.click(dialog.getByRole('button', { name: 'Save layout' }));
   expect(await dialog.findByRole('alert')).toHaveTextContent('No connection.');
@@ -72,14 +76,59 @@ it('moves and hides sections, saves them, and switches back to the default', asy
   await waitFor(() => expect(titles()).toEqual(['Asset allocation', 'Top holdings']));
 });
 
-it('goes back to the default order in the window', () => {
-  show({ isMine: true, order: ['movers'], hidden: ['kpis'] });
+it('switches to the default in the window and keeps the own layout', async () => {
+  show({ isMine: true, order: ['allocation'], hidden: ['movers'] });
+  expect(titles()[0]).toBe('Asset allocation');
   fireEvent.click(screen.getByRole('button', { name: 'Customize dashboard' }));
-  const labels = () => screen.getAllByRole('button', { name: /^Show / }).map((b) => b.getAttribute('aria-label').slice(5));
-  expect(labels()[0]).toBe('Best and worst');
-  fireEvent.click(screen.getByRole('button', { name: 'Back to default order' }));
-  expect(labels()[0]).toBe('Returns, dividends and cash');
-  expect(screen.getAllByRole('button', { name: /^Show / }).every((b) => b.getAttribute('aria-pressed') === 'true')).toBe(true);
+  const dialog = within(screen.getByRole('dialog', { name: 'Dashboard layout' }));
+  fireEvent.click(dialog.getByRole('button', { name: 'Default' }));
+  // At once, before it is saved.
+  expect(titles()[0]).toBe('Top holdings');
+  expect(dialog.getByRole('button', { name: 'Save layout' })).toBeDisabled();
+  // The window lists the default too, with nothing to change.
+  expect(dialog.getAllByRole('listitem').map((li) => li.textContent)[0]).toBe('Returns, dividends and cash');
+  expect(dialog.getByRole('list').className).toMatch(/readOnly/);
+  await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
+  expect(save.mock.calls[0][0].dashboard).toMatchObject({ isMine: false });
+  expect(save.mock.calls[0][0].dashboard.order[0]).toBe('allocation');
+  fireEvent.click(dialog.getByRole('button', { name: 'My layout' }));
+  expect(titles()[0]).toBe('Asset allocation');
+  await waitFor(() => expect(save).toHaveBeenCalledTimes(2));
+  // One that is not saved goes back.
+  save.mockReturnValueOnce(Response.json({ error: 'No connection.' }, { status: 500 }));
+  fireEvent.click(dialog.getByRole('button', { name: 'Default' }));
+  expect(await dialog.findByRole('alert')).toHaveTextContent('No connection.');
+  expect(titles()[0]).toBe('Asset allocation');
+  expect(dialog.getByRole('button', { name: 'Move Asset allocation, 1 of 7' })).toBeInTheDocument();
+});
+
+it('drags a section to another place', () => {
+  show({ isMine: true });
+  fireEvent.click(screen.getByRole('button', { name: 'Customize dashboard' }));
+  const dialog = within(screen.getByRole('dialog', { name: 'Dashboard layout' }));
+  const rows = () => dialog.getAllByRole('listitem');
+  const names = () => rows().map((row) => row.textContent);
+  // Each is 50 pixels high.
+  rows().forEach((row) => {
+    row.getBoundingClientRect = () => ({ top: rows().indexOf(row) * 50, height: 50 });
+  });
+  const at = (type, target, clientY, more) => fireEvent[type](target, { clientY, button: 0, ...more });
+  const drag = (index, y, end = 'pointerUp', from = 'button:last-child') => {
+    const row = rows()[index];
+    at('pointerDown', from ? row.querySelector(from) : row, 25, { pointerType: 'touch' });
+    at('pointerMove', row, 25 + y);
+    at(end, row, 25 + y);
+  };
+  drag(0, 110);
+  expect(names().slice(0, 3)).toEqual(['Top holdings', 'Asset allocation', 'Returns, dividends and cash']);
+  drag(2, -60);
+  expect(names()[1]).toBe('Returns, dividends and cash');
+  // Neither a drag that is broken off, nor a finger outside the handle.
+  const before = names();
+  drag(0, 110, 'pointerCancel');
+  drag(0, 110, 'pointerUp', null);
+  drag(0, 110, 'pointerUp', 'button');
+  expect(names()).toEqual(before);
 });
 
 it('is saved with the login, cleaned up', async () => {
