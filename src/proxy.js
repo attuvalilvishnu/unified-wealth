@@ -12,6 +12,7 @@ const PROTECTED_PREFIXES = [
   '/transactions',
   '/community',
   '/settings',
+  '/paper-trading',
 ];
 
 const AUTH_PAGES = ['/login', '/register'];

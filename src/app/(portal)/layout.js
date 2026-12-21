@@ -5,6 +5,7 @@ import { AppShell } from '@/components/layout/AppShell';
 import { PreferencesProvider } from '@/components/layout/PreferencesContext';
 import { loadWealthsimpleRates } from '@/lib/market/wealthsimpleRates';
 import { getAuthenticatedContext } from '@/lib/supabase/server';
+import { canViewPaperTrading } from '@/lib/trading/access';
 
 async function PortalSessionShell({ children }) {
   const ctx = await getAuthenticatedContext();
@@ -26,6 +27,8 @@ async function PortalSessionShell({ children }) {
         showAiButton: ctx.user.user_metadata?.show_ai_button !== false,
         sharePortfolioPct: ctx.profile?.share_portfolio_pct !== false,
         sharePortfolioValue: ctx.user.user_metadata?.share_portfolio_value === true,
+        // Added only for the owner, so nobody else is sent any trace of the page.
+        ...(canViewPaperTrading(ctx.user) ? { showPaperTrading: true } : {}),
       }
     : null;
 

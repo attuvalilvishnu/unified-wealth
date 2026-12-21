@@ -13,6 +13,7 @@ import {
   Coins,
   Eye,
   EyeOff,
+  FlaskConical,
   LayoutDashboard,
   Link2,
   Loader2,
@@ -57,6 +58,9 @@ const NAV_ITEMS = [
   { href: '/community', label: 'Community', icon: Users },
   { href: '/settings', label: 'Settings', icon: Settings },
 ];
+
+// Private page: shown only when the server says this user may open it.
+const PAPER_TRADING_ITEM = { href: '/paper-trading', label: 'Paper Trading', icon: FlaskConical };
 
 // The phone's bottom bar, in this order.
 const MOBILE_BOTTOM_HREFS = [
@@ -129,6 +133,7 @@ export function TopNav({ unreadMessageCount: initialUnreadMessages = 0, onQuickS
     user,
     userLoading,
   } = usePreferences();
+  const navItems = user?.showPaperTrading ? [...NAV_ITEMS, PAPER_TRADING_ITEM] : NAV_ITEMS;
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [moreMenuOpen, setMoreMenuOpen] = useState(false);
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
@@ -383,7 +388,7 @@ export function TopNav({ unreadMessageCount: initialUnreadMessages = 0, onQuickS
                 })}
                 <li className={styles.moreWrap} ref={moreWrapRef}>
                   {(() => {
-                    const moreItems = NAV_ITEMS.filter(
+                    const moreItems = navItems.filter(
                       (item) => !PRIMARY_DESKTOP_HREFS.has(item.href)
                     );
                     const moreActive = moreItems.some(
@@ -710,7 +715,7 @@ export function TopNav({ unreadMessageCount: initialUnreadMessages = 0, onQuickS
               </div>
 
               <ul className={styles.drawerNav}>
-                {NAV_ITEMS.map((item) => {
+                {navItems.map((item) => {
                   const Icon = item.icon;
                   const active = pathname === item.href || pathname?.startsWith(`${item.href}/`);
                   return (

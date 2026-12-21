@@ -71,6 +71,14 @@ flowchart LR
 - **Direct Messaging (`/api/messages`)**: Enables 1-on-1 messaging between users with unread badge counts in `TopNav`.
 - **`% Only` Portfolio Sharing (`publicPortfolio.js`, `/api/community/portfolio`)**: Computes `PortfolioRingChart` weights (`holdings`, `bySector`, `byAssetClass`), `allTimeReturnPct`, and `dividendYieldPct` while stripping all dollar balances, share quantities, prices, and account IDs.
 
+### Private Paper Trading page (`/paper-trading`)
+
+Shows saved Interactive Brokers **paper** account history: latest values, value over time and positions. It is view-only.
+
+- **Owner only.** Set `PAPER_TRADING_OWNER_EMAIL` to the one login that may open it. Everyone else gets "not found" and no menu item. If it is not set, the page is hidden from everyone.
+- **No broker connection.** It reads the `trading` schema (`0014_trading_schema.sql`), which the separate `unifiedwealth-trading` app fills about once an hour. Row-level security also limits each user to their own rows.
+- **Kept apart.** Paper values are not part of net worth, holdings, the AI assistant or community sharing.
+
 ### E. Security, Notifications & Web Push
 - **Auth & Device Guards**:
   - `IdleLogoutGuard`: Tracks cross-tab activity via `localStorage` and logs out after true inactivity.

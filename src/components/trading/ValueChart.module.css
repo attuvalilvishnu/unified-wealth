@@ -1,0 +1,116 @@
+.placeholder {
+  height: 300px;
+}
+
+.head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  margin-bottom: var(--space-3);
+}
+
+.change,
+.note {
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+
+.note {
+  margin-top: var(--space-2);
+}
+
+.ranges {
+  display: flex;
+  gap: 4px;
+}
+
+.range {
+  min-width: 44px;
+  height: 32px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.range:hover {
+  background: var(--bg-surface-hover);
+}
+
+.range[aria-pressed='true'] {
+  background: var(--bg-surface-subtle);
+  border-color: var(--border-strong);
+  color: var(--text-primary);
+}
+
+.range:focus-visible,
+.chart:focus-visible {
+  outline: 2px solid var(--accent-blue);
+  outline-offset: 2px;
+}
+
+.chart {
+  position: relative;
+  border-radius: var(--radius-md);
+  touch-action: pan-y;
+}
+
+.chart > svg {
+  display: block;
+  max-width: 100%;
+}
+
+.grid {
+  stroke: var(--border-subtle);
+}
+
+.crosshair {
+  stroke: var(--border-strong);
+}
+
+.axis {
+  font-size: 11px;
+  fill: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.line {
+  fill: none;
+  stroke: var(--accent-blue);
+  stroke-width: 2;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+
+.dot {
+  fill: var(--accent-blue);
+  stroke: var(--bg-card);
+  stroke-width: 2;
+}
+
+.tooltip {
+  position: absolute;
+  top: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: var(--space-2) var(--space-3);
+  background: var(--bg-surface-elevated);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-md);
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.tooltip strong {
+  font-size: 15px;
+  color: var(--text-primary);
+}
