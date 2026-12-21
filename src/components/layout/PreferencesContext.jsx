@@ -2,6 +2,7 @@
 
 import { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { normalizePlan, ratesKeyOf, WEALTHSIMPLE_PLANS } from '@/lib/portfolio/wealthsimplePlan';
+import { readDashboardLayout, DEFAULT_LAYOUT } from '@/lib/portfolio/dashboardLayout';
 import { hydrateRoomOverridesFromServer } from '@/lib/portfolio/contributionLimits';
 
 const HIDE_BALANCES_KEY = 'uw_hide_balances';
@@ -28,6 +29,8 @@ const PreferencesContext = createContext({
   removePriceAlerts: async () => {},
   watchlist: [],
   setWatched: async () => {},
+  dashboardLayout: DEFAULT_LAYOUT,
+  setDashboardLayout: async () => {},
   targetMix: [],
   setTargetMix: async () => {},
   showAiButton: true,
@@ -70,6 +73,9 @@ export function PreferencesProvider({
   const [pushOff, setPushOffState] = useState(initialUser?.pushOff || []);
   const [priceAlerts, setPriceAlertsState] = useState(initialUser?.priceAlerts || []);
   const [watchlist, setWatchlistState] = useState(initialUser?.watchlist || []);
+  const [dashboardLayout, setDashboardLayoutState] = useState(() =>
+    readDashboardLayout(initialUser?.dashboard)
+  );
   const [targetMix, setTargetMixState] = useState(initialUser?.targetMix || []);
   const [showAiButton, setShowAiButtonState] = useState(initialUser?.showAiButton !== false);
   const [theme, setThemeState] = useState(initialTheme === 'light' ? 'light' : 'dark');
@@ -232,6 +238,12 @@ export function PreferencesProvider({
     setPriceAlertsState(data.priceAlerts);
   };
 
+  /** The order and hidden parts of the Dashboard, and whether to use them. Throws when not saved. */
+  const setDashboardLayout = async (layout) => {
+    if (initialUser?.id) await sendJson('/api/profile', 'PATCH', { dashboard: layout });
+    setDashboardLayoutState(layout);
+  };
+
   /** The mix to aim for, [{ symbol, pct }]; empty for none. Throws when it is not saved. */
   const setTargetMix = async (mix) => {
     if (!initialUser?.id) {
@@ -311,6 +323,8 @@ export function PreferencesProvider({
         removePriceAlerts,
         watchlist,
         setWatched,
+        dashboardLayout,
+        setDashboardLayout,
         targetMix,
         setTargetMix,
         showAiButton,

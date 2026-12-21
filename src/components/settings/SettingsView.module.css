@@ -204,6 +204,11 @@
   font-weight: 500;
 }
 
+.inlineLink {
+  color: var(--accent-emerald-bright);
+  font-weight: 600;
+}
+
 .alertLink {
   padding: 8px 0 8px 12px;
   color: var(--accent-emerald-bright);

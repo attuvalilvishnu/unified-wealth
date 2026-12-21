@@ -4,6 +4,7 @@ import { useEffect, useState, useSyncExternalStore } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Bell, Fingerprint, LogOut, Moon, RotateCcw, Save, Sun, X } from 'lucide-react';
+import { DashboardLayoutCard } from './DashboardLayoutCard';
 import { PageHeader } from '@/components/common/PageHeader';
 import { Badge } from '@/components/common/Badge';
 import { Button } from '@/components/common/Button';
@@ -569,6 +570,8 @@ export function SettingsView({
             )}
           </div>
         </Card>
+
+        <DashboardLayoutCard />
 
         <Card title="Wealthsimple plan">
           <div id="wealthsimple-plan" className={styles.form}>

@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { Fragment, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import {
   ChevronRight,
@@ -45,6 +45,7 @@ import {
   marketDayName,
   quoteSymbolOf,
 } from '@/lib/portfolio/dayChange';
+import { toRows, visibleSections } from '@/lib/portfolio/dashboardLayout';
 import { useMarketRefresh } from '@/lib/hooks/useMarketRefresh';
 import { buildDividendAnalytics } from '@/lib/portfolio/dividends';
 import { computeEstimatedHoldingReturn } from '@/lib/portfolio/holdingReturns';
@@ -57,6 +58,7 @@ import {
   formatSymbol,
   HIDDEN_AMOUNT,
 } from '@/utils/format';
+import { CustomizeDashboard } from './CustomizeDashboard';
 import { KpiGrid } from './KpiGrid';
 import { ComingUpCard } from './ComingUpCard';
 import { PortfolioValueChart } from './PortfolioValueChart';
@@ -88,7 +90,8 @@ export function DashboardClient({
     setDisplayCurrency, 
     hideBalances,
     favoriteAccounts,
-    setFavoriteAccounts
+    setFavoriteAccounts,
+    dashboardLayout,
   } = usePreferences();
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
   const isCompact = useCompactViewport(768);
@@ -354,9 +357,199 @@ export function DashboardClient({
     </Card>
   );
 
+  const sections = {
+    kpis: (
+      <KpiGrid
+        summary={summary}
+        dividends={dividendSummary}
+        accountsWithCash={accountsWithCash}
+        investmentReturn={investmentReturn}
+      />
+    ),
+    holdings: (
+      <Card
+        title="Top holdings"
+        actions={
+          <Link href="/portfolio#holdings">
+            <Button variant="secondary" size="sm" pill>
+              View all
+            </Button>
+          </Link>
+        }
+      >
+        {summary.topHoldings.length === 0 ? (
+          <EmptyState
+            title="No holdings yet"
+            illustration={<HoldingsIllustration />}
+            description="Connect Wealthsimple or Questrade, upload a CSV, or add a manual holding."
+          />
+        ) : (
+          <table className={styles.holdingsTable}>
+            <thead>
+              <tr>
+                <th scope="col">Holding</th>
+                {topHoldingsDay && (
+                  <th scope="col">
+                    {marketDayName(topHoldingsDay)}
+                  </th>
+                )}
+                <th scope="col">All time</th>
+                <th scope="col">Value</th>
+              </tr>
+            </thead>
+            <tbody>
+              {topHoldings.map((item) => (
+                <tr key={item.id}>
+                  <th scope="row">
+                    <Link
+                      href={`/positions/${encodeURIComponent(item.ticker)}`}
+                      className={styles.holdingLink}
+                      title={item.securityName || item.ticker}
+                    >
+                      {formatSymbol(item.ticker)}
+                    </Link>
+                    <span className={`${styles.holdingSub} tabular-nums`}>
+                      {formatPercent(item.weightPct, { decimals: 1 })}
+                      <span className={styles.ofTotal}> of total</span>
+                    </span>
+                  </th>
+                  {topHoldingsDay && (
+                    <td>
+                      {item.dayChange?.day === topHoldingsDay
+                        ? returnCell(
+                            item.dayChange.pct,
+                            item.marketValueDisplay -
+                              item.marketValueDisplay / (1 + item.dayChange.pct / 100)
+                          )
+                        : returnCell(null)}
+                    </td>
+                  )}
+                  <td>
+                    {returnCell(
+                      item.totalReturn?.totalReturnPct,
+                      item.totalReturn?.totalReturnValue
+                    )}
+                  </td>
+                  <td className={`${styles.holdingVal} tabular-nums`}>
+                    {maskOrFormat(item.marketValueDisplay, displayCurrency)}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </Card>
+    ),
+    allocation: allocationChart,
+    accounts: (
+      <section className={styles.wsAccountsSection} aria-label={accountsHeading}>
+        <div className={styles.wsSectionHeader}>
+          <Link href="/accounts?tab=accounts" className={styles.wsSectionTitleLink}>
+            <span>{accountsHeading}</span>
+            {activeAccountsWithReturn.length < accounts.length && (
+              <span className={styles.wsSectionCount}>
+                {activeAccountsWithReturn.length} of {accounts.length}
+              </span>
+            )}
+            <ChevronRight size={17} />
+          </Link>
+
+          <div className={styles.wsAccountControls}>
+            <button
+              className={styles.wsAccountFilterPill}
+              onClick={() => setIsEditModalOpen(true)}
+              aria-label="Edit favorites"
+              title="Edit favorites"
+            >
+              <Settings2 size={16} aria-hidden="true" />
+            </button>
+          </div>
+        </div>
+
+        <div className={styles.wsAccountListCard}>
+          {activeAccountsWithReturn.length === 0 ? (
+            <EmptyState
+              title="No favorite accounts"
+              description="Use the settings icon to pick accounts to show on your dashboard."
+            />
+          ) : (
+            activeAccountsWithReturn.map((acct) => (
+              <Link
+                key={acct.id}
+                href={`/accounts/${encodeURIComponent(acct.id)}`}
+                className={styles.wsAccountRow}
+              >
+                <div className={styles.wsAccountLeft}>
+                  <span className={styles.wsAccountTitle}>{acct.shortLabel}</span>
+                  <span className={styles.wsAccountSub}>
+                    {formatAccountBrokerLabel(acct)}
+                  </span>
+                </div>
+                <div className={styles.wsAccountRight}>
+                  <span className={`${styles.wsAccountBal} tabular-nums`}>
+                    {maskOrFormat(acct.totalBalance, acct.currency)}
+                  </span>
+                  {acct.returnPct !== null && !hideBalances && (
+                    <span
+                      className={`${
+                        acct.returnPct >= 0
+                          ? styles.wsAccountGainPos
+                          : styles.wsAccountGainNeg
+                      } tabular-nums`}
+                    >
+                      {acct.returnPct >= 0 ? '+ ' : '- '}
+                      {Math.abs(acct.returnPct).toFixed(2)}% all time
+                    </span>
+                  )}
+                </div>
+              </Link>
+            ))
+          )}
+        </div>
+      </section>
+    ),
+    comingUp: (
+      <ComingUpCard
+        dividends={dividendSummary}
+        transactions={transactions}
+        accounts={accounts}
+        fxRate={fxRate}
+      />
+    ),
+    transactions: (
+      <Card
+        title="Recent transactions"
+        actions={
+          <Link href="/transactions">
+            <Button variant="secondary" size="sm" pill>
+              View all
+            </Button>
+          </Link>
+        }
+      >
+        {transactions.length === 0 ? (
+          <EmptyState
+            title="No transactions yet"
+            illustration={<TransactionsIllustration />}
+            description="Sync a connected brokerage or import a Wealthsimple/Questrade activity CSV."
+          />
+        ) : (
+          <ActivityFeed
+            transactions={transactions.slice(0, 5)}
+            accounts={accounts}
+            hideBalances={hideBalances}
+            showAccount
+          />
+        )}
+      </Card>
+    ),
+    movers: moversCard,
+  };
+  const rows = toRows(visibleSections(dashboardLayout).filter((id) => sections[id]));
+
   return (
     <div className={styles.page}>
-      <PageHeader title="Dashboard" subtitle={<MarketStatus />} isSample={isSample}>
+      <PageHeader title="Dashboard" subtitle={<MarketStatus />} isSample={isSample} badge={<CustomizeDashboard />}>
         {!isCompact && (
           <Link href="/accounts?action=csv">
             <Button variant="secondary" size="sm">
@@ -440,161 +633,16 @@ export function DashboardClient({
         isSample={isSample}
       />
 
-      <KpiGrid
-        summary={summary}
-        dividends={dividendSummary}
-        accountsWithCash={accountsWithCash}
-        investmentReturn={investmentReturn}
-      />
-
-      <div className={styles.ownedRow}>
-        <Card
-          title="Top holdings"
-          actions={
-            <Link href="/portfolio#holdings">
-              <Button variant="secondary" size="sm" pill>
-                View all
-              </Button>
-            </Link>
-          }
+      {rows.map((ids) => (
+        <div
+          key={ids.join()}
+          className={ids.join() === 'transactions,movers' ? styles.unevenRow : styles.sectionRow}
         >
-          {summary.topHoldings.length === 0 ? (
-            <EmptyState
-              title="No holdings yet"
-              illustration={<HoldingsIllustration />}
-              description="Connect Wealthsimple or Questrade, upload a CSV, or add a manual holding."
-            />
-          ) : (
-            <table className={styles.holdingsTable}>
-              <thead>
-                <tr>
-                  <th scope="col">Holding</th>
-                  {topHoldingsDay && (
-                    <th scope="col">
-                      {marketDayName(topHoldingsDay)}
-                    </th>
-                  )}
-                  <th scope="col">All time</th>
-                  <th scope="col">Value</th>
-                </tr>
-              </thead>
-              <tbody>
-                {topHoldings.map((item) => (
-                  <tr key={item.id}>
-                    <th scope="row">
-                      <Link
-                        href={`/positions/${encodeURIComponent(item.ticker)}`}
-                        className={styles.holdingLink}
-                        title={item.securityName || item.ticker}
-                      >
-                        {formatSymbol(item.ticker)}
-                      </Link>
-                      <span className={`${styles.holdingSub} tabular-nums`}>
-                        {formatPercent(item.weightPct, { decimals: 1 })}
-                        <span className={styles.ofTotal}> of total</span>
-                      </span>
-                    </th>
-                    {topHoldingsDay && (
-                      <td>
-                        {item.dayChange?.day === topHoldingsDay
-                          ? returnCell(
-                              item.dayChange.pct,
-                              item.marketValueDisplay -
-                                item.marketValueDisplay / (1 + item.dayChange.pct / 100)
-                            )
-                          : returnCell(null)}
-                      </td>
-                    )}
-                    <td>
-                      {returnCell(
-                        item.totalReturn?.totalReturnPct,
-                        item.totalReturn?.totalReturnValue
-                      )}
-                    </td>
-                    <td className={`${styles.holdingVal} tabular-nums`}>
-                      {maskOrFormat(item.marketValueDisplay, displayCurrency)}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          )}
-        </Card>
-        {allocationChart}
-      </div>
-
-      <section className={styles.wsAccountsSection} aria-label={accountsHeading}>
-        <div className={styles.wsSectionHeader}>
-          <Link href="/accounts?tab=accounts" className={styles.wsSectionTitleLink}>
-            <span>{accountsHeading}</span>
-            {activeAccountsWithReturn.length < accounts.length && (
-              <span className={styles.wsSectionCount}>
-                {activeAccountsWithReturn.length} of {accounts.length}
-              </span>
-            )}
-            <ChevronRight size={17} />
-          </Link>
-
-          <div className={styles.wsAccountControls}>
-            <button
-              className={styles.wsAccountFilterPill}
-              onClick={() => setIsEditModalOpen(true)}
-              aria-label="Edit favorites"
-              title="Edit favorites"
-            >
-              <Settings2 size={16} aria-hidden="true" />
-            </button>
-          </div>
+          {ids.map((id) => (
+            <Fragment key={id}>{sections[id]}</Fragment>
+          ))}
         </div>
-
-        <div className={styles.wsAccountListCard}>
-          {activeAccountsWithReturn.length === 0 ? (
-            <EmptyState
-              title="No favorite accounts"
-              description="Use the settings icon to pick accounts to show on your dashboard."
-            />
-          ) : (
-            activeAccountsWithReturn.map((acct) => (
-              <Link
-                key={acct.id}
-                href={`/accounts/${encodeURIComponent(acct.id)}`}
-                className={styles.wsAccountRow}
-              >
-                <div className={styles.wsAccountLeft}>
-                  <span className={styles.wsAccountTitle}>{acct.shortLabel}</span>
-                  <span className={styles.wsAccountSub}>
-                    {formatAccountBrokerLabel(acct)}
-                  </span>
-                </div>
-                <div className={styles.wsAccountRight}>
-                  <span className={`${styles.wsAccountBal} tabular-nums`}>
-                    {maskOrFormat(acct.totalBalance, acct.currency)}
-                  </span>
-                  {acct.returnPct !== null && !hideBalances && (
-                    <span
-                      className={`${
-                        acct.returnPct >= 0
-                          ? styles.wsAccountGainPos
-                          : styles.wsAccountGainNeg
-                      } tabular-nums`}
-                    >
-                      {acct.returnPct >= 0 ? '+ ' : '- '}
-                      {Math.abs(acct.returnPct).toFixed(2)}% all time
-                    </span>
-                  )}
-                </div>
-              </Link>
-            ))
-          )}
-        </div>
-      </section>
-
-      <ComingUpCard
-        dividends={dividendSummary}
-        transactions={transactions}
-        accounts={accounts}
-        fxRate={fxRate}
-      />
+      ))}
 
       {isEditModalOpen && (
         <EditFavoritesModal
@@ -605,36 +653,6 @@ export function DashboardClient({
           onSave={setFavoriteAccounts}
         />
       )}
-
-      <div className={styles.bottomRow}>
-        <Card
-          title="Recent transactions"
-          actions={
-            <Link href="/transactions">
-              <Button variant="secondary" size="sm" pill>
-                View all
-              </Button>
-            </Link>
-          }
-        >
-          {transactions.length === 0 ? (
-            <EmptyState
-              title="No transactions yet"
-              illustration={<TransactionsIllustration />}
-              description="Sync a connected brokerage or import a Wealthsimple/Questrade activity CSV."
-            />
-          ) : (
-            <ActivityFeed
-              transactions={transactions.slice(0, 5)}
-              accounts={accounts}
-              hideBalances={hideBalances}
-              showAccount
-            />
-          )}
-        </Card>
-
-        {moversCard}
-      </div>
 
       {showSyncCard && (
         <Card

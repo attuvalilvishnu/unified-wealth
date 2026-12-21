@@ -232,20 +232,26 @@
 }
 
 /* Charts & Bottom Analytics Grid */
-.ownedRow {
+.sectionRow {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--space-4);
 }
 
-.bottomRow {
+.unevenRow {
   display: grid;
   grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr);
   gap: var(--space-4);
 }
 
-.bottomRow > :only-child {
+.sectionRow > :only-child,
+.unevenRow > :only-child {
   grid-column: 1 / -1;
+}
+
+/* A part with nothing to show leaves no gap. */
+.sectionRow:empty {
+  display: none;
 }
 
 .holdingsTable {
@@ -373,8 +379,8 @@ a.holdingLink[href]:active {
 }
 
 @media (max-width: 720px) {
-  .ownedRow,
-  .bottomRow {
+  .sectionRow,
+  .unevenRow {
     grid-template-columns: minmax(0, 1fr);
   }
 }

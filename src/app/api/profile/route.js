@@ -3,6 +3,7 @@ import { loadWealthsimpleRates } from '@/lib/market/wealthsimpleRates';
 import { normalizePlan, ratesKeyOf } from '@/lib/portfolio/wealthsimplePlan';
 import { withAlert } from '@/lib/push/alertKinds';
 import { normalizeTargetMix } from '@/lib/portfolio/targetMix';
+import { readDashboardLayout } from '@/lib/portfolio/dashboardLayout';
 import { readPriceAlerts } from '@/lib/portfolio/priceAlerts';
 import { MAX_WATCHED, readWatchlist } from '@/lib/portfolio/watchlist';
 import { getAuthenticatedContext } from '@/lib/supabase/server';
@@ -99,6 +100,16 @@ export async function PATCH(request) {
       return NextResponse.json({ error: 'Failed to save your choice' }, { status: 500 });
     }
     return NextResponse.json({ pushOff: off });
+  }
+
+  // Also kept with the login and saved on its own.
+  if (body.dashboard !== undefined) {
+    const dashboard = readDashboardLayout(body.dashboard);
+    const { error } = await ctx.supabase.auth.updateUser({ data: { dashboard } });
+    if (error) {
+      return NextResponse.json({ error: 'Failed to save your layout' }, { status: 500 });
+    }
+    return NextResponse.json({ dashboard });
   }
 
   // Also kept with the login: one symbol put on the watchlist, or taken off with its price alerts.

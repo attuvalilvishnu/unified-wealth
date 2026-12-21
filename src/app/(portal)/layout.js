@@ -34,6 +34,7 @@ async function PortalSessionShell({ children }) {
         marketAlerts: ctx.user.user_metadata?.market_alerts === true,
         pushOff: alertsOff(ctx.user),
         priceAlerts: readPriceAlerts(ctx.user),
+        dashboard: ctx.user.user_metadata?.dashboard || null,
         watchlist: readWatchlist(ctx.user),
         targetMix: normalizeTargetMix(ctx.user.user_metadata?.target_mix) || [],
         sharePortfolioPct: ctx.profile?.share_portfolio_pct !== false,
