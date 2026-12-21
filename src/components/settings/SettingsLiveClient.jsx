@@ -7,6 +7,7 @@ export function SettingsLiveClient({
   connections,
   csvHistory,
   craImports,
+  holdings,
   isSample = false,
 }) {
   const router = useRouter();
@@ -29,6 +30,7 @@ export function SettingsLiveClient({
       connections={connections}
       csvHistory={csvHistory}
       craImports={craImports}
+      holdings={holdings}
       onSavePreferences={isSample ? undefined : handleSavePreferences}
     />
   );

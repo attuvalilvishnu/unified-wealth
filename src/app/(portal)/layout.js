@@ -24,6 +24,8 @@ async function PortalSessionShell({ children }) {
         id: ctx.user.id,
         email: ctx.user.email,
         displayName: ctx.profile?.display_name || ctx.user.email?.split('@')[0],
+        preferredCurrency: ctx.profile?.preferred_currency || 'CAD',
+        themePreference: ctx.profile?.theme_preference || 'dark',
         craRoomOverrides: ctx.profile?.cra_room_overrides || {},
         favoriteAccounts: ctx.profile?.favorite_accounts || [],
         wealthsimplePlan: ctx.user.user_metadata?.wealthsimple_plan || null,

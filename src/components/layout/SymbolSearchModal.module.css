@@ -156,3 +156,57 @@
   margin: 0 auto 6px;
   display: block;
 }
+
+/* As a field of the window it is in, with that window's colours. */
+.inline {
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+}
+
+.inline .inputRow {
+  gap: 8px;
+  height: 42px;
+  padding: 0 0 0 12px;
+  border-bottom-color: var(--border-subtle);
+}
+
+.inline .searchIcon {
+  width: 16px;
+  color: var(--text-secondary);
+}
+
+.inline .input {
+  color: var(--text-primary);
+  font-size: 16px;
+}
+
+.inline .input::placeholder,
+.inline .sectionLabel,
+.inline .itemName,
+.inline .itemRight,
+.inline .empty {
+  color: var(--text-secondary);
+}
+
+.inline .closeBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-secondary);
+}
+
+.inline .results {
+  max-height: min(360px, 45dvh);
+  padding: 4px;
+}
+
+.inline .itemBtn,
+.inline .itemSymbol {
+  color: var(--text-primary);
+}

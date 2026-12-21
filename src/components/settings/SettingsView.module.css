@@ -32,7 +32,8 @@
   flex-shrink: 0;
 }
 
-.closeBtn {
+.closeBtn,
+.saveBtn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -42,6 +43,17 @@
   border-radius: 50%;
   background: var(--bg-surface);
   color: var(--text-secondary);
+}
+
+/* Quiet, like the close button, until there is something to save. */
+.saveBtn:enabled {
+  border-color: var(--cta-bg);
+  background: var(--cta-bg);
+  color: var(--cta-fg);
+}
+
+.saveBtn:disabled {
+  opacity: 0.6;
 }
 
 .closeBtn:hover {

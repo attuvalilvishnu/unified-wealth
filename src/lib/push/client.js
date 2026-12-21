@@ -51,13 +51,22 @@ export async function subscribeToPush() {
     };
   }
 
-  const existing = await reg.pushManager.getSubscription();
-  const sub =
-    existing ||
-    (await reg.pushManager.subscribe({
-      userVisibleOnly: true,
-      applicationServerKey: urlBase64ToUint8Array(process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY),
-    }));
+  let sub = await reg.pushManager.getSubscription();
+  if (!sub) {
+    try {
+      sub = await reg.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: urlBase64ToUint8Array(process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY),
+      });
+    } catch {
+      // Private windows and browsers inside other apps refuse here, whatever the permission says.
+      return {
+        ok: false,
+        permission: perm,
+        reason: 'This browser does not allow notifications. Turn them on in the app on your phone.',
+      };
+    }
+  }
 
   const res = await fetch('/api/push/subscribe', {
     method: 'POST',
@@ -70,6 +79,26 @@ export async function subscribeToPush() {
   }
 
   return { ok: true, permission: 'granted' };
+}
+
+/**
+ * Turns on notifications here if possible: { here, anywhere, reason }. `anywhere` also counts
+ * the user's other devices, so a browser that refuses does not stop alerts for a phone.
+ */
+export async function ensurePush() {
+  let reason = '';
+  try {
+    if (await getExistingPushSubscription()) return { here: true, anywhere: true, reason };
+    const result = await subscribeToPush();
+    if (result.ok) return { here: true, anywhere: true, reason };
+    reason = result.reason;
+  } catch (err) {
+    reason = err?.message || 'Could not turn on notifications here.';
+  }
+  const elsewhere = await fetch('/api/push/subscribe', { cache: 'no-store' })
+    .then((res) => (res.ok ? res.json() : null))
+    .catch(() => null);
+  return { here: false, anywhere: elsewhere?.hasSubscription === true, reason };
 }
 
 export async function unsubscribeFromPush() {

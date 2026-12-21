@@ -18,6 +18,12 @@ async function SettingsDataLoader() {
       connections={data.connections}
       csvHistory={data.csvHistory}
       craImports={listCraImports(data.contributionEntries)}
+      holdings={data.holdings.map(({ ticker, assetType, currency, currentPrice }) => ({
+        ticker,
+        assetType,
+        currency,
+        currentPrice,
+      }))}
       isSample={data.isSample}
     />
   );

@@ -1,19 +1,24 @@
-.bell,
-.remove {
+.bell {
   display: inline-flex;
   flex: 0 0 auto;
   align-items: center;
   justify-content: center;
-  width: 36px;
+  gap: 6px;
   height: 36px;
+  padding: 0 14px 0 12px;
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-pill);
   background-color: var(--bg-surface);
   color: var(--text-secondary);
+  font-size: 13px;
+  font-weight: 600;
 }
 
-.bell:hover,
-.remove:hover {
+.pick {
+  margin-bottom: 16px;
+}
+
+.bell:hover {
   color: var(--text-primary);
 }
 
@@ -40,20 +45,122 @@
   font-weight: 600;
 }
 
+.warning {
+  margin: 0;
+  color: var(--accent-amber, #f59e0b);
+  font-size: 13px;
+  font-weight: 600;
+}
+
 .steps {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
   gap: 8px;
 }
 
+.custom {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  align-items: end;
+  gap: 8px;
+}
+
+.custom .input {
+  min-height: 50px;
+  padding: 0 8px;
+  appearance: textfield;
+}
+
+.custom .label {
+  min-width: 0;
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+/* The arrows would cover the number in a field this narrow. */
+.custom .input::-webkit-inner-spin-button {
+  display: none;
+}
+
 .step {
-  min-height: 38px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: 50px;
+  padding: 0;
   border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-pill);
+  border-radius: var(--radius-md);
   background-color: var(--bg-surface);
   color: var(--text-primary);
   font-size: 13px;
   font-weight: 600;
+}
+
+.stepPrice {
+  font-size: 11px;
+  font-weight: 500;
+  opacity: 0.7;
+}
+
+.stepOn {
+  border-color: var(--cta-bg);
+  background-color: var(--cta-bg);
+  color: var(--cta-fg);
+}
+
+/* Already set, unlike one that is only picked. */
+.savedUp {
+  border-color: var(--accent-emerald-border);
+  background-color: var(--accent-emerald-bg);
+  color: var(--accent-emerald-bright);
+}
+
+.savedDown {
+  border-color: color-mix(in srgb, var(--accent-red-text) 32%, transparent);
+  background-color: var(--accent-red-bg);
+  color: var(--accent-red-text);
+}
+
+.step:disabled {
+  opacity: 0.5;
+}
+
+.stepPct {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.save {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border: 1px solid var(--cta-bg);
+  border-radius: var(--radius-pill);
+  background-color: var(--cta-bg);
+  color: var(--cta-fg);
+}
+
+/* Quiet, like the close button, until there is a price. */
+.save:disabled {
+  border-color: var(--border-subtle);
+  background-color: var(--bg-surface-elevated);
+  color: var(--text-muted);
+  opacity: 0.6;
+}
+
+.saved {
+  color: var(--accent-emerald-bright);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+/* While it is empty it takes no room between the buttons. */
+.saved:empty {
+  margin-right: -8px;
 }
 
 .label {
@@ -76,18 +183,84 @@
   font-size: 16px;
 }
 
-.list {
-  margin: 16px 0 0;
-  padding: 0;
-  list-style: none;
-}
-
-.list li {
+/* Looks like a field, and opens the search. */
+.search {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  gap: 8px;
+  color: var(--text-secondary);
+  font-weight: 400;
+  text-align: left;
+}
+
+.searchRow {
+  position: relative;
+}
+
+/* Inside the field, at its end. */
+.clear {
+  position: absolute;
+  top: 0;
+  right: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 100%;
+  border: 0;
+  background: none;
+  color: var(--text-secondary);
+}
+
+.clear:hover {
+  color: var(--text-primary);
+}
+
+.search strong {
+  color: var(--text-primary);
+}
+
+/* One line for each investment. */
+.group {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
   padding: 8px 0;
   border-top: 1px solid var(--border-subtle);
+}
+
+.group:last-child {
+  padding-bottom: 0;
+}
+
+.groupName {
+  flex: none;
+  min-width: 48px;
+  margin: 0;
   color: var(--text-primary);
-  font-size: 14px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.groupAlerts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.group .step {
+  flex-direction: row;
+  gap: 4px;
+  min-height: 32px;
+  padding: 0 6px;
+  font-size: 12px;
+}
+
+/* The change, the price and then the cross. */
+.group .stepPct {
+  display: contents;
+}
+
+.group .step svg {
+  order: 1;
 }

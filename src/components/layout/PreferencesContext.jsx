@@ -24,7 +24,7 @@ const PreferencesContext = createContext({
   pushOff: [],
   setPushAlert: async () => {},
   priceAlerts: [],
-  addPriceAlert: async () => {},
+  addPriceAlerts: async () => {},
   removePriceAlert: async () => {},
   targetMix: [],
   setTargetMix: async () => {},
@@ -204,9 +204,9 @@ export function PreferencesProvider({
     setPushOffState(data.pushOff);
   };
 
-  /** Asks for a notification when `symbol` reaches `price`. Throws when it is not saved. */
-  const addPriceAlert = async ({ symbol, currency, price }) => {
-    const data = await sendJson('/api/price-alerts', 'POST', { symbol, currency, price });
+  /** Asks for a notification for each of `alerts`, [{ price, pct }]. Throws when it is not saved. */
+  const addPriceAlerts = async ({ symbol, currency, alerts }) => {
+    const data = await sendJson('/api/price-alerts', 'POST', { symbol, currency, alerts });
     setPriceAlertsState(data.priceAlerts);
   };
 
@@ -290,7 +290,7 @@ export function PreferencesProvider({
         pushOff,
         setPushAlert,
         priceAlerts,
-        addPriceAlert,
+        addPriceAlerts,
         removePriceAlert,
         targetMix,
         setTargetMix,

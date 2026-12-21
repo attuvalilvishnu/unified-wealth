@@ -14,8 +14,19 @@ export function readPriceAlerts(user) {
     : [];
 }
 
-export const describePriceAlert = (alert) =>
-  `${alert.when} ${formatCurrency(alert.price, alert.currency)}`;
+export const pctText = (pct) => `${pct > 0 ? '+' : ''}${pct}%`;
+
+/** The change from one price to another, to one decimal. */
+export const pctBetween = (from, to) => Math.round((to / from - 1) * 1000) / 10;
+
+/**
+ * "below $42.06 (-5%)". The change is from the price when it was set; an alert from before that
+ * was kept goes by `price`, the price now.
+ */
+export function describePriceAlert(alert, price = null) {
+  const pct = alert.pct || (price > 0 ? pctBetween(price, alert.price) : null);
+  return `${alert.when} ${formatCurrency(alert.price, alert.currency)}${pct ? ` (${pctText(pct)})` : ''}`;
+}
 
 /** Whether a price that was not there yet when the alert was made has been reached. */
 export function isPriceReached(alert, quote) {

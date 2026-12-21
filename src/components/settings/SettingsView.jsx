@@ -3,7 +3,8 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { Bell, Fingerprint, LogOut, Moon, Sun, X } from 'lucide-react';
+import { Bell, Fingerprint, LogOut, Moon, RotateCcw, Save, Sun, X } from 'lucide-react';
+import { ManagePriceAlerts } from '@/components/holdings/PriceAlertButton';
 import { PageHeader } from '@/components/common/PageHeader';
 import { Badge } from '@/components/common/Badge';
 import { Button } from '@/components/common/Button';
@@ -26,8 +27,8 @@ import {
 } from '@/lib/auth/biometric';
 import { usePreferences } from '@/components/layout/PreferencesContext';
 import { ALERT_KINDS } from '@/lib/push/alertKinds';
-import { describePriceAlert } from '@/lib/portfolio/priceAlerts';
 import {
+  ensurePush,
   getExistingPushSubscription,
   isPushSupported,
   subscribeToPush,
@@ -35,7 +36,7 @@ import {
 } from '@/lib/push/client';
 import { WEALTHSIMPLE_RATES_DATE } from '@/lib/portfolio/wealthsimplePlan';
 import { RelativeTime } from '@/components/common/RelativeTime';
-import { formatShortDate, formatSymbol } from '@/utils/format';
+import { formatShortDate } from '@/utils/format';
 import { previousPage } from '@/lib/hooks/usePreviousPage';
 import styles from './SettingsView.module.css';
 
@@ -51,10 +52,11 @@ export function SettingsView({
   connections = [],
   csvHistory = [],
   craImports = [],
+  holdings = [],
   onSavePreferences,
 }) {
   const router = useRouter();
-  const { displayCurrency, setDisplayCurrency, theme, setTheme, user, wealthsimplePlan, setWealthsimplePlan, wealthsimpleRates, showAiButton, setShowAiButton, marketAlerts, setMarketAlerts, pushOff, setPushAlert, priceAlerts, removePriceAlert } =
+  const { displayCurrency, setDisplayCurrency, theme, setTheme, user, wealthsimplePlan, setWealthsimplePlan, wealthsimpleRates, showAiButton, setShowAiButton, marketAlerts, setMarketAlerts, pushOff, setPushAlert, priceAlerts } =
     usePreferences();
   const [aiBusy, setAiBusy] = useState(false);
   const [aiError, setAiError] = useState('');
@@ -67,6 +69,22 @@ export function SettingsView({
   const [sharePortfolioValue, setSharePortfolioValue] = useState(
     user?.sharePortfolioValue === true && user?.sharePortfolioPct !== false
   );
+  // What is saved now; the save button stays quiet until something differs from it.
+  const [saved, setSaved] = useState(() => ({
+    displayName,
+    preferredCurrency: user?.preferredCurrency || displayCurrency,
+    themePreference: user?.themePreference || theme,
+    sharePortfolioPct,
+    sharePortfolioValue,
+  }));
+  const preferences = {
+    displayName: displayName.trim(),
+    preferredCurrency: displayCurrency,
+    themePreference: theme,
+    sharePortfolioPct,
+    sharePortfolioValue,
+  };
+  const hasChanges = Object.keys(preferences).some((key) => preferences[key] !== saved[key]);
   const [saving, setSaving] = useState(false);
   const [savedMsg, setSavedMsg] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
@@ -134,14 +152,14 @@ export function SettingsView({
     setPushMsg('');
     setPushBusy(true);
     try {
-      // Without notifications on this device, nothing would arrive here.
+      // Without notifications on any device, nothing would arrive.
       if (on && !pushEnabled) {
-        const result = await subscribeToPush();
-        if (!result.ok) {
-          setPushMsg(result.reason || 'Notification permission was denied in browser settings.');
+        const push = await ensurePush();
+        if (!push.anywhere) {
+          setPushMsg(push.reason);
           return;
         }
-        setPushEnabled(true);
+        if (push.here) setPushEnabled(true);
       }
       await setMarketAlerts(on);
       setPushMsg(
@@ -161,20 +179,9 @@ export function SettingsView({
     setPushBusy(true);
     try {
       await setPushAlert(kind, on);
+      setPushMsg('Saved.');
     } catch (err) {
       setPushMsg(err?.message || 'Could not save your choice.');
-    } finally {
-      setPushBusy(false);
-    }
-  };
-
-  const handleRemovePriceAlert = async (id) => {
-    setPushMsg('');
-    setPushBusy(true);
-    try {
-      await removePriceAlert(id);
-    } catch (err) {
-      setPushMsg(err?.message || 'Could not remove the price alert.');
     } finally {
       setPushBusy(false);
     }
@@ -225,26 +232,28 @@ export function SettingsView({
     setSavedMsg('');
     setErrorMsg('');
 
-    if (!onSavePreferences) {
-      setSavedMsg('Preferences applied for this browser session.');
-      return;
-    }
-
     setSaving(true);
     try {
-      await onSavePreferences({
-        displayName: displayName.trim(),
-        preferredCurrency: displayCurrency,
-        themePreference: theme,
-        sharePortfolioPct,
-        sharePortfolioValue,
-      });
-      setSavedMsg('Settings saved to your profile.');
+      // Without a login they only count for this visit.
+      await onSavePreferences?.(preferences);
+      setSaved(preferences);
+      setSavedMsg('Saved');
     } catch (err) {
       setErrorMsg(err.message || 'Could not save settings.');
     } finally {
       setSaving(false);
     }
+  };
+
+  /** Puts back what is saved. */
+  const handleReset = () => {
+    setDisplayName(saved.displayName);
+    setDisplayCurrency(saved.preferredCurrency);
+    setTheme(saved.themePreference);
+    setSharePortfolioPct(saved.sharePortfolioPct);
+    setSharePortfolioValue(saved.sharePortfolioValue);
+    setSavedMsg('');
+    setErrorMsg('');
   };
 
   const handlePlanChange = async (plan) => {
@@ -368,6 +377,31 @@ export function SettingsView({
   return (
     <div className={styles.page}>
       <PageHeader className={styles.header} title="Settings">
+        <span role="status" className={errorMsg ? styles.errorMsg : styles.statusMsg}>
+          {saving ? 'Saving…' : hasChanges ? errorMsg && 'Not saved' : savedMsg}
+        </span>
+        {hasChanges && (
+          <button
+            type="button"
+            className={styles.closeBtn}
+            aria-label="Reset changes"
+            title="Reset changes"
+            disabled={saving}
+            onClick={handleReset}
+          >
+            <RotateCcw size={17} aria-hidden="true" />
+          </button>
+        )}
+        <button
+          type="submit"
+          form="preferences"
+          className={styles.saveBtn}
+          aria-label="Save preferences"
+          title="Save preferences"
+          disabled={saving || !hasChanges}
+        >
+          <Save size={17} aria-hidden="true" />
+        </button>
         <button
           type="button"
           className={styles.closeBtn}
@@ -388,7 +422,7 @@ export function SettingsView({
 
       <div className={styles.grid}>
         <Card title="Profile & display preferences">
-          <form className={styles.form} onSubmit={handleSave}>
+          <form id="preferences" className={styles.form} onSubmit={handleSave}>
             <label className={styles.field}>
               <span className={styles.label}>Account email</span>
               <input className={styles.input} value={user?.email || 'Not signed in'} disabled />
@@ -497,14 +531,11 @@ export function SettingsView({
               </p>
             </div>
 
-            {savedMsg && <p className={styles.statusMsg}>{savedMsg}</p>}
-            {errorMsg && <p className={styles.errorMsg}>{errorMsg}</p>}
-
-            <div>
-              <Button variant="solid" type="submit" disabled={saving}>
-                {saving ? 'Saving…' : 'Save preferences'}
-              </Button>
-            </div>
+            {errorMsg && (
+              <p className={styles.errorMsg} role="alert">
+                {errorMsg}
+              </p>
+            )}
           </form>
         </Card>
 
@@ -681,6 +712,7 @@ export function SettingsView({
                 Push notifications are off on this device, so nothing arrives here yet.
               </p>
             )}
+            <p className={styles.alertNote}>These switches save right away.</p>
             <ul className={styles.alertList}>
               <li className={styles.alertRow}>
                 <span>
@@ -707,32 +739,15 @@ export function SettingsView({
                   />
                 </li>
               ))}
-              {priceAlerts.length === 0 && (
-                <li className={styles.alertRow}>
-                  <span>
-                    Price alerts
-                    <span className={styles.alertNote}>
-                      None yet. Tap the bell on a position to add one.
-                    </span>
+              <li className={styles.alertRow}>
+                <span>
+                  Price alerts
+                  <span className={styles.alertNote}>
+                    {priceAlerts.length === 0 ? 'None set' : `${priceAlerts.length} set`}
                   </span>
-                </li>
-              )}
-              {priceAlerts.map((alert) => (
-                <li key={alert.id} className={styles.alertRow}>
-                  <span>
-                    {formatSymbol(alert.symbol)} {describePriceAlert(alert)}
-                    <span className={styles.alertNote}>Price alert</span>
-                  </span>
-                  <Button
-                    size="sm"
-                    disabled={pushBusy}
-                    aria-label={`Remove the ${formatSymbol(alert.symbol)} price alert`}
-                    onClick={() => handleRemovePriceAlert(alert.id)}
-                  >
-                    Remove
-                  </Button>
-                </li>
-              ))}
+                </span>
+                <ManagePriceAlerts holdings={holdings} />
+              </li>
             </ul>
             {pushMsg && <p className={styles.statusMsg}>{pushMsg}</p>}
           </div>

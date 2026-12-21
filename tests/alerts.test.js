@@ -134,11 +134,11 @@ describe('End of the market day', () => {
 
 describe('Price alerts', () => {
   it('are saved with the direction, sent once, and then removed', async () => {
-    const add = await (await addAlert(request({ symbol: 'vfv', currency: 'CAD', price: 9.5 }))).json();
+    const add = await (await addAlert(request({ symbol: 'vfv', currency: 'CAD', alerts: [{ price: 9.5 }] }))).json();
     expect(add.priceAlerts).toEqual([
       expect.objectContaining({ symbol: 'VFV', when: 'below', price: 9.5, currency: 'CAD' }),
     ]);
-    await addAlert(request({ symbol: 'XEQT', currency: 'CAD', price: 12 }));
+    await addAlert(request({ symbol: 'XEQT', currency: 'CAD', alerts: [{ price: 12 }] }));
 
     await checkAlerts(request());
     expect(mocks.sendPushToUser).not.toHaveBeenCalled();
@@ -147,7 +147,7 @@ describe('Price alerts', () => {
     await checkAlerts(request());
     await checkAlerts(request());
     expect(sentMessages()).toEqual([
-      expect.objectContaining({ title: 'VFV is below $9.50', url: '/positions/VFV' }),
+      expect.objectContaining({ title: 'VFV is below $9.50 (-5%)', url: '/positions/VFV' }),
     ]);
     expect(user.user_metadata.price_alerts.map((a) => a.symbol)).toEqual(['XEQT']);
 
@@ -157,7 +157,7 @@ describe('Price alerts', () => {
   });
 
   it('are kept when no device could be reached, and need a price in the same currency', async () => {
-    await addAlert(request({ symbol: 'VFV', currency: 'CAD', price: 9.5 }));
+    await addAlert(request({ symbol: 'VFV', currency: 'CAD', alerts: [{ price: 9.5 }] }));
     mocks.fetchLiveQuotesBatch.mockResolvedValue({ VFV: { ...quote(0, 9), currency: 'USD' } });
     await checkAlerts(request());
     expect(mocks.sendPushToUser).not.toHaveBeenCalled();
@@ -165,9 +165,24 @@ describe('Price alerts', () => {
     mocks.sendPushToUser.mockResolvedValue({ sent: 0 });
     await checkAlerts(request());
     expect(user.user_metadata.price_alerts).toHaveLength(1);
-    expect((await addAlert(request({ symbol: 'VFV', currency: 'USD', price: 5 }))).status).toBe(422);
-    expect((await addAlert(request({ symbol: 'VFV', currency: 'CAD', price: -1 }))).status).toBe(400);
+    expect((await addAlert(request({ symbol: 'VFV', currency: 'USD', alerts: [{ price: 5 }] }))).status).toBe(422);
+    expect((await addAlert(request({ symbol: 'VFV', currency: 'CAD', alerts: [{ price: -1 }] }))).status).toBe(400);
     expect((await checkAlerts(request({}, { authorization: 'Bearer no' }))).status).toBe(401);
+  });
+});
+
+describe('Several price alerts for one investment', () => {
+  it('are saved together, up and down, without doubles or more than ten', async () => {
+    const add = (prices) => addAlert(request({ symbol: 'XEQT', currency: 'CAD', alerts: prices.map((price) => ({ price })) }));
+    await add([9.5, 10.5, 9.5]);
+    await add([9.5, 11]);
+    expect(user.user_metadata.price_alerts.map((a) => `${a.when} ${a.price}`)).toEqual([
+      'below 9.5', 'above 10.5', 'above 11',
+    ]);
+    expect((await add([9.5])).status).toBe(400);
+    expect((await add([1, 2, 3, 4, 5, 6, 7, 8])).status).toBe(400);
+    expect((await add([])).status).toBe(400);
+    expect(user.user_metadata.price_alerts).toHaveLength(3);
   });
 });
 
