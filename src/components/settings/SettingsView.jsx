@@ -46,7 +46,7 @@ export function SettingsView({
   onSavePreferences,
 }) {
   const router = useRouter();
-  const { displayCurrency, setDisplayCurrency, theme, setTheme, user, wealthsimplePlan, setWealthsimplePlan, wealthsimpleRates, showAiButton, setShowAiButton } =
+  const { displayCurrency, setDisplayCurrency, theme, setTheme, user, wealthsimplePlan, setWealthsimplePlan, wealthsimpleRates, showAiButton, setShowAiButton, marketAlerts, setMarketAlerts } =
     usePreferences();
   const [aiBusy, setAiBusy] = useState(false);
   const [aiError, setAiError] = useState('');
@@ -116,6 +116,33 @@ export function SettingsView({
       setPushMsg('Push notifications enabled! Tap "Send test" to verify.');
     } catch (err) {
       setPushMsg(err?.message || 'Could not configure push notifications.');
+    } finally {
+      setPushBusy(false);
+    }
+  };
+
+  const handleMarketAlerts = async (on) => {
+    if (on === marketAlerts) return;
+    setPushMsg('');
+    setPushBusy(true);
+    try {
+      // Without notifications on this device, nothing would arrive here.
+      if (on && !pushEnabled) {
+        const result = await subscribeToPush();
+        if (!result.ok) {
+          setPushMsg(result.reason || 'Notification permission was denied in browser settings.');
+          return;
+        }
+        setPushEnabled(true);
+      }
+      await setMarketAlerts(on);
+      setPushMsg(
+        on
+          ? 'You will get a notification when the market opens and when it closes.'
+          : 'Market notifications are off.'
+      );
+    } catch (err) {
+      setPushMsg(err?.message || 'Could not save your choice.');
     } finally {
       setPushBusy(false);
     }
@@ -576,7 +603,7 @@ export function SettingsView({
         <Card title="Push notifications (outside the app)">
           <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
             <p style={{ margin: 0, fontSize: '13px', color: 'var(--text-secondary)' }}>
-              Receive mobile &amp; desktop notifications when you get a new message, even when
+              Receive mobile &amp; desktop notifications when you get a new message or deposit, even when
               UnifiedWealth is closed. (On iPhone, open from your Home Screen app icon.)
             </p>
             <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
@@ -619,6 +646,34 @@ export function SettingsView({
                 </span>
               )}
             </div>
+            {pushSupported && (
+              <div className={styles.field}>
+                <span className={styles.label}>When the market opens and closes</span>
+                <div
+                  className={styles.segmented}
+                  role="group"
+                  aria-label="Notify me when the market opens and closes"
+                >
+                  {[
+                    [true, 'On'],
+                    [false, 'Off'],
+                  ].map(([value, label]) => (
+                    <button
+                      key={label}
+                      type="button"
+                      aria-pressed={marketAlerts === value}
+                      disabled={pushBusy}
+                      className={`${styles.segBtn} ${
+                        marketAlerts === value ? styles.segBtnActive : ''
+                      }`}
+                      onClick={() => handleMarketAlerts(value)}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
             {pushMsg && <p className={styles.statusMsg}>{pushMsg}</p>}
           </div>
         </Card>

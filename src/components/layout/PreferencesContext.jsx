@@ -19,6 +19,8 @@ const PreferencesContext = createContext({
   wealthsimpleRates: BUILT_IN_RATES,
   wealthsimplePlan: null,
   setWealthsimplePlan: async () => {},
+  marketAlerts: false,
+  setMarketAlerts: async () => {},
   showAiButton: true,
   setShowAiButton: async () => {},
   user: null,
@@ -41,6 +43,9 @@ export function PreferencesProvider({
   );
   const [wealthsimplePlan, setWealthsimplePlanState] = useState(() =>
     normalizePlan(initialUser?.wealthsimplePlan)
+  );
+  const [marketAlerts, setMarketAlertsState] = useState(
+    initialUser?.marketAlerts === true
   );
   const [showAiButton, setShowAiButtonState] = useState(initialUser?.showAiButton !== false);
   const [theme, setThemeState] = useState(initialTheme === 'light' ? 'light' : 'dark');
@@ -158,6 +163,20 @@ export function PreferencesProvider({
     setShowAiButtonState(show);
   };
 
+  /** Whether to send a notification when the market opens and closes. */
+  const setMarketAlerts = async (on) => {
+    if (initialUser?.id) {
+      const res = await fetch('/api/profile', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ marketAlerts: on }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || 'Unable to save your choice.');
+    }
+    setMarketAlertsState(on);
+  };
+
   // When Wealthsimple changes the rates, save the plan again: the new rates then count from
   // today, rather than after the next payments.
   const resavedRates = useRef(null);
@@ -218,6 +237,8 @@ export function PreferencesProvider({
         wealthsimpleRates,
         wealthsimplePlan,
         setWealthsimplePlan,
+        marketAlerts,
+        setMarketAlerts,
         showAiButton,
         setShowAiButton,
         user: initialUser,

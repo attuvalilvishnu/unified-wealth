@@ -25,6 +25,7 @@ async function PortalSessionShell({ children }) {
         favoriteAccounts: ctx.profile?.favorite_accounts || [],
         wealthsimplePlan: ctx.user.user_metadata?.wealthsimple_plan || null,
         showAiButton: ctx.user.user_metadata?.show_ai_button !== false,
+        marketAlerts: ctx.user.user_metadata?.market_alerts === true,
         sharePortfolioPct: ctx.profile?.share_portfolio_pct !== false,
         sharePortfolioValue: ctx.user.user_metadata?.share_portfolio_value === true,
         // Added only for the owner, so nobody else is sent any trace of the page.

@@ -75,6 +75,17 @@ export async function PATCH(request) {
     return NextResponse.json({ showAiButton: body.showAiButton });
   }
 
+  // Also kept with the login and saved on its own.
+  if (typeof body.marketAlerts === 'boolean') {
+    const { error } = await ctx.supabase.auth.updateUser({
+      data: { market_alerts: body.marketAlerts },
+    });
+    if (error) {
+      return NextResponse.json({ error: 'Failed to save your choice' }, { status: 500 });
+    }
+    return NextResponse.json({ marketAlerts: body.marketAlerts });
+  }
+
   const updates = {};
   if (typeof body.displayName === 'string') {
     updates.display_name = body.displayName.trim().slice(0, 80);

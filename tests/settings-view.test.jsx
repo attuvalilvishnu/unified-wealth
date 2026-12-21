@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { PreferencesProvider } from '@/components/layout/PreferencesContext';
 import { AssistantDrawer } from '@/components/assistant/AssistantDrawer';
@@ -6,6 +6,13 @@ import { listCraImports } from '@/lib/portfolio/contributions';
 import { SettingsView } from '@/components/settings/SettingsView';
 
 const push = vi.hoisted(() => vi.fn());
+const pushClient = vi.hoisted(() => ({
+  isPushSupported: vi.fn(() => false),
+  getExistingPushSubscription: vi.fn(async () => null),
+  subscribeToPush: vi.fn(),
+  unsubscribeFromPush: vi.fn(),
+}));
+vi.mock('@/lib/push/client', () => pushClient);
 vi.mock('next/navigation', () => ({
   usePathname: () => '/settings',
   useRouter: () => ({ push, refresh() {} }),
@@ -102,6 +109,38 @@ describe('AI button on screen', () => {
     expect(fab()).toBeNull();
     act(() => window.dispatchEvent(new CustomEvent('uw:open-ai-assistant')));
     expect(await screen.findByRole('dialog', { name: 'UnifiedWealth AI Assistant' })).toBeInTheDocument();
+  });
+});
+
+describe('Market notifications in Settings', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    pushClient.isPushSupported.mockReturnValue(false);
+  });
+
+  it('turns on notifications on this device first, and stays off when they are blocked', async () => {
+    pushClient.isPushSupported.mockReturnValue(true);
+    const save = vi.fn().mockResolvedValue(Response.json({ marketAlerts: true }));
+    vi.stubGlobal('fetch', save);
+    render(
+      <PreferencesProvider initialUser={{ id: 'u', displayName: 'Sam' }}>
+        <SettingsView />
+      </PreferencesProvider>
+    );
+    const on = within(
+      screen.getByRole('group', { name: 'Notify me when the market opens and closes' })
+    ).getByRole('button', { name: 'On' });
+
+    pushClient.subscribeToPush.mockResolvedValue({ ok: false, reason: 'Blocked.' });
+    fireEvent.click(on);
+    expect(await screen.findByText('Blocked.')).toBeInTheDocument();
+    expect(on).toHaveAttribute('aria-pressed', 'false');
+
+    pushClient.subscribeToPush.mockResolvedValue({ ok: true });
+    await waitFor(() => expect(on).toBeEnabled());
+    fireEvent.click(on);
+    await waitFor(() => expect(on).toHaveAttribute('aria-pressed', 'true'));
+    expect(JSON.parse(save.mock.calls.at(-1)[1].body)).toEqual({ marketAlerts: true });
   });
 });
 

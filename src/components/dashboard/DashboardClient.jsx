@@ -9,6 +9,7 @@ import {
   Settings2,
   Upload,
 } from 'lucide-react';
+import { MarketStatus } from '@/components/common/MarketStatus';
 import { PageHeader } from '@/components/common/PageHeader';
 import { CurrencySwitch } from '@/components/common/CurrencySwitch';
 import { HoldingsIllustration, TransactionsIllustration } from '@/components/common/EmptyIllustrations';
@@ -324,7 +325,7 @@ export function DashboardClient({
 
   return (
     <div className={styles.page}>
-      <PageHeader title="Dashboard" isSample={isSample}>
+      <PageHeader title="Dashboard" subtitle={<MarketStatus />} isSample={isSample}>
         {!isCompact && (
           <Link href="/accounts?action=csv">
             <Button variant="secondary" size="sm">

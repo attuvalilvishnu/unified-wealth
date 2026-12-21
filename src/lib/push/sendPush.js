@@ -16,6 +16,7 @@ function ensureVapid() {
 
 /**
  * Sends a Web Push notification to all registered devices of a given user.
+ * `delivery` holds web-push options, such as `urgency` and `TTL`.
  * Silently cleans up expired (404 / 410) subscriptions.
  */
 export async function sendPushToUser({
@@ -23,6 +24,7 @@ export async function sendPushToUser({
   title = 'UnifiedWealth',
   body = '',
   url = '/community',
+  delivery = undefined,
 }) {
   if (!userId || !ensureVapid()) return { sent: 0 };
   const admin = createAdminClient();
@@ -46,7 +48,8 @@ export async function sendPushToUser({
             endpoint: sub.endpoint,
             keys: { p256dh: sub.p256dh, auth: sub.auth },
           },
-          payload
+          payload,
+          delivery
         );
         sent += 1;
       } catch (err) {
