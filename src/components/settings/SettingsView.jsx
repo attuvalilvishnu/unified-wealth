@@ -397,58 +397,61 @@ export function SettingsView({
 
   return (
     <div className={styles.page}>
-      <PageHeader className={styles.header} title="Settings">
-        <span role="status" className={errorMsg ? styles.errorMsg : styles.statusMsg}>
-          {saving ? 'Saving…' : hasChanges ? errorMsg && 'Not saved' : savedMsg}
-        </span>
-        {hasChanges && (
+      {/* The title and the tabs stay in view while the page scrolls. */}
+      <div className={styles.top}>
+        <PageHeader className={styles.header} title="Settings">
+          <span role="status" className={errorMsg ? styles.errorMsg : styles.statusMsg}>
+            {saving ? 'Saving…' : hasChanges ? errorMsg && 'Not saved' : savedMsg}
+          </span>
+          {hasChanges && (
+            <button
+              type="button"
+              className={styles.closeBtn}
+              aria-label="Reset changes"
+              title="Reset changes"
+              disabled={saving}
+              onClick={handleReset}
+            >
+              <RotateCcw size={17} aria-hidden="true" />
+            </button>
+          )}
+          <button
+            type="submit"
+            form="preferences"
+            className={styles.saveBtn}
+            aria-label="Save preferences"
+            title="Save preferences"
+            disabled={saving || !hasChanges}
+          >
+            <Save size={17} aria-hidden="true" />
+          </button>
           <button
             type="button"
             className={styles.closeBtn}
-            aria-label="Reset changes"
-            title="Reset changes"
-            disabled={saving}
-            onClick={handleReset}
+            aria-label="Close settings"
+            title="Close"
+            onClick={onClose || (() => router.push(previousPage('/settings')))}
           >
-            <RotateCcw size={17} aria-hidden="true" />
+            <X size={18} aria-hidden="true" />
           </button>
-        )}
-        <button
-          type="submit"
-          form="preferences"
-          className={styles.saveBtn}
-          aria-label="Save preferences"
-          title="Save preferences"
-          disabled={saving || !hasChanges}
-        >
-          <Save size={17} aria-hidden="true" />
-        </button>
-        <button
-          type="button"
-          className={styles.closeBtn}
-          aria-label="Close settings"
-          title="Close"
-          onClick={onClose || (() => router.push(previousPage('/settings')))}
-        >
-          <X size={18} aria-hidden="true" />
-        </button>
-      </PageHeader>
-      <div className={styles.intro}>
-        <div className={styles.tabs} role="tablist" aria-label="Settings">
-          {TABS.map(([key, label]) => (
-            <button
-              key={key}
-              type="button"
-              role="tab"
-              id={`settings-tab-${key}`}
-              aria-controls={`settings-panel-${key}`}
-              aria-selected={tab === key}
-              className={`${styles.tab} ${tab === key ? styles.tabActive : ''}`}
-              onClick={() => setTab(key)}
-            >
-              {label}
-            </button>
-          ))}
+        </PageHeader>
+        <div className={styles.intro}>
+          <div className={styles.tabs} role="tablist" aria-label="Settings">
+            {TABS.map(([key, label]) => (
+              <button
+                key={key}
+                type="button"
+                role="tab"
+                id={`settings-tab-${key}`}
+                aria-controls={`settings-panel-${key}`}
+                aria-selected={tab === key}
+                className={`${styles.tab} ${tab === key ? styles.tabActive : ''}`}
+                onClick={() => setTab(key)}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
         </div>
       </div>
 
