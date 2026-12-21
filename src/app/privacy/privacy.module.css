@@ -1,0 +1,56 @@
+.page {
+  max-width: 720px;
+  margin: 0 auto;
+  padding: calc(var(--space-6) + env(safe-area-inset-top)) var(--space-5) var(--space-6);
+  color: var(--text-secondary);
+  font-size: 15px;
+  line-height: 1.65;
+}
+
+.page h1 {
+  margin-top: var(--space-5);
+  color: var(--text-primary);
+  font-size: 28px;
+  line-height: 1.2;
+}
+
+.page h2 {
+  margin: 32px 0 8px;
+  color: var(--text-primary);
+  font-size: 18px;
+}
+
+.page p {
+  margin: 0 0 12px;
+}
+
+.page ul {
+  margin: 0 0 12px;
+  padding-left: 20px;
+  list-style: disc;
+}
+
+.page li {
+  margin-bottom: 8px;
+}
+
+.page strong {
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+.page a {
+  color: var(--accent-emerald-bright);
+  font-weight: 500;
+}
+
+.page .back {
+  color: var(--text-primary);
+  font-weight: 700;
+}
+
+.page .muted {
+  margin: 4px 0 20px;
+  color: var(--text-muted);
+  font-size: 13px;
+}

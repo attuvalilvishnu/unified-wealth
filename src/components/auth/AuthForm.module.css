@@ -164,3 +164,13 @@
   height: 1px;
   background-color: var(--border-subtle);
 }
+
+.privacy {
+  align-self: center;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.privacy:hover {
+  color: var(--text-primary);
+}

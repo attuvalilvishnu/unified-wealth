@@ -136,6 +136,9 @@ export default function RegisterPage() {
             </Link>
           </span>
         </div>
+        <Link href="/privacy" className={styles.privacy}>
+          Privacy policy
+        </Link>
       </main>
     </div>
   );

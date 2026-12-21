@@ -142,6 +142,9 @@ export default function LoginPage() {
             </Link>
           </span>
         </div>
+        <Link href="/privacy" className={styles.privacy}>
+          Privacy policy
+        </Link>
       </main>
     </div>
   );

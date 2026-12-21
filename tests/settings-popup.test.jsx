@@ -3,6 +3,8 @@ import Link from 'next/link';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { PreferencesProvider, usePreferences } from '@/components/layout/PreferencesContext';
 import { useSettingsPopup } from '@/components/settings/SettingsPopup';
+// Loaded here, so that a busy computer does not make the first test wait for it.
+import '@/components/settings/SettingsView';
 
 const router = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn(), refresh: vi.fn() }));
 vi.mock('next/navigation', () => ({ usePathname: () => '/dashboard', useRouter: () => router }));
