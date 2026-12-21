@@ -18,6 +18,23 @@ export async function getExistingPushSubscription() {
   return reg?.pushManager?.getSubscription() || null;
 }
 
+/**
+ * Sends this device's subscription to the server again. A device can think it is subscribed while
+ * the server lost or never got its address (then nothing arrives): this mends that. Saving the
+ * same one twice only updates it. Returns whether this device is subscribed.
+ */
+export async function resaveExistingPush() {
+  if (!isPushSupported() || Notification.permission !== 'granted') return false;
+  const sub = await getExistingPushSubscription();
+  if (!sub) return false;
+  await fetch('/api/push/subscribe', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(sub.toJSON()),
+  });
+  return true;
+}
+
 function urlBase64ToUint8Array(base64String) {
   const pad = '='.repeat((4 - (base64String.length % 4)) % 4);
   const base64 = (base64String + pad).replace(/-/g, '+').replace(/_/g, '/');

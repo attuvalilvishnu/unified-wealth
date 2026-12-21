@@ -28,7 +28,7 @@ import { usePreferences } from '@/components/layout/PreferencesContext';
 import { ALERT_KINDS } from '@/lib/push/alertKinds';
 import {
   ensurePush,
-  getExistingPushSubscription,
+  resaveExistingPush,
   isPushSupported,
   subscribeToPush,
   unsubscribeFromPush,
@@ -141,9 +141,10 @@ export function SettingsView({
   useEffect(() => {
     isBiometricSupported().then(setBiometricSupported);
     if (pushSupported) {
-      getExistingPushSubscription()
-        .then((sub) => {
-          if (sub) setPushEnabled(true);
+      // Also gives the server this device's address again, in case it lost it.
+      resaveExistingPush()
+        .then((subscribed) => {
+          if (subscribed) setPushEnabled(true);
         })
         .catch(() => {});
     }

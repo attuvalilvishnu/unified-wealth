@@ -9,6 +9,7 @@ const push = vi.hoisted(() => vi.fn());
 const pushClient = vi.hoisted(() => ({
   isPushSupported: vi.fn(() => false),
   getExistingPushSubscription: vi.fn(async () => null),
+  resaveExistingPush: vi.fn(async () => false),
   subscribeToPush: vi.fn(),
   ensurePush: vi.fn(),
   unsubscribeFromPush: vi.fn(),

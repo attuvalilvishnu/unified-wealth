@@ -9,6 +9,7 @@ import { AssistantDrawer } from '@/components/assistant/AssistantDrawer';
 import { useSettingsPopup } from '@/components/settings/SettingsPopup';
 import { useRememberPreviousPage } from '@/lib/hooks/usePreviousPage';
 import { TopNav } from './TopNav';
+import { PushKeeper } from './PushKeeper';
 import { PushPromptBanner } from './PushPromptBanner';
 import styles from './AppShell.module.css';
 
@@ -46,6 +47,7 @@ export function AppShell({
       </Suspense>
       <main className={styles.main}>
         <PushPromptBanner />
+        <PushKeeper />
         <Suspense fallback={children}>
           <PageTransition>{children}</PageTransition>
         </Suspense>
