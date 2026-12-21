@@ -3,15 +3,19 @@
 import { useState, useSyncExternalStore } from 'react';
 import Link from 'next/link';
 import { Eye, EyeOff } from 'lucide-react';
+import { GoogleSignIn } from '@/components/auth/GoogleSignIn';
 import { Button } from '@/components/common/Button';
 import { createClient } from '@/lib/supabase/client';
 import styles from '@/components/auth/AuthForm.module.css';
 
 const noopSubscribe = () => () => {};
-const getIdleReasonSnapshot = () =>
-  typeof window !== 'undefined' &&
-  new URLSearchParams(window.location.search).get('reason') === 'idle';
-const getIdleReasonServerSnapshot = () => false;
+const getNoticeSnapshot = () => {
+  const params = new URLSearchParams(window.location.search);
+  if (params.get('reason') === 'idle') return 'You were signed out due to inactivity.';
+  // Google was cancelled, or a link from an email is used up or too old.
+  return params.get('error') ? 'That sign-in did not finish. Please try again.' : '';
+};
+const getNoticeServerSnapshot = () => '';
 
 export default function LoginPage() {
   const [email, setEmail] = useState('');
@@ -19,12 +23,7 @@ export default function LoginPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
-  const isIdleLogout = useSyncExternalStore(
-    noopSubscribe,
-    getIdleReasonSnapshot,
-    getIdleReasonServerSnapshot
-  );
-  const notice = isIdleLogout ? 'You were signed out due to inactivity.' : '';
+  const notice = useSyncExternalStore(noopSubscribe, getNoticeSnapshot, getNoticeServerSnapshot);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -74,7 +73,7 @@ export default function LoginPage() {
 
         <div>
           <h1 className={styles.heading}>Sign in</h1>
-          <p className={styles.sub}>Access your unified Wealthsimple & Questrade portfolio.</p>
+          <p className={styles.sub}>Access your unified portfolio.</p>
         </div>
 
         <form className={styles.form} method="post" onSubmit={handleSubmit}>
@@ -129,6 +128,7 @@ export default function LoginPage() {
           <Button type="submit" variant="solid" disabled={loading}>
             {loading ? 'Signing in…' : 'Sign in'}
           </Button>
+          <GoogleSignIn onError={setError} />
         </form>
 
         <div className={styles.footerLinks}>

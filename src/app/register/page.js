@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
+import { GoogleSignIn } from '@/components/auth/GoogleSignIn';
 import { Button } from '@/components/common/Button';
 import { createClient } from '@/lib/supabase/client';
 import styles from '@/components/auth/AuthForm.module.css';
@@ -124,6 +125,7 @@ export default function RegisterPage() {
           <Button type="submit" variant="solid" disabled={loading}>
             {loading ? 'Creating account…' : 'Create account'}
           </Button>
+          <GoogleSignIn onError={setError} />
         </form>
 
         <div className={styles.footerLinks}>
