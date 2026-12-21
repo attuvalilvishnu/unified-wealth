@@ -1,15 +1,9 @@
 name: Market Open and Close Alerts
 
 on:
-  schedule:
-    # GitHub often starts scheduled jobs late, so each starts about an hour early and waits.
-    # Times are UTC: the first of each pair is for summer time in New York, the second for winter.
-    - cron: '23 12 * * 1-5' # 9:30 a.m. open
-    - cron: '23 13 * * 1-5'
-    - cron: '53 15 * * 1-5' # 1 p.m. close, on a few days a year
-    - cron: '53 16 * * 1-5'
-    - cron: '53 18 * * 1-5' # 4 p.m. close
-    - cron: '53 19 * * 1-5'
+  # Supabase now calls the app at the exact times (supabase/migrations/0015_scheduled_jobs.sql):
+  # GitHub started these late or not at all, and both would send the message twice.
+  workflow_dispatch:
 
 jobs:
   notify:
@@ -31,10 +25,13 @@ jobs:
             "-0400 23 12"* | "-0500 23 13"*) at="09:30" ;;
             "-0400 53 15"* | "-0500 53 16"*) at="13:00" ;;
             "-0400 53 18"* | "-0500 53 19"*) at="16:00" ;;
-            *) echo "The other schedule covers this time of year."; exit 0 ;;
+            *) at="" ;;
           esac
-          wait=$(( $(date -d "today $at" +%s) - $(date +%s) ))
-          if [ "$wait" -gt 0 ]; then sleep "$wait"; fi
+          # Started by hand: call now.
+          if [ -n "$at" ]; then
+            wait=$(( $(date -d "today $at" +%s) - $(date +%s) ))
+            if [ "$wait" -gt 0 ]; then sleep "$wait"; fi
+          fi
           # The app knows the holidays and sends nothing when no market just opened or closed.
           curl -sfS --max-time 60 -X POST "$APP_URL/api/cron/market-hours" \
             -H "Authorization: Bearer $CRON_SECRET"
