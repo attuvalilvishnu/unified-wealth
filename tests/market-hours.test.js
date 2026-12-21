@@ -70,7 +70,8 @@ describe('Market days', () => {
     expect(status('2026-12-24T15:00:00Z')).toBe('Market open · closes at 1 p.m. ET');
     // Canada stays closed on the Monday after Christmas.
     expect(status('2026-12-24T19:00:00Z')).toBe('Market closed · US opens Monday at 9:30 a.m. ET');
-    expect(status('2026-12-28T15:00:00Z')).toBe('US market open · closes at 4 p.m. ET');
+    expect(status('2026-12-28T15:00:00Z')).toBe('US market open · Canada closed for a holiday');
+    expect(status('2026-11-26T15:00:00Z')).toBe('Canadian market open · US closed for a holiday');
     expect(status('2026-11-27T19:00:00Z')).toBe('Canadian market open · closes at 4 p.m. ET');
   });
 });

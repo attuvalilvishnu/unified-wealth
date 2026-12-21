@@ -170,7 +170,11 @@ export function marketStatus(now = Date.now()) {
     return {
       isOpen: true,
       label: `${marketName(usOpen, canadaOpen)} open`,
-      detail: `closes at ${clockLabel((usOpen ? us : canada).closes)}`,
+      detail: !canada
+        ? 'Canada closed for a holiday'
+        : !us
+          ? 'US closed for a holiday'
+          : `closes at ${clockLabel((usOpen ? us : canada).closes)}`,
     };
   }
 
