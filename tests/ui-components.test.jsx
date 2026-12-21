@@ -348,6 +348,9 @@ describe('Responsive UI & financial component rendering', () => {
       expect(saved).toEqual([]);
       fireEvent.click(screen.getByRole('button', { name: 'Mark all read' }));
       expect(saved).toHaveLength(1);
+      // Nothing is left to see, so the list closes.
+      expect(screen.queryByText('Bought new')).not.toBeInTheDocument();
+      expect(screen.queryByText(/All caught up/)).not.toBeInTheDocument();
       unmount();
 
       // The login did not get it (offline), so the next visit sends it again.

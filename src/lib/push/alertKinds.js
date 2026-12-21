@@ -3,6 +3,7 @@ export const ALERT_KINDS = [
   { kind: 'messages', label: 'Messages' },
   { kind: 'deposits', label: 'Deposits' },
   { kind: 'dividends', label: 'Dividends' },
+  { kind: 'trades', label: 'Stocks bought and sold' },
   { kind: 'low_cash', label: 'Low cash before a recurring buy' },
 ];
 

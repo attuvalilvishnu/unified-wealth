@@ -295,6 +295,7 @@ export function TopNav({ unreadMessageCount: initialUnreadMessages = 0, onQuickS
       seenAt: Math.max(Date.now(), ...times),
       ids: notifItems.map((item) => item.id).filter(Boolean).map(shortNotificationId),
     });
+    setNotifOpen(false);
   };
 
   const markItemRead = (item) => {

@@ -13,6 +13,7 @@ import {
   mapSnapTradeOrder,
   mapSnapTradePosition,
 } from './mapper';
+import { compareTradesSince, findNewTrades, tradeMessage } from './tradeAlerts';
 
 const tradeKey = (row) =>
   [
@@ -85,6 +86,23 @@ async function removeSettledOrders({ supabase, userId, accountId, settledRows })
   const ids = findSettledOrderIds(orderRows || [], settledRows);
   if (ids.length > 0) {
     await supabase.from('transactions').delete().eq('user_id', userId).in('id', ids);
+  }
+}
+
+/** The new trades in `rows`, which are not saved yet; none when that cannot be checked. */
+async function listNewTrades({ supabase, userId, accountId, rows }) {
+  if (findNewTrades(rows, []).length === 0) return [];
+  try {
+    const { data, error } = await supabase
+      .from('transactions')
+      .select('dedup_hash, external_transaction_id, transaction_date, ticker, transaction_type, quantity')
+      .eq('user_id', userId)
+      .eq('account_id', accountId)
+      .in('transaction_type', ['BUY', 'SELL'])
+      .gte('transaction_date', compareTradesSince());
+    return error || !Array.isArray(data) ? [] : findNewTrades(rows, data);
+  } catch {
+    return [];
   }
 }
 
@@ -228,6 +246,8 @@ export async function syncSnapTradePortfolio({
   let transactionsSynced = 0;
   const newDeposits = [];
   const newDividends = [];
+  const newTrades = [];
+  const accountLabels = new Map();
   const accountHistories = [];
 
   // Messages use the names shown in the app, not the brokerage's own.
@@ -395,6 +415,7 @@ export async function syncSnapTradePortfolio({
 
       // 4. Sync full historical transactions via pagination + realtime 24h executed orders
       const settledKeys = new Set();
+      accountLabels.set(dbAccount.id, shownName);
       try {
         const TX_PAGE_SIZE = 1000;
         const MAX_TX_PAGES = 10;
@@ -567,6 +588,11 @@ export async function syncSnapTradePortfolio({
             }
           }
 
+          // The past trades of an account that was only just connected are not news.
+          const settledTrades = nicknames.has(acct.id)
+            ? await listNewTrades({ supabase, userId, accountId: dbAccount.id, rows: mappedTx })
+            : [];
+
           const TX_BATCH_SIZE = 500;
           let allSaved = true;
           for (let i = 0; i < mappedTx.length; i += TX_BATCH_SIZE) {
@@ -596,6 +622,7 @@ export async function syncSnapTradePortfolio({
           }
 
           if (allSaved) {
+            newTrades.push(...settledTrades);
             try {
               await removeSettledOrders({
                 supabase,
@@ -661,11 +688,15 @@ export async function syncSnapTradePortfolio({
             );
 
           if (mappedOrders.length > 0) {
+            const orderTrades = nicknames.has(acct.id)
+              ? await listNewTrades({ supabase, userId, accountId: dbAccount.id, rows: mappedOrders })
+              : [];
             const { error: ordErr } = await supabase
               .from('transactions')
               .upsert(mappedOrders, { onConflict: 'user_id,dedup_hash', ignoreDuplicates: true });
             if (!ordErr) {
               transactionsSynced += mappedOrders.length;
+              newTrades.push(...orderTrades);
             }
           }
         } catch {
@@ -775,6 +806,15 @@ export async function syncSnapTradePortfolio({
         ? `${account.accountName} (${account.brokerageName})`
         : 'your account';
       await sendPushToUser({ userId, kind, ...moneyInMessage(kind, items, accountLabel) });
+    } catch {
+      // Never fail sync if push notification fails
+    }
+  }
+
+  if (newTrades.length > 0) {
+    try {
+      const message = tradeMessage(newTrades, (trade) => accountLabels.get(trade.account_id));
+      await sendPushToUser({ userId, kind: 'trades', ...message });
     } catch {
       // Never fail sync if push notification fails
     }
