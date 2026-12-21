@@ -1,8 +1,7 @@
 import { Suspense } from 'react';
 import { PageSkeleton } from '@/components/common/PageSkeleton';
 import { SettingsLiveClient } from '@/components/settings/SettingsLiveClient';
-import { listCraImports } from '@/lib/portfolio/contributions';
-import { loadPortalPortfolioData } from '@/lib/portfolio/repository';
+import { loadSettingsData } from '@/lib/portfolio/settingsData';
 import { getAuthenticatedContext } from '@/lib/supabase/server';
 
 export const metadata = {
@@ -11,16 +10,7 @@ export const metadata = {
 
 async function SettingsDataLoader() {
   const ctx = await getAuthenticatedContext();
-  const data = await loadPortalPortfolioData(ctx);
-
-  return (
-    <SettingsLiveClient
-      connections={data.connections}
-      csvHistory={data.csvHistory}
-      craImports={listCraImports(data.contributionEntries)}
-      isSample={data.isSample}
-    />
-  );
+  return <SettingsLiveClient {...await loadSettingsData(ctx)} />;
 }
 
 export default function SettingsPage() {

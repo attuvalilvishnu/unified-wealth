@@ -6,6 +6,7 @@ import { AutoSyncGuard } from '@/components/auth/AutoSyncGuard';
 import { BiometricLockGuard } from '@/components/auth/BiometricLockGuard';
 import { IdleLogoutGuard } from '@/components/auth/IdleLogoutGuard';
 import { AssistantDrawer } from '@/components/assistant/AssistantDrawer';
+import { useSettingsPopup } from '@/components/settings/SettingsPopup';
 import { useRememberPreviousPage } from '@/lib/hooks/usePreviousPage';
 import { TopNav } from './TopNav';
 import { PushPromptBanner } from './PushPromptBanner';
@@ -31,8 +32,9 @@ export function AppShell({
   lastSyncedAt = null,
   children,
 }) {
+  const settings = useSettingsPopup();
   return (
-    <div className={styles.shell}>
+    <div className={styles.shell} onClickCapture={settings.onClickCapture}>
       <Suspense fallback={<header style={{ height: 'var(--nav-height)' }} />}>
         <TopNav unreadMessageCount={unreadMessageCount} />
       </Suspense>
@@ -51,6 +53,7 @@ export function AppShell({
       <Suspense fallback={null}>
         <AssistantDrawer />
       </Suspense>
+      {settings.popup}
     </div>
   );
 }

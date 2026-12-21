@@ -52,6 +52,11 @@ export function SettingsView({
   connections = [],
   csvHistory = [],
   craImports = [],
+  // Shown in place of the brokerages and imports until they are there.
+  loadingNote = '',
+  // The id of the part to show first.
+  section = '',
+  onClose,
   onSavePreferences,
 }) {
   const router = useRouter();
@@ -108,6 +113,10 @@ export function SettingsView({
   const [passwordBusy, setPasswordBusy] = useState(false);
   const [passwordMsg, setPasswordMsg] = useState('');
   const [passwordError, setPasswordError] = useState('');
+
+  useEffect(() => {
+    if (section) document.getElementById(section)?.scrollIntoView?.({ block: 'center' });
+  }, [section]);
 
   useEffect(() => {
     isBiometricSupported().then(setBiometricSupported);
@@ -406,7 +415,7 @@ export function SettingsView({
           className={styles.closeBtn}
           aria-label="Close settings"
           title="Close"
-          onClick={() => router.push(previousPage('/settings'))}
+          onClick={onClose || (() => router.push(previousPage('/settings')))}
         >
           <X size={18} aria-hidden="true" />
         </button>
@@ -803,7 +812,9 @@ export function SettingsView({
             </Link>
           }
         >
-          {connections.length === 0 ? (
+          {loadingNote ? (
+            <p className={styles.muted}>{loadingNote}</p>
+          ) : connections.length === 0 ? (
             <EmptyState
               title="No brokerages connected"
               description="Visit Accounts to link Wealthsimple or Questrade via SnapTrade."
@@ -844,7 +855,9 @@ export function SettingsView({
           </Link>
         }
       >
-        {importHistory.length === 0 ? (
+        {loadingNote ? (
+          <p className={styles.muted}>{loadingNote}</p>
+        ) : importHistory.length === 0 ? (
           <EmptyState
             title="No imports recorded"
             description="Statements and CRA documents you import appear here."

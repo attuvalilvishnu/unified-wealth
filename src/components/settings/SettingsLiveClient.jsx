@@ -1,35 +1,10 @@
 'use client';
 
-import { useRouter } from 'next/navigation';
+import { usePreferences } from '@/components/layout/PreferencesContext';
 import { SettingsView } from './SettingsView';
 
-export function SettingsLiveClient({
-  connections,
-  csvHistory,
-  craImports,
-  isSample = false,
-}) {
-  const router = useRouter();
-
-  const handleSavePreferences = async (payload) => {
-    const res = await fetch('/api/profile', {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
-    });
-    const data = await res.json();
-    if (!res.ok) {
-      throw new Error(data.error || 'Unable to update settings.');
-    }
-    router.refresh();
-  };
-
-  return (
-    <SettingsView
-      connections={connections}
-      csvHistory={csvHistory}
-      craImports={craImports}
-      onSavePreferences={isSample ? undefined : handleSavePreferences}
-    />
-  );
+/** The /settings page, for a direct link. Within the app Settings opens as a window. */
+export function SettingsLiveClient(props) {
+  const { user, saveProfile } = usePreferences();
+  return <SettingsView {...props} onSavePreferences={user?.id ? saveProfile : undefined} />;
 }

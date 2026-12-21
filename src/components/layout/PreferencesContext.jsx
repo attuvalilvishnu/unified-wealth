@@ -35,6 +35,7 @@ const PreferencesContext = createContext({
   setTargetMix: async () => {},
   showAiButton: true,
   setShowAiButton: async () => {},
+  saveProfile: async () => {},
   user: null,
   userLoading: false,
 });
@@ -161,6 +162,15 @@ export function PreferencesProvider({
     } catch (err) {
       throw err;
     }
+  };
+
+  // What was saved since the page was sent, so that nothing has to load again.
+  const [savedProfile, setSavedProfile] = useState(null);
+  const user = initialUser && savedProfile ? { ...initialUser, ...savedProfile } : initialUser;
+  /** Saves the profile, display and sharing choices of Settings. Throws when they are not saved. */
+  const saveProfile = async (profile) => {
+    await sendJson('/api/profile', 'PATCH', profile);
+    setSavedProfile(profile);
   };
 
   /** `plan` is a key of WEALTHSIMPLE_PLANS, or null to clear it. Throws when it is not saved. */
@@ -347,7 +357,8 @@ export function PreferencesProvider({
         setTargetMix,
         showAiButton,
         setShowAiButton,
-        user: initialUser,
+        saveProfile,
+        user,
         userLoading,
       }}
     >

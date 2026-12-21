@@ -7,7 +7,7 @@
 /* Stays below the top bar, so Settings can be closed from anywhere on the page. */
 .page .header {
   position: sticky;
-  top: calc(var(--nav-height) + env(safe-area-inset-top));
+  top: var(--settings-header-top, calc(var(--nav-height) + env(safe-area-inset-top)));
   z-index: 20;
   flex-wrap: nowrap;
   padding: 8px 0;
