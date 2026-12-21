@@ -36,7 +36,12 @@ import {
   subscribeExcludedTransferIds,
   toggleExcludedTransferId,
 } from '@/lib/portfolio/contributions';
-import { compareBrokerages, sortByBrokerage } from '@/lib/portfolio/brokerages';
+import {
+  compareBrokerages,
+  isWaitingForAccounts,
+  sortByBrokerage,
+  WAITING_FOR_ACCOUNTS_NOTE,
+} from '@/lib/portfolio/brokerages';
 import { computeEstimatedAccountReturns } from '@/lib/portfolio/calculator';
 import {
   cleanAccountLabel,
@@ -561,7 +566,7 @@ export function AccountsView({
               <span key={conn.id} className={styles.connStatus}>
                 <span
                   className={styles.connDot}
-                  data-tone={statusTone(conn.connectionStatus)}
+                  data-tone={isWaitingForAccounts(conn) ? 'amber' : statusTone(conn.connectionStatus)}
                   aria-hidden="true"
                 />
                 <strong>{conn.brokerageName}</strong>
@@ -570,6 +575,8 @@ export function AccountsView({
                     'needs to reconnect'
                   ) : conn.connectionStatus === 'disconnected' ? (
                     'disconnected'
+                  ) : isWaitingForAccounts(conn) ? (
+                    <span title={WAITING_FOR_ACCOUNTS_NOTE}>waiting for accounts</span>
                   ) : (
                     <>
                       synced <RelativeTime date={conn.lastSyncedAt} />
@@ -613,7 +620,13 @@ export function AccountsView({
                         </Badge>
                       </div>
                       <p className={styles.connMetaCompact}>
-                        Synced <RelativeTime date={conn.lastSyncedAt} />
+                        {isWaitingForAccounts(conn) ? (
+                          WAITING_FOR_ACCOUNTS_NOTE
+                        ) : (
+                          <>
+                            Synced <RelativeTime date={conn.lastSyncedAt} />
+                          </>
+                        )}
                       </p>
                     </div>
                   </div>

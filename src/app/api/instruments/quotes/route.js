@@ -1,3 +1,4 @@
+import { unstable_rethrow } from 'next/navigation';
 import { NextResponse } from 'next/server';
 import { getAuthenticatedContext } from '@/lib/supabase/server';
 import { fetchLiveQuotesBatch } from '@/lib/market/instrumentMarketData';
@@ -23,6 +24,8 @@ export async function GET(request) {
     const quotes = await fetchLiveQuotesBatch(symbols);
     return NextResponse.json({ quotes });
   } catch (err) {
+    // Lets Next.js finish its own work (e.g. stopping at the build-time prerender) instead of logging it as an error
+    unstable_rethrow(err);
     console.error('[api/instruments/quotes] GET error:', err);
     return NextResponse.json({ quotes: {} });
   }

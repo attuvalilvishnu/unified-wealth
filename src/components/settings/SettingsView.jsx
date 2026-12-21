@@ -9,7 +9,11 @@ import { Button } from '@/components/common/Button';
 import { Card } from '@/components/common/Card';
 import { EmptyState } from '@/components/common/EmptyState';
 import { PasswordInput } from '@/components/common/PasswordInput';
-import { sortByBrokerage } from '@/lib/portfolio/brokerages';
+import {
+  isWaitingForAccounts,
+  sortByBrokerage,
+  WAITING_FOR_ACCOUNTS_NOTE,
+} from '@/lib/portfolio/brokerages';
 import { createClient } from '@/lib/supabase/client';
 import { clearStoredActivity } from '@/components/auth/IdleLogoutGuard';
 import {
@@ -682,7 +686,13 @@ export function SettingsView({
                   <div>
                     <strong>{c.brokerageName}</strong>
                     <div className={styles.muted}>
-                      {c.provider} · Last synced <RelativeTime date={c.lastSyncedAt} />
+                      {isWaitingForAccounts(c) ? (
+                        WAITING_FOR_ACCOUNTS_NOTE
+                      ) : (
+                        <>
+                          {c.provider} · Last synced <RelativeTime date={c.lastSyncedAt} />
+                        </>
+                      )}
                     </div>
                   </div>
                   <Badge tone={c.connectionStatus === 'connected' ? 'emerald' : 'neutral'} dot>

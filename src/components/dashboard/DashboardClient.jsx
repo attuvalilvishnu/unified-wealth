@@ -18,7 +18,11 @@ import { Card } from '@/components/common/Card';
 import { EmptyState } from '@/components/common/EmptyState';
 import { RelativeTime } from '@/components/common/RelativeTime';
 import { usePreferences } from '@/components/layout/PreferencesContext';
-import { sortByBrokerage } from '@/lib/portfolio/brokerages';
+import {
+  isWaitingForAccounts,
+  sortByBrokerage,
+  WAITING_FOR_ACCOUNTS_NOTE,
+} from '@/lib/portfolio/brokerages';
 import { useCompactViewport } from '@/lib/hooks/useCompactViewport';
 import {
   cleanAccountLabel,
@@ -616,8 +620,14 @@ export function DashboardClient({
                     <div>
                       <div className={styles.syncName}>{conn.brokerageName}</div>
                       <div className={styles.syncTime}>
-                        Synced <RelativeTime date={conn.lastSyncedAt} /> · {conn.accountCount}{' '}
-                        {conn.accountCount === 1 ? 'account' : 'accounts'}
+                        {isWaitingForAccounts(conn) ? (
+                          WAITING_FOR_ACCOUNTS_NOTE
+                        ) : (
+                          <>
+                            Synced <RelativeTime date={conn.lastSyncedAt} /> · {conn.accountCount}{' '}
+                            {conn.accountCount === 1 ? 'account' : 'accounts'}
+                          </>
+                        )}
                       </div>
                     </div>
                   </div>
@@ -638,8 +648,14 @@ export function DashboardClient({
           sortByBrokerage(connections).map((conn) => (
             <span key={conn.id}>
               {conn.brokerageName}{' '}
-              {conn.connectionStatus === 'manual' ? 'updated' : 'synced'}{' '}
-              <RelativeTime date={conn.lastSyncedAt} />
+              {isWaitingForAccounts(conn) ? (
+                'waiting for accounts'
+              ) : (
+                <>
+                  {conn.connectionStatus === 'manual' ? 'updated' : 'synced'}{' '}
+                  <RelativeTime date={conn.lastSyncedAt} />
+                </>
+              )}
             </span>
           ))}
         <span>

@@ -8,7 +8,7 @@ import { HoldingsView } from '@/components/holdings/HoldingsView';
 import { PreferencesProvider } from '@/components/layout/PreferencesContext';
 import { PortfolioBreakdownView } from '@/components/portfolio/PortfolioBreakdownView';
 import { TransactionsView } from '@/components/transactions/TransactionsView';
-import { listBrokerages } from '@/lib/portfolio/brokerages';
+import { isWaitingForAccounts, listBrokerages } from '@/lib/portfolio/brokerages';
 
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: vi.fn(), back: vi.fn(), refresh: vi.fn() }),
@@ -89,7 +89,7 @@ describe('brokerage tabs', () => {
 
   it('shows the connections on one line, and opens them when one needs attention', () => {
     const conn = (brokerageName, connectionStatus = 'connected') => ({
-      id: brokerageName, brokerageName, provider: 'snaptrade', connectionStatus,
+      id: brokerageName, brokerageName, provider: 'snaptrade', connectionStatus, accountCount: 1,
     });
     const props = { onConnectBrokerage: vi.fn(), onDisconnect: vi.fn() };
     const { unmount } = open(AccountsView, {
@@ -112,6 +112,17 @@ describe('brokerage tabs', () => {
     open(AccountsView, { ...props, connections: [conn('Wealthsimple'), conn('Questrade', 'needs_reauth')] });
     expect(screen.getByText('needs to reconnect')).toBeInTheDocument();
     expect(within(details()).getByRole('button', { name: 'Reconnect' })).toBeInTheDocument();
+  });
+
+  it('says a new brokerage is waiting for accounts instead of synced', () => {
+    const conns = [
+      { id: 'w', brokerageName: 'Wealthsimple', provider: 'snaptrade', connectionStatus: 'connected', accountCount: 3, lastSyncedAt: '2026-12-20T00:00:00Z' },
+      { id: 'i', brokerageName: 'Interactive Brokers', provider: 'snaptrade', connectionStatus: 'connected', accountCount: 0, lastSyncedAt: '2026-12-20T00:00:00Z' },
+    ];
+    expect(conns.map(isWaitingForAccounts)).toEqual([false, true]);
+    open(AccountsView, { connections: conns, onConnectBrokerage: vi.fn(), onDisconnect: vi.fn() });
+    expect(screen.getByText('waiting for accounts')).toBeInTheDocument();
+    expect(screen.getAllByText(/^synced/)).toHaveLength(1);
   });
 
   it('shows the contributions of the chosen brokerage, without transfers between them', () => {
