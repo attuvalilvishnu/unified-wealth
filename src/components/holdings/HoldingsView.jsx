@@ -12,7 +12,7 @@ import { EmptyState } from '@/components/common/EmptyState';
 import { FilterPillDropdown } from '@/components/common/FilterPillDropdown';
 import { InstrumentLogo } from '@/components/common/InstrumentLogo';
 import { Modal } from '@/components/common/Modal';
-import { usePreferences } from '@/components/layout/PreferencesContext';
+import { usePreferences, useBrokerageLabel } from '@/components/layout/PreferencesContext';
 import { buildAccountOptions } from '@/lib/portfolio/accountLabel';
 import { listBrokerages } from '@/lib/portfolio/brokerages';
 import { buildPortfolioSummary } from '@/lib/portfolio/calculator';
@@ -146,6 +146,7 @@ export function HoldingsView({
   onAddManualHolding,
   onDeleteManualHolding,
 }) {
+  const brokerageLabel = useBrokerageLabel();
   const { displayCurrency, setDisplayCurrency, hideBalances } = usePreferences();
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [search, setSearch] = useState('');
@@ -204,8 +205,8 @@ export function HoldingsView({
       const key = getHoldingAccountKey(h);
       held.set(key, accountsById.get(key) || { ...h, id: key });
     }
-    return buildAccountOptions(Array.from(held.values()));
-  }, [summary.holdings, accounts, brokerageFilter]);
+    return buildAccountOptions(Array.from(held.values()), brokerageLabel);
+  }, [summary.holdings, accounts, brokerageFilter, brokerageLabel]);
 
   // Only show asset types that exist in the user's holdings
   const availableAssetTypes = useMemo(() => {

@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { normalizeBrokerageLabels } from '@/lib/portfolio/brokerageLabels';
 import { loadCachedWealthsimpleRates } from '@/lib/market/cachedWealthsimpleRates';
 import { normalizePlan, ratesKeyOf } from '@/lib/portfolio/wealthsimplePlan';
 import { withAlert } from '@/lib/push/alertKinds';
@@ -135,6 +136,18 @@ export async function PATCH(request) {
       return NextResponse.json({ error: 'Failed to save your watchlist' }, { status: 500 });
     }
     return NextResponse.json({ watchlist, priceAlerts });
+  }
+
+  // Also kept with the login: the member's own names for their brokerages, all at once.
+  if (body.brokerageLabels !== undefined) {
+    const brokerageLabels = normalizeBrokerageLabels(body.brokerageLabels);
+    const { error } = await ctx.supabase.auth.updateUser({
+      data: { brokerage_labels: brokerageLabels },
+    });
+    if (error) {
+      return NextResponse.json({ error: 'Failed to save the names' }, { status: 500 });
+    }
+    return NextResponse.json({ brokerageLabels });
   }
 
   // Also kept with the login and saved on its own. An empty list removes it.

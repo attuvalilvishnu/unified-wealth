@@ -23,7 +23,7 @@ import { PillSwitch } from '@/components/common/PillSwitch';
 import { RelativeTime } from '@/components/common/RelativeTime';
 import { Skeleton } from '@/components/common/Skeleton';
 import { LoadingSpinner } from '@/components/common/PageSkeleton';
-import { usePreferences } from '@/components/layout/PreferencesContext';
+import { usePreferences, useBrokerageLabel } from '@/components/layout/PreferencesContext';
 import {
   isWaitingForAccounts,
   sortByBrokerage,
@@ -91,6 +91,7 @@ export function DashboardClient({
   syncMessage = '',
   syncWarnings = [],
 }) {
+  const brokerageLabel = useBrokerageLabel();
   const { 
     displayCurrency, 
     setDisplayCurrency, 
@@ -537,7 +538,7 @@ export function DashboardClient({
                 <div className={styles.wsAccountLeft}>
                   <span className={styles.wsAccountTitle}>{acct.shortLabel}</span>
                   <span className={styles.wsAccountSub}>
-                    {formatAccountBrokerLabel(acct)}
+                    {formatAccountBrokerLabel(acct, brokerageLabel)}
                   </span>
                 </div>
                 <div className={styles.wsAccountRight}>
@@ -699,7 +700,7 @@ export function DashboardClient({
                 <div key={conn.id} className={styles.syncRow}>
                   <div className={styles.syncLeft}>
                     <div>
-                      <div className={styles.syncName}>{conn.brokerageName}</div>
+                      <div className={styles.syncName}>{brokerageLabel(conn.brokerageName)}</div>
                       <div className={styles.syncTime}>
                         {isWaitingForAccounts(conn) ? (
                           WAITING_FOR_ACCOUNTS_NOTE
@@ -728,7 +729,7 @@ export function DashboardClient({
         {!showSyncCard &&
           sortByBrokerage(connections).map((conn) => (
             <span key={conn.id}>
-              {conn.brokerageName}{' '}
+              {brokerageLabel(conn.brokerageName)}{' '}
               {isWaitingForAccounts(conn) ? (
                 'waiting for accounts'
               ) : (

@@ -10,7 +10,7 @@ import { ActivityFeed } from '@/components/common/ActivityFeed';
 import { BrokerageTabs } from '@/components/common/BrokerageTabs';
 import { Card } from '@/components/common/Card';
 import { EmptyState } from '@/components/common/EmptyState';
-import { usePreferences } from '@/components/layout/PreferencesContext';
+import { usePreferences, useBrokerageLabel } from '@/components/layout/PreferencesContext';
 import { cleanAccountLabel, getInvestedAccountIds } from '@/lib/portfolio/accountLabel';
 import { isCashTransaction } from '@/lib/portfolio/activityFilters';
 import { listBrokerages } from '@/lib/portfolio/brokerages';
@@ -44,6 +44,7 @@ function groupByLabel(rows, labelOf) {
 
 /** Uninvested cash across every account. */
 export function CashView({ accounts = [], holdings = [], transactions = [], fxRate = null }) {
+  const brokerageLabel = useBrokerageLabel();
   const router = useRouter();
   const { displayCurrency, setDisplayCurrency, hideBalances, wealthsimplePlan, wealthsimpleRates } =
     usePreferences();
@@ -266,7 +267,7 @@ export function CashView({ accounts = [], holdings = [], transactions = [], fxRa
                   <span className={styles.accountText}>
                     <span className={styles.accountName}>{cleanAccountLabel(account)}</span>
                     <span className={styles.accountSub}>
-                      {account.brokerageName}
+                      {brokerageLabel(account.brokerageName)}
                       {rates.has(account.id) && ` · ${rates.get(account.id)}% interest`}
                     </span>
                   </span>
@@ -292,9 +293,9 @@ export function CashView({ accounts = [], holdings = [], transactions = [], fxRa
             <AllocationDonutChart
               byAssetClass={groupByLabel(
                 rows,
-                (account) => `${cleanAccountLabel(account)} (${account.brokerageName})`
+                (account) => `${cleanAccountLabel(account)} (${brokerageLabel(account.brokerageName)})`
               )}
-              byBrokerage={groupByLabel(rows, (account) => account.brokerageName)}
+              byBrokerage={groupByLabel(rows, (account) => brokerageLabel(account.brokerageName))}
               byCurrency={groupByLabel(rows, (account) => account.currency || 'CAD')}
               currency={displayCurrency}
               assetLabel="By Account"

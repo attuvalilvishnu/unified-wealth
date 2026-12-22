@@ -9,6 +9,7 @@ import { googlePictureOf } from '@/lib/auth/googlePicture';
 import { alertsOff } from '@/lib/push/alertKinds';
 import { readPriceAlerts } from '@/lib/portfolio/priceAlerts';
 import { normalizeTargetMix } from '@/lib/portfolio/targetMix';
+import { normalizeBrokerageLabels } from '@/lib/portfolio/brokerageLabels';
 import { readWatchlist } from '@/lib/portfolio/watchlist';
 import { isAdmin } from '@/lib/admin/access';
 import { deletionRequestOf } from '@/lib/account/deleteAccount';
@@ -41,6 +42,7 @@ async function PortalSessionShell({ children }) {
         dashboard: ctx.user.user_metadata?.dashboard || null,
         watchlist: readWatchlist(ctx.user),
         targetMix: normalizeTargetMix(ctx.user.user_metadata?.target_mix) || [],
+        brokerageLabels: normalizeBrokerageLabels(ctx.user.user_metadata?.brokerage_labels),
         sharePortfolioPct: ctx.profile?.share_portfolio_pct !== false,
         sharePortfolioValue: ctx.user.user_metadata?.share_portfolio_value === true,
         deletionRequestedAt: deletionRequestOf(ctx.user),

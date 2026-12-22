@@ -18,7 +18,7 @@ import { EmptyState } from '@/components/common/EmptyState';
 import { FilterPillDropdown } from '@/components/common/FilterPillDropdown';
 import { InstrumentLogo } from '@/components/common/InstrumentLogo';
 import { Modal } from '@/components/common/Modal';
-import { usePreferences } from '@/components/layout/PreferencesContext';
+import { usePreferences, useBrokerageLabel } from '@/components/layout/PreferencesContext';
 import { buildAccountOptions } from '@/lib/portfolio/accountLabel';
 import { isCashTransaction } from '@/lib/portfolio/activityFilters';
 import { compareBrokerages, listBrokerages } from '@/lib/portfolio/brokerages';
@@ -74,6 +74,7 @@ export function TransactionsView({
   initialActivity = null,
   initialTab = 'all',
 }) {
+  const brokerageLabel = useBrokerageLabel();
   const { hideBalances } = usePreferences();
   const initialAccount = accounts.find((account) => account.id === initialAccountId);
   const [activeTab, setActiveTab] = useState(initialTab === 'recurring' ? 'recurring' : 'all');
@@ -431,7 +432,7 @@ export function TransactionsView({
                       subtitle={`${formatShortDate(c.date)} · ${getTransactionAccountDisplayName(
                         c,
                         accountsById
-                      )} · ${c.brokerageName}`}
+                      )} · ${brokerageLabel(c.brokerageName)}`}
                       details={
                         hideBalances
                           ? `Rate ${c.impliedRate.toFixed(4)} · Spread ${c.spreadPct.toFixed(2)}%`
@@ -465,7 +466,7 @@ export function TransactionsView({
               value={accountFilter}
               options={[
                 { value: 'ALL', label: 'All' },
-                ...buildAccountOptions(brokerageAccounts),
+                ...buildAccountOptions(brokerageAccounts, brokerageLabel),
               ]}
               onChange={handleAccountFilterChange}
             />
@@ -503,7 +504,7 @@ export function TransactionsView({
                 return (
                   <Card
                     key={`rec-${brokerageName}`}
-                    title={brokerageName}
+                    title={brokerageLabel(brokerageName)}
                     subtitle={`${visibleItems.length} active recurring ${
                       visibleItems.length === 1 ? 'purchase' : 'purchases'
                     }`}
@@ -639,7 +640,7 @@ export function TransactionsView({
             value={accountFilter}
             options={[
               { value: 'ALL', label: 'All' },
-              ...buildAccountOptions(brokerageAccounts),
+              ...buildAccountOptions(brokerageAccounts, brokerageLabel),
             ]}
             onChange={handleAccountFilterChange}
           />
@@ -764,7 +765,7 @@ export function TransactionsView({
                         >
                           <td className="tabular-nums">{formatShortDate(tx.transactionDate)}</td>
                           <td>
-                            <div>{tx.brokerageName}</div>
+                            <div>{brokerageLabel(tx.brokerageName)}</div>
                             <div className={styles.muted}>
                               {getTransactionAccountDisplayName(tx, accountsById)}
                             </div>
@@ -874,7 +875,7 @@ export function TransactionsView({
               <div>
                 <div className={styles.muted}>Account</div>
                 <div style={{ fontWeight: 600 }}>
-                  {selectedFx.brokerageName} · {getTransactionAccountDisplayName(
+                  {brokerageLabel(selectedFx.brokerageName)} · {getTransactionAccountDisplayName(
                     selectedFx,
                     accountsById
                   )}

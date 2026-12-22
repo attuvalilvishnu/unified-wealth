@@ -12,7 +12,7 @@ import { Card } from '@/components/common/Card';
 import { EmptyState } from '@/components/common/EmptyState';
 import { FilterPillDropdown } from '@/components/common/FilterPillDropdown';
 import { InstrumentLogo } from '@/components/common/InstrumentLogo';
-import { usePreferences } from '@/components/layout/PreferencesContext';
+import { usePreferences, useBrokerageLabel } from '@/components/layout/PreferencesContext';
 import { listBrokerages } from '@/lib/portfolio/brokerages';
 import { convertCurrency } from '@/lib/portfolio/calculator';
 import {
@@ -121,6 +121,7 @@ export function DividendsView({
   fxRate = null,
   isSample = false,
 }) {
+  const brokerageLabel = useBrokerageLabel();
   const { displayCurrency, setDisplayCurrency, hideBalances } = usePreferences();
   const [monthlyGoal, setMonthlyGoal] = useState(() => {
     if (typeof window === 'undefined') return 150;
@@ -846,7 +847,7 @@ export function DividendsView({
                   ticker={p.rawTicker}
                   symbol={p.symbol}
                   assetType={p.assetType}
-                  sub={`${formatShortDate(p.date)} · ${p.accountName} · ${p.brokerageName}`}
+                  sub={`${formatShortDate(p.date)} · ${p.accountName} · ${brokerageLabel(p.brokerageName)}`}
                   value={`+${maskOrFormat(p.displayAmount)}`}
                   positive
                   valueSub={

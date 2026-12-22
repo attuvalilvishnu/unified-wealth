@@ -28,7 +28,7 @@ import { FilterPillDropdown } from '@/components/common/FilterPillDropdown';
 import { Modal } from '@/components/common/Modal';
 import { RelativeTime } from '@/components/common/RelativeTime';
 import { AccountSettingsForm } from './AccountSettingsForm';
-import { usePreferences } from '@/components/layout/PreferencesContext';
+import { usePreferences, useBrokerageLabel } from '@/components/layout/PreferencesContext';
 import {
   REGISTERED_ACCOUNT_TYPES,
   buildRegisteredContributions,
@@ -94,6 +94,7 @@ export function AccountsView({
   onDisconnect,
   onOpenCsvModal,
 }) {
+  const brokerageLabel = useBrokerageLabel();
   const { displayCurrency, hideBalances } = usePreferences();
   const transactionsLoading = transactionsProp === null;
   const transactions = transactionsProp ?? NO_TRANSACTIONS;
@@ -527,7 +528,7 @@ export function AccountsView({
                   data-tone={isWaitingForAccounts(conn) ? 'amber' : statusTone(conn.connectionStatus)}
                   aria-hidden="true"
                 />
-                <strong>{conn.brokerageName}</strong>
+                <strong>{brokerageLabel(conn.brokerageName)}</strong>
                 <span>
                   {conn.connectionStatus === 'needs_reauth' ? (
                     'needs to reconnect'
@@ -566,11 +567,11 @@ export function AccountsView({
                 <div className={styles.connCompactRow}>
                   <div className={styles.connCompactLeft}>
                     <span className={styles.connAvatar} aria-hidden="true">
-                      {(conn.brokerageName || 'B').charAt(0).toUpperCase()}
+                      {(brokerageLabel(conn.brokerageName) || 'B').charAt(0).toUpperCase()}
                     </span>
                     <div className={styles.connTitleWrap}>
                       <div className={styles.connTitleLine}>
-                        <h2 className={styles.connNameCompact}>{conn.brokerageName}</h2>
+                        <h2 className={styles.connNameCompact}>{brokerageLabel(conn.brokerageName)}</h2>
                         <Badge tone={statusTone(conn.connectionStatus)} dot>
                           {conn.connectionStatus === 'needs_reauth'
                             ? 'Re-auth'
@@ -618,8 +619,8 @@ export function AccountsView({
                           variant="ghost"
                           size="sm"
                           className={styles.connDisconnectBtn}
-                          aria-label={`Disconnect ${conn.brokerageName}`}
-                          title={`Disconnect ${conn.brokerageName}`}
+                          aria-label={`Disconnect ${brokerageLabel(conn.brokerageName)}`}
+                          title={`Disconnect ${brokerageLabel(conn.brokerageName)}`}
                           disabled={busyAction !== null}
                           onClick={() =>
                             handleAction(`disconnect-${conn.id}`, () => onDisconnect(conn.id))
@@ -774,7 +775,7 @@ export function AccountsView({
                             {group.accounts.length === 1 && (
                               <span className={styles.contribSubBrokerage}>
                                 {' '}
-                                ({group.accounts[0].brokerageName})
+                                ({brokerageLabel(group.accounts[0].brokerageName)})
                               </span>
                             )}
                           </td>
@@ -833,7 +834,7 @@ export function AccountsView({
                                   href={`/accounts/${encodeURIComponent(acct.accountId)}`}
                                   className={styles.contribAcctLink}
                                 >
-                                  {acct.brokerageName} · {acct.accountName}
+                                  {brokerageLabel(acct.brokerageName)} · {acct.accountName}
                                 </Link>
                               </td>
                               {shownContributions.years.map((yr) => {
@@ -990,7 +991,7 @@ export function AccountsView({
                                     )}
                                 </td>
                                 <td>
-                                  <strong>{item.accountType}</strong> · {item.brokerageName}
+                                  <strong>{item.accountType}</strong> · {brokerageLabel(item.brokerageName)}
                                 </td>
                                 <td className={styles.reviewDesc} title={item.description}>
                                   {item.description}
@@ -1153,7 +1154,7 @@ export function AccountsView({
                               </button>
                             </div>
                             <div className={styles.acctMeta}>
-                              {formatAccountBrokerLabel(acct)}
+                              {formatAccountBrokerLabel(acct, brokerageLabel)}
                             </div>
                           </div>
                         </div>
@@ -1215,7 +1216,7 @@ export function AccountsView({
               </div>
               <div>
                 <dt>Broker</dt>
-                <dd>{accountDetailsAccount.brokerageName || '—'}</dd>
+                <dd>{brokerageLabel(accountDetailsAccount.brokerageName) || '—'}</dd>
               </div>
               <div>
                 <dt>Type</dt>

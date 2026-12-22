@@ -22,6 +22,7 @@ import {
   getAccountDisplayName,
 } from '@/utils/format';
 import styles from './ActivityFeed.module.css';
+import { useBrokerageLabel } from '@/components/layout/PreferencesContext';
 
 function formatDateGroupLabel(dateValue) {
   if (!dateValue) return 'Other';
@@ -295,6 +296,7 @@ export function ActivityFeed({
   hideBalances = false,
   showAccount = true,
 }) {
+  const brokerageLabel = useBrokerageLabel();
   const [selectedTx, setSelectedTx] = useState(null);
   const accountsById = useMemo(
     () => new Map(accounts.map((account) => [account.id, account])),
@@ -333,7 +335,7 @@ export function ActivityFeed({
                   ? getAccountDisplayName(tx.accountName)
                   : '';
               if (showAccount && cleanAcct) subParts.push(cleanAcct);
-              if (showAccount && tx.brokerageName) subParts.push(tx.brokerageName);
+              if (showAccount && tx.brokerageName) subParts.push(brokerageLabel(tx.brokerageName));
               if (!showAccount && tx.transactionType) {
                 subParts.push(formatTransactionType(tx.transactionType));
               }

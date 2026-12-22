@@ -12,11 +12,7 @@ import { Card } from '@/components/common/Card';
 import { PillSwitch } from '@/components/common/PillSwitch';
 import { EmptyState } from '@/components/common/EmptyState';
 import { PasswordInput } from '@/components/common/PasswordInput';
-import {
-  isWaitingForAccounts,
-  sortByBrokerage,
-  WAITING_FOR_ACCOUNTS_NOTE,
-} from '@/lib/portfolio/brokerages';
+import { sortByBrokerage } from '@/lib/portfolio/brokerages';
 import { createClient } from '@/lib/supabase/client';
 import {
   disableBiometricLock,
@@ -34,9 +30,9 @@ import {
   unsubscribeFromPush,
 } from '@/lib/push/client';
 import { WEALTHSIMPLE_RATES_DATE } from '@/lib/portfolio/wealthsimplePlan';
-import { RelativeTime } from '@/components/common/RelativeTime';
 import { formatShortDate } from '@/utils/format';
 import { previousPage } from '@/lib/hooks/usePreviousPage';
+import { BrokerageConnectionRow } from './BrokerageConnectionRow';
 import { DeleteAccountCard } from './DeleteAccountCard';
 import styles from './SettingsView.module.css';
 
@@ -792,23 +788,7 @@ export function SettingsView({
           ) : (
             <div className={styles.historyList}>
               {sortByBrokerage(connections).map((c) => (
-                <div key={c.id} className={styles.historyRow}>
-                  <div>
-                    <strong>{c.brokerageName}</strong>
-                    <div className={styles.muted}>
-                      {isWaitingForAccounts(c) ? (
-                        WAITING_FOR_ACCOUNTS_NOTE
-                      ) : (
-                        <>
-                          {c.provider} · Last synced <RelativeTime date={c.lastSyncedAt} />
-                        </>
-                      )}
-                    </div>
-                  </div>
-                  <Badge tone={c.connectionStatus === 'connected' ? 'emerald' : 'neutral'} dot>
-                    {c.connectionStatus}
-                  </Badge>
-                </div>
+                <BrokerageConnectionRow key={c.id} connection={c} />
               ))}
             </div>
           )}

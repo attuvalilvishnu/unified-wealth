@@ -5,8 +5,11 @@ export function cleanAccountLabel(acct) {
   return getAccountDisplayName(acct);
 }
 
-export function formatAccountBrokerLabel(acct) {
-  const broker = acct?.brokerageName || acct?.brokerage || 'Unknown broker';
+const asIs = (name) => name;
+
+/** "Brokerage - Type". `label` gives the member's own name for the brokerage. */
+export function formatAccountBrokerLabel(acct, label = asIs) {
+  const broker = label(acct?.brokerageName || acct?.brokerage) || 'Unknown broker';
   const accountType = acct?.accountType
     ? getAccountDisplayName({ accountType: acct.accountType })
     : 'Investment account';
@@ -14,10 +17,10 @@ export function formatAccountBrokerLabel(acct) {
 }
 
 /** Dropdown options for picking one account. */
-export function buildAccountOptions(accounts = []) {
+export function buildAccountOptions(accounts = [], label = asIs) {
   return accounts.map((acct) => ({
     value: acct.id,
-    label: [getAccountDisplayName(acct), acct.brokerageName].filter(Boolean).join(' · '),
+    label: [getAccountDisplayName(acct), label(acct.brokerageName)].filter(Boolean).join(' · '),
   }));
 }
 

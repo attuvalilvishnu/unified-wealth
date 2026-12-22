@@ -9,6 +9,7 @@ import { buildAccountOptions } from '@/lib/portfolio/accountLabel';
 import { sortByBrokerage } from '@/lib/portfolio/brokerages';
 import { formatCurrency, formatShortDate } from '@/utils/format';
 import styles from './CsvImportModal.module.css';
+import { useBrokerageLabel } from '@/components/layout/PreferencesContext';
 
 const NEW_ACCOUNT = 'NEW';
 const FILE_KINDS = {
@@ -38,6 +39,7 @@ function findStatementAccount(accounts, { brokerage, accountType }) {
 }
 
 export function CsvImportModal({ open, onClose, onImported, accounts = [] }) {
+  const brokerageLabel = useBrokerageLabel();
   const [fileKind, setFileKind] = useState('pdf');
   const [filename, setFilename] = useState('');
   const [csvText, setCsvText] = useState('');
@@ -51,7 +53,7 @@ export function CsvImportModal({ open, onClose, onImported, accounts = [] }) {
   const [successMsg, setSuccessMsg] = useState('');
 
   const kind = FILE_KINDS[fileKind];
-  const accountOptions = buildAccountOptions(sortByBrokerage(accounts));
+  const accountOptions = buildAccountOptions(sortByBrokerage(accounts), brokerageLabel);
 
   const invalidatePreview = () => {
     setPreview(null);

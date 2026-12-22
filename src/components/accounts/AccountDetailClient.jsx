@@ -30,7 +30,7 @@ import { Modal, ModalHeaderButton } from '@/components/common/Modal';
 import { DividendBreakdown } from '@/components/dividends/DividendBreakdown';
 import { DividendsHeading } from '@/components/dividends/DividendsHeading';
 import { AccountSettingsForm } from './AccountSettingsForm';
-import { usePreferences } from '@/components/layout/PreferencesContext';
+import { usePreferences, useBrokerageLabel } from '@/components/layout/PreferencesContext';
 import {
   buildPortfolioSummary,
   computeEstimatedTotalReturn,
@@ -250,6 +250,7 @@ export function AccountDetailClient({
   fxRate,
   isSample = false,
 }) {
+  const brokerageLabel = useBrokerageLabel();
   const router = useRouter();
   const refreshPages = useRefreshPages();
   const { displayCurrency, setDisplayCurrency, hideBalances, toggleHideBalances } = usePreferences();
@@ -1181,7 +1182,7 @@ export function AccountDetailClient({
                           className={styles.contribSource}
                         >
                           <span>
-                            {source.brokerageName} · {source.label}
+                            {brokerageLabel(source.brokerageName)} · {source.label}
                           </span>
                           <span className="tabular-nums">
                             {maskOrFormat(source.amount, displayCurrency)}
@@ -1398,7 +1399,7 @@ export function AccountDetailClient({
                 </div>
                 <div className={`${styles.wsRowSub} tabular-nums`}>
                   {formatQuantity(holding.quantity)} shares
-                  {isTypeView && holding.brokerageName ? ` · ${holding.brokerageName}` : ''}
+                  {isTypeView && holding.brokerageName ? ` · ${brokerageLabel(holding.brokerageName)}` : ''}
                   {!isStockAccountView && holding.costBasisReliable && holding.averageCost !== null
                     ? ` · Avg ${formatCurrency(holding.averageCost, holding.currency)}`
                     : ''}
@@ -1505,7 +1506,7 @@ export function AccountDetailClient({
                   ? getAccountPageDisplayName(displayTargetAccount)
                   : `${cleanAccountTitle(displayTargetAccount)}${
                       displayTargetAccount.brokerageName
-                        ? ` - ${displayTargetAccount.brokerageName}`
+                        ? ` - ${brokerageLabel(displayTargetAccount.brokerageName)}`
                         : ''
                     }`}
               </h1>
@@ -1523,7 +1524,7 @@ export function AccountDetailClient({
                     onClick={() => setStockAccountPickerOpen(false)}
                   >
                     <span>{getAccountPageDisplayName(account)}</span>
-                    <small>{account.brokerageName || account.currency}</small>
+                    <small>{brokerageLabel(account.brokerageName) || account.currency}</small>
                   </Link>
                 ))}
               </div>
@@ -1601,7 +1602,7 @@ export function AccountDetailClient({
           ) : (
             <>
               <span className={styles.heroBrokerage}>
-                {displayTargetAccount.brokerageName}
+                {brokerageLabel(displayTargetAccount.brokerageName)}
               </span>
               <span className={styles.heroAccountMeta}>
                 {displayTargetAccount.currency} account
@@ -1702,7 +1703,7 @@ export function AccountDetailClient({
                   brokerAllTimeReturnPct >= 0 ? styles.gainPos : styles.gainNeg
                 }`}
               >
-                {targetAccount?.brokerageName || 'Broker'} all-time return:{' '}
+                {brokerageLabel(targetAccount?.brokerageName) || 'Broker'} all-time return:{' '}
                 {formatPercent(brokerAllTimeReturnPct, { signed: true, decimals: 2 })}
               </div>
             )}
@@ -1931,7 +1932,7 @@ export function AccountDetailClient({
                     <div>
                       <div className={styles.wsRowTitle}>{cleanAccountTitle(acct)}</div>
                       <div className={styles.wsRowSub}>
-                        {acct.brokerageName} · {acct.currency}
+                        {brokerageLabel(acct.brokerageName)} · {acct.currency}
                       </div>
                     </div>
                     <ChevronRight size={15} className={styles.chevron} />
@@ -2467,7 +2468,7 @@ export function AccountDetailClient({
                           <span className={styles.recurringAccountLink}>{group.accountName}</span>
                         )}
                         <div className={styles.wsRowSub}>
-                          {group.brokerageName} · {group.activeCount} active
+                          {brokerageLabel(group.brokerageName)} · {group.activeCount} active
                           {monthlySummary ? ` · ${monthlySummary}` : ''}
                           {acctFunding?.hasAccountAccess ? (
                             <>
@@ -2706,7 +2707,7 @@ export function AccountDetailClient({
               </div>
               <div>
                 <dt>Broker</dt>
-                <dd>{displayTargetAccount.brokerageName || '—'}</dd>
+                <dd>{brokerageLabel(displayTargetAccount.brokerageName) || '—'}</dd>
               </div>
               <div>
                 <dt>Type</dt>
@@ -2763,7 +2764,7 @@ export function AccountDetailClient({
             ? `your ${typeViewMatch} accounts`
             : `${cleanAccountTitle(displayTargetAccount)}${
                 displayTargetAccount?.brokerageName
-                  ? ` - ${displayTargetAccount.brokerageName}`
+                  ? ` - ${brokerageLabel(displayTargetAccount.brokerageName)}`
                   : ''
               }`}{' '}
           only.

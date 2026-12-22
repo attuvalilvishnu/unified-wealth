@@ -8,6 +8,7 @@ import {
   formatAccountBrokerLabel,
 } from '@/lib/portfolio/accountLabel';
 import styles from './EditFavoritesModal.module.css';
+import { useBrokerageLabel } from '@/components/layout/PreferencesContext';
 
 function getAccountIdsInOrder(accounts, favoriteAccountIds) {
   const accountIds = accounts.map((account) => account.id);
@@ -18,6 +19,7 @@ function getAccountIdsInOrder(accounts, favoriteAccountIds) {
 }
 
 export function EditFavoritesModal({ isOpen, onClose, accounts, favoriteAccountIds, onSave }) {
+  const brokerageLabel = useBrokerageLabel();
   const [selectedIds, setSelectedIds] = useState(() =>
     Array.isArray(favoriteAccountIds)
       ? favoriteAccountIds.filter((id) => accounts.some((account) => account.id === id))
@@ -184,7 +186,7 @@ export function EditFavoritesModal({ isOpen, onClose, accounts, favoriteAccountI
                 />
                 <span className={styles.accountDetails}>
                   <span className={styles.label}>{label}</span>
-                  <span className={styles.accountMeta}>{formatAccountBrokerLabel(account)}</span>
+                  <span className={styles.accountMeta}>{formatAccountBrokerLabel(account, brokerageLabel)}</span>
                 </span>
                 {checked && (
                   <GripVertical

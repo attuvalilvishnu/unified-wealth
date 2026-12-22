@@ -12,7 +12,7 @@ import { InstrumentLogo } from '@/components/common/InstrumentLogo';
 import { SectorPieChart } from '@/components/charts/SectorPieChart';
 import { WatchButton } from '@/components/watchlist/WatchButton';
 import { PriceAlertButton } from './PriceAlertButton';
-import { usePreferences } from '@/components/layout/PreferencesContext';
+import { usePreferences, useBrokerageLabel } from '@/components/layout/PreferencesContext';
 import { useCompactViewport } from '@/lib/hooks/useCompactViewport';
 import { getAvailableChartRanges } from '@/lib/market/analyseMetrics';
 import { getInstrumentCatalogProfile } from '@/lib/market/etfCatalog';
@@ -128,6 +128,7 @@ export function HoldingDetailClient({
   fxRate = null,
   isSample = false,
 }) {
+  const brokerageLabel = useBrokerageLabel();
   const { displayCurrency: globalDisplayCurrency, hideBalances } = usePreferences();
   const [chartRange, setChartRange] = useState('3M');
   const [hoverIdx, setHoverIdx] = useState(null);
@@ -1389,7 +1390,7 @@ export function HoldingDetailClient({
                     <div className={styles.rowTitle}>{pos.accountName}</div>
                     <div className={`${styles.rowSub} tabular-nums`}>
                       {[
-                        pos.brokerageName,
+                        brokerageLabel(pos.brokerageName),
                         hideBalances ? null : `${formatQuantity(pos.quantity)} shares`,
                         !hideBalances && pos.costBasisReliable && pos.averageCost !== null
                           ? `avg ${formatCurrency(pos.averageCost, pos.currency)}`

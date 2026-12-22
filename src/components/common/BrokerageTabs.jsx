@@ -1,9 +1,11 @@
 'use client';
 
 import styles from './BrokerageTabs.module.css';
+import { useBrokerageLabel } from '@/components/layout/PreferencesContext';
 
 /** All / Wealthsimple / Questrade at the top of a page. Hidden when there is nothing to choose. */
 export function BrokerageTabs({ brokerages, value, onChange }) {
+  const brokerageLabel = useBrokerageLabel();
   const names = value === 'ALL' || brokerages.includes(value) ? brokerages : [...brokerages, value];
   if (names.length < 2 && value === 'ALL') return null;
 
@@ -18,7 +20,7 @@ export function BrokerageTabs({ brokerages, value, onChange }) {
           className={`${styles.tab} ${value === name ? styles.active : ''}`}
           onClick={() => onChange(name)}
         >
-          {name === 'ALL' ? 'All' : name}
+          {name === 'ALL' ? 'All' : brokerageLabel(name)}
         </button>
       ))}
     </div>

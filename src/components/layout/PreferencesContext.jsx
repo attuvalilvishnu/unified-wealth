@@ -1,9 +1,10 @@
 'use client';
 
-import { createContext, useContext, useEffect, useRef, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { normalizePlan, ratesKeyOf, WEALTHSIMPLE_PLANS } from '@/lib/portfolio/wealthsimplePlan';
 import { readDashboardLayout, DEFAULT_LAYOUT } from '@/lib/portfolio/dashboardLayout';
 import { hydrateRoomOverridesFromServer } from '@/lib/portfolio/contributionLimits';
+import { labelBrokerage, normalizeBrokerageLabels } from '@/lib/portfolio/brokerageLabels';
 
 const HIDE_BALANCES_KEY = 'uw_hide_balances';
 
@@ -33,6 +34,9 @@ const PreferencesContext = createContext({
   setDashboardLayout: async () => {},
   targetMix: [],
   setTargetMix: async () => {},
+  brokerageLabels: {},
+  setBrokerageLabels: async () => {},
+  brokerageLabel: (name) => name,
   showAiButton: false,
   setShowAiButton: async () => {},
   saveProfile: async () => {},
@@ -80,6 +84,7 @@ export function PreferencesProvider({
     readDashboardLayout(initialUser?.dashboard)
   );
   const [targetMix, setTargetMixState] = useState(initialUser?.targetMix || []);
+  const [brokerageLabels, setBrokerageLabelsState] = useState(initialUser?.brokerageLabels || {});
   const [showAiButton, setShowAiButtonState] = useState(initialUser?.showAiButton === true);
   // Kept here so Settings still shows the request after it is closed and opened again.
   const [deletionRequestedAt, setDeletionRequestedAt] = useState(
@@ -288,6 +293,22 @@ export function PreferencesProvider({
     setTargetMixState(data.targetMix);
   };
 
+  /** The member's own names for their brokerages, { realName: name }. Throws when not saved. */
+  const setBrokerageLabels = async (labels) => {
+    const cleaned = normalizeBrokerageLabels(labels);
+    if (!initialUser?.id) {
+      setBrokerageLabelsState(cleaned);
+      return;
+    }
+    const data = await sendJson('/api/profile', 'PATCH', { brokerageLabels: cleaned });
+    setBrokerageLabelsState(data.brokerageLabels);
+  };
+  // The name to show for a brokerage; filters and the like keep the real name.
+  const brokerageLabel = useCallback(
+    (name) => labelBrokerage(brokerageLabels, name),
+    [brokerageLabels]
+  );
+
   // When Wealthsimple changes the rates, save the plan again: the new rates then count from
   // today, rather than after the next payments.
   const resavedRates = useRef(null);
@@ -361,6 +382,9 @@ export function PreferencesProvider({
         setDashboardLayout,
         targetMix,
         setTargetMix,
+        brokerageLabels,
+        setBrokerageLabels,
+        brokerageLabel,
         showAiButton,
         setShowAiButton,
         saveProfile,
@@ -377,4 +401,9 @@ export function PreferencesProvider({
 
 export function usePreferences() {
   return useContext(PreferencesContext);
+}
+
+/** The name to show for a brokerage: the member's own, or the real one. */
+export function useBrokerageLabel() {
+  return useContext(PreferencesContext).brokerageLabel;
 }

@@ -7,8 +7,10 @@ import { Sparkline } from '@/components/charts/Sparkline';
 import { InstrumentLogo } from '@/components/common/InstrumentLogo';
 import { formatCurrency, formatPercent, formatSymbol } from '@/utils/format';
 import styles from './HoldingsWatchStrip.module.css';
+import { useBrokerageLabel } from '@/components/layout/PreferencesContext';
 
 export function HoldingsWatchStrip({ holdings = [] }) {
+  const brokerageLabel = useBrokerageLabel();
   const scrollerRef = useRef(null);
 
   if (!holdings || holdings.length === 0) {
@@ -73,7 +75,7 @@ export function HoldingsWatchStrip({ holdings = [] }) {
                       <span className={styles.currencyTag}>{item.currency}</span>
                     </div>
                     <div className={styles.company}>
-                      {item.brokerageName}
+                      {brokerageLabel(item.brokerageName)}
                       {item.accountName ? ` · ${item.accountName}` : ''}
                     </div>
                   </div>
