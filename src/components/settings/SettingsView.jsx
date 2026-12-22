@@ -1,6 +1,7 @@
 'use client';
 
-import { useEffect, useState, useSyncExternalStore } from 'react';
+import { useEffect, useState, useSyncExternalStore, useRef } from 'react';
+import { useSwipeTabs } from '@/lib/hooks/useSwipeTabs';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Bell, Fingerprint, Moon, RotateCcw, Save, Sun, X } from 'lucide-react';
@@ -71,6 +72,9 @@ export function SettingsView({
   onClose,
   onSavePreferences,
 }) {
+  // On a phone, a swipe across the page moves between the tabs.
+  const swipeTabsRef = useRef(null);
+  useSwipeTabs(swipeTabsRef);
   const router = useRouter();
   const { displayCurrency, setDisplayCurrency, theme, setTheme, user, wealthsimplePlan, setWealthsimplePlan, wealthsimpleRates, showAiButton, setShowAiButton, marketAlerts, setMarketAlerts, pushOff, setPushAlert, lowCashTime, setLowCashTime, defaultLowCashTime, priceAlerts } =
     usePreferences();
@@ -493,7 +497,7 @@ export function SettingsView({
           </button>
         </PageHeader>
         <div className={styles.intro}>
-          <div className={styles.tabs} role="tablist" aria-label="Settings">
+          <div className={styles.tabs} ref={swipeTabsRef} role="tablist" aria-label="Settings">
             {TABS.map(([key, label]) => (
               <button
                 key={key}

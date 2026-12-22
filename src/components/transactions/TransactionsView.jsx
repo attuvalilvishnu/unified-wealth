@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { useSwipeTabs } from '@/lib/hooks/useSwipeTabs';
 import Link from 'next/link';
 import { ArrowLeftRight, ArrowUpDown, Repeat, Search } from 'lucide-react';
 import {
@@ -77,6 +78,9 @@ export function TransactionsView({
   initialActivity = null,
   initialTab = 'all',
 }) {
+  // On a phone, a swipe across the page moves between the tabs.
+  const swipeTabsRef = useRef(null);
+  useSwipeTabs(swipeTabsRef);
   const brokerageLabel = useBrokerageLabel();
   const { hideBalances, recurringStatus, setRecurringStatus } = usePreferences();
   const initialAccount = accounts.find((account) => account.id === initialAccountId);
@@ -385,7 +389,7 @@ export function TransactionsView({
         onChange={handleBrokerageChange}
       />
 
-      <div className={styles.viewTabs} role="tablist" aria-label="Transactions view">
+      <div className={styles.viewTabs} ref={swipeTabsRef} role="tablist" aria-label="Transactions view">
         <button
           type="button"
           role="tab"

@@ -1,6 +1,7 @@
 'use client';
 
-import { startTransition, useMemo, useState, useSyncExternalStore } from 'react';
+import { startTransition, useMemo, useState, useSyncExternalStore, useRef } from 'react';
+import { useSwipeTabs } from '@/lib/hooks/useSwipeTabs';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
@@ -94,6 +95,9 @@ export function AccountsView({
   onDisconnect,
   onOpenCsvModal,
 }) {
+  // On a phone, a swipe across the page moves between the tabs.
+  const swipeTabsRef = useRef(null);
+  useSwipeTabs(swipeTabsRef);
   const brokerageLabel = useBrokerageLabel();
   const { displayCurrency, hideBalances } = usePreferences();
   const transactionsLoading = transactionsProp === null;
@@ -691,7 +695,7 @@ export function AccountsView({
         </section>
       )}
 
-      <div className={styles.viewTabs} role="tablist" aria-label="Accounts views">
+      <div className={styles.viewTabs} ref={swipeTabsRef} role="tablist" aria-label="Accounts views">
         <button
           type="button"
           role="tab"

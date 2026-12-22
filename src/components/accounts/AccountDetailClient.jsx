@@ -1,6 +1,7 @@
 'use client';
 
-import { startTransition, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import { startTransition, useEffect, useMemo, useState, useSyncExternalStore, useRef } from 'react';
+import { useSwipeTabs } from '@/lib/hooks/useSwipeTabs';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useRefreshPages } from '@/lib/hooks/useRefreshPages';
@@ -251,6 +252,9 @@ export function AccountDetailClient({
   fxRate,
   isSample = false,
 }) {
+  // On a phone, a swipe across the page moves between the tabs.
+  const swipeTabsRef = useRef(null);
+  useSwipeTabs(swipeTabsRef);
   const brokerageLabel = useBrokerageLabel();
   const router = useRouter();
   const refreshPages = useRefreshPages();
@@ -1787,7 +1791,7 @@ export function AccountDetailClient({
       </section>
 
       {!isCompactAccountView && (
-        <div className={styles.viewTabs} role="tablist" aria-label="Account sections">
+        <div className={styles.viewTabs} ref={swipeTabsRef} role="tablist" aria-label="Account sections">
           <button
             type="button"
             role="tab"
