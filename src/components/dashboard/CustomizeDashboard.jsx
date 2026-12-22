@@ -384,13 +384,15 @@ function LayoutForm({ onSaved, accounts = [], symbols = [] }) {
 }
 
 // Starts again with what is saved when another layout is picked.
+// Starts again too when another device changed the layouts, so nothing old is saved over them.
 function LayoutFormFor(props) {
-  const { dashboardChoice } = usePreferences();
-  return <LayoutForm key={dashboardChoice} {...props} />;
+  const { dashboardChoice, dashboardsVersion } = usePreferences();
+  return <LayoutForm key={`${dashboardChoice}-${dashboardsVersion}`} {...props} />;
 }
 
 /** The button on the Dashboard to move and hide its sections. */
 export function CustomizeDashboard({ accounts = [], symbols = [] }) {
+  const { refreshDashboards } = usePreferences();
   const [open, setOpen] = useState(false);
   const close = () => setOpen(false);
   return (
@@ -402,7 +404,11 @@ export function CustomizeDashboard({ accounts = [], symbols = [] }) {
         className={`${styles.button} ${styles.open}`}
         aria-label="Customize"
         title="Move or hide sections"
-        onClick={() => setOpen(true)}
+        onClick={() => {
+          setOpen(true);
+          // What another device saved since this page was opened.
+          refreshDashboards();
+        }}
       >
         <SlidersHorizontal size={14} aria-hidden="true" />
       </button>

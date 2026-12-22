@@ -67,6 +67,58 @@ export function groupStockRecurringItems(items = [], transactions = []) {
   return Array.from(groups.values());
 }
 
+const CADENCE_DAYS = { Daily: 1, Weekly: 7, 'Bi-weekly': 14, Monthly: 31 };
+const MISSED_TURN_GRACE_DAYS = 5;
+// A buy shows up a day or two late after a sync, so a turn counts as missed two market days later.
+const MISSED_TURN_WAIT_WEEKDAYS = 2;
+const DATE = /^\d{4}-\d{2}-\d{2}$/;
+const ASK_ABOUT_MISSED_DAYS = 30;
+export const MAX_RECURRING_STATUSES = 100;
+
+/** The same recurring buy whatever its amount: its account and symbol. */
+export function recurringKey(item) {
+  return `${item.accountId}::${item.symbol}`;
+}
+
+/**
+ * What the member said about their recurring buys, as saved:
+ * { [recurringKey]: { status: 'paused' | 'running', on: 'YYYY-MM-DD' } }. `paused` is from the day
+ * it was marked; `running` answers that the buy expected `on` was missed but it goes on.
+ */
+export function readRecurringStatus(saved) {
+  const out = {};
+  if (!saved || typeof saved !== 'object' || Array.isArray(saved)) return out;
+  for (const [key, entry] of Object.entries(saved)) {
+    if (Object.keys(out).length >= MAX_RECURRING_STATUSES) break;
+    if (typeof key !== 'string' || key.length > 160 || !key.includes('::')) continue;
+    if (!['paused', 'running'].includes(entry?.status) || !DATE.test(entry?.on || '')) continue;
+    out[key] = { status: entry.status, on: entry.on };
+  }
+  return out;
+}
+
+function addWeekdays(dateStr, count) {
+  const date = new Date(`${dateStr}T00:00:00Z`);
+  for (let added = 0; added < count; ) {
+    date.setUTCDate(date.getUTCDate() + 1);
+    if (date.getUTCDay() !== 0 && date.getUTCDay() !== 6) added += 1;
+  }
+  return date.toISOString().slice(0, 10);
+}
+
+const nextDay = (dateStr) => {
+  const date = new Date(`${dateStr}T00:00:00Z`);
+  date.setUTCDate(date.getUTCDate() + 1);
+  return date.toISOString().slice(0, 10);
+};
+
+/** The first turn after `after` that passed without a buy, two market days on; null for none. */
+function firstMissedTurn(item, after, todayStr) {
+  const scheduled = { ...item, isActive: true };
+  const turn = estimateNextRecurringDate(scheduled, new Date(`${nextDay(after)}T00:00:00Z`));
+  return turn && addWeekdays(turn, MISSED_TURN_WAIT_WEEKDAYS) < todayStr ? turn : null;
+}
+
 function daysBetween(dateA, dateB) {
   const t1 = Date.parse(`${dateA}T00:00:00Z`);
   const t2 = Date.parse(`${dateB}T00:00:00Z`);
@@ -130,7 +182,7 @@ export function estimateNextRecurringDate(item, now = new Date()) {
  * Detects recurring buy schedules grouped by brokerage from synced BUY/PURCHASE transactions.
  * Deduplicates same-day settlement duplicates (e.g. Questrade BUY + agent settlement row).
  */
-export function detectRecurringPurchases(transactions = [], { now = new Date() } = {}) {
+export function detectRecurringPurchases(transactions = [], { now = new Date(), statuses = {} } = {}) {
   const todayStr = now.toISOString().slice(0, 10);
 
   // Step 1: Filter BUY/PURCHASE with ticker & non-zero amount, deduplicate same-day duplicates
@@ -208,8 +260,25 @@ export function detectRecurringPurchases(transactions = [], { now = new Date() }
     const firstDate = g.executions[0].dateStr;
     const lastDate = g.executions[g.executions.length - 1].dateStr;
     const daysSinceLast = daysBetween(lastDate, todayStr);
-    // A monthly buy is still running when the last one was weeks ago.
-    const isActive = daysSinceLast <= (cadence === 'Monthly' ? 40 : 21);
+    // Paused once it missed its turn: a few days late is allowed for weekends, holidays and
+    // the time a sync takes; a buy without a regular schedule gets about six weeks.
+    let isActive = daysSinceLast <= (CADENCE_DAYS[cadence] ?? 35) + MISSED_TURN_GRACE_DAYS;
+    // What the member said, until a buy after it shows the schedule went on.
+    const said = statuses[`${g.accountId}::${g.symbol}`];
+    const saidNow = said && said.on >= lastDate ? said : null;
+    if (saidNow) isActive = saidNow.status === 'running';
+    // A regular one asks once a turn is missed, if it was not answered already. One missed more
+    // than a month ago is not asked about any more: it shows as paused.
+    const isRegular = cadence !== 'Periodic' && g.executions.length >= 3;
+    const missedTurn =
+      isRegular && saidNow?.status !== 'paused'
+        ? firstMissedTurn(
+            { cadence, lastDate },
+            saidNow?.status === 'running' ? saidNow.on : lastDate,
+            todayStr
+          )
+        : null;
+    const missedOn = missedTurn && daysBetween(missedTurn, todayStr) <= ASK_ABOUT_MISSED_DAYS ? missedTurn : null;
 
     allItems.push({
       id: g.id,
@@ -227,7 +296,25 @@ export function detectRecurringPurchases(transactions = [], { now = new Date() }
       firstDate,
       lastDate,
       isActive,
+      pausedByYou: saidNow?.status === 'paused',
+      confirmedRunning: saidNow?.status === 'running',
+      missedOn,
     });
+  }
+
+  // A pause is of the buy in the account, whatever its amount: it shows on its latest pattern only,
+  // and an older amount of it stays a plain paused one.
+  const latestByKey = new Map();
+  for (const item of allItems) {
+    const key = `${item.accountId}::${item.symbol}`;
+    const latest = latestByKey.get(key);
+    if (!latest || item.lastDate > latest.lastDate) latestByKey.set(key, item);
+  }
+  for (const item of allItems) {
+    if (latestByKey.get(`${item.accountId}::${item.symbol}`) !== item) {
+      item.pausedByYou = false;
+      item.missedOn = null;
+    }
   }
 
   allItems.sort(
@@ -476,18 +563,28 @@ function isPaidByDeposit(item, transactions) {
   );
 }
 
-const CADENCE_DAYS = { Daily: 1, Weekly: 7, 'Bi-weekly': 14, Monthly: 31 };
 
 /**
  * The recurring buys on each market day of the `days` days from `from` (YYYY-MM-DD), with the
  * accounts that will not have enough cash by then:
  * [{ day, items, short: [{ accountId, amount, currency }] }].
  */
-export function recurringBuysBetween({ transactions = [], accounts = [], fxRate = null, from, days }) {
-  // One that missed its last turn was stopped, or goes on with another amount.
+export function recurringBuysBetween({
+  transactions = [],
+  accounts = [],
+  fxRate = null,
+  statuses = {},
+  from,
+  days,
+}) {
+  // One that missed its last turn was stopped, or goes on with another amount, unless the member
+  // said it goes on.
   const items = getStockRecurringItems(
-    detectRecurringPurchases(transactions, { now: new Date(`${from}T00:00:00Z`) }).allItems
-  ).filter((item) => daysBetween(item.lastDate, from) <= CADENCE_DAYS[item.cadence] + 5);
+    detectRecurringPurchases(transactions, { now: new Date(`${from}T00:00:00Z`), statuses }).allItems
+  ).filter(
+    (item) =>
+      item.confirmedRunning || daysBetween(item.lastDate, from) <= CADENCE_DAYS[item.cadence] + 5
+  );
   const last = dayAfter(from, days - 1);
   const byDay = new Map();
   for (const item of items) {
@@ -520,4 +617,14 @@ export function recurringBuysBetween({ transactions = [], accounts = [], fxRate 
         }));
       return { day, items: dayItems, short };
     });
+}
+
+/**
+ * The recurring buys whose last turn passed without a buy, to ask the member whether they paused
+ * them: [{ ...item, missedOn }].
+ */
+export function missedRecurringBuys(transactions = [], { statuses = {}, now = new Date() } = {}) {
+  return detectRecurringPurchases(transactions, { now, statuses }).allItems.filter(
+    (item) => item.missedOn
+  );
 }

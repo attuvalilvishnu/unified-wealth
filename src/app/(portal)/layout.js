@@ -13,6 +13,7 @@ import { LAYOUT_COOKIE } from '@/lib/portfolio/dashboardLayout';
 import { loadCachedDefaultLowCashTime } from '@/lib/admin/cachedAppSettings';
 import { readPriceAlerts } from '@/lib/portfolio/priceAlerts';
 import { normalizeTargetMix } from '@/lib/portfolio/targetMix';
+import { readRecurringStatus } from '@/lib/portfolio/recurringPurchases';
 import { normalizeBrokerageLabels } from '@/lib/portfolio/brokerageLabels';
 import { readWatchlist } from '@/lib/portfolio/watchlist';
 import { isAdmin } from '@/lib/admin/access';
@@ -52,6 +53,7 @@ async function PortalSessionShell({ children }) {
         dashboardChoice: (await cookies()).get(LAYOUT_COOKIE)?.value || null,
         watchlist: readWatchlist(ctx.user),
         targetMix: normalizeTargetMix(ctx.user.user_metadata?.target_mix) || [],
+        recurringStatus: readRecurringStatus(ctx.user.user_metadata?.recurring_status),
         brokerageLabels: normalizeBrokerageLabels(ctx.user.user_metadata?.brokerage_labels),
         sharePortfolioPct: ctx.profile?.share_portfolio_pct !== false,
         sharePortfolioValue: ctx.user.user_metadata?.share_portfolio_value === true,

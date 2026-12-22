@@ -50,3 +50,30 @@
   align-items: center;
   gap: 8px;
 }
+
+@media (max-width: 720px) {
+  .compact {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 8px 12px;
+  }
+
+  .compact .text {
+    display: contents;
+  }
+
+  .compact .titleRow {
+    grid-column: 1 / -1;
+  }
+
+  .compact .subtitle {
+    grid-column: 1;
+    min-width: 0;
+  }
+
+  .compact .actions {
+    grid-column: 2;
+    flex-wrap: nowrap;
+  }
+}

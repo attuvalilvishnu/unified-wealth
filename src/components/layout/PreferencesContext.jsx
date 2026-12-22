@@ -45,7 +45,11 @@ const PreferencesContext = createContext({
   dashboardChoice: 'default',
   chooseDashboardLayout: () => {},
   saveDashboards: async () => {},
+  refreshDashboards: async () => {},
+  dashboardsVersion: 0,
   targetMix: [],
+  recurringStatus: {},
+  setRecurringStatus: async () => {},
   setTargetMix: async () => {},
   brokerageLabels: {},
   setBrokerageLabels: async () => {},
@@ -107,6 +111,7 @@ export function PreferencesProvider({
     : 'default';
   const dashboardLayout = layoutInUse(dashboards, deviceChoice);
   const [targetMix, setTargetMixState] = useState(initialUser?.targetMix || []);
+  const [recurringStatus, setRecurringStatusState] = useState(initialUser?.recurringStatus || {});
   const [brokerageLabels, setBrokerageLabelsState] = useState(initialUser?.brokerageLabels || {});
   const [showAiButton, setShowAiButtonState] = useState(initialUser?.showAiButton === true);
   // Kept here so Settings still shows the request after it is closed and opened again.
@@ -298,6 +303,38 @@ export function PreferencesProvider({
   // What the server has, and the saves on their way, one after the other.
   const savedDashboards = useRef(dashboards);
   const dashboardSaves = useRef(Promise.resolve());
+  const pendingDashboardSaves = useRef(0);
+  // Goes up each time the layouts were changed on another device, so a window open here starts again.
+  const [dashboardsVersion, setDashboardsVersion] = useState(0);
+
+  /**
+   * Fetches the layouts again, as another device may have changed them while this page stayed
+   * open. Kept as they are while a save of this device is on its way.
+   */
+  const refreshDashboards = useCallback(async () => {
+    if (!initialUser?.id || typeof fetch !== 'function') return;
+    try {
+      const res = await fetch('/api/profile', { cache: 'no-store' });
+      const data = res.ok ? await res.json() : null;
+      if (!data || !('dashboard' in data) || pendingDashboardSaves.current > 0) return;
+      const fresh = readDashboards(data.dashboard);
+      if (JSON.stringify(fresh) === JSON.stringify(savedDashboards.current)) return;
+      savedDashboards.current = fresh;
+      setDashboardsState(fresh);
+      setDashboardsVersion((version) => version + 1);
+    } catch {
+      // Without a connection, what this device has stays.
+    }
+  }, [initialUser?.id]);
+
+  // Back to the app, for example on a phone after a while, it gets what other devices saved.
+  useEffect(() => {
+    const onShow = () => {
+      if (document.visibilityState === 'visible') refreshDashboards();
+    };
+    document.addEventListener('visibilitychange', onShow);
+    return () => document.removeEventListener('visibilitychange', onShow);
+  }, [refreshDashboards]);
   /**
    * Saves all the layouts ({ layouts, fallback }). Shown right away; when it cannot be saved it
    * goes back to what was saved, and this throws.
@@ -305,18 +342,41 @@ export function PreferencesProvider({
   const saveDashboards = (next) => {
     setDashboardsState(next);
     if (!initialUser?.id) return Promise.resolve();
+    pendingDashboardSaves.current += 1;
     const save = dashboardSaves.current.then(async () => {
       try {
         await sendJson('/api/profile', 'PATCH', { dashboard: next });
-        savedDashboards.current = next;
+        savedDashboards.current = readDashboards(next);
       } catch (err) {
         // Unless something else was saved meanwhile.
         setDashboardsState((now) => (now === next ? savedDashboards.current : now));
         throw err;
+      } finally {
+        pendingDashboardSaves.current -= 1;
       }
     });
     dashboardSaves.current = save.catch(() => {});
     return save;
+  };
+
+  /**
+   * Marks a recurring buy (by recurringKey) paused or still running, `{ status, on }`, or forgets
+   * it with null. Shown right away; put back when it cannot be saved, and this throws.
+   */
+  const setRecurringStatus = async (key, entry) => {
+    const before = recurringStatus;
+    const next = { ...recurringStatus };
+    if (entry) next[key] = entry;
+    else delete next[key];
+    setRecurringStatusState(next);
+    if (!initialUser?.id) return;
+    try {
+      const data = await sendJson('/api/profile', 'PATCH', { recurringStatus: next });
+      setRecurringStatusState(data.recurringStatus || next);
+    } catch (err) {
+      setRecurringStatusState(before);
+      throw err;
+    }
   };
 
   /** The mix to aim for, [{ symbol, pct }]; empty for none. Throws when it is not saved. */
@@ -423,8 +483,12 @@ export function PreferencesProvider({
         dashboardChoice,
         chooseDashboardLayout,
         saveDashboards,
+        refreshDashboards,
+        dashboardsVersion,
         targetMix,
         setTargetMix,
+        recurringStatus,
+        setRecurringStatus,
         brokerageLabels,
         setBrokerageLabels,
         brokerageLabel,

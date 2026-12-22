@@ -9,6 +9,7 @@ import { PreferencesProvider } from '@/components/layout/PreferencesContext';
 import { PortfolioBreakdownView } from '@/components/portfolio/PortfolioBreakdownView';
 import { TransactionsView } from '@/components/transactions/TransactionsView';
 import { isWaitingForAccounts, listBrokerages } from '@/lib/portfolio/brokerages';
+import { accountTypeLabel } from '@/lib/portfolio/accountLabel';
 
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: vi.fn(), back: vi.fn(), refresh: vi.fn() }),
@@ -238,6 +239,26 @@ describe('brokerage tabs', () => {
     expect(screen.getByRole('button', { name: 'Filter by account' })).toHaveTextContent(/^Account:\s*All$/);
     expect(screen.getByRole('button', { name: 'Filter by account type' })).toHaveTextContent('Account type:All');
     expect(screen.getByRole('tab', { name: 'All transactions (1)' })).toBeInTheDocument();
+  });
+
+  it('names account types in words, and keeps cash accounts out of the recurring filters', () => {
+    expect(['MSB', 'PERSONAL', 'TFSA', 'NON_REGISTERED', 'MARGIN', ''].map(accountTypeLabel)).toEqual([
+      'Cash', 'Personal', 'TFSA', 'Non registered', 'Margin', 'Other',
+    ]);
+    const cash = account('c', 'Wealthsimple', 'MSB');
+    const buys = ['2026-11-03', '2026-11-10', '2026-11-17'].map((date, i) => ({
+      ...own(accounts[2], 'WWW'), id: `b${i}`, transactionType: 'BUY', totalAmount: -50, transactionDate: date,
+    }));
+    open(TransactionsView, {
+      accounts: [...accounts, cash],
+      transactions: [...transactions, ...buys, { ...own(cash, 'CAD'), id: 'd', transactionType: 'DEPOSIT', totalAmount: 20, transactionDate: '2026-12-02' }],
+      initialTab: 'recurring',
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Filter recurring purchases by account type' }));
+    expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual(['All', 'TFSA']);
+    fireEvent.keyDown(document.activeElement, { key: 'Escape' });
+    fireEvent.click(screen.getByRole('button', { name: 'Filter recurring purchases by account' }));
+    expect(screen.queryByRole('option', { name: /Cash/ })).toBeNull();
   });
 
   it('puts unknown brokerages last, by name', () => {

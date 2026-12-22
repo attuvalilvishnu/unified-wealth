@@ -10,6 +10,7 @@ import {
   TransactionDetailModal,
 } from '@/components/common/ActivityFeed';
 import { PageHeader } from '@/components/common/PageHeader';
+import { PauseRecurringButton } from '@/components/recurring/PauseRecurringButton';
 import { Badge } from '@/components/common/Badge';
 import { BrokerageTabs } from '@/components/common/BrokerageTabs';
 import { Button } from '@/components/common/Button';
@@ -21,7 +22,7 @@ import { Modal } from '@/components/common/Modal';
 import { ExportButton } from '@/components/common/ExportButton';
 import { downloadTablePdf } from '@/lib/export/tablePdf';
 import { usePreferences, useBrokerageLabel } from '@/components/layout/PreferencesContext';
-import { buildAccountOptions } from '@/lib/portfolio/accountLabel';
+import { accountTypeLabel, buildAccountOptions } from '@/lib/portfolio/accountLabel';
 import { isCashTransaction } from '@/lib/portfolio/activityFilters';
 import { compareBrokerages, listBrokerages } from '@/lib/portfolio/brokerages';
 import { buildFxConversionSummary, isFxConversionTx } from '@/lib/portfolio/fxConversions';
@@ -77,7 +78,7 @@ export function TransactionsView({
   initialTab = 'all',
 }) {
   const brokerageLabel = useBrokerageLabel();
-  const { hideBalances } = usePreferences();
+  const { hideBalances, recurringStatus, setRecurringStatus } = usePreferences();
   const initialAccount = accounts.find((account) => account.id === initialAccountId);
   const [activeTab, setActiveTab] = useState(initialTab === 'recurring' ? 'recurring' : 'all');
   const [selectedTx, setSelectedTx] = useState(null);
@@ -127,8 +128,8 @@ export function TransactionsView({
   );
 
   const recurring = useMemo(
-    () => detectRecurringPurchases(accountTransactions),
-    [accountTransactions]
+    () => detectRecurringPurchases(accountTransactions, { statuses: recurringStatus }),
+    [accountTransactions, recurringStatus]
   );
   const recurringGroups = useMemo(
     () =>
@@ -138,6 +139,7 @@ export function TransactionsView({
       ),
     [recurring.allItems, accountTransactions]
   );
+  const pausedByYou = recurring.allItems.filter((item) => item.pausedByYou);
   const fxSummary = useMemo(
     () => buildFxConversionSummary({ transactions: accountTransactions, fxRate }),
     [accountTransactions, fxRate]
@@ -164,6 +166,21 @@ export function TransactionsView({
         : accounts.filter((account) => account.brokerageName === brokerageFilter),
     [accounts, brokerageFilter]
   );
+  // Only an account that buys investments can have a recurring buy; a cash account cannot.
+  const buyingAccountIds = useMemo(
+    () =>
+      new Set(
+        transactions
+          .filter((tx) => /^(BUY|PURCHASE)$/i.test(String(tx.transactionType || '').trim()))
+          .map((tx) => tx.accountId)
+      ),
+    [transactions]
+  );
+  const recurringAccounts = brokerageAccounts.filter((account) => buyingAccountIds.has(account.id));
+  const recurringTypes = Array.from(
+    new Set(recurringAccounts.map((account) => account.accountType).filter(Boolean))
+  );
+  const typeOption = (type) => ({ value: type, label: accountTypeLabel(type) });
   const accountTypes = useMemo(
     () =>
       Array.from(
@@ -516,7 +533,7 @@ export function TransactionsView({
               value={accountFilter}
               options={[
                 { value: 'ALL', label: 'All' },
-                ...buildAccountOptions(brokerageAccounts, brokerageLabel),
+                ...buildAccountOptions(recurringAccounts, brokerageLabel),
               ]}
               onChange={handleAccountFilterChange}
             />
@@ -527,7 +544,7 @@ export function TransactionsView({
               value={accountTypeFilter}
               options={[
                 { value: 'ALL', label: 'All' },
-                ...accountTypes.map((type) => ({ value: type, label: type })),
+                ...recurringTypes.map(typeOption),
               ]}
               onChange={setAccountTypeFilter}
             />
@@ -540,7 +557,8 @@ export function TransactionsView({
                 description="No active recurring purchase patterns match these account filters."
               />
             </Card>
-          ) : (
+          ) : null}
+          {recurringGroups.length === 0 ? null : (
             Array.from(
               new Set(recurringGroups.map((group) => group.items[0]?.brokerageName).filter(Boolean))
             )
@@ -630,6 +648,7 @@ export function TransactionsView({
                                 : `~${formatCurrency(item.estimatedMonthly, item.currency)}/mo`
                             }
                             icon={<Repeat size={17} />}
+                            action={<PauseRecurringButton item={item} />}
                             className={
                               f?.status === 'insufficient' ? styles.recurringLowCashRow : undefined
                             }
@@ -640,6 +659,30 @@ export function TransactionsView({
                   </Card>
                 );
               })
+          )}
+          {pausedByYou.length > 0 && (
+            <Card
+              title="Paused by you"
+              subtitle="Not expected, and no low-cash warning, until one is bought again"
+            >
+              <ActivityFeedRows>
+                {pausedByYou.map((item) => (
+                  <ActivityFeedRow
+                    key={item.id}
+                    title={<strong>{item.symbol}</strong>}
+                    subtitle={getTransactionAccountDisplayName(item, accountsById)}
+                    details={`${item.cadence} · Last buy ${formatShortDate(item.lastDate)}`}
+                    amount={
+                      hideBalances
+                        ? '$••••'
+                        : `${formatCurrency(item.typicalAmount, item.currency)} ${item.currency}`
+                    }
+                    icon={<Repeat size={17} />}
+                    action={<PauseRecurringButton item={item} />}
+                  />
+                ))}
+              </ActivityFeedRows>
+            </Card>
           )}
         </div>
       ) : (
@@ -702,7 +745,7 @@ export function TransactionsView({
             value={accountTypeFilter}
             options={[
               { value: 'ALL', label: 'All' },
-              ...accountTypes.map((type) => ({ value: type, label: type })),
+              ...accountTypes.map(typeOption),
             ]}
             onChange={setAccountTypeFilter}
           />

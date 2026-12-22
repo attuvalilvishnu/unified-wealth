@@ -5,6 +5,7 @@ import { readDefaultLowCashTime } from '@/lib/admin/appSettings';
 import { loadPortalPortfolioData } from '@/lib/portfolio/repository';
 import { alertsOff } from '@/lib/push/alertKinds';
 import { LOW_CASH_STEP, lowCashTimeOf } from '@/lib/push/alertSchedule';
+import { readRecurringStatus } from '@/lib/portfolio/recurringPurchases';
 import { lowCashMessage } from '@/lib/push/dailyAlerts';
 import { loadPushUsers } from '@/lib/push/pushUsers';
 import { sendPushToUser } from '@/lib/push/sendPush';
@@ -53,7 +54,9 @@ export async function POST(request) {
   const results = await Promise.allSettled(
     due.map(async (user) => {
       const data = await loadPortalPortfolioData({ configured: true, supabase: admin, user });
-      const message = lowCashMessage(data, now);
+      // Leaving out the recurring buys the member marked paused.
+      const statuses = readRecurringStatus(user.user_metadata?.recurring_status);
+      const message = lowCashMessage({ ...data, statuses }, now);
       if (!message) return 0;
       const { sent } = await sendPushToUser({ userId: user.id, kind: 'low_cash', ...message });
       return sent;

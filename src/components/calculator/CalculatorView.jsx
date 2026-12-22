@@ -80,7 +80,7 @@ export function CalculatorView({
   fxRate = null,
   savedPlans = {},
 }) {
-  const { displayCurrency, hideBalances } = usePreferences();
+  const { displayCurrency, hideBalances, recurringStatus } = usePreferences();
   const [broker, setBroker] = useState('ALL');
   const [accountType, setAccountType] = useState('ALL');
   const [showEveryYear, setShowEveryYear] = useState(false);
@@ -130,7 +130,7 @@ export function CalculatorView({
     });
     const defaults = deriveCalculatorDefaults({
       summary,
-      recurring: detectRecurringPurchases(scoped.transactions),
+      recurring: detectRecurringPurchases(scoped.transactions, { statuses: recurringStatus }),
       contributions: buildRegisteredContributions({
         accounts: scoped.accounts,
         transactions: scoped.transactions,
@@ -165,7 +165,7 @@ export function CalculatorView({
       dividendYieldPct: defaults.defaultDividendYieldPct,
       yearlyReturnPct: yours,
     };
-  }, [scoped, scope, contributionEntries, fxRate, displayCurrency]);
+  }, [scoped, scope, contributionEntries, fxRate, displayCurrency, recurringStatus]);
 
   // Today's value, dividend yield and return so far in each account, for splitting the plan
   const accountLive = useMemo(() => {

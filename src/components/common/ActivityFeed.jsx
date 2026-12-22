@@ -252,6 +252,8 @@ export function ActivityFeedRow({
   isPositive = false,
   onClick,
   className,
+  // A button of its own under the amount, for a row that does not open anything.
+  action,
 }) {
   const Row = onClick ? 'button' : 'div';
   const iconToneClass = {
@@ -281,6 +283,7 @@ export function ActivityFeedRow({
           {amount}
         </span>
         {amountSub && <span className={`${styles.subAmount} tabular-nums`}>{amountSub}</span>}
+        {action && !onClick && <span className={styles.rowAction}>{action}</span>}
       </div>
     </Row>
   );

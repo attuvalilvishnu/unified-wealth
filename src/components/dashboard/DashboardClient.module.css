@@ -439,3 +439,35 @@ a.holdingLink[href]:active {
 .moverRow:hover span:first-child {
   text-decoration: underline;
 }
+
+/* On a phone, Sync is a round icon beside CAD/USD at the end of the market line. */
+@media (max-width: 720px) {
+  .syncButton {
+    width: 34px;
+    min-width: 34px;
+    height: 34px;
+    padding: 0;
+    justify-content: center;
+    border-radius: 999px;
+  }
+
+  .syncLabel {
+    display: none;
+  }
+}
+
+.spinning {
+  animation: syncSpin 1s linear infinite;
+}
+
+@keyframes syncSpin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .spinning {
+    animation: none;
+  }
+}

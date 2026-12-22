@@ -42,10 +42,18 @@ const noChanges = () => () => {};
 
 /** Dividends, recurring buys and market holidays of the next 7 days. */
 export function ComingUpCard({ dividends, transactions, accounts, fxRate }) {
-  const { displayCurrency, hideBalances } = usePreferences();
+  const { displayCurrency, hideBalances, recurringStatus } = usePreferences();
   const days = useMemo(
-    () => buildComingUp({ dividends, transactions, accounts, fxRate, displayCurrency }),
-    [dividends, transactions, accounts, fxRate, displayCurrency]
+    () =>
+      buildComingUp({
+        dividends,
+        transactions,
+        accounts,
+        fxRate,
+        displayCurrency,
+        statuses: recurringStatus,
+      }),
+    [dividends, transactions, accounts, fxRate, displayCurrency, recurringStatus]
   );
   const saved = useSyncExternalStore(noChanges, readCollapsed, () => false);
   const [picked, setPicked] = useState(null);

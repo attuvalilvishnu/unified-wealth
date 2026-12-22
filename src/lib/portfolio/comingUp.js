@@ -21,6 +21,7 @@ export function buildComingUp({
   accounts = [],
   fxRate = null,
   displayCurrency = 'CAD',
+  statuses = {},
   now = Date.now(),
 }) {
   const today = marketDayOf(now);
@@ -53,6 +54,7 @@ export function buildComingUp({
     transactions,
     accounts,
     fxRate,
+    statuses,
     from: today,
     days: COMING_UP_DAYS,
   });

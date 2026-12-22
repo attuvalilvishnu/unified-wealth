@@ -16,6 +16,18 @@ export function formatAccountBrokerLabel(acct, label = asIs) {
   return `${broker} - ${accountType}`;
 }
 
+const TYPE_NAMES = { MSB: 'Cash', PERSONAL: 'Personal', CRYPTO: 'Crypto', SRRSP: 'Spousal RRSP' };
+const TYPE_CODES = ['TFSA', 'RRSP', 'FHSA', 'RESP', 'LIRA', 'RRIF', 'LIF', 'RDSP'];
+
+/** An account type as words, for a filter: "MSB" is Cash, "NON_REGISTERED" Non registered. */
+export function accountTypeLabel(type) {
+  const upper = String(type || '').trim().toUpperCase();
+  if (TYPE_CODES.includes(upper)) return upper;
+  if (TYPE_NAMES[upper]) return TYPE_NAMES[upper];
+  const words = upper.replace(/[_-]+/g, ' ').toLowerCase().trim();
+  return words ? words[0].toUpperCase() + words.slice(1) : 'Other';
+}
+
 /** Dropdown options for picking one account. */
 export function buildAccountOptions(accounts = [], label = asIs) {
   return accounts.map((acct) => ({

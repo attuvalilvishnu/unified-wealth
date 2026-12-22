@@ -60,6 +60,7 @@ import {
   formatSymbol,
   HIDDEN_AMOUNT,
 } from '@/utils/format';
+import { MissedBuysPrompt } from '@/components/recurring/MissedBuysPrompt';
 import { CustomizeDashboard } from './CustomizeDashboard';
 import { CashCard, NextDividendCard, StockPriceCard, TargetProgressCard } from './SmallCards';
 import { KpiGrid } from './KpiGrid';
@@ -723,7 +724,12 @@ export function DashboardClient({
 
   return (
     <div className={styles.page}>
-      <PageHeader title="Dashboard" subtitle={<MarketStatus />} isSample={isSample} badge={
+      <PageHeader
+        compact
+        title="Dashboard"
+        subtitle={<MarketStatus />}
+        isSample={isSample}
+        badge={
           <CustomizeDashboard
             accounts={accounts}
             symbols={[...new Set([...summary.holdings.map(quoteSymbolOf).filter(Boolean), ...watchlist])].sort()}
@@ -732,15 +738,24 @@ export function DashboardClient({
         {/* Up here, so it stays whatever the layout. */}
         <CurrencySwitch value={displayCurrency} onChange={setDisplayCurrency} />
         {onSyncAll ? (
-          <Button variant="primary" size="sm" onClick={onSyncAll} disabled={syncing}>
-            <RefreshCw size={14} />
-            <span>{syncing ? 'Syncing…' : 'Sync'}</span>
+          <Button
+            variant="primary"
+            size="sm"
+            className={styles.syncButton}
+            onClick={onSyncAll}
+            disabled={syncing}
+            aria-label={syncing ? 'Syncing' : 'Sync'}
+            title={syncing ? 'Syncing…' : 'Sync all brokerages'}
+          >
+            <RefreshCw size={14} className={syncing ? styles.spinning : ''} aria-hidden="true" />
+            {/* On a phone only the icon shows. */}
+            <span className={styles.syncLabel}>{syncing ? 'Syncing…' : 'Sync'}</span>
           </Button>
         ) : (
           <Link href="/positions?action=add">
-            <Button variant="primary" size="sm">
-              <Plus size={14} />
-              <span>Add position</span>
+            <Button variant="primary" size="sm" className={styles.syncButton} aria-label="Add position" title="Add position">
+              <Plus size={14} aria-hidden="true" />
+              <span className={styles.syncLabel}>Add position</span>
             </Button>
           </Link>
         )}
@@ -767,6 +782,8 @@ export function DashboardClient({
         </div>
       )}
 
+
+      {!transactionsLoading && <MissedBuysPrompt transactions={transactions} accounts={accounts} />}
 
       {rows.map(({ ids, spans }) => (
         <div

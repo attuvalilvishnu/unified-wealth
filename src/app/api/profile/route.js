@@ -6,6 +6,7 @@ import { withAlert } from '@/lib/push/alertKinds';
 import { normalizeLowCashTime } from '@/lib/push/alertSchedule';
 import { normalizeTargetMix } from '@/lib/portfolio/targetMix';
 import { readDashboards } from '@/lib/portfolio/dashboardLayout';
+import { readRecurringStatus } from '@/lib/portfolio/recurringPurchases';
 import { readPriceAlerts } from '@/lib/portfolio/priceAlerts';
 import { MAX_WATCHED, readWatchlist } from '@/lib/portfolio/watchlist';
 import { getAuthenticatedContext } from '@/lib/supabase/server';
@@ -20,7 +21,11 @@ export async function GET() {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
 
-  return NextResponse.json({ profile: ctx.profile });
+  // The Dashboard layouts too, so a page left open can get what another device saved.
+  return NextResponse.json({
+    profile: ctx.profile,
+    dashboard: readDashboards(ctx.user.user_metadata?.dashboard || null),
+  });
 }
 
 export async function PATCH(request) {
@@ -166,6 +171,16 @@ export async function PATCH(request) {
   }
 
   // Also kept with the login and saved on its own. An empty list removes it.
+  // Recurring buys the member marked paused, or said still run after a missed turn.
+  if (body.recurringStatus !== undefined) {
+    const recurringStatus = readRecurringStatus(body.recurringStatus);
+    const { error } = await ctx.supabase.auth.updateUser({ data: { recurring_status: recurringStatus } });
+    if (error) {
+      return NextResponse.json({ error: 'Failed to save the recurring buy' }, { status: 500 });
+    }
+    return NextResponse.json({ recurringStatus });
+  }
+
   if (body.targetMix !== undefined) {
     const mix = normalizeTargetMix(body.targetMix);
     if (!mix) {

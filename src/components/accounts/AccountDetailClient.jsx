@@ -20,6 +20,7 @@ import { AllocationDonutChart } from '@/components/charts/AllocationDonutChart';
 import { PerformanceAreaChart } from '@/components/charts/PerformanceAreaChart';
 import { CurrencySwitch } from '@/components/common/CurrencySwitch';
 import { ActivityFeed } from '@/components/common/ActivityFeed';
+import { PauseRecurringButton } from '@/components/recurring/PauseRecurringButton';
 import { Badge } from '@/components/common/Badge';
 import { Button } from '@/components/common/Button';
 import { Card } from '@/components/common/Card';
@@ -253,7 +254,14 @@ export function AccountDetailClient({
   const brokerageLabel = useBrokerageLabel();
   const router = useRouter();
   const refreshPages = useRefreshPages();
-  const { displayCurrency, setDisplayCurrency, hideBalances, toggleHideBalances } = usePreferences();
+  const {
+    displayCurrency,
+    setDisplayCurrency,
+    hideBalances,
+    toggleHideBalances,
+    recurringStatus,
+    setRecurringStatus,
+  } = usePreferences();
   const [brokerFilter, setBrokerFilter] = useState('ALL');
   const [activityFilter, setActivityFilter] = useState('ALL');
   const [dividendPeriod, setDividendPeriod] = useState('ALL');
@@ -486,7 +494,7 @@ export function AccountDetailClient({
   const [activeTab, setActiveTab] = useState('overview');
 
   const recurringByAccount = useMemo(() => {
-    const detected = detectRecurringPurchases(scopedTransactions);
+    const detected = detectRecurringPurchases(scopedTransactions, { statuses: recurringStatus });
     const funding = evaluateRecurringFunding({
       items: detected.allItems,
       accounts: scopedAccounts,
@@ -538,7 +546,7 @@ export function AccountDetailClient({
       totalMonthlyByCurrency,
       fundingByItemId: funding.byItemId,
     };
-  }, [scopedTransactions, scopedAccounts, fxRate]);
+  }, [scopedTransactions, scopedAccounts, fxRate, recurringStatus]);
 
   const { stockRecurringItems, stockRecurringGroups } = useMemo(() => {
     const items = [];
@@ -2594,9 +2602,14 @@ export function AccountDetailClient({
                                     )}
                                   </td>
                                   <td>
-                                    <Badge tone={item.isActive ? 'emerald' : 'amber'} dot>
-                                      {item.isActive ? 'Active' : 'Paused'}
-                                    </Badge>
+                                    <span className={styles.recurringStatusCell}>
+                                      <Badge tone={item.isActive ? 'emerald' : 'amber'} dot>
+                                        {item.isActive ? 'Active' : 'Paused'}
+                                      </Badge>
+                                      {(item.isActive || item.pausedByYou) && (
+                                        <PauseRecurringButton item={item} />
+                                      )}
+                                    </span>
                                   </td>
                                 </tr>
                               );
@@ -2655,6 +2668,9 @@ export function AccountDetailClient({
                                   <Badge tone="neutral">—</Badge>
                                 ) : (
                                   <Badge tone="emerald">Covered</Badge>
+                                )}
+                                {(item.isActive || item.pausedByYou) && (
+                                  <PauseRecurringButton item={item} />
                                 )}
                               </div>
                             </div>

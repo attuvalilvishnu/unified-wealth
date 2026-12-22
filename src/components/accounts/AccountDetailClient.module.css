@@ -1625,3 +1625,10 @@ a.contribSource:hover {
   color: var(--text-secondary);
   font-size: 13px;
 }
+
+.recurringStatusCell {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}

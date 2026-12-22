@@ -13,7 +13,7 @@ import { FilterPillDropdown } from '@/components/common/FilterPillDropdown';
 import { InstrumentLogo } from '@/components/common/InstrumentLogo';
 import { Modal } from '@/components/common/Modal';
 import { usePreferences, useBrokerageLabel } from '@/components/layout/PreferencesContext';
-import { buildAccountOptions } from '@/lib/portfolio/accountLabel';
+import { accountTypeLabel, buildAccountOptions } from '@/lib/portfolio/accountLabel';
 import { listBrokerages } from '@/lib/portfolio/brokerages';
 import { buildPortfolioSummary } from '@/lib/portfolio/calculator';
 import { downloadCsv } from '@/utils/csvExport';
@@ -528,7 +528,7 @@ export function HoldingsView({
                   { value: 'ALL', label: 'All' },
                   ...accountTypes.map((type) => ({
                     value: type,
-                    label: type === 'PERSONAL' ? 'Personal' : type,
+                    label: accountTypeLabel(type),
                   })),
                 ]}
                 onChange={setAccountTypeFilter}
