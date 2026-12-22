@@ -15,6 +15,15 @@ describe('tax rules by year', () => {
     expect(y25.federalTax).toBeCloseTo((30000 - 16129 - 1471) * 0.145, 0);
   });
 
+  it('has the 2024 rules: 15% first bracket and its own CPP, EI and Ontario figures', () => {
+    const r = calculateCanadianTax({ province: 'AB', employmentIncome: 30000, taxYear: 2024 });
+    expect(r.federalTax).toBeCloseTo((30000 - 15705 - 1433) * 0.15, 0);
+    const over = calculateCanadianTax({ ...base, taxYear: 2024, cppPaid: 3867.5 + 188 + 500, eiPaid: 1049.12 + 100 });
+    expect(over.cppOverpayment).toBe(500);
+    expect(over.eiOverpayment).toBeCloseTo(100, 2);
+    expect(over.taxYear).toBe(2024);
+  });
+
   it('gives back CPP, CPP2 and EI paid over the year maximum, and deducts the enhanced CPP', () => {
     const r = calculateCanadianTax({ ...base, taxYear: 2025, cppPaid: 4034.1 + 396 + 1000, eiPaid: 1077.48 + 300 });
     expect(r.cppOverpayment).toBe(1000);

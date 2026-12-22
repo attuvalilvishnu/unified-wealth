@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { groupPdfItemsIntoLines } from '@/lib/pdf/lines';
 import { getAuthenticatedContext } from '@/lib/supabase/server';
-import { parseTaxDocumentText, readT4FromPositions, withT4Positions } from '@/lib/tax/t4Parser';
+import { parseTaxDocumentText, readT4FromBoxNumbers, readT4FromPositions, withT4Positions } from '@/lib/tax/t4Parser';
 
 const MAX_UPLOAD_BYTES = 5 * 1024 * 1024;
 
@@ -60,7 +60,7 @@ export async function POST(request) {
         const itemResult = await extractTextItems(bytes);
         extractedText = groupPdfItemsIntoLines(itemResult?.items || []);
         // A T4 on the CRA form has its labels drawn, so its boxes come from where amounts sit.
-        positioned = readT4FromPositions(itemResult?.items || []);
+        positioned = readT4FromBoxNumbers(itemResult?.items || []) || readT4FromPositions(itemResult?.items || []);
       } catch {
         // Fallback to plain extractText
       }

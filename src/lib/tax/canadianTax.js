@@ -1,6 +1,6 @@
 /**
  * Canadian Federal + Provincial/Territorial Income Tax & Refund Estimator. Federal, Ontario, CPP
- * and EI rules for 2025 and 2026; the other provinces use their 2025 tables.
+ * and EI rules for 2024 to 2026; the other provinces use their 2025 tables.
  * Supports T4 Box inputs plus RRSP, FHSA, RPP, union dues, and other deductions/credits.
  */
 
@@ -24,6 +24,19 @@ export const PROVINCES = [
 // 14.5% for the year, for the bracket and for credits alike. The basic personal amount shrinks
 // from bpa to bpaMin between the two incomes in bpaPhaseOut.
 const FEDERAL = {
+  2024: {
+    bpa: 15705,
+    bpaMin: 14156,
+    bpaPhaseOut: [173205, 246752],
+    cea: 1433,
+    brackets: [
+      [55867, 0.15],
+      [111733, 0.205],
+      [173205, 0.26],
+      [246752, 0.29],
+      [Infinity, 0.33],
+    ],
+  },
   2025: {
     bpa: 16129,
     bpaMin: 14538,
@@ -55,6 +68,7 @@ const FEDERAL = {
 // CPP, CPP2 and EI an employee pays at most in a year: more than this, from two employers, comes
 // back as an overpayment. CPP is 4.95% base (a credit) and 1% enhanced (a deduction) of 5.95%.
 const PAYROLL = {
+  2024: { cppMax: 3867.5, cpp2Max: 188, eiMax: 1049.12 },
   2025: { cppMax: 4034.1, cpp2Max: 396, eiMax: 1077.48 },
   2026: { cppMax: 4230.45, cpp2Max: 416, eiMax: 1123.07 },
 };
@@ -62,6 +76,21 @@ const CPP_BASE_SHARE = 4.95 / 5.95;
 
 // Ontario by year; other provinces use the 2025 table below for both years.
 const ONTARIO = {
+  2024: {
+    bpa: 12399,
+    spouse: { max: 10528, base: 11581 },
+    brackets: [
+      [51446, 0.0505],
+      [102894, 0.0915],
+      [150000, 0.1116],
+      [220000, 0.1216],
+      [Infinity, 0.1316],
+    ],
+    surtax: [
+      [5554, 0.2],
+      [7108, 0.36],
+    ],
+  },
   2025: {
     bpa: 12747,
     spouse: { max: 10823, base: 11906 },
@@ -94,7 +123,7 @@ const ONTARIO = {
   },
 };
 
-export const TAX_YEARS = [2025, 2026];
+export const TAX_YEARS = [2024, 2025, 2026];
 const yearOf = (taxYear) => (FEDERAL[taxYear] ? taxYear : TAX_YEARS[TAX_YEARS.length - 1]);
 
 // Ontario Health Premium, on taxable income

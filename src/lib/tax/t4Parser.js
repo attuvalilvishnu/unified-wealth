@@ -434,3 +434,51 @@ export function parseTaxPhotoText(rawText = '') {
     : ['Could not read the boxes from this photo. Try a flat, well-lit photo of one slip, or enter the amounts below.'];
   return { ...merged, warnings };
 }
+
+// Forms where the box numbers are text and each amount sits in its box beside the number, the
+// dollars and the cents apart with no point ("14 · 70123 · 45"). The amount is on the box
+// number's line and ends before the next box, about 120 points to the right.
+const BOX_CODES = { '14': 'box14', '16': 'box16', '16A': 'box16a', '18': 'box18', '20': 'box20', '22': 'box22', '44': 'box44', '52': 'box52' };
+const BOX_WIDTH = 112;
+const LINE_SLACK = 8;
+
+function amountInBox(items, code) {
+  const inBox = items
+    .filter((it) => {
+      const s = String(it?.str || '').trim();
+      return s && it !== code && it.x > code.x + 2 && it.x < code.x + BOX_WIDTH && Math.abs(it.y - code.y) <= LINE_SLACK;
+    })
+    .sort((a, b) => a.x - b.x)
+    .map((it) => String(it.str).trim());
+  for (let i = 0; i < inBox.length; i += 1) {
+    const joined = inBox[i].match(/^(\d{1,3}(?:,\d{3})+|\d+)\.(\d{2})$/);
+    if (joined) return parseMoney(`${joined[1].replace(/,/g, '')}.${joined[2]}`);
+    if (/^(\d{1,3}(?:,\d{3})+|\d+)$/.test(inBox[i]) && /^\d{2}$/.test(inBox[i + 1] || '')) {
+      return parseMoney(`${inBox[i].replace(/,/g, '')}.${inBox[i + 1]}`);
+    }
+  }
+  return null;
+}
+
+/** The boxes of a T4 whose box numbers are text: { taxYear, boxes, detectedCount }, or null. */
+export function readT4FromBoxNumbers(pagesItems = []) {
+  for (const items of pagesItems || []) {
+    const found = {};
+    // The highest copy of each box first: the copies below it are the same
+    const codes = (items || [])
+      .filter((it) => BOX_CODES[String(it?.str || '').trim().toUpperCase()])
+      .sort((a, b) => b.y - a.y);
+    for (const code of codes) {
+      const key = BOX_CODES[String(code.str).trim().toUpperCase()];
+      if (found[key] !== undefined) continue;
+      const value = amountInBox(items, code);
+      if (value !== null) found[key] = value;
+    }
+    if (found.box14 === undefined) continue;
+    const year = (items || []).map((it) => String(it?.str || '').trim()).find((s) => /^20[0-9]{2}$/.test(s));
+    const boxes = { box14: null, box16: null, box16a: null, box18: null, box20: null, box22: null, box44: null, box52: null };
+    Object.assign(boxes, found);
+    return { taxYear: year ? Number(year) : null, boxes, detectedCount: Object.keys(found).length };
+  }
+  return null;
+}

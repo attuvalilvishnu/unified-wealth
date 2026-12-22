@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { parseT4SlipText, parseTaxDocumentText } from '@/lib/tax/t4Parser';
 import { calculateCanadianTax } from '@/lib/tax/canadianTax';
-import { TaxCalculatorClient } from '@/components/tax/TaxCalculatorClient';
+import { TaxCalculatorClient, mergeDraftStores } from '@/components/tax/TaxCalculatorClient';
 import { SAMPLE_ACCOUNTS, SAMPLE_FX_RATE, SAMPLE_TRANSACTIONS } from '@/lib/sample/portfolioSample';
 
 describe('T4 Slip Parser & Canadian Tax Calculator', () => {
@@ -233,5 +233,40 @@ describe('T4 Slip Parser & Canadian Tax Calculator', () => {
     pickYear('2026');
     expect(screen.getAllByText('RRSP $3,400').length).toBeGreaterThan(0);
     expect(screen.getByRole('button', { name: 'Tax year' }).textContent).toMatch(/2026/);
+  });
+
+  it('starts a year with nothing saved empty, not with the T4 of the year shown before', () => {
+    render(
+      <TaxCalculatorClient
+        accounts={[]}
+        transactions={[]}
+        contributionEntries={[{ id: 'r24', accountType: 'RRSP', taxYear: 2024, amount: 700, mode: 'additive' }]}
+        initialSavedDrafts={{ [new Date().getFullYear()]: { employmentIncome: '91000', wfhExpenses: '1200', updatedAt: 1 } }}
+      />
+    );
+    fireEvent.click(screen.getByRole('button', { name: /Edit numbers/ }));
+    expect(screen.getByDisplayValue('91,000')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Tax year for these amounts' }));
+    fireEvent.click(screen.getByRole('option', { name: '2024' }));
+    expect(screen.queryByDisplayValue('91,000')).toBeNull();
+    expect(screen.queryByDisplayValue('1,200')).toBeNull();
+    expect(screen.getByDisplayValue('700')).toBeTruthy(); // 2024 RRSP from the accounts
+    // Back to this year: its saved T4 again
+    fireEvent.click(screen.getByRole('button', { name: 'Tax year for these amounts' }));
+    fireEvent.click(screen.getByRole('option', { name: String(new Date().getFullYear()) }));
+    expect(screen.getByDisplayValue('91,000')).toBeTruthy();
+  });
+
+  it('leaves out a year that only holds a copy of another year', () => {
+    const real = { employmentIncome: '91000', taxDeducted: '20000', cppPaid: '4034', updatedAt: 1 };
+    const merged = mergeDraftStores(
+      { 2026: real },
+      { 2024: { ...real, updatedAt: 5 }, 2023: { employmentIncome: '50000', updatedAt: 5 } }
+    );
+    expect(Object.keys(merged).sort()).toEqual(['2023', '2026']);
+    // Saved to the account, or with slips of its own: kept
+    expect(Object.keys(mergeDraftStores({ 2026: real, 2024: real }, {})).sort()).toEqual(['2024', '2026']);
+    const withSlips = { ...real, t4Slips: [{ id: 's', boxes: {} }], updatedAt: 5 };
+    expect(Object.keys(mergeDraftStores({ 2026: real }, { 2024: withSlips })).sort()).toEqual(['2024', '2026']);
   });
 });

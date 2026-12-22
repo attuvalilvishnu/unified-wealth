@@ -3,6 +3,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import {
   parseTaxPhotoText,
   readT4FromOcrText,
+  readT4FromBoxNumbers,
   readT4FromPositions,
   withT4Positions,
   parseTaxDocumentText,
@@ -70,6 +71,28 @@ describe('reading T4 slips', () => {
     });
     // Cents stuck to the dollars, read only when nothing better is there
     expect(readT4FromOcrText('14 22 Cl 6111141 7777 96').boxes).toMatchObject({ box14: 61111.41, box22: 7777.96 });
+  });
+
+  it('reads a form whose box numbers are text, the dollars and cents apart in each box', () => {
+    // Box numbers at the left of each box, the amount on their line: "14 · 70123 · 45"
+    const box = (code, x, y, dollars, cents) => [
+      { str: code, x, y: y + 4, width: 6 },
+      ...(dollars ? [{ str: dollars, x: x + 40, y, width: 30 }, { str: cents, x: x + 84, y, width: 12 }] : []),
+    ];
+    const copy = (dy) => [
+      { str: '2024', x: 359, y: 736 - dy, width: 24 },
+      ...box('14', 343, 703 - dy, '70123', '45'),
+      ...box('22', 464, 703 - dy, '11000', '10'),
+      ...box('16', 343, 672 - dy, '3867', '50'),
+      ...box('16A', 342, 634 - dy, '188', '00'),
+      ...box('18', 344, 571 - dy, '1049', '12'),
+      ...box('44', 465, 571 - dy),
+    ];
+    const read = readT4FromBoxNumbers([[...copy(0), ...copy(381)]]);
+    expect(read.taxYear).toBe(2024);
+    expect(read.boxes).toMatchObject({ box14: 70123.45, box22: 11000.1, box16: 3867.5, box16a: 188, box18: 1049.12, box44: null });
+    // The CRA form with drawn box numbers is not this kind
+    expect(readT4FromBoxNumbers([craPage(2025, { box14: '71,234.50' })])).toBeNull();
   });
 
   it('reads amounts without commas in full', () => {

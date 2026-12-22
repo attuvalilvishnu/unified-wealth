@@ -12,6 +12,7 @@ import {
   X,
 } from 'lucide-react';
 import { PageHeader } from '@/components/common/PageHeader';
+import { PageSkeleton } from '@/components/common/PageSkeleton';
 import { Badge } from '@/components/common/Badge';
 import { Button } from '@/components/common/Button';
 import { PlanSheet } from '@/components/calculator/PlanSheet';
@@ -60,14 +61,30 @@ function writeLocalDrafts(drafts) {
   }
 }
 
-function mergeDraftStores(serverDrafts, localDrafts) {
-  const merged = { ...(serverDrafts && typeof serverDrafts === 'object' ? serverDrafts : {}) };
+// The T4 numbers of a draft, to tell a copy of another year's
+const t4Print = (draft) =>
+  draft?.employmentIncome ? `${draft.employmentIncome}|${draft.taxDeducted ?? ''}|${draft.cppPaid ?? ''}` : '';
+
+export function mergeDraftStores(serverDrafts, localDrafts) {
+  const server = serverDrafts && typeof serverDrafts === 'object' ? serverDrafts : {};
+  const merged = { ...server };
+  const localOnly = new Set();
   for (const [yr, localVal] of Object.entries(localDrafts || {})) {
     if (!localVal || typeof localVal !== 'object') continue;
     const srvVal = merged[yr];
+    if (!srvVal) localOnly.add(yr);
     if (!srvVal || Number(localVal.updatedAt || 0) >= Number(srvVal.updatedAt || 0)) {
       merged[yr] = localVal;
     }
+  }
+  // Switching year once saved the year shown before into a year with nothing saved. Such a copy
+  // was never saved to the account, has no slips of its own, and the same T4 numbers as another
+  // year: leave it out, so that year starts empty.
+  for (const yr of localOnly) {
+    const print = t4Print(merged[yr]);
+    const slips = Array.isArray(merged[yr]?.t4Slips) ? merged[yr].t4Slips.length : 0;
+    if (!print || slips > 0) continue;
+    if (Object.entries(merged).some(([other, draft]) => other !== yr && t4Print(draft) === print)) delete merged[yr];
   }
   return merged;
 }
@@ -188,7 +205,26 @@ function NoticeSummary({ result, province, taxYear }) {
   );
 }
 
-export function TaxCalculatorClient({
+const noChanges = () => () => {};
+
+/**
+ * The tax page, drawn once in the browser: its numbers come partly from drafts this browser kept,
+ * which the server cannot see, so drawing it on the server would not match.
+ */
+export function TaxCalculatorClient(props) {
+  const inBrowser = useSyncExternalStore(noChanges, () => true, () => false);
+  if (!inBrowser) {
+    return (
+      <PageSkeleton
+        title="Tax refund"
+        subtitle="See your refund or what you owe, from your T4 slip, RRSP, FHSA and other deductions."
+      />
+    );
+  }
+  return <TaxCalculator {...props} />;
+}
+
+function TaxCalculator({
   accounts = [],
   transactions = [],
   contributionEntries = [],
@@ -395,7 +431,24 @@ export function TaxCalculatorClient({
       setSpouseNetIncome(saved.spouseNetIncome ?? '0');
       return;
     }
+    // A year with nothing saved starts empty: its income comes from its own T4 slips, never from
+    // the year shown before. Province and the spouse amount carry over, as they rarely change.
     setT4Slips([]);
+    setEmploymentIncome('');
+    setTaxDeducted('');
+    setCppPaid('');
+    setEiPaid('');
+    setRppContributions('0');
+    setUnionDues('0');
+    setChildCareExpenses('0');
+    setWfhExpenses('0');
+    setSpouseTuitionTransfer('0');
+    setOtherDeductions('0');
+    setDonations('0');
+    setOtherIncome('0');
+    setWhatIfExtraRrsp(0);
+    setRrspContribution('0');
+    setFhsaContribution('0');
 
     for (const group of syncedSummary.byType || []) {
       if (group.accountType === 'RRSP') {
