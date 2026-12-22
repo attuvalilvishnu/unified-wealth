@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 import { Fingerprint, LogOut } from 'lucide-react';
 import { Button } from '@/components/common/Button';
 import {
@@ -16,12 +16,25 @@ import { BIOMETRIC_LOCK_EVENT, clearStoredActivity } from './IdleLogoutGuard';
 const PROMPT_KEY = 'uw_prompt_biometric';
 const DISMISSED_KEY = 'uw_biometric_prompt_dismissed';
 
+// Whether the page opened locked, read once in the browser. The server cannot know, so the page
+// first renders as the server did and locks right after, without a mismatch.
+let lockedAtStart = null;
+const readLockedAtStart = () => {
+  if (lockedAtStart === null) lockedAtStart = isBiometricEnabled() && !wasRecentlyUnlocked();
+  return lockedAtStart;
+};
+const noSubscribe = () => () => {};
+
 export function BiometricLockGuard() {
   const { user } = usePreferences();
-  const [locked, setLocked] = useState(() => {
-    if (typeof window === 'undefined') return false;
-    return isBiometricEnabled() && !wasRecentlyUnlocked();
-  });
+  const startsLocked = useSyncExternalStore(noSubscribe, readLockedAtStart, () => false);
+  // Null until it locks or unlocks after the start.
+  const [lockedNow, setLockedNow] = useState(null);
+  const locked = lockedNow ?? startsLocked;
+  const setLocked = (value) => {
+    if (!value) lockedAtStart = false;
+    setLockedNow(value);
+  };
   const [showOptIn, setShowOptIn] = useState(false);
   const [verifying, setVerifying] = useState(false);
   const [error, setError] = useState('');

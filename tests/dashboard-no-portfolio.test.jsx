@@ -90,6 +90,70 @@ describe('the Dashboard without a portfolio', () => {
     expect(dialog.queryByRole('button', { name: 'Add Target mix' })).toBeNull();
     expect(dialog.queryByText('Another copy of')).toBeNull();
   });
+
+  it('lets the stock price card search for any stock, as there is no largest holding', async () => {
+    fetch.mockImplementation(async (url) =>
+      String(url).startsWith('/api/instruments/quotes')
+        ? Response.json({ quotes: String(url).includes('NOPE') ? {} : { 'VFV.TO': { price: 10, currency: 'CAD' } } })
+        : Response.json({})
+    );
+    show({ hasPortfolio: false, dashboard: { layouts: [{ id: 'mine', name: 'Mine' }] }, dashboardChoice: 'mine' });
+    fireEvent.click(screen.getByRole('button', { name: /Customize$/ }));
+    const dialog = within(screen.getByRole('dialog'));
+    fireEvent.click(dialog.getByRole('button', { name: 'Add a card' }));
+    fireEvent.click(dialog.getByRole('button', { name: 'Add Stock price' }));
+    const picker = dialog.getByRole('combobox', { name: 'Stock or ETF in Stock price' });
+    expect(within(picker).queryByRole('option', { name: 'Largest holding' })).toBeNull();
+    expect(within(picker).getByRole('option', { name: 'Pick a stock or ETF' })).toBeInTheDocument();
+
+    // A symbol with no price is turned down.
+    fireEvent.change(picker, { target: { value: '__search' } });
+    fireEvent.change(dialog.getByRole('textbox', { name: 'Search symbol' }), { target: { value: 'NOPE' } });
+    fireEvent.submit(dialog.getByRole('textbox', { name: 'Search symbol' }).closest('form'));
+    expect(await dialog.findByText(/No live price found for NOPE/)).toHaveAttribute('role', 'alert');
+    expect(picker).toHaveValue('');
+
+    fireEvent.change(picker, { target: { value: '__search' } });
+    fireEvent.change(dialog.getByRole('textbox', { name: 'Search symbol' }), { target: { value: 'vfv.to' } });
+    fireEvent.submit(dialog.getByRole('textbox', { name: 'Search symbol' }).closest('form'));
+    await vi.waitFor(() => expect(picker).toHaveValue('VFV.TO'));
+    expect(dialog.queryByRole('textbox', { name: 'Search symbol' })).toBeNull();
+  });
+});
+
+describe('the stock price card without a stock picked', () => {
+  it('opens the layout window from the card, and leaves out the portfolio line', async () => {
+    fetch.mockImplementation(async (url) =>
+      String(url).startsWith('/api/instruments/quotes')
+        ? Response.json({ quotes: { 'VFV.TO': { price: 10, currency: 'CAD' } } })
+        : Response.json({})
+    );
+    const layouts = [
+      { id: 'mine', name: 'Mine', order: ['price~ab1', 'price~ab2'], options: { 'price~ab2': { symbol: 'VFV.TO' } } },
+    ];
+    show({ hasPortfolio: false, dashboard: { layouts }, dashboardChoice: 'mine' });
+    expect(screen.getByText('No stock or ETF picked for this card yet.')).toBeInTheDocument();
+    expect(await screen.findByText('VFV')).toBeInTheDocument();
+    expect(screen.queryByText('Not in your portfolio')).toBeNull();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Pick one' }));
+    expect(screen.getByRole('dialog', { name: 'Layouts' })).toBeInTheDocument();
+  });
+});
+
+describe('Save in the layout window', () => {
+  it('lights up only once something changed', () => {
+    show({ hasPortfolio: true, dashboard: { layouts: [{ id: 'mine', name: 'Mine' }] }, dashboardChoice: 'mine' });
+    fireEvent.click(screen.getByRole('button', { name: /Customize$/ }));
+    const dialog = within(screen.getByRole('dialog'));
+    const save = dialog.getByRole('button', { name: 'Save layout' });
+    expect(save).toBeDisabled();
+    fireEvent.click(dialog.getByRole('button', { name: 'Show Watchlist' }));
+    expect(save).toBeEnabled();
+    // Back as it was, nothing to save again.
+    fireEvent.click(dialog.getByRole('button', { name: 'Show Watchlist' }));
+    expect(save).toBeDisabled();
+  });
 });
 
 describe('Sync and the statement import in the menus', () => {

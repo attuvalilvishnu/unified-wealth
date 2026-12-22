@@ -169,6 +169,11 @@
   gap: 8px;
 }
 
+/* A long choice is cut short rather than pushing the list under its label. */
+.setting > .select {
+  max-width: 60%;
+}
+
 .settingLabel {
   color: var(--text-secondary);
   font-size: 13px;
@@ -301,13 +306,59 @@
   min-width: 0;
 }
 
-/* The buttons stay together at the right, beside the tabs or all under them. */
+/* Save, once there is something to save. */
+.saveOn {
+  position: relative;
+  color: var(--accent-emerald-bright, var(--accent-emerald));
+  border-color: var(--accent-emerald);
+}
+
+.saveDot {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background-color: var(--accent-emerald);
+  box-shadow: 0 0 0 2px var(--bg-surface);
+}
+
+/* A card option, with the search for a stock under it. */
+.settingBlock {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.settingBlock > p {
+  margin: 0;
+  font-size: 12px;
+}
+
+/* New layout, Reset and Delete, in the window's header beside Save. */
 .tabActions {
   display: flex;
   flex-shrink: 0;
   align-items: center;
-  margin-left: auto;
   gap: 8px;
+}
+
+.tabActions .button {
+  width: 34px;
+  height: 34px;
+}
+
+/* On a phone the header buttons sit a little closer. */
+@media (max-width: 420px) {
+  .tabActions {
+    gap: 6px;
+  }
+
+  .tabActions .button {
+    width: 32px;
+    height: 32px;
+  }
 }
 
 .add {

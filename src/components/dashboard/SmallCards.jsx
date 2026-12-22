@@ -34,13 +34,57 @@ function useMoney() {
     hideBalances ? HIDDEN_AMOUNT : formatCurrency(value, currency);
 }
 
+/** Opens the Dashboard layout window from a card. */
+export const OPEN_CUSTOMIZE = 'uw:open-customize';
+
+/** The change since the first close `{ date, close }` there is, oldest first, with that year; null without two. */
+export function allTimeChange(history = []) {
+  const closes = history.filter((point) => Number(point?.close) > 0 && point.date);
+  if (closes.length < 2) return null;
+  const first = closes[0];
+  const last = closes.at(-1);
+  return {
+    pct: ((Number(last.close) - Number(first.close)) / Number(first.close)) * 100,
+    since: String(first.date).slice(0, 4),
+  };
+}
+
+/** What a stock gained since it was bought, over all its holdings; null when a cost is unknown. */
+export function gainSinceBought(held = []) {
+  if (held.length === 0 || held.some((holding) => !holding.costBasisReliable)) return null;
+  const gain = held.reduce((sum, holding) => sum + Number(holding.unrealizedGainDisplay || 0), 0);
+  const value = held.reduce((sum, holding) => sum + Number(holding.marketValueDisplay || 0), 0);
+  const cost = value - gain;
+  return cost > 0 ? { gain, pct: (gain / cost) * 100 } : null;
+}
+
 /** One stock or ETF with its live price; without one picked, the largest holding. */
-export function StockPriceCard({ symbol, holdings = [], isSample = false }) {
+export function StockPriceCard({ symbol, change = 'today', holdings = [], isSample = false }) {
   const money = useMoney();
+  const generic = usePreferences().user?.hasPortfolio === false;
   const largest = [...holdings]
     .filter((holding) => quoteSymbolOf(holding))
     .sort((a, b) => Number(b.marketValueDisplay || 0) - Number(a.marketValueDisplay || 0))[0];
   const shown = symbol || (largest && quoteSymbolOf(largest));
+  const showToday = change !== 'all';
+  const showAll = change !== 'today';
+  const held = holdings.filter((holding) => quoteSymbolOf(holding) === shown);
+  const sinceBought = gainSinceBought(held);
+  // Not held, or held at an unknown cost: since its first price instead.
+  const needsHistory = Boolean(shown) && showAll && !sinceBought && !isSample;
+  const [histories, setHistories] = useState({});
+  useEffect(() => {
+    if (!needsHistory || shown in histories) return undefined;
+    let active = true;
+    fetch(`/api/instruments/${encodeURIComponent(shown)}`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => active && setHistories((before) => ({ ...before, [shown]: allTimeChange(data?.history) })))
+      .catch(() => active && setHistories((before) => ({ ...before, [shown]: null })));
+    return () => {
+      active = false;
+    };
+  }, [needsHistory, shown, histories]);
+  const allTime = needsHistory ? histories[shown] : null;
   const [quotes, setQuotes] = useState({});
   const marketRefresh = useMarketRefresh();
   useEffect(() => {
@@ -56,12 +100,23 @@ export function StockPriceCard({ symbol, holdings = [], isSample = false }) {
 
   if (!shown) {
     return (
-      <Card title="Stock price">
-        <p className={styles.empty}>Pick a stock or ETF for this card in the Dashboard layout.</p>
+      <Card
+        title="Stock price"
+        actions={
+          <Button
+            variant="secondary"
+            size="sm"
+            pill
+            onClick={() => window.dispatchEvent(new Event(OPEN_CUSTOMIZE))}
+          >
+            Pick one
+          </Button>
+        }
+      >
+        <p className={styles.empty}>No stock or ETF picked for this card yet.</p>
       </Card>
     );
   }
-  const held = holdings.filter((holding) => quoteSymbolOf(holding) === shown);
   const quote = quotes[shown];
   const price = Number(quote?.price || held[0]?.currentPrice) || null;
   const currency = quote?.currency || held[0]?.currency || 'CAD';
@@ -81,7 +136,7 @@ export function StockPriceCard({ symbol, holdings = [], isSample = false }) {
         </span>
         {price && <span className={styles.unit}>{currency}</span>}
       </div>
-      {dayPct !== null && (
+      {showToday && dayPct !== null && (
         <p className={`${styles.line} tabular-nums`}>
           <span className={dayPct < 0 ? styles.down : styles.up}>
             {formatPercent(dayPct, { signed: true })}
@@ -89,11 +144,30 @@ export function StockPriceCard({ symbol, holdings = [], isSample = false }) {
           {quote?.marketTime ? marketDayName(marketDayOf(quote.marketTime)) : 'today'}
         </p>
       )}
-      <p className={`${styles.line} ${styles.muted} tabular-nums`}>
-        {held.length > 0
-          ? `You hold ${Number(quantity.toFixed(4))} · ${money(value)}`
-          : 'Not in your portfolio'}
-      </p>
+      {showAll && sinceBought && (
+        <p className={`${styles.line} tabular-nums`}>
+          <span className={sinceBought.pct < 0 ? styles.down : styles.up}>
+            {formatPercent(sinceBought.pct, { signed: true })}
+          </span>{' '}
+          since you bought · {money(sinceBought.gain)}
+        </p>
+      )}
+      {showAll && !sinceBought && allTime && (
+        <p className={`${styles.line} tabular-nums`}>
+          <span className={allTime.pct < 0 ? styles.down : styles.up}>
+            {formatPercent(allTime.pct, { signed: true })}
+          </span>{' '}
+          since {allTime.since}
+        </p>
+      )}
+      {/* Without a portfolio, nothing is in it to say so. */}
+      {(held.length > 0 || !generic) && (
+        <p className={`${styles.line} ${styles.muted} tabular-nums`}>
+          {held.length > 0
+            ? `You hold ${Number(quantity.toFixed(4))} · ${money(value)}`
+            : 'Not in your portfolio'}
+        </p>
+      )}
     </Card>
   );
 }

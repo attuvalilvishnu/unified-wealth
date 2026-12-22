@@ -132,7 +132,10 @@ export const DASHBOARD_SECTIONS = [
     note: 'One stock or ETF, live',
     sizes: ALL_SIZES,
     size: 'third',
-    options: [symbol],
+    options: [
+      symbol,
+      choice('change', 'Change shown', [['today', 'Today'], ['all', 'All time'], ['both', 'Both']], 'today'),
+    ],
   },
   {
     id: 'target',

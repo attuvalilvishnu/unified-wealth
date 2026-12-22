@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   ChevronDown,
   Eye,
@@ -13,7 +13,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import { Modal, ModalHeaderButton } from '@/components/common/Modal';
+import { Modal, ModalHeaderAction, ModalHeaderButton } from '@/components/common/Modal';
 import { usePreferences } from '@/components/layout/PreferencesContext';
 import { useDragOrder } from '@/lib/hooks/useDragOrder';
 import { cleanAccountLabel } from '@/lib/portfolio/accountLabel';
@@ -37,6 +37,8 @@ import {
 import { CardSettings } from './CardSettings';
 import { LayoutPicker } from './LayoutPicker';
 import { LayoutSwitch } from './LayoutSwitch';
+import { stableJson } from '@/lib/tax/stableJson';
+import { OPEN_CUSTOMIZE } from './SmallCards';
 import styles from './CustomizeDashboard.module.css';
 
 const SIZE_LABELS = Object.fromEntries(CARD_SIZES.map(({ id, label }) => [id, label]));
@@ -105,6 +107,17 @@ function LayoutForm({ onSaved, accounts = [], symbols = [] }) {
   const [sizes, setSizes] = useState(dashboardLayout.sizes);
   const [options, setOptions] = useState(dashboardLayout.options);
   const [openId, setOpenId] = useState(null);
+  // What is saved, to tell whether anything changed since.
+  const [saved] = useState(() =>
+    stableJson({
+      name: current?.name || '',
+      order: dashboardLayout.order,
+      hidden: dashboardLayout.hidden,
+      sizes: dashboardLayout.sizes,
+      options: dashboardLayout.options,
+    })
+  );
+  const changed = stableJson({ name, order, hidden, sizes, options }) !== saved;
   const isOff = !dashboardLayout.isMine;
   // What the window shows: the default while it is used, else the changes not saved yet.
   const draft = isOff ? DEFAULT_LAYOUT : { isMine: true, sizes, options };
@@ -221,41 +234,44 @@ function LayoutForm({ onSaved, accounts = [], symbols = [] }) {
     <>
       <div className={styles.tabsRow}>
         <LayoutSwitch />
-        <div className={styles.tabActions}>
-          <LayoutPicker
-            add
-            layouts={dashboards.layouts}
-            onChange={add}
-            disabled={isFull}
-            title={isFull ? `Up to ${MAX_LAYOUTS} layouts` : 'New layout'}
-            className={`${styles.button} ${styles.add}`}
-          />
-          {!isOff && (
-            <>
-              <button
-                type="button"
-                className={styles.button}
-                aria-label="Reset to default"
-                title="Reset to default"
-                disabled={isDefault}
-                aria-expanded={confirm === 'reset'}
-                onClick={() => setConfirm(confirm === 'reset' ? null : 'reset')}
-              >
-                <RotateCcw size={16} aria-hidden="true" />
-              </button>
-              <button
-                type="button"
-                className={`${styles.button} ${styles.deleteIcon}`}
-                aria-label={`Delete ${current.name}`}
-                title={`Delete ${current.name}`}
-                aria-expanded={confirm === 'delete'}
-                onClick={() => setConfirm(confirm === 'delete' ? null : 'delete')}
-              >
-                <Trash2 size={16} aria-hidden="true" />
-              </button>
-            </>
-          )}
-        </div>
+        {/* Beside Save in the window's header. */}
+        <ModalHeaderAction>
+          <div className={styles.tabActions}>
+            <LayoutPicker
+              add
+              layouts={dashboards.layouts}
+              onChange={add}
+              disabled={isFull}
+              title={isFull ? `Up to ${MAX_LAYOUTS} layouts` : 'New layout'}
+              className={`${styles.button} ${styles.add}`}
+            />
+            {!isOff && (
+              <>
+                <button
+                  type="button"
+                  className={styles.button}
+                  aria-label="Reset to default"
+                  title="Reset to default"
+                  disabled={isDefault}
+                  aria-expanded={confirm === 'reset'}
+                  onClick={() => setConfirm(confirm === 'reset' ? null : 'reset')}
+                >
+                  <RotateCcw size={16} aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
+                  className={`${styles.button} ${styles.deleteIcon}`}
+                  aria-label={`Delete ${current.name}`}
+                  title={`Delete ${current.name}`}
+                  aria-expanded={confirm === 'delete'}
+                  onClick={() => setConfirm(confirm === 'delete' ? null : 'delete')}
+                >
+                  <Trash2 size={16} aria-hidden="true" />
+                </button>
+              </>
+            )}
+          </div>
+        </ModalHeaderAction>
       </div>
       {confirm && (
         <div className={styles.confirm} role="alertdialog" aria-label="Are you sure?">
@@ -295,8 +311,14 @@ function LayoutForm({ onSaved, accounts = [], symbols = [] }) {
           </span>
         </label>
       )}
-      <ModalHeaderButton label="Save layout" disabled={busy || isOff} onClick={save}>
+      <ModalHeaderButton
+        label="Save layout"
+        disabled={busy || isOff || !changed}
+        className={changed ? styles.saveOn : ''}
+        onClick={save}
+      >
         <Save size={16} aria-hidden="true" />
+        {changed && <span className={styles.saveDot} aria-hidden="true" />}
       </ModalHeaderButton>
       <p className={styles.note}>
         {isOff
@@ -407,6 +429,15 @@ export function CustomizeDashboard({ accounts = [], symbols = [] }) {
   const { refreshDashboards } = usePreferences();
   const [open, setOpen] = useState(false);
   const close = () => setOpen(false);
+  // A card with nothing picked opens the window too.
+  useEffect(() => {
+    const openIt = () => {
+      setOpen(true);
+      refreshDashboards();
+    };
+    window.addEventListener(OPEN_CUSTOMIZE, openIt);
+    return () => window.removeEventListener(OPEN_CUSTOMIZE, openIt);
+  }, [refreshDashboards]);
   return (
     <div className={styles.inline}>
       {/* Switching needs no window; it is only for moving or hiding sections. */}
@@ -424,7 +455,7 @@ export function CustomizeDashboard({ accounts = [], symbols = [] }) {
       >
         <SlidersHorizontal size={14} aria-hidden="true" />
       </button>
-      <Modal open={open} onClose={close} title="Dashboard layout">
+      <Modal open={open} onClose={close} title="Layouts">
         <LayoutFormFor onSaved={close} accounts={accounts} symbols={symbols} />
       </Modal>
     </div>

@@ -94,7 +94,7 @@ it('shows the Watchlist with prices, only when something is on it', async () => 
 it('drags a section to another place', () => {
   show({ isMine: true });
   fireEvent.click(screen.getByRole('button', { name: /Customize$/ }));
-  const dialog = within(screen.getByRole('dialog', { name: 'Dashboard layout' }));
+  const dialog = within(screen.getByRole('dialog', { name: 'Layouts' }));
   const rows = () => dialog.getAllByRole('listitem');
   const names = () => rows().map((row) => row.firstChild.firstChild.textContent);
   // Each is 50 pixels high.
@@ -219,7 +219,7 @@ it('makes a first layout, moves and hides sections, saves them, and switches bac
   show();
   expect(titles()).toEqual(['Top holdings', 'Asset allocation', 'Recent transactions']);
   fireEvent.click(screen.getByRole('button', { name: /Customize$/ }));
-  const dialog = within(screen.getByRole('dialog', { name: 'Dashboard layout' }));
+  const dialog = within(screen.getByRole('dialog', { name: 'Layouts' }));
   fireEvent.click(dialog.getByRole('button', { name: '+ New layout' }));
   await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
   expect(savedLayouts().layouts.map((l) => l.name)).toEqual(['My layout']);
@@ -253,7 +253,7 @@ it('keeps a layout saved before there could be several, and switches in the wind
   show({ isMine: true, order: ['allocation'], hidden: ['movers'] });
   expect(titles()[0]).toBe('Asset allocation');
   fireEvent.click(screen.getByRole('button', { name: /Customize$/ }));
-  const dialog = within(screen.getByRole('dialog', { name: 'Dashboard layout' }));
+  const dialog = within(screen.getByRole('dialog', { name: 'Layouts' }));
   fireEvent.click(dialog.getByRole('button', { name: 'Default' }));
   expect(titles()[0]).toBe('Top holdings');
   expect(dialog.getByRole('button', { name: 'Save layout' })).toBeDisabled();
@@ -337,7 +337,7 @@ it('keeps several named layouts, each device showing its own', async () => {
   expect(titles()).toHaveLength(3);
 
   fireEvent.click(screen.getByRole('button', { name: /Customize$/ }));
-  const dialog = within(screen.getByRole('dialog', { name: 'Dashboard layout' }));
+  const dialog = within(screen.getByRole('dialog', { name: 'Layouts' }));
   fireEvent.click(dialog.getByRole('button', { name: 'New layout' }));
   const from = within(screen.getByRole('menu', { name: 'Start the new layout from' }));
   expect(from.getAllByRole('menuitemradio').map((o) => o.textContent)).toEqual([
@@ -356,7 +356,7 @@ it('keeps several named layouts, each device showing its own', async () => {
   expect(savedLayouts().layouts.map((l) => l.name)).toEqual(['Laptop', 'Phone', 'iPad']);
 
   fireEvent.click(screen.getByRole('button', { name: /Customize$/ }));
-  const again = within(screen.getByRole('dialog', { name: 'Dashboard layout' }));
+  const again = within(screen.getByRole('dialog', { name: 'Layouts' }));
   fireEvent.click(again.getByRole('button', { name: 'Delete iPad' }));
   // Asks first; Cancel keeps it.
   let ask = within(again.getByRole('alertdialog', { name: 'Are you sure?' }));
@@ -378,7 +378,7 @@ it('starts a new layout as a copy of another one', async () => {
     'laptop'
   );
   fireEvent.click(screen.getByRole('button', { name: /Customize$/ }));
-  const dialog = within(screen.getByRole('dialog', { name: 'Dashboard layout' }));
+  const dialog = within(screen.getByRole('dialog', { name: 'Layouts' }));
   for (const expected of [1, 2]) {
     fireEvent.click(dialog.getByRole('button', { name: 'New layout' }));
     const from = within(screen.getByRole('menu', { name: 'Start the new layout from' }));
@@ -395,7 +395,7 @@ it('starts a new layout as a copy of another one', async () => {
 it('stops at five layouts', () => {
   show({ layouts: [1, 2, 3, 4, 5].map((n) => ({ id: `l${n}`, name: `L${n}` })) }, 'l1');
   fireEvent.click(screen.getByRole('button', { name: /Customize$/ }));
-  const dialog = within(screen.getByRole('dialog', { name: 'Dashboard layout' }));
+  const dialog = within(screen.getByRole('dialog', { name: 'Layouts' }));
   expect(dialog.getByRole('button', { name: 'New layout' })).toBeDisabled();
   expect(dialog.getByRole('button', { name: 'New layout' })).toHaveAttribute('title', 'Up to 5 layouts');
 });
@@ -403,7 +403,7 @@ it('stops at five layouts', () => {
 it('sets the width and settings of a card in the window', async () => {
   show({ isMine: true });
   fireEvent.click(screen.getByRole('button', { name: /Customize$/ }));
-  const dialog = within(screen.getByRole('dialog', { name: 'Dashboard layout' }));
+  const dialog = within(screen.getByRole('dialog', { name: 'Layouts' }));
   fireEvent.click(dialog.getByRole('button', { name: 'Settings for Top holdings' }));
   const width = within(dialog.getByRole('group', { name: 'Width of Top holdings' }));
   // Too narrow for its table.
@@ -429,7 +429,7 @@ it('sets the width and settings of a card in the window', async () => {
 it('resets a layout to the default once asked, saving it', async () => {
   show({ isMine: true, order: ['movers'], hidden: ['kpis'], sizes: { holdings: 'full' }, options: { holdings: { count: 10 } } });
   fireEvent.click(screen.getByRole('button', { name: /Customize$/ }));
-  const dialog = within(screen.getByRole('dialog', { name: 'Dashboard layout' }));
+  const dialog = within(screen.getByRole('dialog', { name: 'Layouts' }));
   const reset = dialog.getByRole('button', { name: 'Reset to default' });
   fireEvent.click(reset);
   const ask = within(dialog.getByRole('alertdialog', { name: 'Are you sure?' }));
@@ -496,7 +496,7 @@ it('keeps cards added to a layout, with settings of their own', () => {
   // An added card is removed, not hidden; Top holdings cannot be a third.
   expect(layout.hidden).toEqual(['kpis']);
   expect(layout.sizes).toEqual({ 'price~x9': 'half' });
-  expect(optionsOf(layout, 'price~x9')).toEqual({ symbol: 'VFV.TO' });
+  expect(optionsOf(layout, 'price~x9')).toEqual({ symbol: 'VFV.TO', change: 'today' });
   expect(optionsOf(layout, 'holdings~ab1')).toMatchObject({ account: 'a', count: 10 });
   expect(sizeOf(layout, 'price~x9')).toBe('half');
   expect(sizeOf(layout, 'holdings~ab1')).toBe('half');
@@ -515,7 +515,7 @@ const showWith = (dashboard, extra = {}) =>
 it('adds cards in the window, sets them up, removes one, and saves', async () => {
   showWith({ layouts: [{ id: 'mine', name: 'Mine' }] });
   fireEvent.click(screen.getByRole('button', { name: /Customize$/ }));
-  const dialog = within(screen.getByRole('dialog', { name: 'Dashboard layout' }));
+  const dialog = within(screen.getByRole('dialog', { name: 'Layouts' }));
   fireEvent.click(dialog.getByRole('button', { name: 'Add a card' }));
   fireEvent.click(dialog.getByRole('button', { name: 'Add Stock price' }));
   // Its settings open at once.

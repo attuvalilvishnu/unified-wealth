@@ -720,7 +720,14 @@ export function DashboardClient({
     if (kind === 'allocation') return allocationCard(id);
     if (kind === 'transactions') return transactionsCard(id);
     if (kind === 'price')
-      return <StockPriceCard symbol={optionsFor(id).symbol} holdings={summary.holdings} isSample={isSample} />;
+      return (
+        <StockPriceCard
+          symbol={optionsFor(id).symbol}
+          change={optionsFor(id).change}
+          holdings={summary.holdings}
+          isSample={isSample}
+        />
+      );
     if (kind === 'target') return <TargetProgressCard holdings={summary.holdings} />;
     if (kind === 'dividend')
       return transactionsLoading ? <LoadingSpinner /> : <NextDividendCard dividends={dividendSummary} />;

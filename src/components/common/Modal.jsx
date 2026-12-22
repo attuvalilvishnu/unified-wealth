@@ -14,10 +14,16 @@ export function ModalHeaderAction({ children }) {
 }
 
 /** A round icon button that looks like the close button. */
-export function ModalHeaderButton({ label, children, ...props }) {
+export function ModalHeaderButton({ label, children, className = '', ...props }) {
   return (
     <ModalHeaderAction>
-      <button type="button" className={styles.closeBtn} aria-label={label} title={label} {...props}>
+      <button
+        type="button"
+        className={`${styles.closeBtn} ${className}`}
+        aria-label={label}
+        title={label}
+        {...props}
+      >
         {children}
       </button>
     </ModalHeaderAction>
