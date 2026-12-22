@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import {
   AlertTriangle,
+  ClipboardList,
   Download,
   Check,
   FileText,
@@ -24,6 +25,7 @@ import { calculateWorkFromHome, readWorkFromHome } from '@/lib/tax/workFromHome'
 import { carryOverItems, carryOverYear, itemsStillToCopy } from '@/lib/tax/carryOver';
 import { stableJson } from '@/lib/tax/stableJson';
 import { CarryOverModal } from './CarryOverModal';
+import { FilingHelperModal } from './FilingHelperModal';
 import { downloadTaxSummaryPdf, noticeRows } from '@/lib/tax/summaryPdf';
 import { Badge } from '@/components/common/Badge';
 import { Button } from '@/components/common/Button';
@@ -877,6 +879,8 @@ function TaxCalculator({
 
   // The shown year's summary as a PDF, made in the browser
   const [downloadingPdf, setDownloadingPdf] = useState(false);
+  // The numbers to copy into filing software, apart from the summary.
+  const [filingOpen, setFilingOpen] = useState(false);
   const downloadSummary = async () => {
     setDownloadingPdf(true);
     try {
@@ -965,6 +969,21 @@ function TaxCalculator({
             {pdfReady
               ? `Download the ${taxYear} summary as a PDF`
               : `Add ${missingForPdf.join(', ')} for ${taxYear} to download the summary`}
+          </span>
+        </span>
+        <span className={styles.tipWrap}>
+          <button
+            type="button"
+            className={styles.pdfBtn}
+            onClick={() => setFilingOpen(true)}
+            aria-label={`Copy the ${taxYear} numbers to your filing software`}
+            aria-describedby="filing-tip"
+          >
+            <ClipboardList size={15} aria-hidden="true" />
+            Lines
+          </button>
+          <span id="filing-tip" role="tooltip" className={styles.tip}>
+            The {taxYear} numbers by T4 box and return line, to copy into your filing software
           </span>
         </span>
         <span className={styles.tipWrap}>
@@ -1170,6 +1189,31 @@ function TaxCalculator({
         </p>
       </section>
 
+      {filingOpen && (
+        <FilingHelperModal
+          taxYear={taxYear}
+          result={taxResult}
+          values={{
+            employmentIncome,
+            taxDeducted,
+            cppPaid,
+            eiPaid,
+            rppContributions,
+            unionDues,
+            otherIncome,
+            rrspContribution: (Number(rrspContribution) || 0) + extraRrsp,
+            fhsaContribution: (Number(fhsaContribution) || 0) + extraFhsa,
+            childCareExpenses,
+            wfhClaim,
+            spouseTuitionTransfer,
+            otherDeductions,
+            donations,
+            claimSpouse,
+            spouseNetIncome,
+          }}
+          onClose={() => setFilingOpen(false)}
+        />
+      )}
       <PlanSheet
         open={sheetOpen}
         onClose={closeSheet}

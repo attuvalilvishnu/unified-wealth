@@ -1,0 +1,128 @@
+.intro,
+.note,
+.error {
+  margin: 0 0 12px;
+  color: var(--text-secondary);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.empty {
+  margin: 0;
+  padding: 16px;
+  border: 1px dashed var(--border-default);
+  border-radius: var(--radius-md);
+  color: var(--text-secondary);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.note {
+  margin-bottom: 8px;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.error {
+  color: var(--accent-red-text);
+  font-weight: 600;
+}
+
+.group {
+  margin-top: 16px;
+}
+
+.group h4 {
+  margin: 0 0 6px;
+  color: var(--text-primary);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* Where it goes, what it is, the amount, and its copy button. */
+.row {
+  display: grid;
+  grid-template-columns: 96px minmax(0, 1fr) auto 32px;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 6px 0;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.row:not(:has(.copy)) {
+  grid-template-columns: 96px minmax(0, 1fr) auto;
+}
+
+.where {
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.label {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  color: var(--text-primary);
+  font-size: 13px;
+}
+
+.label small {
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
+.amount {
+  color: var(--text-primary);
+  font-size: 13px;
+  font-weight: 600;
+  text-align: right;
+}
+
+.copy {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-pill);
+  background-color: var(--bg-surface-elevated);
+  color: var(--text-secondary);
+}
+
+.copy:hover {
+  color: var(--text-primary);
+  border-color: var(--border-default);
+}
+
+/* On a phone, where it goes sits above what it is. */
+@media (max-width: 480px) {
+  .row,
+  .row:not(:has(.copy)) {
+    grid-template-columns: minmax(0, 1fr) auto 32px;
+  }
+
+  .row:not(:has(.copy)) {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .row {
+    row-gap: 2px;
+    min-height: 0;
+    padding: 8px 0;
+  }
+
+  .where {
+    grid-column: 1 / -1;
+    font-size: 11px;
+  }
+}
