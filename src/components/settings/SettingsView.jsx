@@ -45,6 +45,12 @@ const ON_OFF = [
   [false, 'Off'],
 ];
 
+// Default follows the time the admin sets; Custom is the member's own.
+const DEFAULT_CUSTOM = [
+  ['default', 'Default'],
+  ['custom', 'Custom'],
+];
+
 const TABS = [
   ['profile', 'Profile'],
   ['notifications', 'Notifications'],
@@ -215,12 +221,17 @@ export function SettingsView({
 
   const [scheduleBusy, setScheduleBusy] = useState(false);
   const [scheduleMsg, setScheduleMsg] = useState('');
-  const handleLowCashTime = async (event) => {
+  // Null goes back to the default the admin sets.
+  const saveLowCashTime = async (minute) => {
     setScheduleMsg('');
     setScheduleBusy(true);
     try {
-      await setLowCashTime(event.target.value === '' ? null : Number(event.target.value));
-      setScheduleMsg('Saved.');
+      await setLowCashTime(minute);
+      setScheduleMsg(
+        minute === null
+          ? `Saved. You now follow the default (${clockText(defaultLowCashTime)}).`
+          : 'Saved.'
+      );
     } catch (err) {
       setScheduleMsg(err?.message || 'Could not save the time.');
     } finally {
@@ -236,7 +247,10 @@ export function SettingsView({
     !pushOff.includes('low_cash') && {
       id: 'low_cash',
       label: 'Low cash before a recurring buy',
-      note: 'On the morning of the buy. The market opens at 9:30 a.m.',
+      note:
+        lowCashTime === null
+          ? 'On the morning of the buy. Default follows the app’s time'
+          : `On the morning of the buy, at your own time. Default is ${clockText(defaultLowCashTime)}`,
     },
     marketAlerts && {
       id: 'market',
@@ -818,22 +832,34 @@ export function SettingsView({
                     <span className={styles.alertNote}>{row.note}</span>
                   </span>
                   {row.id === 'low_cash' ? (
-                    <select
-                      className={styles.scheduleSelect}
-                      aria-label="Time of the low-cash warning"
-                      value={lowCashTime ?? ''}
-                      disabled={scheduleBusy}
-                      onChange={handleLowCashTime}
-                    >
-                      <option value="">{clockText(defaultLowCashTime)} (default)</option>
-                      {LOW_CASH_TIMES.filter((minute) => minute !== defaultLowCashTime).map(
-                        (minute) => (
-                          <option key={minute} value={minute}>
-                            {clockText(minute)}
-                          </option>
-                        )
+                    <span className={styles.scheduleControl}>
+                      <PillSwitch
+                        label="Time of the low-cash warning"
+                        value={lowCashTime === null ? 'default' : 'custom'}
+                        disabled={scheduleBusy}
+                        onChange={(choice) =>
+                          saveLowCashTime(choice === 'default' ? null : defaultLowCashTime)
+                        }
+                        options={DEFAULT_CUSTOM}
+                      />
+                      {lowCashTime === null ? (
+                        <span className={styles.scheduleTime}>{clockText(defaultLowCashTime)}</span>
+                      ) : (
+                        <select
+                          className={styles.scheduleSelect}
+                          aria-label="Your time for the low-cash warning"
+                          value={lowCashTime}
+                          disabled={scheduleBusy}
+                          onChange={(event) => saveLowCashTime(Number(event.target.value))}
+                        >
+                          {LOW_CASH_TIMES.map((minute) => (
+                            <option key={minute} value={minute}>
+                              {clockText(minute)}
+                            </option>
+                          ))}
+                        </select>
                       )}
-                    </select>
+                    </span>
                   ) : (
                     <span className={styles.scheduleTime}>{row.time}</span>
                   )}

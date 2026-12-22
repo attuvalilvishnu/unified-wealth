@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { Badge } from '@/components/common/Badge';
 import { Card } from '@/components/common/Card';
 import { RelativeTime } from '@/components/common/RelativeTime';
+import { usePreferences } from '@/components/layout/PreferencesContext';
 import { clockText, LOW_CASH_TIMES } from '@/lib/push/alertSchedule';
 import styles from './AdminSchedule.module.css';
 
@@ -20,6 +21,7 @@ function LastRun({ job }) {
 
 /** When the automatic notifications go out, and the default time of the low-cash warning. */
 export function AdminSchedule({ jobs, defaultLowCashTime }) {
+  const { setDefaultLowCashTime } = usePreferences();
   const [time, setTime] = useState(defaultLowCashTime);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState('');
@@ -40,6 +42,7 @@ export function AdminSchedule({ jobs, defaultLowCashTime }) {
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || 'Could not save the time.');
+      setDefaultLowCashTime(data.defaultLowCashTime);
       setNote(`Saved. Members on the default now get it at ${clockText(data.defaultLowCashTime)}.`);
     } catch (err) {
       setTime(before);

@@ -28,6 +28,7 @@ const PreferencesContext = createContext({
   setPushAlert: async () => {},
   lowCashTime: null,
   defaultLowCashTime: DEFAULT_LOW_CASH_TIME,
+  setDefaultLowCashTime: () => {},
   setLowCashTime: async () => {},
   priceAlerts: [],
   addPriceAlerts: async () => {},
@@ -84,6 +85,10 @@ export function PreferencesProvider({
   const [pushOff, setPushOffState] = useState(initialUser?.pushOff || []);
   // Null follows the default the admin sets.
   const [lowCashTime, setLowCashTimeState] = useState(initialUser?.lowCashTime ?? null);
+  // Changed on the Admin page; kept here so Settings shows the new one without a reload.
+  const [defaultLowCashTime, setDefaultLowCashTime] = useState(
+    initialUser?.defaultLowCashTime ?? DEFAULT_LOW_CASH_TIME
+  );
   const [priceAlerts, setPriceAlertsState] = useState(initialUser?.priceAlerts || []);
   const [watchlist, setWatchlistState] = useState(initialUser?.watchlist || []);
   const [dashboardLayout, setDashboardLayoutState] = useState(() =>
@@ -388,7 +393,8 @@ export function PreferencesProvider({
         setPushAlert,
         lowCashTime,
         setLowCashTime,
-        defaultLowCashTime: initialUser?.defaultLowCashTime ?? DEFAULT_LOW_CASH_TIME,
+        defaultLowCashTime,
+        setDefaultLowCashTime,
         priceAlerts,
         addPriceAlerts,
         removePriceAlerts,

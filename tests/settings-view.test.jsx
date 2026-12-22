@@ -183,35 +183,47 @@ describe('Notification choices in Settings', () => {
 describe('Schedule in Settings', () => {
   afterEach(() => vi.unstubAllGlobals());
 
-  it('lists when each notification comes and saves the low-cash time, or the default', async () => {
+  it('follows the admin’s time by default, or a custom time the member picks', async () => {
     const save = vi
       .fn()
+      .mockResolvedValueOnce(Response.json({ lowCashTime: 525 }))
       .mockResolvedValueOnce(Response.json({ lowCashTime: 420 }))
       .mockResolvedValueOnce(Response.json({ lowCashTime: null }));
     vi.stubGlobal('fetch', save);
     render(
-      <PreferencesProvider initialUser={{ id: 'u', displayName: 'Sam' }}>
+      <PreferencesProvider initialUser={{ id: 'u', displayName: 'Sam', defaultLowCashTime: 525 }}>
         <SettingsView />
       </PreferencesProvider>
     );
     fireEvent.click(screen.getByRole('tab', { name: 'Notifications' }));
-    const select = screen.getByRole('combobox', { name: 'Time of the low-cash warning' });
-    expect(select).toHaveValue('');
-    expect(within(select).getAllByRole('option').map((o) => o.textContent)).toEqual(
-      expect.arrayContaining(['8:30 a.m. (default)', '6 a.m.', '9:15 a.m.'])
-    );
+    const choice = (name) =>
+      within(screen.getByRole('group', { name: 'Time of the low-cash warning' })).getByRole(
+        'button',
+        { name }
+      );
+    const ownTime = () => screen.queryByRole('combobox', { name: 'Your time for the low-cash warning' });
+    expect(choice('Default')).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByText('8:45 a.m.')).toBeInTheDocument();
+    expect(ownTime()).toBeNull();
     expect(screen.getByText('Deposits, dividends, stocks bought and sold')).toBeInTheDocument();
     expect(screen.getByText('Every 30 min')).toBeInTheDocument();
     // Turned off, so not listed.
     expect(screen.queryByText('9:30 a.m. · 4 p.m.')).toBeNull();
     expect(screen.queryByText('Every 15 min')).toBeNull();
 
-    fireEvent.change(select, { target: { value: '420' } });
-    await waitFor(() => expect(select).toHaveValue('420'));
-    expect(JSON.parse(save.mock.calls[0][1].body)).toEqual({ lowCashTime: 420 });
-    fireEvent.change(select, { target: { value: '' } });
-    await waitFor(() => expect(select).toHaveValue(''));
-    expect(JSON.parse(save.mock.calls[1][1].body)).toEqual({ lowCashTime: null });
+    // Custom starts from the default time, then any time can be picked.
+    fireEvent.click(choice('Custom'));
+    await waitFor(() => expect(ownTime()).toHaveValue('525'));
+    expect(JSON.parse(save.mock.calls[0][1].body)).toEqual({ lowCashTime: 525 });
+    fireEvent.change(ownTime(), { target: { value: '420' } });
+    await waitFor(() => expect(ownTime()).toHaveValue('420'));
+    expect(JSON.parse(save.mock.calls[1][1].body)).toEqual({ lowCashTime: 420 });
+    expect(screen.getByText(/your own time\. Default is 8:45 a\.m\./)).toBeInTheDocument();
+
+    fireEvent.click(choice('Default'));
+    await waitFor(() => expect(ownTime()).toBeNull());
+    expect(JSON.parse(save.mock.calls[2][1].body)).toEqual({ lowCashTime: null });
+    expect(screen.getByText('Saved. You now follow the default (8:45 a.m.).')).toBeInTheDocument();
   });
 
   it('lists only the notifications that are on', () => {
@@ -228,7 +240,7 @@ describe('Schedule in Settings', () => {
       </PreferencesProvider>
     );
     fireEvent.click(screen.getByRole('tab', { name: 'Notifications' }));
-    expect(screen.queryByRole('combobox', { name: 'Time of the low-cash warning' })).toBeNull();
+    expect(screen.queryByRole('group', { name: 'Time of the low-cash warning' })).toBeNull();
     expect(screen.getByText('9:30 a.m. · 4 p.m.')).toBeInTheDocument();
     expect(screen.getByText('Every 30 min').closest('li')).toHaveTextContent(/^Dividends/);
   });

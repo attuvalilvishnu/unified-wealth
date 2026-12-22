@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AdminSchedule } from '@/components/admin/AdminSchedule';
+import { PreferencesProvider, usePreferences } from '@/components/layout/PreferencesContext';
 
 afterEach(() => {
   cleanup();
@@ -49,6 +50,24 @@ describe('Schedule on the Admin page', () => {
   it('says so when the jobs cannot be read', () => {
     render(<AdminSchedule jobs={null} defaultLowCashTime={510} />);
     expect(screen.getByText('Could not read the scheduled jobs.')).toBeInTheDocument();
+  });
+
+  it('shows the new default in Settings straight away', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({ defaultLowCashTime: 525 })));
+    function ShownInSettings() {
+      return <p>Default in Settings: {usePreferences().defaultLowCashTime}</p>;
+    }
+    render(
+      <PreferencesProvider initialUser={{ id: 'u', defaultLowCashTime: 510 }}>
+        <AdminSchedule jobs={jobs} defaultLowCashTime={510} />
+        <ShownInSettings />
+      </PreferencesProvider>
+    );
+    expect(screen.getByText('Default in Settings: 510')).toBeInTheDocument();
+    fireEvent.change(screen.getByRole('combobox', { name: 'Default time of the low-cash warning' }), {
+      target: { value: '525' },
+    });
+    expect(await screen.findByText('Default in Settings: 525')).toBeInTheDocument();
   });
 
   it('saves the default time, and goes back when it is not saved', async () => {

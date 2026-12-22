@@ -283,6 +283,14 @@
   font-variant-numeric: tabular-nums;
 }
 
+.scheduleControl {
+  display: inline-flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 8px;
+}
+
 .scheduleTime {
   flex: none;
   color: var(--text-secondary);
