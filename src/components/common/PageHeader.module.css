@@ -13,6 +13,15 @@
   min-width: 0;
 }
 
+/* With a title action, the text takes the whole width so the action can sit at its end. */
+.textFull {
+  flex: 1 1 auto;
+}
+
+.titleAction {
+  margin-left: auto;
+}
+
 .titleRow {
   display: flex;
   flex-wrap: wrap;

@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
-import { ArrowLeftRight, ArrowUpDown, Download, Repeat, Search, Upload } from 'lucide-react';
+import { ArrowLeftRight, ArrowUpDown, Repeat, Search } from 'lucide-react';
 import {
   ActivityFeed,
   ActivityFeedRow,
@@ -18,6 +18,8 @@ import { EmptyState } from '@/components/common/EmptyState';
 import { FilterPillDropdown } from '@/components/common/FilterPillDropdown';
 import { InstrumentLogo } from '@/components/common/InstrumentLogo';
 import { Modal } from '@/components/common/Modal';
+import { ExportButton } from '@/components/common/ExportButton';
+import { downloadTablePdf } from '@/lib/export/tablePdf';
 import { usePreferences, useBrokerageLabel } from '@/components/layout/PreferencesContext';
 import { buildAccountOptions } from '@/lib/portfolio/accountLabel';
 import { isCashTransaction } from '@/lib/portfolio/activityFilters';
@@ -270,6 +272,58 @@ export function TransactionsView({
     );
   };
 
+  // The transactions in view (all of them, not only the rows drawn so far), as a PDF.
+  const handleExportPdf = () => {
+    const filters = [
+      brokerageFilter !== 'ALL' ? brokerageLabel(brokerageFilter) : null,
+      search.trim() ? `"${search.trim()}"` : null,
+    ].filter(Boolean);
+    return downloadTablePdf({
+      filename: `transactions-${new Date().toISOString().slice(0, 10)}.pdf`,
+      title: 'Transactions',
+      notes: [
+        `${filtered.length.toLocaleString('en-CA')} ${
+          filtered.length === 1 ? 'transaction' : 'transactions'
+        }${filters.length ? ` · ${filters.join(' · ')}` : ''}`,
+        `Made ${new Date().toLocaleString('en-CA', { dateStyle: 'long', timeStyle: 'short' })}`,
+      ],
+      columns: [
+        { label: 'Date', value: (tx) => formatShortDate(tx.transactionDate) },
+        {
+          label: 'Account',
+          value: (tx) =>
+            `${brokerageLabel(tx.brokerageName) || ''} · ${getTransactionAccountDisplayName(
+              tx,
+              accountsById
+            )}`,
+        },
+        { label: 'Symbol', value: (tx) => (tx.ticker ? formatSymbol(tx.ticker) : '') },
+        { label: 'Type', value: (tx) => formatTransactionType(tx.transactionType) },
+        {
+          label: 'Qty',
+          value: (tx) => (tx.quantity ? formatQuantity(tx.quantity) : ''),
+          align: 'right',
+        },
+        {
+          label: 'Price',
+          value: (tx) => (tx.price ? formatCurrency(tx.price, tx.currency) : ''),
+          align: 'right',
+        },
+        {
+          label: 'Fees',
+          value: (tx) => (tx.fees ? formatCurrency(tx.fees, tx.currency) : ''),
+          align: 'right',
+        },
+        {
+          label: 'Total',
+          value: (tx) => `${formatSignedCurrency(tx.totalAmount, tx.currency)} ${tx.currency || ''}`,
+          align: 'right',
+        },
+      ],
+      rows: filtered,
+    });
+  };
+
   const [rowsShown, setRowsShown] = useState({ list: filtered, count: ROWS_AT_A_TIME });
   // A new filter or search starts again from the top (adjusted while rendering).
   if (rowsShown.list !== filtered) setRowsShown({ list: filtered, count: ROWS_AT_A_TIME });
@@ -293,24 +347,20 @@ export function TransactionsView({
     <div className={styles.page}>
       <PageHeader
         title="Transactions"
+        titleAction={
+          filtered.length > 0 && (
+            <ExportButton
+              label="Export transactions"
+              onPdf={handleExportPdf}
+              onCsv={handleExportCsv}
+            />
+          )
+        }
         isSample={isSample}
         subtitle={`${filtered.length.toLocaleString()} ${
           filtered.length === 1 ? 'transaction' : 'transactions'
         }. Older ones may be missing if your brokerage does not share them.`}
-      >
-        {filtered.length > 0 && (
-          <Button variant="secondary" onClick={handleExportCsv}>
-            <Download size={15} />
-            <span>Export CSV</span>
-          </Button>
-        )}
-        <Link href="/accounts?action=csv">
-          <Button variant="secondary">
-            <Upload size={15} />
-            <span>Import statement</span>
-          </Button>
-        </Link>
-      </PageHeader>
+      />
 
       <BrokerageTabs
         brokerages={brokerages}

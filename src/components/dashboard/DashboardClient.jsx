@@ -7,7 +7,6 @@ import {
   Plus,
   RefreshCw,
   Settings2,
-  Upload,
 } from 'lucide-react';
 import { MarketStatus } from '@/components/common/MarketStatus';
 import { PageHeader } from '@/components/common/PageHeader';
@@ -29,7 +28,6 @@ import {
   sortByBrokerage,
   WAITING_FOR_ACCOUNTS_NOTE,
 } from '@/lib/portfolio/brokerages';
-import { useCompactViewport } from '@/lib/hooks/useCompactViewport';
 import {
   cleanAccountLabel,
   formatAccountBrokerLabel,
@@ -104,7 +102,6 @@ export function DashboardClient({
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
   const transactionsLoading = transactionsProp === null;
   const transactions = transactionsProp ?? NO_TRANSACTIONS;
-  const isCompact = useCompactViewport(768);
 
   const summary = useMemo(
     () =>
@@ -611,15 +608,6 @@ export function DashboardClient({
   return (
     <div className={styles.page}>
       <PageHeader title="Dashboard" subtitle={<MarketStatus />} isSample={isSample} badge={<CustomizeDashboard />}>
-        {!isCompact && (
-          <Link href="/accounts?action=csv">
-            <Button variant="secondary" size="sm">
-              <Upload size={14} />
-              <span>Import statement</span>
-            </Button>
-          </Link>
-        )}
-
         {onSyncAll ? (
           <Button variant="primary" size="sm" onClick={onSyncAll} disabled={syncing}>
             <RefreshCw size={14} />
