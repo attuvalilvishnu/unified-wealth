@@ -46,6 +46,9 @@ export function buildAdminOverview({
       brokerages: brokeragesOf.get(user.id) || [],
       aiQuestions: aiQuestionsThisMonth(user.app_metadata, now),
       deletionRequestedAt: deletionRequestOf(user),
+      // 'requested', 'approved', 'declined' or null: the admin's OK to link a brokerage
+      brokerAccess: user.app_metadata?.broker_access || null,
+      brokerAccessAt: user.app_metadata?.broker_access_at || null,
     }))
     .sort((a, b) => String(b.lastSignInAt || b.createdAt).localeCompare(String(a.lastSignInAt || a.createdAt)));
 

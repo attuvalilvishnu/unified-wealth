@@ -128,3 +128,8 @@
   color: #2dd4bf;
   flex-shrink: 0;
 }
+
+.btn:disabled {
+  opacity: 0.55;
+  cursor: default;
+}

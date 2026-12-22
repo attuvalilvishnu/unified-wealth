@@ -743,3 +743,11 @@
     min-width: 37px;
   }
 }
+
+.dropdownNote {
+  margin: 0;
+  padding: 0 10px 6px;
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1.4;
+}

@@ -40,6 +40,11 @@ const mockTransactions = (transactions, { accounts, plan } = {}) => {
           eq: () => chain,
           order: () => chain,
           limit: () => chain,
+          maybeSingle: async () => ({ data: null, error: null }),
+          // No settings table in this database yet, as PostgREST reports it
+          upsert: async () => ({
+            error: { code: 'PGRST205', message: "Could not find the table 'public.user_settings'" },
+          }),
           then: (resolve) => resolve({ data: tables[table] || [] }),
         };
         return chain;

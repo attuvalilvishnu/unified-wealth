@@ -29,6 +29,12 @@ export async function readUserSetting(ctx, key) {
   }
 }
 
+// The table is not in the database (before migration 0018), as PostgREST or Postgres reports it
+const isMissingTable = (error) =>
+  error?.code === '42P01' ||
+  error?.code === 'PGRST205' ||
+  /relation .* does not exist|could not find the table/i.test(String(error?.message || ''));
+
 /** Saves a setting of the signed-in member: { error }. */
 export async function saveUserSetting(ctx, key, value) {
   const loginKey = LOGIN_KEY[key];
@@ -40,11 +46,13 @@ export async function saveUserSetting(ctx, key, value) {
   } catch (err) {
     error = err;
   }
-  if (error) {
+  if (error && isMissingTable(error)) {
     // No table yet: keep it with the login, as before
     const fallback = await ctx.supabase.auth.updateUser({ data: { [loginKey]: value } });
     return { error: fallback.error || null };
   }
+  // Any other failure is said, never hidden by saving somewhere the next read does not look
+  if (error) return { error };
   // The copy with the login is out of date now: take it out, so the cookie shrinks
   if (ctx.user.user_metadata?.[loginKey] != null) {
     await ctx.supabase.auth.updateUser({ data: { [loginKey]: null } }).catch(() => null);

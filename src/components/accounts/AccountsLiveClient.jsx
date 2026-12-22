@@ -5,6 +5,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { useRefreshPages } from '@/lib/hooks/useRefreshPages';
 import { useArrived } from '@/lib/hooks/useArrived';
 import { CsvImportModal } from '@/components/brokerage/CsvImportModal';
+import { usePreferences } from '@/components/layout/PreferencesContext';
 import { AccountsView } from './AccountsView';
 
 export function AccountsLiveClient({
@@ -19,6 +20,9 @@ export function AccountsLiveClient({
   isSample = false,
 }) {
   const router = useRouter();
+  // Linking a brokerage is by the admin's OK: without it, the connect buttons stay hidden.
+  const { user } = usePreferences();
+  const canConnect = !user?.brokerAccess || user.brokerAccess === 'allowed';
   const refreshPages = useRefreshPages();
   const streamedTransactions = useArrived(transactionsPromise);
   const searchParams = useSearchParams();
@@ -104,7 +108,7 @@ export function AccountsLiveClient({
         contributionEntries={contributionEntries}
         fxRate={fxRate}
         isSample={isSample}
-        onConnectBrokerage={isSample ? undefined : handleConnectBrokerage}
+        onConnectBrokerage={isSample || !canConnect ? undefined : handleConnectBrokerage}
         onSyncAll={isSample ? undefined : handleSyncAll}
         onDisconnect={isSample ? undefined : handleDisconnect}
         onOpenCsvModal={isSample ? undefined : () => setCsvOpen(true)}

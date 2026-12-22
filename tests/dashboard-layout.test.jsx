@@ -275,7 +275,11 @@ it('switches layout from the Dashboard itself, without opening the window', () =
 
 it('is saved with the login, cleaned up, and reads the old kind', async () => {
   const updateUser = vi.fn(async () => ({}));
-  context.mockResolvedValue({ configured: true, user: { id: 'u' }, supabase: { auth: { updateUser } } });
+  // A database without the settings table yet, as PostgREST reports it
+  const noTable = () => ({
+    upsert: async () => ({ error: { code: 'PGRST205', message: "Could not find the table 'public.user_settings'" } }),
+  });
+  context.mockResolvedValue({ configured: true, user: { id: 'u' }, supabase: { auth: { updateUser }, from: noTable } });
   const body = JSON.stringify({
     dashboard: {
       layouts: [

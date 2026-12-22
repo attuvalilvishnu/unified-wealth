@@ -42,6 +42,14 @@ import { POST as csvImportPost } from '@/app/api/csv/import/route';
 import { POST as snaptradeConnectPost } from '@/app/api/snaptrade/connect/route';
 import { POST as snaptradeSyncPost } from '@/app/api/snaptrade/sync/route';
 
+// A database with no brokerage links for the member
+const noLinks = {
+  from: () => {
+    const q = { select: () => q, eq: () => q, then: (ok) => ok({ count: 0, error: null }) };
+    return q;
+  },
+};
+
 describe('Protected API routes & error handling', () => {
   const originalEnv = { ...process.env };
 
@@ -357,14 +365,14 @@ describe('Protected API routes & error handling', () => {
     expect(data.error).toContain('already synced via SnapTrade');
   });
 
-  it('lets any signed-in user connect and rate limits sync', async () => {
+  it('lets an approved member connect and rate limits sync', async () => {
     process.env.SNAPTRADE_CLIENT_ID = 'mock-id';
     process.env.SNAPTRADE_CONSUMER_KEY = 'mock-secret';
 
     getAuthenticatedContext.mockResolvedValue({
       configured: true,
-      user: { id: 'user-1', email: 'owner@example.com' },
-      supabase: {},
+      user: { id: 'user-1', email: 'owner@example.com', app_metadata: { broker_access: 'approved' } },
+      supabase: noLinks,
     });
 
     const okConnect = await snaptradeConnectPost(

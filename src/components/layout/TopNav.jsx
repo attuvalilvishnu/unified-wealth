@@ -88,6 +88,25 @@ const PRIMARY_DESKTOP_HREFS = new Set([
   '/community',
 ]);
 
+// A member with no portfolio yet sees only the pages that work without one.
+const GENERIC_HREFS = new Set([
+  '/dashboard',
+  '/analyse',
+  '/watchlist',
+  '/calculator',
+  '/tax',
+  '/community',
+  '/settings',
+]);
+const GENERIC_PRIMARY_HREFS = new Set([
+  '/dashboard',
+  '/analyse',
+  '/watchlist',
+  '/calculator',
+  '/tax',
+  '/community',
+]);
+const GENERIC_BOTTOM_HREFS = ['/dashboard', '/analyse', '/watchlist', '/tax', '/community'];
 
 function saveReadState(read) {
   fetch('/api/notifications', {
@@ -140,7 +159,13 @@ export function TopNav({ unreadMessageCount: initialUnreadMessages = 0, onQuickS
     user,
     userLoading,
   } = usePreferences();
-  const navItems = user?.isAdmin ? [...NAV_ITEMS, ...ADMIN_ITEMS] : NAV_ITEMS;
+  const generic = user?.hasPortfolio === false;
+  const memberItems = generic ? NAV_ITEMS.filter((item) => GENERIC_HREFS.has(item.href)) : NAV_ITEMS;
+  const navItems = user?.isAdmin ? [...memberItems, ...ADMIN_ITEMS] : memberItems;
+  const primaryHrefs = generic ? GENERIC_PRIMARY_HREFS : PRIMARY_DESKTOP_HREFS;
+  const bottomHrefs = generic ? GENERIC_BOTTOM_HREFS : MOBILE_BOTTOM_HREFS;
+  // Linking a brokerage is by the admin's OK; without a signed-in member it works as before.
+  const [brokerAccess, setBrokerAccess] = useState(user?.brokerAccess || 'allowed');
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [moreMenuOpen, setMoreMenuOpen] = useState(false);
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
@@ -203,8 +228,28 @@ export function TopNav({ unreadMessageCount: initialUnreadMessages = 0, onQuickS
     return () => document.removeEventListener('pointerdown', onDocDown);
   }, [profileMenuOpen]);
 
+  // Asks the admin to allow linking a brokerage
+  const askForBrokerAccess = async () => {
+    setConnectError('');
+    setConnecting(true);
+    try {
+      const res = await fetch('/api/broker-access', { method: 'POST' });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || 'Could not send your request.');
+      setBrokerAccess(data.access || 'requested');
+    } catch (err) {
+      setConnectError(err.message || 'Could not send your request.');
+    } finally {
+      setConnecting(false);
+    }
+  };
+
   // Opens SnapTrade to link Wealthsimple or Questrade, read-only
   const handleConnectBrokerage = async () => {
+    if (brokerAccess !== 'allowed') {
+      await askForBrokerAccess();
+      return;
+    }
     setConnectError('');
     setConnecting(true);
     try {
@@ -375,7 +420,7 @@ export function TopNav({ unreadMessageCount: initialUnreadMessages = 0, onQuickS
 
             <nav aria-label="Primary">
               <ul className={styles.navList}>
-                {NAV_ITEMS.filter((item) => PRIMARY_DESKTOP_HREFS.has(item.href)).map((item) => {
+                {memberItems.filter((item) => primaryHrefs.has(item.href)).map((item) => {
                   const active = pathname === item.href || pathname?.startsWith(`${item.href}/`);
                   return (
                     <li key={item.href}>
@@ -397,7 +442,7 @@ export function TopNav({ unreadMessageCount: initialUnreadMessages = 0, onQuickS
                 <li className={styles.moreWrap} ref={moreWrapRef}>
                   {(() => {
                     const moreItems = navItems.filter(
-                      (item) => !PRIMARY_DESKTOP_HREFS.has(item.href)
+                      (item) => !primaryHrefs.has(item.href)
                     );
                     const moreActive = moreItems.some(
                       (item) => pathname === item.href || pathname?.startsWith(`${item.href}/`)
@@ -666,11 +711,27 @@ export function TopNav({ unreadMessageCount: initialUnreadMessages = 0, onQuickS
                     role="menuitem"
                     className={styles.dropdownItem}
                     onClick={handleConnectBrokerage}
-                    disabled={connecting}
+                    disabled={connecting || brokerAccess === 'requested'}
                   >
-                    <span>{connecting ? 'Opening…' : 'Connect a brokerage'}</span>
+                    <span>
+                      {brokerAccess === 'allowed'
+                        ? connecting
+                          ? 'Opening…'
+                          : 'Connect a brokerage'
+                        : brokerAccess === 'requested'
+                          ? 'Broker access asked for'
+                          : connecting
+                            ? 'Asking…'
+                            : 'Ask for broker access'}
+                    </span>
                     <Link2 size={14} aria-hidden="true" />
                   </button>
+                  {brokerAccess === 'requested' && (
+                    <p className={styles.dropdownNote}>Waiting for the admin. Once approved, you can connect here.</p>
+                  )}
+                  {brokerAccess === 'declined' && (
+                    <p className={styles.dropdownNote}>Not approved yet. You can ask again.</p>
+                  )}
                   {connectError && (
                     <p className={styles.dropdownError} role="alert">
                       {connectError}
@@ -779,7 +840,7 @@ export function TopNav({ unreadMessageCount: initialUnreadMessages = 0, onQuickS
       <SymbolSearchModal open={searchOpen} onClose={() => setSearchOpen(false)} />
 
       <nav className={styles.mobileBottomNav} aria-label="Mobile quick navigation">
-        {MOBILE_BOTTOM_HREFS.map((href) => {
+        {bottomHrefs.map((href) => {
           const item = NAV_ITEMS.find((i) => i.href === href);
           const Icon = item.icon;
           const active = pathname === item.href || pathname?.startsWith(`${item.href}/`);

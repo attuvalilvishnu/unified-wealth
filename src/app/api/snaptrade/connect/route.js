@@ -3,6 +3,7 @@ import { getAuthenticatedContext } from '@/lib/supabase/server';
 import { getSnapTradeConfig } from '@/lib/snaptrade/client';
 import { createBrokeragePortalUrl } from '@/lib/snaptrade/sync';
 import { checkRateLimit } from '@/lib/validation/rateLimit';
+import { brokerAccessOf, hasBrokerConnection } from '@/lib/admin/brokerAccess';
 
 export async function POST(request) {
   const ctx = await getAuthenticatedContext();
@@ -23,6 +24,20 @@ export async function POST(request) {
     return NextResponse.json(
       { error: 'SnapTrade API credentials are not configured.' },
       { status: 503 }
+    );
+  }
+
+  // A new link needs the admin's OK; members with a link already may add or fix one.
+  let hasConnection = false;
+  try {
+    hasConnection = await hasBrokerConnection(ctx.supabase, ctx.user.id);
+  } catch {
+    return NextResponse.json({ error: 'Could not check your access. Try again.' }, { status: 503 });
+  }
+  if (brokerAccessOf(ctx.user, { hasConnection }) !== 'allowed') {
+    return NextResponse.json(
+      { error: 'Linking a brokerage needs the admin’s OK. Ask for access from your profile menu.' },
+      { status: 403 }
     );
   }
 

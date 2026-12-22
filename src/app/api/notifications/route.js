@@ -170,6 +170,20 @@ export async function GET() {
       }
     }
 
+    // The admin approved linking a brokerage, and none is linked yet
+    const approvedAt = user.app_metadata?.broker_access_at;
+    if (user.app_metadata?.broker_access === 'approved' && approvedAt && !(connections || []).length) {
+      items.push({
+        id: `broker-ok-${String(approvedAt).slice(0, 19)}`,
+        category: 'sync',
+        title: 'You can connect a brokerage now',
+        detail: 'The admin approved your request. Connect from your profile menu or the Accounts page.',
+        timestamp: approvedAt,
+        href: '/accounts',
+        priority: 'high',
+      });
+    }
+
     for (const c of connections || []) {
       const isAlert = c.connection_status === 'needs_reauth' || c.connection_status === 'error';
       if (!isAlert) continue;

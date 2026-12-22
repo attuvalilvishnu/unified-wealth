@@ -19,6 +19,7 @@ import { readWatchlist } from '@/lib/portfolio/watchlist';
 import { isAdmin } from '@/lib/admin/access';
 import { deletionRequestOf } from '@/lib/account/deleteAccount';
 import { readUserSetting } from '@/lib/supabase/userSettings';
+import { brokerAccessOf } from '@/lib/admin/brokerAccess';
 
 async function PortalSessionShell({ children }) {
   const ctx = await getAuthenticatedContext();
@@ -69,7 +70,8 @@ async function PortalSessionShell({ children }) {
   let hasConnectedSnaptrade = false;
   let lastSyncedAt = null;
   if (ctx.user && ctx.supabase) {
-    const [{ data: connRows }, { count: unreadMsgCount }] = await Promise.all([
+    const [{ data: connRows }, { count: unreadMsgCount }, { count: accountCount }, { count: manualCount }] =
+      await Promise.all([
       ctx.supabase
         .from('brokerage_connections')
         .select('connection_status, last_synced_at, provider')
@@ -79,6 +81,15 @@ async function PortalSessionShell({ children }) {
         .select('id', { count: 'exact', head: true })
         .eq('recipient_id', ctx.user.id)
         .is('read_at', null),
+      // Only whether there are any: the menus show portfolio pages to members with a portfolio
+      ctx.supabase
+        .from('investment_accounts')
+        .select('id', { count: 'exact', head: true })
+        .eq('user_id', ctx.user.id),
+      ctx.supabase
+        .from('manual_holdings')
+        .select('id', { count: 'exact', head: true })
+        .eq('user_id', ctx.user.id),
     ]);
 
     unreadMessageCount = unreadMsgCount || 0;
@@ -93,6 +104,10 @@ async function PortalSessionShell({ children }) {
         }
       }
     }
+
+    const hasConnection = (connRows || []).some((row) => row.provider === 'snaptrade');
+    initialUser.brokerAccess = brokerAccessOf(ctx.user, { hasConnection });
+    initialUser.hasPortfolio = hasConnection || (accountCount || 0) > 0 || (manualCount || 0) > 0;
   }
 
   return (

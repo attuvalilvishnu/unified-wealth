@@ -18,6 +18,7 @@ export function FilterPillDropdown({
   align = 'right',
   isActive = null,
   compact = false,
+  disabled = false,
 }) {
   const [open, setOpen] = useState(false);
   const [menuPos, setMenuPos] = useState({ top: 0, left: 12, minWidth: 210 });
@@ -132,6 +133,7 @@ export function FilterPillDropdown({
         aria-label={ariaLabel}
         className={`${styles.btn} ${compact ? styles.btnCompact : ''} ${activeState ? styles.btnActive : ''}`}
         onClick={() => setOpen((v) => !v)}
+        disabled={disabled}
       >
         {prefix && <span className={styles.prefix}>{prefix}</span>}
         <span className={styles.current}>{currentOpt?.label ?? value}</span>

@@ -46,6 +46,7 @@ const FILTERS = [
   ['unconfirmed', 'Not confirmed'],
 ];
 const DELETION_FILTER = ['deletion', 'Asked to delete'];
+const BROKER_FILTER = ['broker', 'Asks for broker'];
 
 const isActive = (member, now) =>
   Boolean(member.lastSignInAt) && now - new Date(member.lastSignInAt).getTime() < WEEK;
@@ -56,7 +57,59 @@ const MATCHES = {
   brokerage: (member) => member.brokerages.length > 0,
   unconfirmed: (member) => !member.isConfirmed,
   deletion: (member) => Boolean(member.deletionRequestedAt),
+  broker: (member) => member.brokerAccess === 'requested',
 };
+
+/** Approves or declines a member's request to link a brokerage. */
+function BrokerAccess({ member, onAnswered }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [access, setAccess] = useState(member.brokerAccess);
+
+  const answer = async (approve) => {
+    setBusy(true);
+    setError('');
+    try {
+      const res = await fetch(`/api/admin/members/${member.id}/broker-access`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ approve }),
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(body.error || 'Could not save that.');
+      setAccess(body.access);
+      onAnswered?.(member, body.access);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (access === 'approved') return <Badge tone="emerald">Broker approved</Badge>;
+  return (
+    <div className={styles.deletion}>
+      <Badge tone={access === 'declined' ? 'neutral' : 'amber'} dot>
+        {access === 'declined'
+          ? 'Broker declined'
+          : `Asks to link a broker · ${formatShortDate(member.brokerAccessAt)}`}
+      </Badge>
+      <Button variant="primary" size="sm" disabled={busy} onClick={() => answer(true)}>
+        Approve
+      </Button>
+      {access !== 'declined' && (
+        <Button variant="secondary" size="sm" disabled={busy} onClick={() => answer(false)}>
+          Decline
+        </Button>
+      )}
+      {error && (
+        <span className={styles.deleteError} role="alert">
+          {error}
+        </span>
+      )}
+    </div>
+  );
+}
 
 /** Deletes a member who asked for it, after a second click. */
 function DeleteMember({ member, isSelf, onDeleted }) {
@@ -127,7 +180,7 @@ function StatTile({ icon: Icon, tone, label, value, detail }) {
   );
 }
 
-function MemberRow({ member, now, isSelf, onDeleted }) {
+function MemberRow({ member, now, isSelf, onDeleted, onAnswered }) {
   const active = isActive(member, now);
   return (
     <li className={styles.member}>
@@ -155,6 +208,9 @@ function MemberRow({ member, now, isSelf, onDeleted }) {
       <div className={styles.tags}>
         {member.deletionRequestedAt && (
           <DeleteMember member={member} isSelf={isSelf} onDeleted={onDeleted} />
+        )}
+        {member.brokerAccess && member.brokerages.length === 0 && (
+          <BrokerAccess member={member} onAnswered={onAnswered} />
         )}
         {!member.isConfirmed && <Badge tone="amber">Email not confirmed</Badge>}
         {member.brokerages.map((brokerage, index) => {
@@ -235,7 +291,14 @@ export function AdminView({ overview, schedule = null, selfId = null }) {
     router.refresh();
   };
   const deletionCount = members?.filter(MATCHES.deletion).length || 0;
-  const filters = deletionCount > 0 ? [...FILTERS, DELETION_FILTER] : FILTERS;
+  const brokerCount = members?.filter(MATCHES.broker).length || 0;
+  const filters = [
+    ...FILTERS,
+    ...(brokerCount > 0 ? [BROKER_FILTER] : []),
+    ...(deletionCount > 0 ? [DELETION_FILTER] : []),
+  ];
+  // The totals and the count of open requests are worked out on the server.
+  const onAnswered = () => router.refresh();
   const shown = useMemo(() => {
     if (!members) return [];
     const text = query.trim().toLowerCase();
@@ -317,6 +380,16 @@ export function AdminView({ overview, schedule = null, selfId = null }) {
             </button>
           </p>
         )}
+        {brokerCount > 0 && (
+          <p className={styles.notice} role="status">
+            {brokerCount === 1
+              ? '1 member asks to link a brokerage.'
+              : `${brokerCount} members ask to link a brokerage.`}{' '}
+            <button type="button" onClick={() => setFilter('broker')}>
+              Show
+            </button>
+          </p>
+        )}
         <div className={styles.toolbar}>
           <label className={styles.search}>
             <Search size={15} aria-hidden="true" />
@@ -347,6 +420,7 @@ export function AdminView({ overview, schedule = null, selfId = null }) {
                 now={now}
                 isSelf={member.id === selfId}
                 onDeleted={onDeleted}
+                onAnswered={onAnswered}
               />
             ))}
           </ul>

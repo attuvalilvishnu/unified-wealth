@@ -3,8 +3,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import {
   AlertTriangle,
+  Download,
+  Check,
   FileText,
   Loader2,
+  Lock,
+  LockOpen,
+  Save,
   ShieldCheck,
   SlidersHorizontal,
   Sparkles,
@@ -16,6 +21,10 @@ import { PageSkeleton } from '@/components/common/PageSkeleton';
 import { MoneyInput } from './MoneyInput';
 import { WorkFromHomeCalculator } from './WorkFromHomeCalculator';
 import { calculateWorkFromHome, readWorkFromHome } from '@/lib/tax/workFromHome';
+import { carryOverItems, carryOverYear, itemsStillToCopy } from '@/lib/tax/carryOver';
+import { stableJson } from '@/lib/tax/stableJson';
+import { CarryOverModal } from './CarryOverModal';
+import { downloadTaxSummaryPdf, noticeRows } from '@/lib/tax/summaryPdf';
 import { Badge } from '@/components/common/Badge';
 import { Button } from '@/components/common/Button';
 import { PlanSheet } from '@/components/calculator/PlanSheet';
@@ -103,7 +112,31 @@ const saveDraftsToAccount = (drafts) =>
     body: JSON.stringify({ taxDrafts: drafts }),
   });
 
-const draftValue = (v) => (v !== null && typeof v === 'object' ? JSON.stringify(v) : String(v));
+const draftValue = (v) => (v !== null && typeof v === 'object' ? stableJson(v) : String(v));
+
+// A year marked as filed keeps its numbers as they were then. The what-if slider and the slips
+// list are left out: only the amounts the return was worked out from count.
+const NOT_FILED_AMOUNTS = new Set(['whatIfExtraRrsp', 't4Slips', 'updatedAt', 'filed']);
+const filedAmountsOf = (payload) =>
+  Object.fromEntries(Object.entries(payload).filter(([key]) => !NOT_FILED_AMOUNTS.has(key)));
+// The fields whose amounts differ from those filed, by name
+const changedSinceFiled = (filed, payload) => {
+  if (!filed?.amounts) return [];
+  const now = filedAmountsOf(payload);
+  return Object.keys({ ...filed.amounts, ...now }).filter(
+    (key) => draftValue(filed.amounts[key] ?? '') !== draftValue(now[key] ?? '')
+  );
+};
+// A field a saved year never had is the same as an empty one: nothing typed, the default kept.
+const BLANK_WFH = draftValue(readWorkFromHome());
+const isBlankDraftValue = (v) =>
+  v === undefined ||
+  v === null ||
+  v === false ||
+  v === 'amount' ||
+  Number(v) === 0 ||
+  (Array.isArray(v) && v.length === 0) ||
+  draftValue(v) === BLANK_WFH;
 
 const T4_BOXES = ['box14', 'box16', 'box16a', 'box18', 'box20', 'box22', 'box44', 'box52'];
 const hasT4 = (boxes) => boxes?.box14 !== null && boxes?.box14 !== undefined;
@@ -123,26 +156,18 @@ const whole = (v) => formatCurrency(Math.floor(Number(v) || 0), 'CAD', { decimal
 
 // The result laid out like the Summary on page 2 of a CRA notice of assessment, line by line
 function NoticeSummary({ result, province, taxYear }) {
-  const where = province === 'ON' ? 'Ontario' : 'provincial';
   const refund = result.refundOrOwing >= 0;
-  const rows = [
-    ['15000', 'Total income', whole(result.grossIncome)],
-    ['', 'Deductions from total income', whole(result.totalDeductions)],
-    ['23600', 'Net income', whole(result.netIncome)],
-    ['26000', 'Taxable income', whole(result.taxableIncome)],
-    ['35000', 'Total federal non-refundable tax credits', whole(result.federalCredits)],
-    ['61500', `Total ${where} non-refundable tax credits`, whole(result.provincialCredits)],
-    ['42000', 'Net federal tax', cents(result.federalTax)],
-    ['42800', `Net ${where} tax`, cents(result.provincialTax)],
-    ['43500', 'Total payable', cents(result.totalTax), 'strong'],
-    ['43700', 'Total income tax deducted', cents(result.taxDeducted)],
-    ...(result.cppOverpayment > 0 ? [['44800', 'CPP or QPP overpayment', cents(result.cppOverpayment)]] : []),
-    ...(result.eiOverpayment > 0 ? [['45000', 'Employment insurance overpayment', cents(result.eiOverpayment)]] : []),
-    ['48200', 'Total credits', cents(result.totalCredits), 'strong'],
-  ];
+  const rows = noticeRows(result, province).map((row) => [
+    row.line,
+    row.label,
+    row.kind === 'whole' ? whole(row.amount) : cents(row.amount),
+    row.strong ? 'strong' : undefined,
+  ]);
   return (
     <div className={styles.notice}>
-      <h3 className={styles.noticeTitle}>Summary · {taxYear}</h3>
+      <div className={styles.noticeHead}>
+        <h3 className={styles.noticeTitle}>Summary · {taxYear}</h3>
+      </div>
       <p className={styles.noticeSub}>Laid out like the Summary on your notice of assessment, to compare line by line.</p>
       <table className={styles.noticeTable}>
         <thead>
@@ -248,6 +273,10 @@ function TaxCalculator({
   const [savedDrafts, setSavedDrafts] = useState(() =>
     mergeDraftStores(initialSavedDrafts, readLocalDrafts())
   );
+  // What the account has: changes stay on this device until the save button on the page sends them
+  const [accountDrafts, setAccountDrafts] = useState(() =>
+    initialSavedDrafts && typeof initialSavedDrafts === 'object' ? initialSavedDrafts : {}
+  );
   const initialDraft = savedDrafts[String(currentYear)] || null;
 
   // Extract RRSP, FHSA, TFSA, RESP for the selected taxYear from synced + CRA/manual contributions
@@ -278,6 +307,10 @@ function TaxCalculator({
   const [unionDues, setUnionDues] = useState(initialDraft?.unionDues ?? '0');
   // The spouse or common-law partner amount: claimed, and the partner's net income
   const [claimSpouse, setClaimSpouse] = useState(Boolean(initialDraft?.claimSpouse));
+  // { at, amounts }: the year is filed and matched the notice of assessment with these amounts
+  const [filed, setFiled] = useState(initialDraft?.filed || null);
+  // A filed year is locked until unlocked here; the unlock lasts while the year stays open
+  const [unlockedYear, setUnlockedYear] = useState(null);
   const [spouseNetIncome, setSpouseNetIncome] = useState(initialDraft?.spouseNetIncome ?? '0');
   // The T4 slips of this year, added up into the boxes above: one per employer
   const [t4Slips, setT4Slips] = useState(() =>
@@ -299,6 +332,8 @@ function TaxCalculator({
   // Work from home: an amount typed in, or worked out from the home and its bills
   const [wfhMode, setWfhMode] = useState(initialDraft?.wfhMode === 'calculate' ? 'calculate' : 'amount');
   const [wfhCalc, setWfhCalc] = useState(() => readWorkFromHome(initialDraft?.wfhCalc));
+  const [carryNotice, setCarryNotice] = useState('');
+  const [carryOpen, setCarryOpen] = useState(false);
   const wfhClaim = wfhMode === 'calculate' ? calculateWorkFromHome(wfhCalc).total : Number(wfhExpenses) || 0;
   const [spouseTuitionTransfer, setSpouseTuitionTransfer] = useState(
     initialDraft?.spouseTuitionTransfer ?? '0'
@@ -346,6 +381,7 @@ function TaxCalculator({
       t4Slips,
       claimSpouse,
       spouseNetIncome,
+      filed,
     }),
     [
       province,
@@ -369,6 +405,7 @@ function TaxCalculator({
       t4Slips,
       claimSpouse,
       spouseNetIncome,
+      filed,
     ]
   );
 
@@ -412,11 +449,16 @@ function TaxCalculator({
       if (saved.whatIfExtraRrsp !== undefined) setWhatIfExtraRrsp(Number(saved.whatIfExtraRrsp) || 0);
       setT4Slips(Array.isArray(saved.t4Slips) ? saved.t4Slips : []);
       setClaimSpouse(Boolean(saved.claimSpouse));
+      setFiled(saved.filed || null);
       setSpouseNetIncome(saved.spouseNetIncome ?? '0');
       return;
     }
     // A year with nothing saved starts empty: its income comes from its own T4 slips, never from
-    // the year shown before. Province and the spouse amount carry over, as they rarely change.
+    // the year shown before. Province carries over; the spouse amount starts off, and comes with
+    // Copy from an earlier year when wanted.
+    setClaimSpouse(false);
+    setSpouseNetIncome('0');
+    setFiled(null);
     setT4Slips([]);
     setEmploymentIncome('');
     setTaxDeducted('');
@@ -446,6 +488,8 @@ function TaxCalculator({
   };
 
   const handleTaxYearChange = (nextYear) => {
+    setCarryNotice('');
+    setUnlockedYear(null);
     const nextDrafts = {
       ...savedDrafts,
       [String(taxYear)]: { ...currentDraftPayload, updatedAt: Date.now() },
@@ -456,30 +500,64 @@ function TaxCalculator({
     applyDraftForYear(nextYear, nextDrafts);
   };
 
-  const handleSaveDraft = async () => {
+  // Every year as this device has it, with the year shown as it is now
+  const savedDraft = savedDrafts[String(taxYear)] || null;
+  const deviceDrafts = useMemo(
+    () => ({ ...savedDrafts, [String(taxYear)]: { ...savedDraft, ...currentDraftPayload } }),
+    [savedDrafts, savedDraft, taxYear, currentDraftPayload]
+  );
+  const syncedRrsp = toInputStr(syncedByType.RRSP);
+  const syncedFhsa = toInputStr(syncedByType.FHSA);
+  // Whether this device has numbers the account does not. A year the account never had counts
+  // once something is filled in beyond the amounts synced from the accounts.
+  // [{ year, fields }]: what this device has that the account does not, shown on the save button
+  const unsavedChanges = useMemo(() => {
+    const years = new Set([...Object.keys(deviceDrafts), ...Object.keys(accountDrafts)]);
+    return [...years].sort().flatMap((yr) => {
+      const mine = deviceDrafts[yr];
+      const theirs = accountDrafts[yr];
+      if (!mine) return theirs ? [{ year: yr, fields: ['cleared'] }] : [];
+      const keys = new Set([...Object.keys(mine), ...(theirs ? Object.keys(theirs) : [])]);
+      keys.delete('updatedAt');
+      const fields = [...keys].filter((key) => {
+        const val = mine[key];
+        if (!theirs) {
+          if (key === 'province') return false;
+          if (key === 'rrspContribution' && Number(yr) === taxYear) return String(val ?? '') !== syncedRrsp;
+          if (key === 'fhsaContribution' && Number(yr) === taxYear) return String(val ?? '') !== syncedFhsa;
+          return !isBlankDraftValue(val);
+        }
+        if (val === undefined || theirs[key] === undefined) {
+          return !isBlankDraftValue(val ?? theirs[key]);
+        }
+        return draftValue(val) !== draftValue(theirs[key]);
+      });
+      return fields.length ? [{ year: yr, fields }] : [];
+    });
+  }, [deviceDrafts, accountDrafts, taxYear, syncedRrsp, syncedFhsa]);
+  const needsSave = unsavedChanges.length > 0;
+  const unsavedText = unsavedChanges.map(({ year, fields }) => `${year}: ${fields.join(', ')}`).join('; ');
+
+  // Sends every year's numbers to the account
+  const saveToAccount = async () => {
+    const stamped = { ...deviceDrafts, [String(taxYear)]: { ...currentDraftPayload, updatedAt: Date.now() } };
+    setSavedDrafts(stamped);
+    writeLocalDrafts(stamped);
     setSaving(true);
     setSaveNotice('');
-    const nextDrafts = {
-      ...savedDrafts,
-      [String(taxYear)]: { ...currentDraftPayload, updatedAt: Date.now() },
-    };
-    setSavedDrafts(nextDrafts);
-    writeLocalDrafts(nextDrafts);
     try {
-      const res = await saveDraftsToAccount(nextDrafts);
-      if (!res.ok) {
-        setSaveNotice('Saved locally (sync failed).');
-        return;
-      }
-      setSaveNotice('Saved ✓');
+      const res = await saveDraftsToAccount(stamped);
+      if (!res.ok) throw new Error('not saved');
+      setAccountDrafts(stamped);
+      setSaveNotice('Saved to your account');
     } catch {
-      setSaveNotice('Saved locally.');
+      setSaveNotice('Could not save. Your numbers are still on this device.');
     } finally {
       setSaving(false);
     }
   };
 
-  const handleClearSavedDraft = async () => {
+  const handleClearSavedDraft = () => {
     const nextDrafts = { ...savedDrafts };
     delete nextDrafts[String(taxYear)];
     setSavedDrafts(nextDrafts);
@@ -502,12 +580,11 @@ function TaxCalculator({
     setRrspContribution(toInputStr(syncedByType.RRSP));
     setFhsaContribution(toInputStr(syncedByType.FHSA));
     setT4Slips([]);
-    setSaveNotice('Cleared saved draft');
-    try {
-      await saveDraftsToAccount(nextDrafts);
-    } catch {
-      // Ignore network errors when clearing remote draft
-    }
+    setClaimSpouse(false);
+    setSpouseNetIncome('0');
+    setFiled(null);
+    // Cleared on this device; the save button on the page clears it in the account too
+    setSaveNotice('');
   };
 
   // The T4 boxes are the sum of the year's slips
@@ -567,6 +644,31 @@ function TaxCalculator({
   };
 
   // The slips of the year a document is for, switching the page to that year first
+  // Copies the amounts that repeat (work from home, child care, donations…) from an earlier year
+  const carryFrom = carryOverYear(savedDrafts, taxYear);
+  // Only what is not already in this year: once all of it is, the button shows it is done
+  const carryAll = carryFrom ? carryOverItems(savedDrafts[String(carryFrom)]) : [];
+  const carryLeft = itemsStillToCopy(carryAll, currentDraftPayload);
+  const carryYear = carryFrom;
+  const carryDone = carryLeft.length === 0;
+  const copyFromEarlierYear = (items) => {
+    const values = Object.assign({}, ...items.map((item) => item.values));
+    const names = items.map((item) => item.name || item.label.toLowerCase());
+    setCarryOpen(false);
+    if (values.wfhExpenses !== undefined) setWfhExpenses(values.wfhExpenses);
+    if (values.wfhMode) setWfhMode(values.wfhMode);
+    if (values.wfhCalc) setWfhCalc(values.wfhCalc);
+    if (values.childCareExpenses !== undefined) setChildCareExpenses(values.childCareExpenses);
+    if (values.donations !== undefined) setDonations(values.donations);
+    if (values.otherDeductions !== undefined) setOtherDeductions(values.otherDeductions);
+    if (values.claimSpouse) {
+      setClaimSpouse(true);
+      setSpouseNetIncome(values.spouseNetIncome);
+    }
+    const list = names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0];
+    setCarryNotice(`Copied ${list} from ${carryYear}. Check they still apply for ${taxYear}.`);
+  };
+
   const slipsForYear = (year, current) => {
     if (!year || year === current.year) return current;
     handleTaxYearChange(year);
@@ -713,18 +815,102 @@ function TaxCalculator({
   const rrspOverLimit = Math.max(0, effectiveRrspTotal - rrspLimit);
   const fhsaOverLimit = Math.max(0, effectiveFhsaTotal - fhsaLimit);
 
+  // Filed and matching the notice of assessment: a change afterwards is pointed out
+  const filedChanges = changedSinceFiled(filed, currentDraftPayload);
+  const locked = Boolean(filed) && unlockedYear !== taxYear;
+  const markFiled = (on) => {
+    setFiled(on ? { at: new Date().toISOString(), amounts: filedAmountsOf(currentDraftPayload) } : null);
+    setUnlockedYear(null);
+  };
+  const putBackFiled = () => {
+    const a = filed?.amounts || {};
+    const text = (v, empty = '0') => (v === undefined || v === null ? empty : String(v));
+    setProvince(a.province || province);
+    setEmploymentIncome(text(a.employmentIncome, ''));
+    setTaxDeducted(text(a.taxDeducted, ''));
+    setCppPaid(text(a.cppPaid, ''));
+    setEiPaid(text(a.eiPaid, ''));
+    setRppContributions(text(a.rppContributions));
+    setUnionDues(text(a.unionDues));
+    setRrspContribution(text(a.rrspContribution));
+    setFhsaContribution(text(a.fhsaContribution));
+    setChildCareExpenses(text(a.childCareExpenses));
+    setWfhExpenses(text(a.wfhExpenses));
+    setWfhMode(a.wfhMode === 'calculate' ? 'calculate' : 'amount');
+    setWfhCalc(readWorkFromHome(a.wfhCalc));
+    setSpouseTuitionTransfer(text(a.spouseTuitionTransfer));
+    setOtherDeductions(text(a.otherDeductions));
+    setDonations(text(a.donations));
+    setOtherIncome(text(a.otherIncome));
+    setClaimSpouse(Boolean(a.claimSpouse));
+    setSpouseNetIncome(text(a.spouseNetIncome));
+  };
+  const filedBanner =
+    filed && filedChanges.length > 0 ? (
+      <div className={styles.filedWarning} role="alert">
+        <AlertTriangle size={16} aria-hidden="true" />
+        <div>
+          <strong>{taxYear} is marked as filed.</strong> These numbers no longer match the ones that
+          matched your notice of assessment.
+          <span className={styles.filedActions}>
+            <button type="button" className={styles.pasteLink} onClick={putBackFiled}>
+              Put back the filed numbers
+            </button>
+            <button type="button" className={styles.pasteLink} onClick={() => markFiled(false)}>
+              Unmark as filed
+            </button>
+          </span>
+        </div>
+      </div>
+    ) : null;
+
+  // The PDF is offered once the year has its T4 amounts: what the summary is worked out from
+  const missingForPdf = [
+    [employmentIncome, 'employment income'],
+    [taxDeducted, 'income tax deducted'],
+    [cppPaid, 'CPP paid'],
+    [eiPaid, 'EI paid'],
+  ]
+    .filter(([value]) => !(Number(value) > 0))
+    .map(([, name]) => name);
+  const pdfReady = missingForPdf.length === 0;
+
+  // The shown year's summary as a PDF, made in the browser
+  const [downloadingPdf, setDownloadingPdf] = useState(false);
+  const downloadSummary = async () => {
+    setDownloadingPdf(true);
+    try {
+      await downloadTaxSummaryPdf({
+        result: taxResult,
+        province,
+        taxYear,
+        inputs: [
+          ['Employment income (box 14)', employmentIncome],
+          ['Income tax deducted (box 22)', taxDeducted],
+          ['CPP / CPP2 paid', cppPaid],
+          ['EI premiums paid', eiPaid],
+          ['RPP contributions', rppContributions],
+          ['Union dues', unionDues],
+          ['Other income', otherIncome],
+          ['RRSP contributions', (Number(rrspContribution) || 0) + extraRrsp],
+          ['FHSA contributions', (Number(fhsaContribution) || 0) + extraFhsa],
+          ['Child care expenses', childCareExpenses],
+          ['Work from home', wfhClaim],
+          ['Spouse tuition transfer', spouseTuitionTransfer],
+          ['Other deductions', otherDeductions],
+          ['Donations', donations],
+          ...(claimSpouse ? [["Spouse's net income (spouse amount claimed)", spouseNetIncome]] : []),
+        ],
+      });
+    } finally {
+      setDownloadingPdf(false);
+    }
+  };
+
   const isRefund = taxResult.refundOrOwing >= 0;
   const refundText = `${isRefund ? '+' : '-'}${formatCurrency(Math.abs(taxResult.refundOrOwing), 'CAD')}`;
 
 
-  const savedDraft = savedDrafts[String(taxYear)] || null;
-  const unsaved = useMemo(() => {
-    if (!savedDraft) return true;
-    return Object.entries(currentDraftPayload).some(
-      ([key, val]) =>
-        savedDraft[key] !== undefined && draftValue(savedDraft[key]) !== draftValue(val)
-    );
-  }, [savedDraft, currentDraftPayload]);
   const [sheetOpen, setSheetOpen] = useState(false);
   const hasIncome = Number(employmentIncome) > 0 || Number(otherIncome) > 0;
   const closeSheet = useCallback(() => setSheetOpen(false), []);
@@ -741,6 +927,7 @@ function TaxCalculator({
           options={PROVINCE_OPTIONS}
           onChange={setProvince}
           isActive={false}
+          disabled={locked}
         />
         <FilterPillDropdown
           prefix="Tax year"
@@ -750,8 +937,66 @@ function TaxCalculator({
           onChange={(y) => handleTaxYearChange(Number(y))}
           isActive={false}
         />
+        <span className={styles.tipWrap}>
+          <button
+            type="button"
+            className={styles.pdfBtn}
+            onClick={() => {
+              // Not ready: a disabled button would show no tooltip, so say what is missing instead
+              if (!pdfReady) {
+                setSaveNotice(`Add ${missingForPdf.join(', ')} for ${taxYear} to download the summary.`);
+                return;
+              }
+              downloadSummary();
+            }}
+            disabled={downloadingPdf}
+            aria-disabled={!pdfReady}
+            aria-label={`Download the ${taxYear} summary as a PDF`}
+            aria-describedby="pdf-tip"
+          >
+            {downloadingPdf ? (
+              <Loader2 size={15} className={styles.spin} aria-hidden="true" />
+            ) : (
+              <Download size={15} aria-hidden="true" />
+            )}
+            PDF
+          </button>
+          <span id="pdf-tip" role="tooltip" className={styles.tip}>
+            {pdfReady
+              ? `Download the ${taxYear} summary as a PDF`
+              : `Add ${missingForPdf.join(', ')} for ${taxYear} to download the summary`}
+          </span>
+        </span>
+        <span className={styles.tipWrap}>
+          <button
+            type="button"
+            className={styles.saveIconBtn}
+            onClick={saveToAccount}
+            disabled={saving || !needsSave}
+            aria-label={needsSave ? 'Save to your account' : 'Saved in your account'}
+            aria-describedby="save-tip"
+          >
+            {saving ? (
+              <Loader2 size={16} className={styles.spin} aria-hidden="true" />
+            ) : needsSave ? (
+              <Save size={16} aria-hidden="true" />
+            ) : (
+              <Check size={16} aria-hidden="true" />
+            )}
+            {needsSave && !saving && <span className={styles.saveDot} aria-hidden="true" />}
+          </button>
+          <span id="save-tip" role="tooltip" className={styles.tip}>
+            {needsSave ? `Save to your account. Not in it yet: ${unsavedText}` : 'Saved in your account'}
+          </span>
+        </span>
+        {saveNotice && (
+          <span className={styles.saveStatus} role="status">
+            {saveNotice}
+          </span>
+        )}
       </PageHeader>
 
+      {filedBanner}
       <section
         className={`${styles.heroCard} ${!isRefund ? styles.heroCardOwing : ''}`}
         aria-label="Estimated refund or balance owing"
@@ -793,10 +1038,15 @@ function TaxCalculator({
                 {item}
               </span>
             ))}
-            {!hasIncome ? null : unsaved ? (
+            {!hasIncome ? null : needsSave ? (
               <span className={styles.stateTemp}>Not saved</span>
             ) : (
               <span className={styles.stateSaved}>Saved</span>
+            )}
+            {filed && (
+              <span className={filedChanges.length ? styles.stateTemp : styles.stateSaved}>
+                {filedChanges.length ? 'Filed · changed since' : 'Filed'}
+              </span>
             )}
           </span>
           <span className={styles.summaryEdit}>
@@ -872,7 +1122,44 @@ function TaxCalculator({
           </div>
         </div>
 
-        <NoticeSummary result={taxResult} province={province} taxYear={taxYear} />
+        {/* Whether the year is ready to file: its T4 amounts are in, so the PDF can be made */}
+        {!filed && (
+          <p
+            className={`${styles.readyNote} ${pdfReady ? styles.readyNoteOn : ''}`}
+            role="status"
+          >
+            {pdfReady ? (
+              <>
+                <Check size={15} aria-hidden="true" />
+                <span>
+                  <strong>Ready to file with CRA.</strong> Your {taxYear} summary PDF is ready at the top.
+                </span>
+              </>
+            ) : (
+              <span>
+                To get {taxYear} ready to file, add {missingForPdf.join(', ')}. The summary PDF turns on then.
+              </span>
+            )}
+          </p>
+        )}
+        <NoticeSummary
+          result={taxResult}
+          province={province}
+          taxYear={taxYear}
+        />
+
+        <label className={`${styles.checkRow} ${styles.filedRow}`}>
+          <input type="checkbox" checked={Boolean(filed)} onChange={(e) => markFiled(e.target.checked)} />
+          <span>
+            Filed with CRA, and these numbers match my notice of assessment (locks the year)
+            {filed && (
+              <span className={styles.boxTag}>
+                {' '}
+                · marked {new Date(filed.at).toLocaleDateString('en-CA', { month: 'short', day: 'numeric', year: 'numeric' })}
+              </span>
+            )}
+          </span>
+        </label>
 
         <p className={styles.disclaimer}>
           An estimate using the {taxYear} federal rules
@@ -889,7 +1176,7 @@ function TaxCalculator({
         title="Your numbers"
         closeLabel="Close numbers"
         action={
-          unsaved ? (
+          needsSave ? (
             <em className={styles.tagTemp}>Not saved</em>
           ) : (
             <em className={styles.tagSaved}>Saved</em>
@@ -910,18 +1197,15 @@ function TaxCalculator({
         footer={
           <>
             <p className={styles.saveNote} role="status">
-              {saving
-                ? 'Saving…'
-                : saveNotice ||
-                  (unsaved
-                    ? 'Changes stay on this device until you save.'
-                    : 'Saved. It’s used on all your devices.')}
+              {needsSave
+                ? 'Changes are kept on this device. Save on the page to keep them in your account.'
+                : 'Everything here is saved in your account.'}
             </p>
             <div className={styles.footButtons}>
               <button
                 type="button"
                 className={styles.resetBtn}
-                disabled={!savedDraft}
+                disabled={!savedDraft || locked}
                 onClick={() => {
                   handleClearSavedDraft();
                   setSheetOpen(false);
@@ -929,33 +1213,50 @@ function TaxCalculator({
               >
                 Reset
               </button>
-              <button
-                type="button"
-                className={styles.saveBtn}
-                disabled={saving || !unsaved}
-                onClick={async () => {
-                  await handleSaveDraft();
-                  setSheetOpen(false);
-                }}
-              >
-                Save
-              </button>
             </div>
           </>
         }
       >
         <div className={styles.sheetBody}>
+          {filedBanner}
+          {filed && (
+            <div className={styles.lockNote}>
+              {locked ? <Lock size={15} aria-hidden="true" /> : <LockOpen size={15} aria-hidden="true" />}
+              <span>
+                {locked
+                  ? `${taxYear} is filed, so its numbers are locked.`
+                  : `${taxYear} is filed. Unlocked to edit until you switch year.`}
+              </span>
+              {locked && (
+                <button type="button" className={styles.pasteLink} onClick={() => setUnlockedYear(taxYear)}>
+                  Unlock to edit
+                </button>
+              )}
+            </div>
+          )}
           <div className={styles.sheetYear}>
             <span>These amounts are for</span>
-            <FilterPillDropdown
-              prefix="Tax year"
-              ariaLabel="Tax year for these amounts"
-              value={taxYear}
-              options={YEAR_OPTIONS}
-              onChange={(y) => handleTaxYearChange(Number(y))}
-              isActive={false}
-            />
+            <span className={styles.sheetYearPickers}>
+              <FilterPillDropdown
+                prefix="Tax year"
+                ariaLabel="Tax year for these amounts"
+                value={taxYear}
+                options={YEAR_OPTIONS}
+                onChange={(y) => handleTaxYearChange(Number(y))}
+                isActive={false}
+              />
+              {/* Each year keeps its own province: someone who moved files with a different one */}
+              <FilterPillDropdown
+                ariaLabel={`Province or territory for ${taxYear}`}
+                value={province}
+                options={PROVINCE_OPTIONS}
+                onChange={setProvince}
+                isActive={false}
+                disabled={locked}
+              />
+            </span>
           </div>
+          <fieldset className={styles.lockSet} disabled={locked}>
           <section className={styles.sheetSection} aria-label="T4 slip upload and income">
             <h3 className={styles.sheetHeading}>
               <FileText size={15} aria-hidden="true" />
@@ -1116,19 +1417,52 @@ function TaxCalculator({
                 <ShieldCheck size={15} aria-hidden="true" />
                 RRSP, FHSA &amp; other deductions
               </h3>
-              {usingSynced ? (
-                <span className={styles.syncedInUse}>Using synced amounts</span>
-              ) : (
-                <button
-                  type="button"
-                  className={styles.pasteLink}
-                  onClick={handleResetSynced}
-                  title="Restore RRSP and FHSA contributions from your synced accounts"
-                >
-                  Use synced amounts
-                </button>
-              )}
+              <span className={styles.headActions}>
+                {carryYear && (
+                  <button
+                    type="button"
+                    className={styles.pasteLink}
+                    onClick={() => setCarryOpen(true)}
+                    disabled={carryDone}
+                    title={
+                      carryDone
+                        ? `Everything from ${carryYear} is already in ${taxYear}`
+                        : 'Copy work from home, child care, donations, other deductions and the spouse amount'
+                    }
+                  >
+                    {carryDone ? `Copied from ${carryYear}` : `Copy from ${carryYear}`}
+                  </button>
+                )}
+                {usingSynced ? (
+                  <span className={styles.syncedInUse}>Using synced amounts</span>
+                ) : (
+                  <button
+                    type="button"
+                    className={styles.pasteLink}
+                    onClick={handleResetSynced}
+                    title="Restore RRSP and FHSA contributions from your synced accounts"
+                  >
+                    Use synced amounts
+                  </button>
+                )}
+              </span>
             </div>
+            {carryOpen && (
+              <CarryOverModal
+                open
+                fromYear={carryYear}
+                toYear={taxYear}
+                items={carryAll}
+                alreadyIn={carryAll.filter((item) => !carryLeft.includes(item)).map((item) => item.id)}
+                onCopy={copyFromEarlierYear}
+                onClose={() => setCarryOpen(false)}
+              />
+            )}
+            {carryNotice && (
+              <p className={styles.carryNotice} role="status">
+                {carryNotice}
+              </p>
+            )}
             <div className={styles.syncedNote}>
               Filled in from your {taxYear} accounts and CRA entries:{' '}
               <strong>RRSP {dollars(syncedByType.RRSP)}</strong> ·{' '}
@@ -1274,6 +1608,7 @@ function TaxCalculator({
               </label>
             )}
           </section>
+          </fieldset>
         </div>
       </PlanSheet>
     </div>

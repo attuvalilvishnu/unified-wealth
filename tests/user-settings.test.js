@@ -33,8 +33,17 @@ describe('settings kept out of the sign-in cookie', () => {
   });
 
   it('keeps saving with the login until the table is there', async () => {
-    const { ctx, updateUser } = fakeCtx({ upsertError: { message: 'no table' } });
+    const { ctx, updateUser } = fakeCtx({
+      upsertError: { code: 'PGRST205', message: "Could not find the table 'public.user_settings'" },
+    });
     expect(await saveUserSetting(ctx, 'tax_drafts', { 2026: {} })).toEqual({ error: null });
     expect(updateUser).toHaveBeenCalledWith({ data: { uwTaxDrafts: { 2026: {} } } });
+  });
+
+  it('says when the table refuses the save, instead of saving with the login', async () => {
+    const refused = { code: '42501', message: 'permission denied for table user_settings' };
+    const { ctx, updateUser } = fakeCtx({ upsertError: refused });
+    expect(await saveUserSetting(ctx, 'tax_drafts', { 2026: {} })).toEqual({ error: refused });
+    expect(updateUser).not.toHaveBeenCalled();
   });
 });

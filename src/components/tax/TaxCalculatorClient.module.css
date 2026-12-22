@@ -93,6 +93,12 @@
   text-underline-offset: 2px;
 }
 
+.pasteLink:disabled {
+  color: var(--text-muted);
+  text-decoration: none;
+  cursor: default;
+}
+
 .sheetYear {
   display: flex;
   align-items: center;
@@ -858,4 +864,295 @@
 /* Boxes line up even when a label takes two lines */
 .wfhGrid .field {
   justify-content: flex-end;
+}
+
+.headActions {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.carryNotice {
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: var(--radius-md);
+  background-color: var(--bg-surface-elevated);
+  color: var(--text-secondary);
+  font-size: 12.5px;
+}
+
+.carryIntro {
+  margin: 0 0 12px;
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+
+.carryList {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.carryRow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-subtle);
+  background-color: var(--bg-surface-elevated);
+  font-size: 14px;
+  color: var(--text-primary);
+  cursor: pointer;
+}
+
+.carryRow input {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--accent-emerald);
+}
+
+.carryLabel {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.carryActions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 16px;
+}
+
+.carryRowDone {
+  opacity: 0.55;
+  cursor: default;
+}
+
+/* Save to the account: on the page, with a dot while this device has changes it lacks */
+.saveIconBtn {
+  position: relative;
+  width: 36px;
+  height: 36px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  border: 1px solid var(--border-subtle);
+  background-color: var(--bg-surface);
+  color: var(--text-primary);
+  cursor: pointer;
+  transition: border-color 0.15s ease;
+}
+
+.saveIconBtn:hover:not(:disabled) {
+  border-color: var(--accent-emerald);
+}
+
+.saveIconBtn:disabled {
+  color: var(--text-muted);
+  cursor: default;
+}
+
+.saveDot {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background-color: var(--accent-emerald);
+  box-shadow: 0 0 0 2px var(--bg-surface);
+}
+
+.saveStatus {
+  font-size: 12px;
+  color: var(--text-muted);
+  align-self: center;
+}
+
+.spin {
+  animation: taxSpin 0.8s linear infinite;
+}
+
+@keyframes taxSpin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.noticeHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.pdfBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 36px;
+  padding: 0 13px;
+  border-radius: 999px;
+  border: 1px solid var(--border-subtle);
+  background-color: var(--bg-surface-elevated);
+  color: var(--text-primary);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.pdfBtn:hover:not(:disabled) {
+  border-color: var(--accent-emerald);
+}
+
+/* A filed year whose numbers changed since */
+.filedWarning {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  padding: 12px 14px;
+  border-radius: var(--radius-md);
+  border: 1px solid rgba(245, 158, 11, 0.4);
+  background-color: rgba(245, 158, 11, 0.1);
+  color: var(--text-primary);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.filedWarning svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+  color: #f59e0b;
+}
+
+.filedActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin: 6px 0 0 -8px;
+}
+
+.filedRow {
+  margin-top: 12px;
+  font-size: 13px;
+}
+
+.sheetYearPickers {
+  display: inline-flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+/* A filed year: locked until unlocked */
+.lockSet {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: inherit;
+}
+
+.lockSet:disabled {
+  opacity: 0.6;
+}
+
+.lockNote {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  background-color: var(--bg-surface-elevated);
+  border: 1px solid var(--border-subtle);
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+
+.pdfBtn:disabled,
+.pdfBtn[aria-disabled='true'] {
+  color: var(--text-muted);
+  cursor: default;
+}
+
+.pdfBtn[aria-disabled='true']:hover {
+  border-color: var(--border-subtle);
+}
+
+.readyNote {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 14px;
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-subtle);
+  background-color: var(--bg-surface-elevated);
+  color: var(--text-secondary);
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.readyNoteOn {
+  border-color: rgba(16, 185, 129, 0.4);
+  background-color: rgba(16, 185, 129, 0.1);
+  color: var(--text-primary);
+}
+
+.readyNoteOn svg {
+  flex-shrink: 0;
+  color: var(--accent-emerald);
+}
+
+/* Our own tooltip: shows at once on hover or keyboard focus, unlike the browser's title */
+.tipWrap {
+  position: relative;
+  display: inline-flex;
+}
+
+.tip {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 60;
+  width: max-content;
+  max-width: 260px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  background-color: var(--bg-surface-elevated);
+  border: 1px solid var(--border-default);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
+  color: var(--text-primary);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.4;
+  text-align: left;
+  pointer-events: none;
+  opacity: 0;
+  transform: translateY(-2px);
+  transition: opacity 0.12s ease, transform 0.12s ease;
+}
+
+.tipWrap:hover .tip,
+.tipWrap:focus-within .tip {
+  opacity: 1;
+  transform: none;
+}
+
+/* No hover on touch screens: the tap message says it instead */
+@media (hover: none) {
+  .tip {
+    display: none;
+  }
 }
