@@ -10,6 +10,7 @@ import { readRecurringStatus } from '@/lib/portfolio/recurringPurchases';
 import { readPriceAlerts } from '@/lib/portfolio/priceAlerts';
 import { MAX_WATCHED, readWatchlist } from '@/lib/portfolio/watchlist';
 import { getAuthenticatedContext } from '@/lib/supabase/server';
+import { readUserSetting, saveUserSetting } from '@/lib/supabase/userSettings';
 import { isPlanKey, withCalculatorPlan } from '@/lib/portfolio/calculatorPlan';
 
 export async function GET() {
@@ -24,7 +25,7 @@ export async function GET() {
   // The Dashboard layouts too, so a page left open can get what another device saved.
   return NextResponse.json({
     profile: ctx.profile,
-    dashboard: readDashboards(ctx.user.user_metadata?.dashboard || null),
+    dashboard: readDashboards((await readUserSetting(ctx, 'dashboard')) || null),
   });
 }
 
@@ -123,14 +124,31 @@ export async function PATCH(request) {
     return NextResponse.json({ lowCashTime });
   }
 
-  // Also kept with the login and saved on its own.
+  // Kept in user_settings, out of the sign-in cookie, and saved on its own.
   if (body.dashboard !== undefined) {
     const dashboard = readDashboards(body.dashboard);
-    const { error } = await ctx.supabase.auth.updateUser({ data: { dashboard } });
+    const { error } = await saveUserSetting(ctx, 'dashboard', dashboard);
     if (error) {
       return NextResponse.json({ error: 'Failed to save your layout' }, { status: 500 });
     }
     return NextResponse.json({ dashboard });
+  }
+
+  // The tax page's drafts, one per tax year: kept in user_settings too.
+  if (body.taxDrafts !== undefined) {
+    const drafts = body.taxDrafts;
+    const valid =
+      drafts && typeof drafts === 'object' && !Array.isArray(drafts) &&
+      Object.keys(drafts).every((year) => /^20[0-9]{2}$/.test(year)) &&
+      JSON.stringify(drafts).length <= 50000;
+    if (!valid) {
+      return NextResponse.json({ error: 'Invalid tax drafts' }, { status: 400 });
+    }
+    const { error } = await saveUserSetting(ctx, 'tax_drafts', drafts);
+    if (error) {
+      return NextResponse.json({ error: 'Failed to save your tax numbers' }, { status: 500 });
+    }
+    return NextResponse.json({ taxDrafts: drafts });
   }
 
   // Also kept with the login: one symbol put on the watchlist, or taken off with its price alerts.

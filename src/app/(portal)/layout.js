@@ -18,6 +18,7 @@ import { normalizeBrokerageLabels } from '@/lib/portfolio/brokerageLabels';
 import { readWatchlist } from '@/lib/portfolio/watchlist';
 import { isAdmin } from '@/lib/admin/access';
 import { deletionRequestOf } from '@/lib/account/deleteAccount';
+import { readUserSetting } from '@/lib/supabase/userSettings';
 
 async function PortalSessionShell({ children }) {
   const ctx = await getAuthenticatedContext();
@@ -28,6 +29,7 @@ async function PortalSessionShell({ children }) {
 
   const ratesPromise = loadCachedWealthsimpleRates();
   const defaultLowCashPromise = loadCachedDefaultLowCashTime();
+  const dashboardPromise = readUserSetting(ctx, 'dashboard');
 
   const initialUser = ctx.user
     ? {
@@ -48,7 +50,7 @@ async function PortalSessionShell({ children }) {
         lowCashTime: chosenLowCashTime(ctx.user),
         defaultLowCashTime: await defaultLowCashPromise,
         priceAlerts: readPriceAlerts(ctx.user),
-        dashboard: ctx.user.user_metadata?.dashboard || null,
+        dashboard: (await dashboardPromise) || null,
         // The layout this device shows, so the Dashboard is drawn with it right away.
         dashboardChoice: (await cookies()).get(LAYOUT_COOKIE)?.value || null,
         watchlist: readWatchlist(ctx.user),

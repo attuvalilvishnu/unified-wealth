@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { deletionBellItems } from '@/lib/account/deletionNotices';
 import { getAuthenticatedContext } from '@/lib/supabase/server';
+import { readUserSetting, saveUserSetting } from '@/lib/supabase/userSettings';
 import { SAMPLE_CONNECTIONS, SAMPLE_TRANSACTIONS } from '@/lib/sample/portfolioSample';
 import { mergeReadStates, normalizeReadState } from '@/lib/notifications/readState';
 import { mapAccountRow } from '@/lib/portfolio/snapshots';
@@ -250,7 +251,7 @@ export async function GET() {
 
     return NextResponse.json({
       items: items.slice(0, 14),
-      read: normalizeReadState(user.user_metadata?.notifications_read),
+      read: normalizeReadState(await readUserSetting(ctx, 'notifications_read')),
     });
   } catch (err) {
     console.error('[api/notifications] GET error:', err);
@@ -275,8 +276,8 @@ export async function PATCH(request) {
     return NextResponse.json({ error: 'Invalid JSON payload' }, { status: 400 });
   }
 
-  const read = mergeReadStates(ctx.user.user_metadata?.notifications_read, body);
-  const { error } = await ctx.supabase.auth.updateUser({ data: { notifications_read: read } });
+  const read = mergeReadStates(await readUserSetting(ctx, 'notifications_read'), body);
+  const { error } = await saveUserSetting(ctx, 'notifications_read', read);
   if (error) {
     return NextResponse.json({ error: 'Failed to save read notifications' }, { status: 500 });
   }

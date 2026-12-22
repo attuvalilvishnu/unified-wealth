@@ -278,7 +278,10 @@ export function detectRecurringPurchases(transactions = [], { now = new Date(), 
             todayStr
           )
         : null;
-    const missedOn = missedTurn && daysBetween(missedTurn, todayStr) <= ASK_ABOUT_MISSED_DAYS ? missedTurn : null;
+    // Asked only while it should still be running: the activity says a buy gone quiet for longer
+    // than its cadence and a few days was stopped, so it shows as paused without asking.
+    const missedOn =
+      missedTurn && isActive && daysBetween(missedTurn, todayStr) <= ASK_ABOUT_MISSED_DAYS ? missedTurn : null;
 
     allItems.push({
       id: g.id,

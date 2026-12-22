@@ -16,7 +16,6 @@ import { Badge } from '@/components/common/Badge';
 import { Button } from '@/components/common/Button';
 import { PlanSheet } from '@/components/calculator/PlanSheet';
 import { FilterPillDropdown } from '@/components/common/FilterPillDropdown';
-import { createClient } from '@/lib/supabase/client';
 import { buildRegisteredContributions } from '@/lib/portfolio/contributions';
 import {
   buildContributionRoom,
@@ -104,6 +103,14 @@ function MoneyInput({ value, onChange, error = false }) {
 
 const YEAR_OPTIONS = TAX_YEARS.map((y) => ({ value: y, label: String(y) }));
 const PROVINCE_OPTIONS = PROVINCES.map((p) => ({ value: p.code, label: `${p.name} (${p.code})` }));
+
+// Saves the drafts of every year to the account, out of the sign-in cookie
+const saveDraftsToAccount = (drafts) =>
+  fetch('/api/profile', {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ taxDrafts: drafts }),
+  });
 
 const draftValue = (v) => (v !== null && typeof v === 'object' ? JSON.stringify(v) : String(v));
 
@@ -420,15 +427,10 @@ export function TaxCalculatorClient({
     setSavedDrafts(nextDrafts);
     writeLocalDrafts(nextDrafts);
     try {
-      const supabase = createClient();
-      if (supabase) {
-        const { error } = await supabase.auth.updateUser({
-          data: { uwTaxDrafts: nextDrafts },
-        });
-        if (error) {
-          setSaveNotice('Saved locally (sync failed).');
-          return;
-        }
+      const res = await saveDraftsToAccount(nextDrafts);
+      if (!res.ok) {
+        setSaveNotice('Saved locally (sync failed).');
+        return;
       }
       setSaveNotice('Saved ✓');
     } catch {
@@ -461,10 +463,7 @@ export function TaxCalculatorClient({
     setT4Slips([]);
     setSaveNotice('Cleared saved draft');
     try {
-      const supabase = createClient();
-      if (supabase) {
-        await supabase.auth.updateUser({ data: { uwTaxDrafts: nextDrafts } });
-      }
+      await saveDraftsToAccount(nextDrafts);
     } catch {
       // Ignore network errors when clearing remote draft
     }

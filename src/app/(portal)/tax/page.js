@@ -3,6 +3,7 @@ import { PageSkeleton } from '@/components/common/PageSkeleton';
 import { TaxCalculatorClient } from '@/components/tax/TaxCalculatorClient';
 import { loadPortalPortfolioData } from '@/lib/portfolio/repository';
 import { getAuthenticatedContext } from '@/lib/supabase/server';
+import { readUserSetting } from '@/lib/supabase/userSettings';
 
 export const metadata = {
   title: 'Tax Calculator — UnifiedWealth',
@@ -10,7 +11,10 @@ export const metadata = {
 
 async function TaxDataLoader() {
   const ctx = await getAuthenticatedContext();
-  const data = await loadPortalPortfolioData(ctx, { snapshots: false });
+  const [data, savedDrafts] = await Promise.all([
+    loadPortalPortfolioData(ctx, { snapshots: false }),
+    readUserSetting(ctx, 'tax_drafts'),
+  ]);
 
   return (
     <TaxCalculatorClient
@@ -18,7 +22,7 @@ async function TaxDataLoader() {
       transactions={data.transactions}
       contributionEntries={data.contributionEntries}
       fxRate={data.fxRate}
-      initialSavedDrafts={ctx.user?.user_metadata?.uwTaxDrafts || null}
+      initialSavedDrafts={savedDrafts || null}
     />
   );
 }

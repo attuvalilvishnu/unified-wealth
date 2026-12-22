@@ -128,3 +128,32 @@ it('marks a buy paused and runs it again with one button', async () => {
   await waitFor(() => expect(save).toHaveBeenCalledTimes(2));
   expect(save.mock.calls[1][0]).toEqual({ recurringStatus: {} });
 });
+
+it('with several missed, saves the ticked ones as running and the rest as paused, together', async () => {
+  const two = [...WEEKLY, ...['2026-11-23', '2026-11-30', '2026-12-07', '2026-12-14'].map((d) => buy(d, 'VFV'))];
+  withUser(<MissedBuysPrompt transactions={two} />);
+  const prompt = within(screen.getByRole('region', { name: 'Recurring buys that did not happen' }));
+  expect(prompt.getByText('2 recurring buys did not happen')).toBeInTheDocument();
+  expect(prompt.getByText('0 running · 2 paused')).toBeInTheDocument();
+  fireEvent.click(prompt.getByRole('checkbox', { name: /VFV/ }));
+  expect(prompt.getByText('1 running · 1 paused')).toBeInTheDocument();
+  fireEvent.click(prompt.getByRole('button', { name: 'Save' }));
+  await waitFor(() => expect(screen.queryByRole('region')).toBeNull());
+  expect(save).toHaveBeenCalledTimes(1);
+  expect(save).toHaveBeenCalledWith({
+    recurringStatus: {
+      [KEY]: { status: 'paused', on: '2026-12-24' },
+      'a::VFV': { status: 'running', on: '2026-12-21' },
+    },
+  });
+});
+
+it('does not ask about a buy that went quiet for longer: it shows as paused', () => {
+  // Weekly, last bought Dec 14: asked on Dec 24, but by Dec 28 (14 days) it is paused without asking
+  expect(itemAt('2026-12-24')).toMatchObject({ isActive: true, missedOn: '2026-12-21' });
+  expect(itemAt('2026-12-28')).toMatchObject({ isActive: false, missedOn: null });
+  // Daily, last bought Friday Dec 11: asked on Wednesday Dec 16, quiet past 6 days on Dec 18
+  const daily = ['2026-12-07', '2026-12-08', '2026-12-09', '2026-12-10', '2026-12-11'].map((d) => buy(d, 'VFV'));
+  expect(missedRecurringBuys(daily, { now: at('2026-12-17') })).toHaveLength(1);
+  expect(missedRecurringBuys(daily, { now: at('2026-12-18') })).toHaveLength(0);
+});

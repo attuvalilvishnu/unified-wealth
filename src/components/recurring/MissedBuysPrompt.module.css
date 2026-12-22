@@ -115,3 +115,71 @@
   color: var(--accent-red-text);
   font-size: 13px;
 }
+
+.hint {
+  margin: 6px 0 0;
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+
+.checkList {
+  display: grid;
+  gap: 2px;
+  max-height: 320px;
+  margin: 8px 0 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.check {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 7px 6px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.check:hover {
+  background: var(--bg-surface-elevated);
+}
+
+.check input {
+  flex: none;
+  width: 17px;
+  height: 17px;
+  margin: 1px 0 0;
+  accent-color: var(--accent-emerald);
+}
+
+.checkText {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 6px;
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+
+.checkText strong {
+  color: var(--text-primary);
+}
+
+.checkWhen {
+  flex-basis: 100%;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 10px;
+}
+
+.count {
+  color: var(--text-muted);
+  font-size: 12px;
+}

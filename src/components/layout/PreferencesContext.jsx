@@ -50,6 +50,7 @@ const PreferencesContext = createContext({
   targetMix: [],
   recurringStatus: {},
   setRecurringStatus: async () => {},
+  setRecurringStatuses: async () => {},
   setTargetMix: async () => {},
   brokerageLabels: {},
   setBrokerageLabels: async () => {},
@@ -363,11 +364,16 @@ export function PreferencesProvider({
    * Marks a recurring buy (by recurringKey) paused or still running, `{ status, on }`, or forgets
    * it with null. Shown right away; put back when it cannot be saved, and this throws.
    */
-  const setRecurringStatus = async (key, entry) => {
+  const setRecurringStatus = (key, entry) => setRecurringStatuses({ [key]: entry });
+
+  /** Several answers at once, saved together: { [key]: entry, or null to forget it }. */
+  const setRecurringStatuses = async (entries) => {
     const before = recurringStatus;
     const next = { ...recurringStatus };
-    if (entry) next[key] = entry;
-    else delete next[key];
+    for (const [key, entry] of Object.entries(entries)) {
+      if (entry) next[key] = entry;
+      else delete next[key];
+    }
     setRecurringStatusState(next);
     if (!initialUser?.id) return;
     try {
@@ -489,6 +495,7 @@ export function PreferencesProvider({
         setTargetMix,
         recurringStatus,
         setRecurringStatus,
+        setRecurringStatuses,
         brokerageLabels,
         setBrokerageLabels,
         brokerageLabel,
