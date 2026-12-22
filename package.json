@@ -3,7 +3,9 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
+    "predev": "node scripts/copy-ocr-files.mjs",
     "dev": "next dev",
+    "prebuild": "node scripts/copy-ocr-files.mjs",
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
@@ -13,6 +15,7 @@
   "dependencies": {
     "@supabase/ssr": "^0.12.7",
     "@supabase/supabase-js": "^2.120.0",
+    "@tesseract.js-data/eng": "^1.0.0",
     "jspdf": "^4.2.1",
     "jspdf-autotable": "^5.0.9",
     "lucide-react": "^1.91.0",
@@ -21,6 +24,7 @@
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "snaptrade-typescript-sdk": "^13.4.24",
+    "tesseract.js": "^6.0.1",
     "unpdf": "^3.1.0",
     "web-push": "^4.0.0"
   },

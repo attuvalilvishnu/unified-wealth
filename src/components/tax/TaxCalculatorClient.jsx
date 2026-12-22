@@ -9,11 +9,13 @@ import {
   SlidersHorizontal,
   Sparkles,
   Upload,
+  X,
 } from 'lucide-react';
 import { PageHeader } from '@/components/common/PageHeader';
 import { Badge } from '@/components/common/Badge';
 import { Button } from '@/components/common/Button';
 import { PlanSheet } from '@/components/calculator/PlanSheet';
+import { FilterPillDropdown } from '@/components/common/FilterPillDropdown';
 import { createClient } from '@/lib/supabase/client';
 import { buildRegisteredContributions } from '@/lib/portfolio/contributions';
 import {
@@ -24,8 +26,9 @@ import {
   FHSA_ANNUAL_LIMIT,
   subscribeRoomOverrides,
 } from '@/lib/portfolio/contributionLimits';
-import { calculateCanadianTax, PROVINCES } from '@/lib/tax/canadianTax';
-import { parseTaxDocumentText } from '@/lib/tax/t4Parser';
+import { calculateCanadianTax, PROVINCES, TAX_YEARS } from '@/lib/tax/canadianTax';
+import { parseTaxDocumentText, parseTaxPhotoText, readT4FromOcrText } from '@/lib/tax/t4Parser';
+import { isPhotoFile, isReadablePhoto, readPhotoText } from '@/lib/tax/readPhoto';
 import { formatCurrency } from '@/utils/format';
 import styles from './TaxCalculatorClient.module.css';
 
@@ -99,9 +102,84 @@ function MoneyInput({ value, onChange, error = false }) {
   );
 }
 
+const YEAR_OPTIONS = TAX_YEARS.map((y) => ({ value: y, label: String(y) }));
+const PROVINCE_OPTIONS = PROVINCES.map((p) => ({ value: p.code, label: `${p.name} (${p.code})` }));
+
+const draftValue = (v) => (v !== null && typeof v === 'object' ? JSON.stringify(v) : String(v));
+
+const T4_BOXES = ['box14', 'box16', 'box16a', 'box18', 'box20', 'box22', 'box44', 'box52'];
+const hasT4 = (boxes) => boxes?.box14 !== null && boxes?.box14 !== undefined;
+const sameSlip = (a, b) => T4_BOXES.every((k) => (a?.[k] ?? null) === (b?.[k] ?? null));
+// Says when a photo's first reading found enough of the slip
+const photoReadEnough = (text) => {
+  const read = readT4FromOcrText(text);
+  return Boolean(read && read.boxes.box22 !== null && read.detectedCount >= 4);
+};
+
 // Whole dollars for everything but the refund itself
 const dollars = (v) => formatCurrency(Math.round(Number(v) || 0), 'CAD', { decimals: 0 });
 const minusDollars = (v) => (Math.round(Number(v) || 0) > 0 ? `-${dollars(v)}` : dollars(0));
+
+const cents = (v) => formatCurrency(Number(v) || 0, 'CAD').replace('$', '');
+const whole = (v) => formatCurrency(Math.floor(Number(v) || 0), 'CAD', { decimals: 0 }).replace('$', '');
+
+// The result laid out like the Summary on page 2 of a CRA notice of assessment, line by line
+function NoticeSummary({ result, province, taxYear }) {
+  const where = province === 'ON' ? 'Ontario' : 'provincial';
+  const refund = result.refundOrOwing >= 0;
+  const rows = [
+    ['15000', 'Total income', whole(result.grossIncome)],
+    ['', 'Deductions from total income', whole(result.totalDeductions)],
+    ['23600', 'Net income', whole(result.netIncome)],
+    ['26000', 'Taxable income', whole(result.taxableIncome)],
+    ['35000', 'Total federal non-refundable tax credits', whole(result.federalCredits)],
+    ['61500', `Total ${where} non-refundable tax credits`, whole(result.provincialCredits)],
+    ['42000', 'Net federal tax', cents(result.federalTax)],
+    ['42800', `Net ${where} tax`, cents(result.provincialTax)],
+    ['43500', 'Total payable', cents(result.totalTax), 'strong'],
+    ['43700', 'Total income tax deducted', cents(result.taxDeducted)],
+    ...(result.cppOverpayment > 0 ? [['44800', 'CPP or QPP overpayment', cents(result.cppOverpayment)]] : []),
+    ...(result.eiOverpayment > 0 ? [['45000', 'Employment insurance overpayment', cents(result.eiOverpayment)]] : []),
+    ['48200', 'Total credits', cents(result.totalCredits), 'strong'],
+  ];
+  return (
+    <div className={styles.notice}>
+      <h3 className={styles.noticeTitle}>Summary · {taxYear}</h3>
+      <p className={styles.noticeSub}>Laid out like the Summary on your notice of assessment, to compare line by line.</p>
+      <table className={styles.noticeTable}>
+        <thead>
+          <tr>
+            <th scope="col">Line</th>
+            <th scope="col">Description</th>
+            <th scope="col" className={styles.noticeAmount}>$ Amount</th>
+            <th scope="col" aria-label="Credit or debit" />
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map(([line, label, amount, weight]) => (
+            <tr key={label} className={weight ? styles.noticeStrong : undefined}>
+              <td className={styles.noticeLine}>{line}</td>
+              <td>
+                {label}
+                {line === '42800' && result.healthPremium > 0 && (
+                  <span className={styles.noticeHint}> incl. health premium {cents(result.healthPremium)}</span>
+                )}
+              </td>
+              <td className={`${styles.noticeAmount} tabular-nums`}>{amount}</td>
+              <td />
+            </tr>
+          ))}
+          <tr className={styles.noticeTotal}>
+            <td />
+            <td>{refund ? 'Refund' : 'Balance owing'}</td>
+            <td className={`${styles.noticeAmount} tabular-nums`}>{cents(Math.abs(result.refundOrOwing))}</td>
+            <td className={styles.noticeCrDr}>{refund ? 'CR' : 'DR'}</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  );
+}
 
 export function TaxCalculatorClient({
   accounts = [],
@@ -181,6 +259,14 @@ export function TaxCalculatorClient({
     initialDraft?.rppContributions ?? '0'
   );
   const [unionDues, setUnionDues] = useState(initialDraft?.unionDues ?? '0');
+  // The spouse or common-law partner amount: claimed, and the partner's net income
+  const [claimSpouse, setClaimSpouse] = useState(Boolean(initialDraft?.claimSpouse));
+  const [spouseNetIncome, setSpouseNetIncome] = useState(initialDraft?.spouseNetIncome ?? '0');
+  // The T4 slips of this year, added up into the boxes above: one per employer
+  const [t4Slips, setT4Slips] = useState(() =>
+    Array.isArray(initialDraft?.t4Slips) ? initialDraft.t4Slips : []
+  );
+  const [photoProgress, setPhotoProgress] = useState(null);
 
   // Contributions & Additional Deductions (pre-filled from saved draft or synced RRSP/FHSA)
   const [rrspContribution, setRrspContribution] = useState(
@@ -234,6 +320,9 @@ export function TaxCalculatorClient({
       donations,
       otherIncome,
       whatIfExtraRrsp,
+      t4Slips,
+      claimSpouse,
+      spouseNetIncome,
     }),
     [
       province,
@@ -252,6 +341,9 @@ export function TaxCalculatorClient({
       donations,
       otherIncome,
       whatIfExtraRrsp,
+      t4Slips,
+      claimSpouse,
+      spouseNetIncome,
     ]
   );
 
@@ -291,8 +383,12 @@ export function TaxCalculatorClient({
       if (saved.donations !== undefined) setDonations(saved.donations);
       if (saved.otherIncome !== undefined) setOtherIncome(saved.otherIncome);
       if (saved.whatIfExtraRrsp !== undefined) setWhatIfExtraRrsp(Number(saved.whatIfExtraRrsp) || 0);
+      setT4Slips(Array.isArray(saved.t4Slips) ? saved.t4Slips : []);
+      setClaimSpouse(Boolean(saved.claimSpouse));
+      setSpouseNetIncome(saved.spouseNetIncome ?? '0');
       return;
     }
+    setT4Slips([]);
 
     for (const group of syncedSummary.byType || []) {
       if (group.accountType === 'RRSP') {
@@ -362,6 +458,7 @@ export function TaxCalculatorClient({
     setWhatIfExtraRrsp(0);
     setRrspContribution(toInputStr(syncedByType.RRSP));
     setFhsaContribution(toInputStr(syncedByType.FHSA));
+    setT4Slips([]);
     setSaveNotice('Cleared saved draft');
     try {
       const supabase = createClient();
@@ -373,16 +470,38 @@ export function TaxCalculatorClient({
     }
   };
 
+  // The T4 boxes are the sum of the year's slips
+  const applySlipTotals = (slips) => {
+    const sum = (key) => slips.reduce((total, slip) => total + (Number(slip.boxes?.[key]) || 0), 0);
+    const any = (key) => slips.some((slip) => slip.boxes?.[key] !== null && slip.boxes?.[key] !== undefined);
+    const total = (key, empty = '') => (any(key) ? toInputStr(sum(key)) : empty);
+    setEmploymentIncome(total('box14'));
+    setTaxDeducted(total('box22'));
+    setCppPaid(any('box16') || any('box16a') ? toInputStr(sum('box16') + sum('box16a')) : '');
+    setEiPaid(total('box18'));
+    setRppContributions(total('box20', '0'));
+    setUnionDues(total('box44', '0'));
+  };
+
+  // Adds a slip to the year's list, unless the same one is there already
+  const addSlip = (slips, parsed, name, fromPhoto) => {
+    if (slips.some((slip) => sameSlip(slip.boxes, parsed.boxes))) {
+      setParseWarnings((prev) => [...prev, `${name} is already in the list of T4 slips.`]);
+      return slips;
+    }
+    const boxes = Object.fromEntries(T4_BOXES.map((k) => [k, parsed.boxes?.[k] ?? null]));
+    return [...slips, { id: `t4-${Date.now()}-${slips.length}`, name, boxes, fromPhoto }];
+  };
+
+  const removeSlip = (id) => {
+    const next = t4Slips.filter((slip) => slip.id !== id);
+    setT4Slips(next);
+    applySlipTotals(next);
+  };
+
+  // Receipts, the year and warnings from a document; its T4 boxes go to the list of slips
   const applyParsedDocument = (parsed, sourceLabel) => {
-    const b = parsed?.boxes || {};
     const r = parsed?.receipts || {};
-    if (b.box14 !== null && b.box14 !== undefined) setEmploymentIncome(toInputStr(b.box14));
-    if (b.box22 !== null && b.box22 !== undefined) setTaxDeducted(toInputStr(b.box22));
-    const totalCpp = (Number(b.box16) || 0) + (Number(b.box16a) || 0);
-    if (b.box16 !== null || b.box16a !== null) setCppPaid(toInputStr(totalCpp));
-    if (b.box18 !== null && b.box18 !== undefined) setEiPaid(toInputStr(b.box18));
-    if (b.box20 !== null && b.box20 !== undefined) setRppContributions(toInputStr(b.box20));
-    if (b.box44 !== null && b.box44 !== undefined) setUnionDues(toInputStr(b.box44));
 
     if (r.rrsp !== null && r.rrsp !== undefined) setRrspContribution(toInputStr(r.rrsp));
     if (r.fhsa !== null && r.fhsa !== undefined) setFhsaContribution(toInputStr(r.fhsa));
@@ -393,7 +512,6 @@ export function TaxCalculatorClient({
     }
     if (r.donations !== null && r.donations !== undefined) setDonations(toInputStr(r.donations));
 
-    if (parsed?.taxYear) handleTaxYearChange(parsed.taxYear);
     setParseWarnings((prev) => [
       ...prev,
       ...(Array.isArray(parsed?.warnings) ? parsed.warnings : []),
@@ -405,6 +523,33 @@ export function TaxCalculatorClient({
     return null;
   };
 
+  // The slips of the year a document is for, switching the page to that year first
+  const slipsForYear = (year, current) => {
+    if (!year || year === current.year) return current;
+    handleTaxYearChange(year);
+    const saved = savedDrafts[String(year)]?.t4Slips;
+    return { year, slips: Array.isArray(saved) ? saved : [] };
+  };
+
+  const readDocument = async (file) => {
+    if (isPhotoFile(file)) {
+      if (!isReadablePhoto(file)) {
+        throw new Error(
+          `${file.name}: this photo format can't be read here. Take a screenshot of the slip, or save the photo as JPG, and upload that.`
+        );
+      }
+      setPhotoProgress(0);
+      const text = await readPhotoText(file, { onProgress: setPhotoProgress, enough: photoReadEnough });
+      return { ...parseTaxPhotoText(text), fromPhoto: true };
+    }
+    const formData = new FormData();
+    formData.append('file', file);
+    const res = await fetch('/api/tax/parse-t4', { method: 'POST', body: formData });
+    const json = await res.json().catch(() => null);
+    if (!res.ok) throw new Error(json?.error || `Failed to parse ${file.name} (${res.status}).`);
+    return json;
+  };
+
   const handleFileChange = async (e) => {
     const files = Array.from(e.target.files || []);
     if (files.length === 0) return;
@@ -413,32 +558,32 @@ export function TaxCalculatorClient({
     setParseStatus('');
     setParseWarnings([]);
 
-    try {
-      const summaries = [];
-      for (const file of files) {
-        const formData = new FormData();
-        formData.append('file', file);
-        const res = await fetch('/api/tax/parse-t4', {
-          method: 'POST',
-          body: formData,
-        });
-        const json = await res.json().catch(() => null);
-        if (!res.ok) {
-          setParseError(json?.error || `Failed to parse ${file.name} (${res.status}).`);
-          continue;
+    let current = { year: taxYear, slips: t4Slips };
+    const summaries = [];
+    for (const file of files) {
+      try {
+        const parsed = await readDocument(file);
+        current = slipsForYear(parsed?.taxYear, current);
+        if (hasT4(parsed?.boxes)) {
+          current = { ...current, slips: addSlip(current.slips, parsed, file.name, Boolean(parsed.fromPhoto)) };
         }
-        const summary = applyParsedDocument(json, file.name);
+        const summary = applyParsedDocument(parsed, file.name);
         if (summary) summaries.push(summary);
+      } catch (err) {
+        setParseError(
+          err instanceof TypeError ? 'Network error while parsing tax document.' : err?.message || `Could not read ${file.name}.`
+        );
+      } finally {
+        setPhotoProgress(null);
       }
-      if (summaries.length > 0) {
-        setParseStatus(`Extracted: ${summaries.join(' | ')}`);
-      }
-    } catch {
-      setParseError('Network error while parsing tax document.');
-    } finally {
-      setParsing(false);
-      e.target.value = '';
     }
+    if (current.slips !== t4Slips) {
+      setT4Slips(current.slips);
+      applySlipTotals(current.slips);
+    }
+    if (summaries.length > 0) setParseStatus(`Extracted: ${summaries.join(' | ')}`);
+    setParsing(false);
+    e.target.value = '';
   };
 
   const handleParseText = () => {
@@ -446,9 +591,19 @@ export function TaxCalculatorClient({
     setParseStatus('');
     setParseWarnings([]);
     const parsed = parseTaxDocumentText(pasteText);
+    let current = slipsForYear(parsed?.taxYear, { year: taxYear, slips: t4Slips });
+    if (hasT4(parsed?.boxes)) {
+      current = { ...current, slips: addSlip(current.slips, parsed, 'Pasted text', false) };
+      setT4Slips(current.slips);
+      applySlipTotals(current.slips);
+    }
     const summary = applyParsedDocument(parsed, 'pasted text');
     if (summary) setParseStatus(`Extracted: ${summary}`);
   };
+
+  const usingSynced =
+    (Number(rrspContribution) || 0) === (Number(syncedByType.RRSP) || 0) &&
+    (Number(fhsaContribution) || 0) === (Number(syncedByType.FHSA) || 0);
 
   const handleResetSynced = () => {
     setRrspContribution(toInputStr(syncedByType.RRSP));
@@ -467,7 +622,10 @@ export function TaxCalculatorClient({
   const taxResult = useMemo(
     () =>
       calculateCanadianTax({
+        taxYear,
         province,
+        claimSpouse,
+        spouseNetIncome: Number(spouseNetIncome) || 0,
         employmentIncome: Number(employmentIncome) || 0,
         otherIncome: Number(otherIncome) || 0,
         taxDeducted: Number(taxDeducted) || 0,
@@ -484,6 +642,9 @@ export function TaxCalculatorClient({
         donations: Number(donations) || 0,
       }),
     [
+      taxYear,
+      claimSpouse,
+      spouseNetIncome,
       province,
       employmentIncome,
       otherIncome,
@@ -517,7 +678,8 @@ export function TaxCalculatorClient({
   const unsaved = useMemo(() => {
     if (!savedDraft) return true;
     return Object.entries(currentDraftPayload).some(
-      ([key, val]) => savedDraft[key] !== undefined && String(savedDraft[key]) !== String(val)
+      ([key, val]) =>
+        savedDraft[key] !== undefined && draftValue(savedDraft[key]) !== draftValue(val)
     );
   }, [savedDraft, currentDraftPayload]);
   const [sheetOpen, setSheetOpen] = useState(false);
@@ -530,27 +692,21 @@ export function TaxCalculatorClient({
         title="Tax refund"
         subtitle="See your refund or what you owe, from your T4 slip, RRSP, FHSA and other deductions."
       >
-        <select
-          aria-label="Province or territory"
-          className={styles.selectPill}
+        <FilterPillDropdown
+          ariaLabel="Province or territory"
           value={province}
-          onChange={(e) => setProvince(e.target.value)}
-        >
-          {PROVINCES.map((p) => (
-            <option key={p.code} value={p.code}>
-              {p.name} ({p.code})
-            </option>
-          ))}
-        </select>
-        <select
-          aria-label="Tax year"
-          className={`${styles.selectPill} ${styles.yearPill}`}
+          options={PROVINCE_OPTIONS}
+          onChange={setProvince}
+          isActive={false}
+        />
+        <FilterPillDropdown
+          prefix="Tax year"
+          ariaLabel="Tax year"
           value={taxYear}
-          onChange={(e) => handleTaxYearChange(Number(e.target.value))}
-        >
-          <option value={2025}>2025</option>
-          <option value={2026}>2026</option>
-        </select>
+          options={YEAR_OPTIONS}
+          onChange={(y) => handleTaxYearChange(Number(y))}
+          isActive={false}
+        />
       </PageHeader>
 
       <section
@@ -673,50 +829,14 @@ export function TaxCalculatorClient({
           </div>
         </div>
 
-        <div className={styles.breakdownList}>
-          <div className={styles.breakdownRow}>
-            <span>Income (T4 + other)</span>
-            <strong className="tabular-nums">
-              {dollars(taxResult.grossIncome)}
-            </strong>
-          </div>
-          <div className={styles.breakdownRow}>
-            <span>Deductions (RRSP, FHSA, child care, RPP, dues)</span>
-            <strong className="tabular-nums">
-              {minusDollars(taxResult.totalDeductions)}
-            </strong>
-          </div>
-          <div className={styles.breakdownRow}>
-            <span>Federal tax (after credits)</span>
-            <strong className="tabular-nums">
-              {dollars(taxResult.federalTax)}
-            </strong>
-          </div>
-          <div className={styles.breakdownRow}>
-            <span>Provincial tax ({province})</span>
-            <strong className="tabular-nums">
-              {dollars(taxResult.provincialTax)}
-            </strong>
-          </div>
-          <div className={styles.breakdownRow}>
-            <span>Total tax</span>
-            <strong className="tabular-nums">
-              {dollars(taxResult.totalTax)}
-            </strong>
-          </div>
-          <div className={styles.breakdownRow}>
-            <span>Already taken from pay (T4 box 22)</span>
-            <strong className="tabular-nums">
-              {minusDollars(taxResult.taxDeducted)}
-            </strong>
-          </div>
-        </div>
+        <NoticeSummary result={taxResult} province={province} taxYear={taxYear} />
 
         <p className={styles.disclaimer}>
-          An estimate using 2025 federal and provincial tax brackets
-          {taxYear !== 2025 ? ` (${taxYear} brackets are not in yet)` : ''}, the basic personal
-          amount, the Canada employment amount and CPP/EI credits. Check with CRA or a tax
-          professional before you file.
+          An estimate using the {taxYear} federal rules
+          {province === 'ON' ? `, Ontario's ${taxYear} rules (with the health premium and surtax)` : ` and ${province}'s 2025 brackets`},
+          the basic personal, spouse and Canada employment amounts, CPP and EI. It does not include
+          medical expenses, other credits or benefits like the Ontario Trillium Benefit. Check with
+          CRA or a tax professional before you file.
         </p>
       </section>
 
@@ -782,6 +902,17 @@ export function TaxCalculatorClient({
         }
       >
         <div className={styles.sheetBody}>
+          <div className={styles.sheetYear}>
+            <span>These amounts are for</span>
+            <FilterPillDropdown
+              prefix="Tax year"
+              ariaLabel="Tax year for these amounts"
+              value={taxYear}
+              options={YEAR_OPTIONS}
+              onChange={(y) => handleTaxYearChange(Number(y))}
+              isActive={false}
+            />
+          </div>
           <section className={styles.sheetSection} aria-label="T4 slip upload and income">
             <h3 className={styles.sheetHeading}>
               <FileText size={15} aria-hidden="true" />
@@ -791,7 +922,7 @@ export function TaxCalculatorClient({
               ref={fileInputRef}
               type="file"
               multiple
-              accept=".pdf,.txt,application/pdf,text/plain"
+              accept=".pdf,.txt,application/pdf,text/plain,image/*"
               className={styles.fileInput}
               onChange={handleFileChange}
             />
@@ -809,10 +940,15 @@ export function TaxCalculatorClient({
                 <Upload size={20} style={{ color: 'var(--accent-emerald)' }} />
               )}
               <span className={styles.dropTitle}>
-                {parsing ? 'Reading your documents…' : 'Upload T4 & tax receipts (PDF or TXT)'}
+                {photoProgress !== null
+                  ? `Reading the photo on your device… ${photoProgress}%`
+                  : parsing
+                    ? 'Reading your documents…'
+                    : 'Upload T4 & tax receipts (PDF, photo or TXT)'}
               </span>
               <span className={styles.dropSub}>
-                T4, T2200 (work from home), T2202 (tuition), RRSP, FHSA, child care &amp; donations
+                One T4 per employer, added up. Also T2200, T2202, RRSP, FHSA, child care &amp;
+                donations. Photos are read on your device.
               </span>
             </button>
             <button
@@ -852,6 +988,33 @@ export function TaxCalculatorClient({
                 {w}
               </div>
             ))}
+
+            {t4Slips.length > 0 && (
+              <ul className={styles.slipList} aria-label={`T4 slips for ${taxYear}`}>
+                {t4Slips.map((slip) => (
+                  <li key={slip.id} className={styles.slipRow}>
+                    <span className={styles.slipName}>
+                      {slip.name}
+                      {slip.fromPhoto && <span className={styles.slipTag}>Photo · check</span>}
+                    </span>
+                    <span className={`${styles.slipAmounts} tabular-nums`}>
+                      Box 14 {dollars(slip.boxes?.box14)} · Box 22 {dollars(slip.boxes?.box22)}
+                    </span>
+                    <button
+                      type="button"
+                      className={styles.slipRemove}
+                      aria-label={`Remove ${slip.name}`}
+                      onClick={() => removeSlip(slip.id)}
+                    >
+                      <X size={14} aria-hidden="true" />
+                    </button>
+                  </li>
+                ))}
+                {t4Slips.length > 1 && (
+                  <li className={styles.slipNote}>The boxes below are the total of these {t4Slips.length} slips.</li>
+                )}
+              </ul>
+            )}
 
             <div className={styles.fieldsGrid}>
               <label className={styles.field}>
@@ -910,14 +1073,18 @@ export function TaxCalculatorClient({
                 <ShieldCheck size={15} aria-hidden="true" />
                 RRSP, FHSA &amp; other deductions
               </h3>
-              <button
-                type="button"
-                className={styles.pasteLink}
-                onClick={handleResetSynced}
-                title="Restore RRSP and FHSA contributions from your synced accounts"
-              >
-                Use synced amounts
-              </button>
+              {usingSynced ? (
+                <span className={styles.syncedInUse}>Using synced amounts</span>
+              ) : (
+                <button
+                  type="button"
+                  className={styles.pasteLink}
+                  onClick={handleResetSynced}
+                  title="Restore RRSP and FHSA contributions from your synced accounts"
+                >
+                  Use synced amounts
+                </button>
+              )}
             </div>
             <div className={styles.syncedNote}>
               Filled in from your {taxYear} accounts and CRA entries:{' '}
@@ -1023,6 +1190,24 @@ export function TaxCalculatorClient({
                 <MoneyInput value={donations} onChange={setDonations} />
               </label>
             </div>
+
+            <label className={styles.checkRow}>
+              <input
+                type="checkbox"
+                checked={claimSpouse}
+                onChange={(e) => setClaimSpouse(e.target.checked)}
+              />
+              <span>I claim the spouse or common-law partner amount</span>
+            </label>
+            {claimSpouse && (
+              <label className={styles.field}>
+                <span className={styles.fieldLabel}>
+                  <span>Spouse or partner&apos;s net income</span>
+                  <span className={styles.boxTag}>Line 23600</span>
+                </span>
+                <MoneyInput value={spouseNetIncome} onChange={setSpouseNetIncome} />
+              </label>
+            )}
           </section>
         </div>
       </PlanSheet>

@@ -51,7 +51,7 @@ export function parseT4SlipText(rawText = '') {
     taxYear = Number(yearMatch[1]);
   }
 
-  const numPattern = '([0-9]{1,3}(?:,[0-9]{3})*(?:\\.[0-9]{1,2})?|[0-9]+(?:\\.[0-9]{1,2})?)';
+  const numPattern = '([0-9]{1,3}(?:,[0-9]{3})+(?:\\.[0-9]{1,2})?|[0-9]+(?:\\.[0-9]{1,2})?)';
 
   const box14 = extractAmountAfterMatch(text, [
     new RegExp(`(?:Box\\s*14|\\b14\\b[^\\n]*Employment\\s*income)[^\\d\\n]{0,40}\\$?${numPattern}`, 'i'),
@@ -149,7 +149,7 @@ export function parseTaxDocumentText(rawText = '') {
     };
   }
 
-  const numPattern = '([0-9]{1,3}(?:,[0-9]{3})*(?:\\.[0-9]{1,2})?|[0-9]+(?:\\.[0-9]{1,2})?)';
+  const numPattern = '([0-9]{1,3}(?:,[0-9]{3})+(?:\\.[0-9]{1,2})?|[0-9]+(?:\\.[0-9]{1,2})?)';
   const yearMatch =
     text.match(/(?:Year|Ann[ée]e|Tax\s*year)\s*[:\-]?\s*(202[0-9])/i) ||
     text.match(/\b(202[3-7])\b/);
@@ -264,4 +264,173 @@ export function parseTaxDocumentText(rawText = '') {
     detectedCount,
     warnings,
   };
+}
+
+// The CRA T4 form: where each box's amount sits, from the year at the top of the slip. Rows are
+// counted down from the year (in PDF points), the two columns by where the amount ends. Payroll
+// providers print on this form, with the labels drawn rather than written, so only the amounts
+// are text: their place on the slip says which box they are.
+const T4_ROWS = [
+  [38, 'box14', 'box22'],
+  [71, 'box16', null],
+  [110, 'box16a', null],
+  [142, null, null],
+  [174, 'box18', 'box44'],
+  [206, 'box20', null],
+  [238, 'box52', null],
+];
+const ROW_SLACK = 12;
+const MONEY = /^[0-9]{1,3}(?:,[0-9]{3})*\.[0-9]{2}$|^[0-9]+\.[0-9]{2}$/;
+
+function slipBoxes(items, year) {
+  const boxes = {};
+  for (const item of items) {
+    const str = String(item?.str || '').trim();
+    if (!MONEY.test(str)) continue;
+    const dy = year.y - item.y;
+    const end = item.x + Number(item.width || 0) - year.x;
+    const row = T4_ROWS.find(([offset]) => Math.abs(dy - offset) <= ROW_SLACK);
+    if (!row) continue;
+    const key = end > 90 && end <= 200 ? row[1] : end > 200 && end <= 320 ? row[2] : null;
+    if (key && boxes[key] === undefined) boxes[key] = parseMoney(str);
+  }
+  return boxes;
+}
+
+/**
+ * The boxes of a T4 on the CRA form, from where its amounts sit on the page:
+ * { taxYear, boxes, detectedCount }, or null when it does not look like one.
+ */
+export function readT4FromPositions(pagesItems = []) {
+  let best = null;
+  for (const items of pagesItems || []) {
+    const years = (items || []).filter((item) => /^20[0-9]{2}$/.test(String(item?.str || '').trim()));
+    for (const year of years) {
+      const found = slipBoxes(items, year);
+      const count = Object.keys(found).length;
+      // The highest slip of the page first, as the copies below it are the same.
+      if (count > 0 && (!best || count > best.count || (count === best.count && year.y > best.y))) {
+        best = { count, y: year.y, taxYear: Number(String(year.str).trim()), found };
+      }
+    }
+    if (best) break;
+  }
+  if (!best || best.found.box14 === undefined) return null;
+  const boxes = { box14: null, box16: null, box16a: null, box18: null, box20: null, box22: null, box44: null, box52: null };
+  for (const [key, value] of Object.entries(best.found)) boxes[key] = value;
+  return { taxYear: best.taxYear, boxes, detectedCount: best.count };
+}
+
+/** A parsed document with the T4 boxes read from their place on the form, when text did not give them. */
+export function withT4Positions(result, positioned) {
+  if (!positioned || (result.boxes?.box14 ?? null) !== null) return result;
+  const detectedCount = result.detectedCount - (result.boxes ? Object.values(result.boxes).filter((v) => v !== null).length : 0) + positioned.detectedCount;
+  return {
+    ...result,
+    docType: 'T4',
+    taxYear: positioned.taxYear || result.taxYear,
+    boxes: positioned.boxes,
+    detectedCount,
+    warnings: [],
+  };
+}
+
+// A photo of a T4, read by OCR on the device. The printed box number comes just before its amount,
+// and the cents are a cell of their own, so "14 48210 37" is box 14, $48,210.37. The words are read
+// in order, whatever lines the OCR put them on. Cents are required: they tell an amount from the
+// other numbers on the slip.
+const OCR_BOXES = { '14': 'box14', '16': 'box16', '16A': 'box16a', '18': 'box18', '20': 'box20', '22': 'box22', '44': 'box44', '52': 'box52' };
+// More than any T4 holds: a reading over this is not that box
+const OCR_MAX = { box16: 5000, box16a: 600, box18: 1500, box20: 40000, box44: 20000, box52: 40000, box14: 9999999, box22: 9999999 };
+const BOX_CODE = /^(1[0-9]|2[0-9]|[3-8][0-9]|16A|17A)$/;
+const DOLLARS = /^\d{1,7}$|^\d{1,3}(?:,\d{3})+$/;
+const WITH_CENTS = /^(\d{1,7}|\d{1,3}(?:,\d{3})+)[.,](\d{2})$/;
+
+// OCR noise between a box number and its amount: a short word with no digits ("Z", "love")
+const isStray = (word) => Boolean(word) && !/\d/.test(word) && word.length <= 4;
+
+// The amount starting at words[i]: { value, used, score }. Score 3: dollars and cents read
+// apart or with a point; 1: the cents stuck to the dollars ("4821037"), a guess.
+function amountAt(words, i) {
+  const [a, b, c] = [words[i], words[i + 1], words[i + 2]];
+  const joined = a?.match(WITH_CENTS);
+  if (joined) return { value: parseMoney(`${joined[1].replace(/,/g, '')}.${joined[2]}`), used: 1, score: 3 };
+  if (!a || !DOLLARS.test(a)) return null;
+  // A box number is never the dollars: "14 22 41" is two box numbers, not $22.41
+  if (BOX_CODE.test(a)) return null;
+  // "1 077 48": thousands spaced apart
+  if (/^\d{1,3}$/.test(a) && /^\d{3}$/.test(b || '') && /^\d{2}$/.test(c || '')) {
+    return { value: parseMoney(`${a}${b}.${c}`), used: 3, score: 3 };
+  }
+  // One digit then two ("5 52") is noise more often than $5.52
+  if (/^\d{2}$/.test(b || '') && a.length >= 2) return { value: parseMoney(`${a.replace(/,/g, '')}.${b}`), used: 2, score: 3 };
+  if (/^\d{5,9}$/.test(a)) return { value: parseMoney(`${a.slice(0, -2)}.${a.slice(-2)}`), used: 1, score: 1 };
+  return null;
+}
+
+/** Box amounts from the OCR text of a T4 photo: { taxYear, boxes, detectedCount }, or null. */
+export function readT4FromOcrText(rawText = '') {
+  const text = String(rawText || '').replace(/[Oo](?=\d)|(?<=\d)[Oo]/g, '0');
+  const words = text.split(/[\s|\][:;!)(_$]+/).filter(Boolean);
+  const best = {};
+  // Words read as part of an amount ("666 22": the 22 is cents) are not box numbers
+  const used = new Set();
+  const offer = (key, amount, at) => {
+    if (!key || !amount || amount.value === null || amount.value > OCR_MAX[key]) return;
+    const held = best[key];
+    if (!held || amount.score > held.score) best[key] = { ...amount, at };
+  };
+  for (let i = 0; i < words.length; i += 1) {
+    if (used.has(i) || !BOX_CODE.test(words[i].toUpperCase())) continue;
+    // Box numbers side by side ("14 22"), then their amounts in the same order
+    const codes = [];
+    let j = i;
+    while (j < words.length && codes.length < 3 && BOX_CODE.test(words[j].toUpperCase())) {
+      codes.push(words[j].toUpperCase());
+      j += 1;
+    }
+    // A stray mark between the box number and its amount
+    if (isStray(words[j])) j += 1;
+    for (const code of codes) {
+      const amount = amountAt(words, j);
+      if (!amount) break;
+      offer(OCR_BOXES[code], amount, j);
+      for (let k = j; k < j + amount.used; k += 1) used.add(k);
+      j += amount.used;
+    }
+  }
+  // Box 22 sits beside box 14: the amount right after box 14's, when its own number was not read
+  if (best.box14 && !best.box22) {
+    let k = best.box14.at + best.box14.used;
+    if (isStray(words[k])) k += 1;
+    const next = amountAt(words, k);
+    if (next && next.value < best.box14.value) offer('box22', { ...next, score: next.score - 1 }, best.box14.at);
+  }
+  if (best.box22 && best.box14 && best.box22.value >= best.box14.value) delete best.box22;
+  if (!best.box14) return null;
+  const yearMatch = text.match(/\b(20[2-3][0-9])\b/);
+  const boxes = { box14: null, box16: null, box16a: null, box18: null, box20: null, box22: null, box44: null, box52: null };
+  for (const [key, found] of Object.entries(best)) boxes[key] = found.value;
+  return { taxYear: yearMatch ? Number(yearMatch[1]) : null, boxes, detectedCount: Object.keys(best).length };
+}
+
+/** The boxes and receipts in the OCR text of a photo, read as a T4 first and as text after. */
+export function parseTaxPhotoText(rawText = '') {
+  const result = parseTaxDocumentText(String(rawText || '').replace(/(\d)[ |]+(\d{2})(?!\d)/g, '$1.$2'));
+  const fromBoxes = readT4FromOcrText(rawText);
+  // On a photo the printed box number sits beside the label, so the label reading would take
+  // "22" for the amount: the T4 boxes come from the box numbers only.
+  const receiptCount = Object.values(result.receipts || {}).filter((v) => v !== null).length;
+  const merged = fromBoxes
+    ? { ...result, docType: 'T4', taxYear: fromBoxes.taxYear || result.taxYear, boxes: fromBoxes.boxes, detectedCount: receiptCount + fromBoxes.detectedCount }
+    : {
+        ...result,
+        docType: receiptCount > 0 && result.docType === 'T4' ? 'unknown' : result.docType,
+        boxes: Object.fromEntries(Object.keys(result.boxes).map((k) => [k, null])),
+        detectedCount: receiptCount,
+      };
+  const warnings = merged.detectedCount > 0
+    ? ['Read from a photo: check each amount against your slip.']
+    : ['Could not read the boxes from this photo. Try a flat, well-lit photo of one slip, or enter the amounts below.'];
+  return { ...merged, warnings };
 }

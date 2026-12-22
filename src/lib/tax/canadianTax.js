@@ -1,5 +1,6 @@
 /**
- * Canadian Federal + Provincial/Territorial Income Tax & Refund Estimator (2025/2026 brackets).
+ * Canadian Federal + Provincial/Territorial Income Tax & Refund Estimator. Federal, Ontario, CPP
+ * and EI rules for 2025 and 2026; the other provinces use their 2025 tables.
  * Supports T4 Box inputs plus RRSP, FHSA, RPP, union dues, and other deductions/credits.
  */
 
@@ -19,17 +20,105 @@ export const PROVINCES = [
   { code: 'YT', name: 'Yukon' },
 ];
 
-const FEDERAL_2025 = {
-  bpa: 16129,
-  cea: 1471, // Canada Employment Amount
-  brackets: [
-    [57375, 0.15],
-    [114750, 0.205],
-    [177882, 0.26],
-    [253414, 0.29],
-    [Infinity, 0.33],
-  ],
+// Federal rules by tax year. The lowest rate fell from 15% to 14% on July 1, 2025, so 2025 uses
+// 14.5% for the year, for the bracket and for credits alike. The basic personal amount shrinks
+// from bpa to bpaMin between the two incomes in bpaPhaseOut.
+const FEDERAL = {
+  2025: {
+    bpa: 16129,
+    bpaMin: 14538,
+    bpaPhaseOut: [177882, 253414],
+    cea: 1471, // Canada employment amount
+    brackets: [
+      [57375, 0.145],
+      [114750, 0.205],
+      [177882, 0.26],
+      [253414, 0.29],
+      [Infinity, 0.33],
+    ],
+  },
+  2026: {
+    bpa: 16452,
+    bpaMin: 14829,
+    bpaPhaseOut: [181440, 258482],
+    cea: 1501,
+    brackets: [
+      [58523, 0.14],
+      [117045, 0.205],
+      [181440, 0.26],
+      [258482, 0.29],
+      [Infinity, 0.33],
+    ],
+  },
 };
+
+// CPP, CPP2 and EI an employee pays at most in a year: more than this, from two employers, comes
+// back as an overpayment. CPP is 4.95% base (a credit) and 1% enhanced (a deduction) of 5.95%.
+const PAYROLL = {
+  2025: { cppMax: 4034.1, cpp2Max: 396, eiMax: 1077.48 },
+  2026: { cppMax: 4230.45, cpp2Max: 416, eiMax: 1123.07 },
+};
+const CPP_BASE_SHARE = 4.95 / 5.95;
+
+// Ontario by year; other provinces use the 2025 table below for both years.
+const ONTARIO = {
+  2025: {
+    bpa: 12747,
+    spouse: { max: 10823, base: 11906 },
+    brackets: [
+      [52886, 0.0505],
+      [105775, 0.0915],
+      [150000, 0.1116],
+      [220000, 0.1216],
+      [Infinity, 0.1316],
+    ],
+    surtax: [
+      [5710, 0.2],
+      [7307, 0.36],
+    ],
+  },
+  2026: {
+    bpa: 12989,
+    spouse: { max: 11029, base: 12133 },
+    brackets: [
+      [53891, 0.0505],
+      [107785, 0.0915],
+      [150000, 0.1116],
+      [220000, 0.1216],
+      [Infinity, 0.1316],
+    ],
+    surtax: [
+      [5818, 0.2],
+      [7446, 0.36],
+    ],
+  },
+};
+
+export const TAX_YEARS = [2025, 2026];
+const yearOf = (taxYear) => (FEDERAL[taxYear] ? taxYear : TAX_YEARS[TAX_YEARS.length - 1]);
+
+// Ontario Health Premium, on taxable income
+function ontarioHealthPremium(income) {
+  const steps = [
+    [20000, 36000, 0, 0.06, 300],
+    [36000, 48000, 300, 0.06, 450],
+    [48000, 72000, 450, 0.25, 600],
+    [72000, 200000, 600, 0.25, 750],
+    [200000, Infinity, 750, 0.25, 900],
+  ];
+  let premium = 0;
+  for (const [from, , start, rate, cap] of steps) {
+    if (income > from) premium = Math.min(cap, start + (income - from) * rate);
+  }
+  return premium;
+}
+
+function federalBpa(fed, netIncome) {
+  const [from, to] = fed.bpaPhaseOut;
+  if (netIncome <= from) return fed.bpa;
+  if (netIncome >= to) return fed.bpaMin;
+  return fed.bpa - ((fed.bpa - fed.bpaMin) * (netIncome - from)) / (to - from);
+}
 
 const PROVINCIAL_2025 = {
   ON: {
@@ -41,7 +130,7 @@ const PROVINCIAL_2025 = {
       [220000, 0.1216],
       [Infinity, 0.1316],
     ],
-    // Ontario Surtax on basic provincial tax: 20% over $5,710 + 36% over $7,307
+    // Ontario surtax on basic provincial tax: 20% over $5,710 + 36% over $7,307 (2025)
     surtax: [
       [5710, 0.2],
       [7307, 0.36],
@@ -188,51 +277,53 @@ function computeBracketTax(income, brackets) {
 }
 
 function computeTaxForIncome({
+  taxYear,
   taxableIncome,
   employmentIncome,
   province,
-  cppPaid,
-  eiPaid,
+  cppCredit,
+  eiCredit,
   donations,
   spouseTuitionTransfer = 0,
+  claimSpouse = false,
+  spouseNetIncome = 0,
 }) {
-  const prov = PROVINCIAL_2025[province] || PROVINCIAL_2025.ON;
+  const year = yearOf(taxYear);
+  const fed = FEDERAL[year];
+  const prov = province === 'ON' ? ONTARIO[year] : PROVINCIAL_2025[province] || ONTARIO[year];
+  const fedRate = fed.brackets[0][1];
 
-  const fedGross = computeBracketTax(taxableIncome, FEDERAL_2025.brackets);
+  const fedGross = computeBracketTax(taxableIncome, fed.brackets);
   const cappedFedTuition = Math.min(5000, Math.max(0, Number(spouseTuitionTransfer) || 0));
+  const bpa = federalBpa(fed, taxableIncome);
+  const fedSpouse = claimSpouse ? Math.max(0, bpa - spouseNetIncome) : 0;
   const fedCreditsBase =
-    FEDERAL_2025.bpa +
-    Math.min(employmentIncome, FEDERAL_2025.cea) +
-    cppPaid +
-    eiPaid +
-    cappedFedTuition;
+    bpa + fedSpouse + Math.min(employmentIncome, fed.cea) + cppCredit + eiCredit + cappedFedTuition;
   const fedDonationCredit =
     donations > 0
-      ? Math.min(donations, 200) * 0.15 + Math.max(0, donations - 200) * 0.29
+      ? Math.min(donations, 200) * fedRate + Math.max(0, donations - 200) * 0.29
       : 0;
-  let federalTax = Math.max(
-    0,
-    fedGross.tax - fedCreditsBase * FEDERAL_2025.brackets[0][1] - fedDonationCredit
-  );
+  const federalCredits = fedCreditsBase * fedRate + fedDonationCredit;
+  let federalTax = Math.max(0, fedGross.tax - federalCredits);
   if (prov.abatementPct) {
     federalTax = federalTax * (1 - prov.abatementPct);
   }
 
   const provGross = computeBracketTax(taxableIncome, prov.brackets);
   const provLowestRate = prov.brackets[0][1];
-  const provCreditsBase = prov.bpa + cppPaid + eiPaid;
+  const provSpouse =
+    claimSpouse && prov.spouse ? Math.max(0, Math.min(prov.spouse.max, prov.spouse.base - spouseNetIncome)) : 0;
+  const provCreditsBase = prov.bpa + provSpouse + cppCredit + eiCredit;
   const provDonationCredit =
     donations > 0
       ? Math.min(donations, 200) * provLowestRate +
         Math.max(0, donations - 200) * prov.brackets[prov.brackets.length - 1][1]
       : 0;
-  let provincialTax = Math.max(
-    0,
-    provGross.tax - provCreditsBase * provLowestRate - provDonationCredit
-  );
+  const provincialCredits = provCreditsBase * provLowestRate + provDonationCredit;
+  let provincialTax = Math.max(0, provGross.tax - provincialCredits);
 
+  let surtaxAmt = 0;
   if (prov.surtax) {
-    let surtaxAmt = 0;
     for (const [threshold, rate] of prov.surtax) {
       if (provincialTax > threshold) {
         surtaxAmt += (provincialTax - threshold) * rate;
@@ -240,16 +331,24 @@ function computeTaxForIncome({
     }
     provincialTax += surtaxAmt;
   }
+  const healthPremium = province === 'ON' ? ontarioHealthPremium(taxableIncome) : 0;
+  provincialTax += healthPremium;
 
   const totalTax = federalTax + provincialTax;
+  const surtaxFactor = !prov.surtax
+    ? 1
+    : 1 + (surtaxAmt > 0 ? prov.surtax.filter(([t]) => provincialTax - healthPremium - surtaxAmt > t).reduce((sum, [, r]) => sum + r, 0) : 0);
   const combinedMarginalRate =
     (prov.abatementPct ? fedGross.marginalRate * (1 - prov.abatementPct) : fedGross.marginalRate) +
-    provGross.marginalRate * (prov.surtax ? 1 + (provincialTax > prov.surtax[1][0] ? 0.56 : provincialTax > prov.surtax[0][0] ? 0.2 : 0) : 1);
+    provGross.marginalRate * surtaxFactor;
 
   return {
     federalTax,
     provincialTax,
     totalTax,
+    federalCredits,
+    provincialCredits,
+    healthPremium,
     marginalRatePct: combinedMarginalRate * 100,
   };
 }
@@ -258,6 +357,7 @@ function computeTaxForIncome({
  * Estimates Canadian income tax, RRSP/FHSA tax savings, and refund/balance owing.
  */
 export function calculateCanadianTax({
+  taxYear = 2025,
   province = 'ON',
   employmentIncome = 0, // T4 Box 14
   otherIncome = 0,
@@ -273,7 +373,11 @@ export function calculateCanadianTax({
   spouseTuitionTransfer = 0,
   otherDeductions = 0,
   donations = 0,
+  claimSpouse = false, // the spouse or common-law partner amount
+  spouseNetIncome = 0,
 }) {
+  const year = yearOf(Number(taxYear));
+  const payroll = PAYROLL[year];
   const emp = Math.max(0, Number(employmentIncome) || 0);
   const other = Math.max(0, Number(otherIncome) || 0);
   const grossIncome = emp + other;
@@ -291,39 +395,57 @@ export function calculateCanadianTax({
   const otherDed = Math.max(0, Number(otherDeductions) || 0);
   const don = Math.max(0, Number(donations) || 0);
 
+  const spouseIncome = Math.max(0, Number(spouseNetIncome) || 0);
+
+  // CPP: the base part is a credit, the enhanced part and CPP2 a deduction (line 22215), and
+  // anything over the year's maximum (two employers) comes back
+  const cpp1 = Math.min(cpp, payroll.cppMax);
+  const cpp2 = Math.min(Math.max(0, cpp - payroll.cppMax), payroll.cpp2Max);
+  const cppOverpayment = Math.max(0, cpp - payroll.cppMax - payroll.cpp2Max);
+  const cppCredit = cpp1 * CPP_BASE_SHARE;
+  const cppDeduction = cpp1 - cppCredit + cpp2;
+  const eiCredit = Math.min(ei, payroll.eiMax);
+  const eiOverpayment = ei - payroll.eiMax > 1 ? ei - payroll.eiMax : 0;
+
   const registeredDeductions = rrsp + fhsa;
-  const totalDeductions = registeredDeductions + rpp + dues + childCare + wfh + otherDed;
+  const otherDeductionsTotal = rpp + dues + childCare + wfh + otherDed + cppDeduction;
+  const totalDeductions = registeredDeductions + otherDeductionsTotal;
   const taxableIncome = Math.max(0, grossIncome - totalDeductions);
-  const taxableWithoutReg = Math.max(0, grossIncome - (rpp + dues + childCare + wfh + otherDed));
+  const taxableWithoutReg = Math.max(0, grossIncome - otherDeductionsTotal);
 
-  const withReg = computeTaxForIncome({
-    taxableIncome,
+  const common = {
+    taxYear: year,
     employmentIncome: emp,
     province,
-    cppPaid: cpp,
-    eiPaid: ei,
+    cppCredit,
+    eiCredit,
     donations: don,
     spouseTuitionTransfer: spouseTuition,
-  });
-
-  const withoutReg = computeTaxForIncome({
-    taxableIncome: taxableWithoutReg,
-    employmentIncome: emp,
-    province,
-    cppPaid: cpp,
-    eiPaid: ei,
-    donations: don,
-    spouseTuitionTransfer: spouseTuition,
-  });
+    claimSpouse: Boolean(claimSpouse),
+    spouseNetIncome: spouseIncome,
+  };
+  const withReg = computeTaxForIncome({ ...common, taxableIncome });
+  const withoutReg = computeTaxForIncome({ ...common, taxableIncome: taxableWithoutReg });
 
   const rrspFhsaTaxSavings = Math.max(0, withoutReg.totalTax - withReg.totalTax);
-  const refundOrOwing = deducted - withReg.totalTax; // positive = refund, negative = owing
+  const totalCredits = deducted + cppOverpayment + eiOverpayment;
+  const refundOrOwing = totalCredits - withReg.totalTax; // positive = refund, negative = owing
   const effectiveTaxRatePct = grossIncome > 0 ? (withReg.totalTax / grossIncome) * 100 : 0;
-  const netAfterTaxIncome = Math.max(0, grossIncome - withReg.totalTax - cpp - ei);
+  const netAfterTaxIncome = Math.max(0, grossIncome - withReg.totalTax - (cpp - cppOverpayment) - (ei - eiOverpayment));
+  const money = (v) => Number(v.toFixed(2));
 
   return {
+    taxYear: year,
     province,
     grossIncome,
+    netIncome: money(taxableIncome),
+    cppDeduction: money(cppDeduction),
+    federalCredits: money(withReg.federalCredits),
+    provincialCredits: money(withReg.provincialCredits),
+    healthPremium: money(withReg.healthPremium),
+    cppOverpayment: money(cppOverpayment),
+    eiOverpayment: money(eiOverpayment),
+    totalCredits: money(totalCredits),
     totalDeductions,
     registeredDeductions,
     taxableIncome,

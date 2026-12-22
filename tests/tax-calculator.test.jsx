@@ -41,7 +41,8 @@ describe('T4 Slip Parser & Canadian Tax Calculator', () => {
       rrspContribution: 10000,
       fhsaContribution: 8000,
     });
-    expect(base.taxableIncome).toBe(82000);
+    // The enhanced part of CPP (1 of 5.95 points) is a deduction too
+    expect(base.taxableIncome).toBeCloseTo(82000 - 4034 / 5.95, 2);
     expect(base.rrspFhsaTaxSavings).toBeGreaterThan(4500);
     expect(base.refundOrOwing).toBeGreaterThan(0);
     expect(base.marginalRatePct).toBeGreaterThan(25);
@@ -57,7 +58,7 @@ describe('T4 Slip Parser & Canadian Tax Calculator', () => {
       childCareExpenses: 8000,
       spouseTuitionTransfer: 5000,
     });
-    expect(withFamily.taxableIncome).toBe(74000);
+    expect(withFamily.taxableIncome).toBeCloseTo(74000 - 4034 / 5.95, 2);
     expect(withFamily.totalTax).toBeLessThan(base.totalTax);
     expect(withFamily.refundOrOwing).toBeGreaterThan(base.refundOrOwing);
   });
@@ -123,7 +124,7 @@ describe('T4 Slip Parser & Canadian Tax Calculator', () => {
     fireEvent.change(slider, { target: { value: '0' } });
     fireEvent.click(screen.getByRole('button', { name: /Edit numbers/ }));
     expect(screen.getByRole('dialog', { name: 'Your numbers' })).toBeTruthy();
-    expect(screen.getByText(/Upload T4 & Tax Receipts \(PDF or TXT\)/i)).toBeTruthy();
+    expect(screen.getByText(/Upload T4 & Tax Receipts \(PDF, photo or TXT\)/i)).toBeTruthy();
     expect(screen.getByText(/RRSP, FHSA & Other Deductions/i)).toBeTruthy();
     expect(screen.getByDisplayValue('3,500')).toBeTruthy();
     expect(screen.getByDisplayValue('2,000')).toBeTruthy();
@@ -199,8 +200,8 @@ describe('T4 Slip Parser & Canadian Tax Calculator', () => {
         }}
       />
     );
-    const row = screen.getByText(/^Deductions \(RRSP/).parentElement;
-    expect(row.querySelector('strong').textContent).toBe('$0');
+    const row = screen.getByText('Deductions from total income').closest('tr');
+    expect(row.querySelectorAll('td')[2].textContent).toBe('0');
     expect(screen.getAllByText('$95,000').length).toBeGreaterThan(0);
     fireEvent.click(screen.getByRole('button', { name: /Edit numbers/ }));
     const income = screen.getByDisplayValue('95,000');
@@ -209,5 +210,28 @@ describe('T4 Slip Parser & Canadian Tax Calculator', () => {
     fireEvent.change(income, { target: { value: '100,500.555' } });
     fireEvent.blur(income);
     expect(income.value).toBe('100,500.55');
+  });
+
+  it('picks the year inside the panel and shows when synced amounts are in use', () => {
+    const entries = [
+      { id: 'r25', accountType: 'RRSP', taxYear: 2025, amount: 1200, mode: 'additive' },
+      { id: 'r26', accountType: 'RRSP', taxYear: 2026, amount: 3400, mode: 'additive' },
+    ];
+    render(<TaxCalculatorClient accounts={[]} transactions={[]} contributionEntries={entries} />);
+    fireEvent.click(screen.getByRole('button', { name: /Edit numbers/ }));
+    const pickYear = (y) => {
+      fireEvent.click(screen.getByRole('button', { name: 'Tax year for these amounts' }));
+      fireEvent.click(screen.getByRole('option', { name: y }));
+    };
+
+    pickYear('2025');
+    expect(screen.getAllByText('RRSP $1,200').length).toBeGreaterThan(0);
+    expect(screen.getByDisplayValue('1,200')).toBeTruthy();
+    expect(screen.getByText('Using synced amounts')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Use synced amounts' })).toBeNull();
+
+    pickYear('2026');
+    expect(screen.getAllByText('RRSP $3,400').length).toBeGreaterThan(0);
+    expect(screen.getByRole('button', { name: 'Tax year' }).textContent).toMatch(/2026/);
   });
 });
