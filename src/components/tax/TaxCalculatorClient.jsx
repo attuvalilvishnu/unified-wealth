@@ -13,6 +13,9 @@ import {
 } from 'lucide-react';
 import { PageHeader } from '@/components/common/PageHeader';
 import { PageSkeleton } from '@/components/common/PageSkeleton';
+import { MoneyInput } from './MoneyInput';
+import { WorkFromHomeCalculator } from './WorkFromHomeCalculator';
+import { calculateWorkFromHome, readWorkFromHome } from '@/lib/tax/workFromHome';
 import { Badge } from '@/components/common/Badge';
 import { Button } from '@/components/common/Button';
 import { PlanSheet } from '@/components/calculator/PlanSheet';
@@ -87,35 +90,6 @@ export function mergeDraftStores(serverDrafts, localDrafts) {
     if (Object.entries(merged).some(([other, draft]) => other !== yr && t4Print(draft) === print)) delete merged[yr];
   }
   return merged;
-}
-
-// Money box: shows 95,000 when idle, plain digits while typing
-function MoneyInput({ value, onChange, error = false }) {
-  const [focused, setFocused] = useState(false);
-  const raw = value === null || value === undefined ? '' : String(value);
-  const num = Number(raw);
-  const shown =
-    focused || raw === '' || !Number.isFinite(num)
-      ? raw
-      : num.toLocaleString('en-CA', { maximumFractionDigits: 2 });
-  return (
-    <div className={`${styles.inputWrap} ${error ? styles.inputWrapError : ''}`}>
-      <span className={styles.prefix}>$</span>
-      <input
-        type="text"
-        inputMode="decimal"
-        className={`${styles.numberInput} tabular-nums`}
-        value={shown}
-        onFocus={() => setFocused(true)}
-        onBlur={() => setFocused(false)}
-        onChange={(e) => {
-          const cleaned = e.target.value.replace(/[^0-9.]/g, '');
-          const [whole, ...rest] = cleaned.split('.');
-          onChange(rest.length ? `${whole}.${rest.join('').slice(0, 2)}` : whole);
-        }}
-      />
-    </div>
-  );
 }
 
 const YEAR_OPTIONS = TAX_YEARS.map((y) => ({ value: y, label: String(y) }));
@@ -322,6 +296,10 @@ function TaxCalculator({
     initialDraft?.childCareExpenses ?? '0'
   );
   const [wfhExpenses, setWfhExpenses] = useState(initialDraft?.wfhExpenses ?? '0');
+  // Work from home: an amount typed in, or worked out from the home and its bills
+  const [wfhMode, setWfhMode] = useState(initialDraft?.wfhMode === 'calculate' ? 'calculate' : 'amount');
+  const [wfhCalc, setWfhCalc] = useState(() => readWorkFromHome(initialDraft?.wfhCalc));
+  const wfhClaim = wfhMode === 'calculate' ? calculateWorkFromHome(wfhCalc).total : Number(wfhExpenses) || 0;
   const [spouseTuitionTransfer, setSpouseTuitionTransfer] = useState(
     initialDraft?.spouseTuitionTransfer ?? '0'
   );
@@ -358,6 +336,8 @@ function TaxCalculator({
       fhsaContribution,
       childCareExpenses,
       wfhExpenses,
+      wfhMode,
+      wfhCalc,
       spouseTuitionTransfer,
       otherDeductions,
       donations,
@@ -379,6 +359,8 @@ function TaxCalculator({
       fhsaContribution,
       childCareExpenses,
       wfhExpenses,
+      wfhMode,
+      wfhCalc,
       spouseTuitionTransfer,
       otherDeductions,
       donations,
@@ -419,6 +401,8 @@ function TaxCalculator({
       if (saved.fhsaContribution !== undefined) setFhsaContribution(saved.fhsaContribution);
       if (saved.childCareExpenses !== undefined) setChildCareExpenses(saved.childCareExpenses);
       if (saved.wfhExpenses !== undefined) setWfhExpenses(saved.wfhExpenses);
+      setWfhMode(saved.wfhMode === 'calculate' ? 'calculate' : 'amount');
+      setWfhCalc(readWorkFromHome(saved.wfhCalc));
       if (saved.spouseTuitionTransfer !== undefined) {
         setSpouseTuitionTransfer(saved.spouseTuitionTransfer);
       }
@@ -442,6 +426,8 @@ function TaxCalculator({
     setUnionDues('0');
     setChildCareExpenses('0');
     setWfhExpenses('0');
+    setWfhMode('amount');
+    setWfhCalc(readWorkFromHome());
     setSpouseTuitionTransfer('0');
     setOtherDeductions('0');
     setDonations('0');
@@ -506,6 +492,8 @@ function TaxCalculator({
     setUnionDues('0');
     setChildCareExpenses('0');
     setWfhExpenses('0');
+    setWfhMode('amount');
+    setWfhCalc(readWorkFromHome());
     setSpouseTuitionTransfer('0');
     setOtherDeductions('0');
     setDonations('0');
@@ -558,7 +546,10 @@ function TaxCalculator({
     if (r.rrsp !== null && r.rrsp !== undefined) setRrspContribution(toInputStr(r.rrsp));
     if (r.fhsa !== null && r.fhsa !== undefined) setFhsaContribution(toInputStr(r.fhsa));
     if (r.childCare !== null && r.childCare !== undefined) setChildCareExpenses(toInputStr(r.childCare));
-    if (r.wfh !== null && r.wfh !== undefined) setWfhExpenses(toInputStr(r.wfh));
+    if (r.wfh !== null && r.wfh !== undefined) {
+      setWfhExpenses(toInputStr(r.wfh));
+      setWfhMode('amount');
+    }
     if (r.tuition !== null && r.tuition !== undefined) {
       setSpouseTuitionTransfer(toInputStr(Math.min(5000, Number(r.tuition))));
     }
@@ -688,7 +679,7 @@ function TaxCalculator({
         rrspContribution: (Number(rrspContribution) || 0) + extraRrsp,
         fhsaContribution: (Number(fhsaContribution) || 0) + extraFhsa,
         childCareExpenses: Number(childCareExpenses) || 0,
-        wfhExpenses: Number(wfhExpenses) || 0,
+        wfhExpenses: wfhClaim,
         spouseTuitionTransfer: Number(spouseTuitionTransfer) || 0,
         otherDeductions: Number(otherDeductions) || 0,
         donations: Number(donations) || 0,
@@ -710,7 +701,7 @@ function TaxCalculator({
       extraFhsa,
       fhsaContribution,
       childCareExpenses,
-      wfhExpenses,
+      wfhClaim,
       spouseTuitionTransfer,
       otherDeductions,
       donations,
@@ -1205,12 +1196,34 @@ function TaxCalculator({
                 <MoneyInput value={childCareExpenses} onChange={setChildCareExpenses} />
               </label>
 
-              <label className={styles.field}>
+              <div className={styles.field}>
                 <span className={styles.fieldLabel}>
-                  <span>Work from home (T2200)</span>
+                  <span id="wfh-label">Work from home (T2200)</span>
+                  <span className={styles.modeToggle} role="group" aria-label="Work from home amount">
+                    {[
+                      ['amount', 'Enter'],
+                      ['calculate', 'Calculate'],
+                    ].map(([mode, label]) => (
+                      <button
+                        key={mode}
+                        type="button"
+                        aria-pressed={wfhMode === mode}
+                        onClick={() => setWfhMode(mode)}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </span>
                 </span>
-                <MoneyInput value={wfhExpenses} onChange={setWfhExpenses} />
-              </label>
+                {wfhMode === 'calculate' ? (
+                  <span className={`${styles.wfhFigure} tabular-nums`} aria-labelledby="wfh-label">
+                    {formatCurrency(wfhClaim, 'CAD')}
+                  </span>
+                ) : (
+                  <MoneyInput value={wfhExpenses} onChange={setWfhExpenses} />
+                )}
+              </div>
+              {wfhMode === 'calculate' && <WorkFromHomeCalculator value={wfhCalc} onChange={setWfhCalc} />}
 
               <label className={styles.field}>
                 <span className={styles.fieldLabel}>
