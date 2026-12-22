@@ -6,18 +6,26 @@ import {
   Eye,
   EyeOff,
   GripVertical,
+  Plus,
   RotateCcw,
   Save,
   SlidersHorizontal,
   Trash2,
+  X,
 } from 'lucide-react';
 import { Modal, ModalHeaderButton } from '@/components/common/Modal';
 import { usePreferences } from '@/components/layout/PreferencesContext';
 import { useDragOrder } from '@/lib/hooks/useDragOrder';
+import { cleanAccountLabel } from '@/lib/portfolio/accountLabel';
 import {
+  ADDABLE_CARDS,
+  addedCardId,
   CARD_SIZES,
-  DASHBOARD_SECTIONS,
+  COPYABLE_CARDS,
   DEFAULT_CHOICE,
+  isAddedCard,
+  MAX_ADDED_CARDS,
+  sectionOf,
   DEFAULT_LAYOUT,
   MAX_LAYOUT_NAME,
   MAX_LAYOUTS,
@@ -30,10 +38,58 @@ import { LayoutPicker } from './LayoutPicker';
 import { LayoutSwitch } from './LayoutSwitch';
 import styles from './CustomizeDashboard.module.css';
 
-const LABELS = Object.fromEntries(DASHBOARD_SECTIONS.map(({ id, label }) => [id, label]));
 const SIZE_LABELS = Object.fromEntries(CARD_SIZES.map(({ id, label }) => [id, label]));
 
-function LayoutForm({ onSaved }) {
+/** The cards that can be added: new small ones, and another copy of some of the others. */
+function AddCards({ count, onAdd }) {
+  const [open, setOpen] = useState(false);
+  const isFull = count >= MAX_ADDED_CARDS;
+  const add = (kind) => {
+    setOpen(false);
+    onAdd(kind);
+  };
+  const group = (heading, cards, copy) => (
+    <div className={styles.addGroup}>
+      <p className={styles.addHeading}>{heading}</p>
+      <div className={styles.addChoices}>
+        {cards.map((card) => (
+          <button
+            key={card.id}
+            type="button"
+            className={styles.addChoice}
+            aria-label={copy ? `Add another ${card.label}` : `Add ${card.label}`}
+            onClick={() => add(card.id)}
+          >
+            {card.label}
+            <small>{copy ? 'With its own settings' : card.note}</small>
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+  return (
+    <div className={styles.addCards}>
+      <button
+        type="button"
+        className={styles.addToggle}
+        aria-expanded={open}
+        disabled={isFull}
+        onClick={() => setOpen(!open)}
+      >
+        <Plus size={15} aria-hidden="true" />
+        {isFull ? `Up to ${MAX_ADDED_CARDS} added cards` : 'Add a card'}
+      </button>
+      {open && !isFull && (
+        <>
+          {group('New cards', ADDABLE_CARDS, false)}
+          {group('Another copy of', COPYABLE_CARDS, true)}
+        </>
+      )}
+    </div>
+  );
+}
+
+function LayoutForm({ onSaved, accounts = [], symbols = [] }) {
   const { dashboardLayout, dashboards, dashboardChoice, saveDashboards, chooseDashboardLayout } =
     usePreferences();
   const current = dashboards.layouts.find((layout) => layout.id === dashboardChoice);
@@ -54,6 +110,26 @@ function LayoutForm({ onSaved }) {
   const { draggedIndex, rowProps, handleProps } = useDragOrder(order, setOrder);
   const toggle = (id) =>
     setHidden((all) => (all.includes(id) ? all.filter((item) => item !== id) : [...all, id]));
+  const without = (all, id) => Object.fromEntries(Object.entries(all).filter(([key]) => key !== id));
+  // An added card goes at the end, with its settings open.
+  const addCard = (kind) => {
+    const id = addedCardId(kind);
+    setOrder((all) => [...all, id]);
+    setOpenId(id);
+  };
+  const removeCard = (id) => {
+    setOrder((all) => all.filter((item) => item !== id));
+    setSizes((all) => without(all, id));
+    setOptions((all) => without(all, id));
+    if (openId === id) setOpenId(null);
+  };
+  // The card's name, with the account or stock it is set to show.
+  const labelOf = (id) => {
+    const { account, symbol } = optionsOf(draft, id);
+    const picked = account && account !== 'all' && accounts.find((item) => item.id === account);
+    const detail = picked ? cleanAccountLabel(picked) : symbol;
+    return detail ? `${sectionOf(id).label} · ${detail}` : sectionOf(id).label;
+  };
 
   // Back to the default order, widths and settings; kept only once saved.
   const isDefault =
@@ -217,7 +293,7 @@ function LayoutForm({ onSaved }) {
       <p className={styles.note}>
         {isOff
           ? 'This is the default layout. Pick one of yours, or make a new one, to change it. Each device remembers which layout it shows.'
-          : 'Drag sections to move them, hide them, or open one to set its width and what it shows. Cards that fit side by side share a row. On a phone each takes the whole width.'}
+          : 'Drag cards to move them, hide them, or open one to set its width and what it shows. Add cards, or another copy of one, at the end. Cards that fit side by side share a row. On a phone each takes the whole width.'}
       </p>
       {error && (
         <p className={styles.error} role="alert">
@@ -229,6 +305,8 @@ function LayoutForm({ onSaved }) {
         }`}>
         {(isOff ? DEFAULT_LAYOUT.order : order).map((id, index) => {
           const isHidden = !isOff && hidden.includes(id);
+          const isAdded = isAddedCard(id);
+          const label = labelOf(id);
           return (
             <li
               key={id}
@@ -238,33 +316,46 @@ function LayoutForm({ onSaved }) {
               {...(isOff ? {} : rowProps(index))}
             >
               <span className={styles.label}>
-                {LABELS[id]}
+                {label}
                 <span className={styles.size}>{SIZE_LABELS[sizeOf(draft, id)]}</span>
+                {isAdded && <span className={styles.added}>Added</span>}
               </span>
               <button
                 type="button"
                 className={`${styles.button} ${openId === id ? styles.openRow : ''}`}
-                aria-label={`Settings for ${LABELS[id]}`}
+                aria-label={`Settings for ${label}`}
                 aria-expanded={openId === id}
                 title="Size and settings"
                 onClick={() => setOpenId(openId === id ? null : id)}
               >
                 <ChevronDown size={16} aria-hidden="true" />
               </button>
-              <button
-                type="button"
-                className={styles.button}
-                aria-label={`Show ${LABELS[id]}`}
-                aria-pressed={!isHidden}
-                title={isHidden ? 'Show' : 'Hide'}
-                onClick={() => toggle(id)}
-              >
-                {isHidden ? <EyeOff size={16} aria-hidden="true" /> : <Eye size={16} aria-hidden="true" />}
-              </button>
+              {isAdded ? (
+                <button
+                  type="button"
+                  className={`${styles.button} ${styles.deleteIcon}`}
+                  aria-label={`Remove ${label}`}
+                  title="Remove"
+                  onClick={() => removeCard(id)}
+                >
+                  <X size={16} aria-hidden="true" />
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className={styles.button}
+                  aria-label={`Show ${label}`}
+                  aria-pressed={!isHidden}
+                  title={isHidden ? 'Show' : 'Hide'}
+                  onClick={() => toggle(id)}
+                >
+                  {isHidden ? <EyeOff size={16} aria-hidden="true" /> : <Eye size={16} aria-hidden="true" />}
+                </button>
+              )}
               <button
                 type="button"
                 className={`${styles.button} ${styles.grip}`}
-                aria-label={`Move ${LABELS[id]}, ${index + 1} of ${order.length}`}
+                aria-label={`Move ${label}, ${index + 1} of ${order.length}`}
                 title="Drag, or use the arrow keys"
                 {...handleProps(index)}
               >
@@ -275,6 +366,8 @@ function LayoutForm({ onSaved }) {
                   id={id}
                   size={sizeOf(draft, id)}
                   options={optionsOf(draft, id)}
+                  accounts={accounts}
+                  symbols={symbols}
                   onSize={(size) => setSizes((all) => ({ ...all, [id]: size }))}
                   onOption={(key, value) =>
                     setOptions((all) => ({ ...all, [id]: { ...all[id], [key]: value } }))
@@ -285,18 +378,19 @@ function LayoutForm({ onSaved }) {
           );
         })}
       </ol>
+      {!isOff && <AddCards count={order.filter(isAddedCard).length} onAdd={addCard} />}
     </>
   );
 }
 
 // Starts again with what is saved when another layout is picked.
-function LayoutFormFor({ onSaved }) {
+function LayoutFormFor(props) {
   const { dashboardChoice } = usePreferences();
-  return <LayoutForm key={dashboardChoice} onSaved={onSaved} />;
+  return <LayoutForm key={dashboardChoice} {...props} />;
 }
 
 /** The button on the Dashboard to move and hide its sections. */
-export function CustomizeDashboard() {
+export function CustomizeDashboard({ accounts = [], symbols = [] }) {
   const [open, setOpen] = useState(false);
   const close = () => setOpen(false);
   return (
@@ -313,7 +407,7 @@ export function CustomizeDashboard() {
         <SlidersHorizontal size={14} aria-hidden="true" />
       </button>
       <Modal open={open} onClose={close} title="Dashboard layout">
-        <LayoutFormFor onSaved={close} />
+        <LayoutFormFor onSaved={close} accounts={accounts} symbols={symbols} />
       </Modal>
     </div>
   );

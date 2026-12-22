@@ -46,7 +46,7 @@ import {
   marketDayName,
   quoteSymbolOf,
 } from '@/lib/portfolio/dayChange';
-import { optionsOf, rowColumns, toRows, visibleSections } from '@/lib/portfolio/dashboardLayout';
+import { kindOf, optionsOf, rowColumns, toRows, visibleSections } from '@/lib/portfolio/dashboardLayout';
 import { isDividendTransaction } from '@/lib/portfolio/dividends';
 import { useMarketRefresh } from '@/lib/hooks/useMarketRefresh';
 import { buildDividendAnalytics } from '@/lib/portfolio/dividends';
@@ -61,6 +61,7 @@ import {
   HIDDEN_AMOUNT,
 } from '@/utils/format';
 import { CustomizeDashboard } from './CustomizeDashboard';
+import { CashCard, NextDividendCard, StockPriceCard, TargetProgressCard } from './SmallCards';
 import { KpiGrid } from './KpiGrid';
 import { ComingUpCard } from './ComingUpCard';
 import { WatchlistCard } from '@/components/watchlist/WatchlistCard';
@@ -241,42 +242,59 @@ export function DashboardClient({
     };
   }, [returnBySymbol, moversToday, showsMoversToday, moversOptions.count]);
 
-  const holdingsOptions = optionsFor('holdings');
   const allHoldings = useMemo(() => combineSameInvestment(summary.holdings), [summary.holdings]);
-  const holdingSortValue = {
-    value: (item) => item.marketValueDisplay,
-    return: (item) => item.totalReturn?.totalReturnPct,
-    today: (item) => item.dayChange?.pct,
-  }[holdingsOptions.sort];
-  const topHoldings = allHoldings
-    .map((item) => ({
-      ...item,
-      dayChange: findDayChange(item, quotes.bySymbol),
-      totalReturn: returnBySymbol.get(formatSymbol(item.ticker)) ?? null,
-    }))
-    // Without a figure to sort by, a holding goes last.
-    .sort((a, b) => (holdingSortValue(b) ?? -Infinity) - (holdingSortValue(a) ?? -Infinity))
-    .slice(0, holdingsOptions.count);
+  // What each investment is worth in all accounts, to share its return out to one account.
+  const valueBySymbol = useMemo(() => {
+    const values = new Map();
+    for (const item of allHoldings) values.set(formatSymbol(item.ticker), item.marketValueDisplay);
+    return values;
+  }, [allHoldings]);
+  // The account a card is set to show, while it is still there; else all of them.
+  const accountOf = (options) =>
+    options.account && options.account !== 'all'
+      ? accounts.find((account) => account.id === options.account) || null
+      : null;
+  const withAccount = (title, account) => (account ? `${title} · ${cleanAccountLabel(account)}` : title);
 
-  const transactionOptions = optionsFor('transactions');
-  const transactionMatches = {
+  const holdingsIn = (options) => {
+    const account = accountOf(options);
+    const combined = account
+      ? combineSameInvestment(summary.holdings.filter((h) => h.accountId === account.id))
+      : allHoldings;
+    const total = combined.reduce((sum, item) => sum + Number(item.marketValueDisplay || 0), 0);
+    const sortValue = {
+      value: (item) => item.marketValueDisplay,
+      return: (item) => item.totalReturn?.totalReturnPct,
+      today: (item) => item.dayChange?.pct,
+    }[options.sort];
+    const items = combined
+      .map((item) => {
+        const symbol = formatSymbol(item.ticker);
+        const totalReturn = returnBySymbol.get(symbol) ?? null;
+        const share = account && totalReturn ? item.marketValueDisplay / (valueBySymbol.get(symbol) || item.marketValueDisplay) : 1;
+        return {
+          ...item,
+          weightPct: account ? (total > 0 ? (item.marketValueDisplay / total) * 100 : 0) : item.weightPct,
+          dayChange: findDayChange(item, quotes.bySymbol),
+          totalReturn:
+            totalReturn && account
+              ? { ...totalReturn, totalReturnValue: totalReturn.totalReturnValue * share }
+              : totalReturn,
+        };
+      })
+      // Without a figure to sort by, a holding goes last.
+      .sort((a, b) => (sortValue(b) ?? -Infinity) - (sortValue(a) ?? -Infinity))
+      .slice(0, options.count);
+    return { account, items };
+  };
+
+  const transactionKinds = {
     all: () => true,
     trades: (tx) => /BUY|SELL|PURCHASE|DRIP/i.test(tx.transactionType || ''),
     dividends: isDividendTransaction,
     money: (tx) => /DEPOSIT|WITHDRAW|CONTRIBUTION/i.test(tx.transactionType || ''),
-  }[transactionOptions.type];
-  const recentTransactions = transactions
-    .filter(transactionMatches)
-    .slice(0, transactionOptions.count);
+  };
   const netWorthOptions = optionsFor('netWorth');
-  // One heading for the column, so a change from any other day is left out.
-  const topHoldingsDay =
-    dayChange?.day ??
-    topHoldings
-      .map((item) => item.dayChange?.day)
-      .filter(Boolean)
-      .sort()
-      .at(-1);
   // The amount sits above its own percentage, so it is clear which period it is for.
   const returnCell = (pct, amount) => {
     if (pct === null || pct === undefined) return <span className={styles.holdingSub}>—</span>;
@@ -340,18 +358,31 @@ export function DashboardClient({
     { key: 'losers', label: 'Down', items: topMovers.losers },
   ].filter((group) => group.items.length > 0);
 
-  const allocationView = optionsFor('allocation').view;
-  const allocationChart = (
-    <AllocationDonutChart
-      key={allocationView}
-      defaultDimension={allocationView}
-      byAssetClass={summary.allocations.byAssetClass}
-      byBrokerage={summary.allocations.byBrokerage}
-      byCurrency={summary.allocations.byCurrency}
-      bySector={sectorAllocation}
-      currency={displayCurrency}
-    />
-  );
+  const allocationCard = (id) => {
+    const options = optionsFor(id);
+    const { view } = options;
+    const account = accountOf(options);
+    const own = account
+      ? buildPortfolioSummary({
+          holdings: holdings.filter((h) => h.accountId === account.id),
+          accounts: [account],
+          fxRate,
+          displayCurrency,
+        })
+      : summary;
+    return (
+      <AllocationDonutChart
+        key={`${id}-${view}`}
+        title={withAccount('Asset allocation', account)}
+        defaultDimension={view}
+        byAssetClass={own.allocations.byAssetClass}
+        byBrokerage={own.allocations.byBrokerage}
+        byCurrency={own.allocations.byCurrency}
+        bySector={account ? computePortfolioSectorBreakdown(own.holdings) : sectorAllocation}
+        currency={displayCurrency}
+      />
+    );
+  };
 
   // The details are only worth their space when a connection needs the user.
   const showSyncCard =
@@ -397,6 +428,162 @@ export function DashboardClient({
     </Card>
   );
 
+  const chartCard = (id) => (
+      <PortfolioValueChart
+        key={`${id}-${optionsFor(id).range}`}
+        defaultRange={optionsFor(id).range}
+        snapshots={snapshots}
+        transactions={transactions}
+        fxRate={fxRate}
+        currency={displayCurrency}
+        isSample={isSample}
+      />
+  );
+  const kpisCard = (id) =>
+    transactionsLoading ? (
+      <LoadingSpinner />
+    ) : (
+      <KpiGrid
+        show={optionsFor(id).stats}
+        summary={summary}
+        dividends={dividendSummary}
+        accountsWithCash={accountsWithCash}
+        investmentReturn={investmentReturn}
+      />
+    );
+
+  const holdingsCard = (id) => {
+    const { account, items } = holdingsIn(optionsFor(id));
+    // One heading for the column, so a change from any other day is left out.
+    const day =
+      dayChange?.day ??
+      items
+        .map((item) => item.dayChange?.day)
+        .filter(Boolean)
+        .sort()
+        .at(-1);
+    return (
+      <Card
+        title={withAccount('Top holdings', account)}
+        actions={
+          <Link href="/portfolio#holdings">
+            <Button variant="secondary" size="sm" pill>
+              View all
+            </Button>
+          </Link>
+        }
+      >
+        {items.length === 0 ? (
+          <EmptyState
+            title="No holdings yet"
+            illustration={<HoldingsIllustration />}
+            description="Connect Wealthsimple or Questrade, upload a CSV, or add a manual holding."
+          />
+        ) : (
+          <table className={styles.holdingsTable}>
+            <thead>
+              <tr>
+                <th scope="col">Holding</th>
+                {day && (
+                  <th scope="col">
+                    {marketDayName(day)}
+                  </th>
+                )}
+                <th scope="col">All time</th>
+                <th scope="col">Value</th>
+              </tr>
+            </thead>
+            <tbody>
+              {items.map((item) => (
+                <tr key={item.id}>
+                  <th scope="row">
+                    <Link
+                      href={`/positions/${encodeURIComponent(item.ticker)}`}
+                      className={styles.holdingLink}
+                      title={item.securityName || item.ticker}
+                    >
+                      {formatSymbol(item.ticker)}
+                    </Link>
+                    <span className={`${styles.holdingSub} tabular-nums`}>
+                      {formatPercent(item.weightPct, { decimals: 1 })}
+                      <span className={styles.ofTotal}>{account ? ' of account' : ' of total'}</span>
+                    </span>
+                  </th>
+                  {day && (
+                    <td>
+                      {item.dayChange?.day === day
+                        ? returnCell(
+                            item.dayChange.pct,
+                            item.marketValueDisplay -
+                              item.marketValueDisplay / (1 + item.dayChange.pct / 100)
+                          )
+                        : returnCell(null)}
+                    </td>
+                  )}
+                  <td>
+                    {transactionsLoading ? (
+                      <Skeleton width={56} />
+                    ) : returnCell(
+                      item.totalReturn?.totalReturnPct,
+                      item.totalReturn?.totalReturnValue
+                    )}
+                  </td>
+                  <td className={`${styles.holdingVal} tabular-nums`}>
+                    {maskOrFormat(item.marketValueDisplay, displayCurrency)}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </Card>
+    
+    );
+  };
+
+  const transactionsCard = (id) => {
+    const options = optionsFor(id);
+    const account = accountOf(options);
+    const shown = transactions
+      .filter((tx) => !account || tx.accountId === account.id)
+      .filter(transactionKinds[options.type])
+      .slice(0, options.count);
+    return (
+      <Card
+        title={withAccount('Recent transactions', account)}
+        actions={
+          <Link href="/transactions">
+            <Button variant="secondary" size="sm" pill>
+              View all
+            </Button>
+          </Link>
+        }
+      >
+        {transactionsLoading ? (
+          <LoadingSpinner />
+        ) : shown.length === 0 ? (
+          <EmptyState
+            title={transactions.length === 0 ? 'No transactions yet' : 'None of these yet'}
+            illustration={<TransactionsIllustration />}
+            description={
+              transactions.length === 0
+                ? 'Sync a connected brokerage or import a Wealthsimple/Questrade activity CSV.'
+                : 'Pick other ones in the Dashboard layout.'
+            }
+          />
+        ) : (
+          <ActivityFeed
+            transactions={shown}
+            accounts={accounts}
+            hideBalances={hideBalances}
+            showAccount
+          />
+        )}
+      </Card>
+    
+    );
+  };
+
   const sections = {
     netWorth: (
       <section className={styles.hero} aria-label="Net worth summary">
@@ -431,106 +618,7 @@ export function DashboardClient({
         )}
       </section>
     ),
-    chart: (
-      <PortfolioValueChart
-        key={optionsFor('chart').range}
-        defaultRange={optionsFor('chart').range}
-        snapshots={snapshots}
-        transactions={transactions}
-        fxRate={fxRate}
-        currency={displayCurrency}
-        isSample={isSample}
-      />
-    ),
-    kpis: transactionsLoading ? (
-      <LoadingSpinner />
-    ) : (
-      <KpiGrid
-        show={optionsFor('kpis').stats}
-        summary={summary}
-        dividends={dividendSummary}
-        accountsWithCash={accountsWithCash}
-        investmentReturn={investmentReturn}
-      />
-    ),
-    holdings: (
-      <Card
-        title="Top holdings"
-        actions={
-          <Link href="/portfolio#holdings">
-            <Button variant="secondary" size="sm" pill>
-              View all
-            </Button>
-          </Link>
-        }
-      >
-        {topHoldings.length === 0 ? (
-          <EmptyState
-            title="No holdings yet"
-            illustration={<HoldingsIllustration />}
-            description="Connect Wealthsimple or Questrade, upload a CSV, or add a manual holding."
-          />
-        ) : (
-          <table className={styles.holdingsTable}>
-            <thead>
-              <tr>
-                <th scope="col">Holding</th>
-                {topHoldingsDay && (
-                  <th scope="col">
-                    {marketDayName(topHoldingsDay)}
-                  </th>
-                )}
-                <th scope="col">All time</th>
-                <th scope="col">Value</th>
-              </tr>
-            </thead>
-            <tbody>
-              {topHoldings.map((item) => (
-                <tr key={item.id}>
-                  <th scope="row">
-                    <Link
-                      href={`/positions/${encodeURIComponent(item.ticker)}`}
-                      className={styles.holdingLink}
-                      title={item.securityName || item.ticker}
-                    >
-                      {formatSymbol(item.ticker)}
-                    </Link>
-                    <span className={`${styles.holdingSub} tabular-nums`}>
-                      {formatPercent(item.weightPct, { decimals: 1 })}
-                      <span className={styles.ofTotal}> of total</span>
-                    </span>
-                  </th>
-                  {topHoldingsDay && (
-                    <td>
-                      {item.dayChange?.day === topHoldingsDay
-                        ? returnCell(
-                            item.dayChange.pct,
-                            item.marketValueDisplay -
-                              item.marketValueDisplay / (1 + item.dayChange.pct / 100)
-                          )
-                        : returnCell(null)}
-                    </td>
-                  )}
-                  <td>
-                    {transactionsLoading ? (
-                      <Skeleton width={56} />
-                    ) : returnCell(
-                      item.totalReturn?.totalReturnPct,
-                      item.totalReturn?.totalReturnValue
-                    )}
-                  </td>
-                  <td className={`${styles.holdingVal} tabular-nums`}>
-                    {maskOrFormat(item.marketValueDisplay, displayCurrency)}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
-      </Card>
-    ),
     watchlist: watchlist.length > 0 && <WatchlistCard holdings={holdings} />,
-    allocation: allocationChart,
     accounts: (
       <section className={styles.wsAccountsSection} aria-label={accountsHeading}>
         <div className={styles.wsSectionHeader}>
@@ -609,49 +697,38 @@ export function DashboardClient({
         fxRate={fxRate}
       />
     ),
-    transactions: (
-      <Card
-        title="Recent transactions"
-        actions={
-          <Link href="/transactions">
-            <Button variant="secondary" size="sm" pill>
-              View all
-            </Button>
-          </Link>
-        }
-      >
-        {transactionsLoading ? (
-          <LoadingSpinner />
-        ) : recentTransactions.length === 0 ? (
-          <EmptyState
-            title={transactions.length === 0 ? 'No transactions yet' : 'None of this kind yet'}
-            illustration={<TransactionsIllustration />}
-            description={
-              transactions.length === 0
-                ? 'Sync a connected brokerage or import a Wealthsimple/Questrade activity CSV.'
-                : 'Pick another kind in the Dashboard layout.'
-            }
-          />
-        ) : (
-          <ActivityFeed
-            transactions={recentTransactions}
-            accounts={accounts}
-            hideBalances={hideBalances}
-            showAccount
-          />
-        )}
-      </Card>
-    ),
     movers: moversCard,
   };
+  // Each card, from its own settings; a card added to the layout is drawn like the rest.
+  const cardFor = (id) => {
+    const kind = kindOf(id);
+    if (kind === 'chart') return chartCard(id);
+    if (kind === 'kpis') return kpisCard(id);
+    if (kind === 'holdings') return holdingsCard(id);
+    if (kind === 'allocation') return allocationCard(id);
+    if (kind === 'transactions') return transactionsCard(id);
+    if (kind === 'price')
+      return <StockPriceCard symbol={optionsFor(id).symbol} holdings={summary.holdings} isSample={isSample} />;
+    if (kind === 'target') return <TargetProgressCard holdings={summary.holdings} />;
+    if (kind === 'dividend')
+      return transactionsLoading ? <LoadingSpinner /> : <NextDividendCard dividends={dividendSummary} />;
+    if (kind === 'cash') return <CashCard accounts={accounts} account={optionsFor(id).account} fxRate={fxRate} />;
+    return id === kind ? sections[id] : null;
+  };
+  const cards = Object.fromEntries(visibleSections(dashboardLayout).map((id) => [id, cardFor(id)]));
   const rows = toRows(
-    visibleSections(dashboardLayout).filter((id) => sections[id]),
+    Object.keys(cards).filter((id) => cards[id]),
     dashboardLayout
   );
 
   return (
     <div className={styles.page}>
-      <PageHeader title="Dashboard" subtitle={<MarketStatus />} isSample={isSample} badge={<CustomizeDashboard />}>
+      <PageHeader title="Dashboard" subtitle={<MarketStatus />} isSample={isSample} badge={
+          <CustomizeDashboard
+            accounts={accounts}
+            symbols={[...new Set([...summary.holdings.map(quoteSymbolOf).filter(Boolean), ...watchlist])].sort()}
+          />
+        }>
         {/* Up here, so it stays whatever the layout. */}
         <CurrencySwitch value={displayCurrency} onChange={setDisplayCurrency} />
         {onSyncAll ? (
@@ -698,7 +775,7 @@ export function DashboardClient({
           style={{ '--row-columns': rowColumns(spans, dashboardLayout.isMine) }}
         >
           {ids.map((id) => (
-            <Fragment key={id}>{sections[id]}</Fragment>
+            <Fragment key={id}>{cards[id]}</Fragment>
           ))}
         </div>
       ))}

@@ -340,3 +340,128 @@
 .confirmButtons .reset {
   margin: 0;
 }
+
+/* A list to pick from in a card's settings. */
+.select {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.select select {
+  max-width: 100%;
+  height: 30px;
+  padding: 0 30px 0 12px;
+  border: 1px solid var(--border-default);
+  border-radius: 999px;
+  appearance: none;
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+
+.select select:hover {
+  border-color: var(--text-muted);
+}
+
+.select select:focus-visible {
+  outline: none;
+  border-color: var(--accent-emerald);
+  box-shadow: 0 0 0 2px var(--accent-emerald-bg);
+}
+
+.select svg {
+  position: absolute;
+  right: 10px;
+  color: var(--text-muted);
+  pointer-events: none;
+}
+
+/* Cards to add to the layout, under the list. */
+.addCards {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.addToggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 14px;
+  border: 1px dashed var(--border-default);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--accent-emerald);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.addToggle:hover:not(:disabled) {
+  border-color: var(--accent-emerald);
+  background: var(--accent-emerald-bg);
+}
+
+.addToggle:disabled {
+  color: var(--text-muted);
+  cursor: default;
+}
+
+.addGroup {
+  margin-top: 12px;
+}
+
+.addHeading {
+  margin: 0 0 8px;
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.addChoices {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(180px, 100%), 1fr));
+  gap: 8px;
+}
+
+.addChoice {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 12px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface-elevated);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+
+.addChoice:hover {
+  border-color: var(--accent-emerald);
+}
+
+.addChoice small {
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 500;
+}
+
+.added {
+  margin-left: 8px;
+  color: var(--accent-emerald);
+  font-size: 11px;
+  font-weight: 600;
+}

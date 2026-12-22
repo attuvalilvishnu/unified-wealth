@@ -18,6 +18,7 @@ export function AllocationDonutChart({
   // Set when the surrounding dialog already supplies the title and frame.
   embedded = false,
   defaultDimension = 'asset',
+  title = 'Asset allocation',
 }) {
   const { hideBalances } = usePreferences();
   const formatAmount = (value, options) =>
@@ -149,7 +150,7 @@ export function AllocationDonutChart({
   }
 
   return (
-    <Card title="Asset allocation" actions={selector}>
+    <Card title={title} actions={selector}>
       {content}
     </Card>
   );

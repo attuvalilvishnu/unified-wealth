@@ -1,0 +1,128 @@
+.big {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+}
+
+.amount {
+  color: var(--text-primary);
+  font-size: 26px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+.unit {
+  color: var(--text-muted);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.line {
+  margin: 6px 0 0;
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+
+.muted {
+  color: var(--text-muted);
+}
+
+.up {
+  color: var(--accent-emerald-bright);
+  font-weight: 600;
+}
+
+.down {
+  color: var(--accent-red-text);
+  font-weight: 600;
+}
+
+.empty {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 13px;
+}
+
+/* A few lines under the main figure. */
+.rows {
+  display: grid;
+  gap: 6px;
+  margin: 12px 0 0;
+  padding: 10px 0 0;
+  border-top: 1px solid var(--border-subtle);
+  list-style: none;
+  font-size: 13px;
+}
+
+.rows li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  gap: 10px;
+  color: var(--text-primary);
+}
+
+.rows li > span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.targets {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.targets li {
+  display: grid;
+  grid-template-columns: 56px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+}
+
+.targetSymbol {
+  overflow: hidden;
+  color: var(--text-primary);
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Now as the fill, the target as a mark. */
+.bar {
+  position: relative;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--bg-surface-elevated);
+}
+
+.fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  border-radius: 999px;
+  background: var(--accent-emerald);
+}
+
+.marker {
+  position: absolute;
+  top: -3px;
+  width: 2px;
+  height: 12px;
+  margin-left: -1px;
+  border-radius: 1px;
+  background: var(--text-primary);
+}
+
+.targetPct {
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+.targetPct small {
+  color: var(--text-muted);
+  font-weight: 500;
+}

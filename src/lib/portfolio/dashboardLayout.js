@@ -12,6 +12,12 @@ const ALL_SIZES = CARD_SIZES.map(({ id }) => id);
 const WIDE_SIZES = ['full', 'twoThirds', 'half'];
 
 const choice = (key, label, choices, fallback) => ({ key, label, type: 'choice', choices, fallback });
+// One of the user's accounts, or all of them; its choices come from the accounts.
+const account = { key: 'account', label: 'Account', type: 'account', fallback: 'all' };
+// A stock or ETF; without one the largest holding is shown.
+const symbol = { key: 'symbol', label: 'Stock or ETF', type: 'symbol', fallback: null };
+const ACCOUNT_ID = /^[A-Za-z0-9_.:-]{1,80}$/;
+const SYMBOL = /^[A-Z0-9.:-]{1,20}$/;
 
 export const DASHBOARD_SECTIONS = [
   {
@@ -27,6 +33,7 @@ export const DASHBOARD_SECTIONS = [
   {
     id: 'chart',
     label: 'Portfolio value chart',
+    copyable: true,
     sizes: WIDE_SIZES,
     size: 'full',
     options: [
@@ -41,6 +48,7 @@ export const DASHBOARD_SECTIONS = [
   {
     id: 'kpis',
     label: 'Returns, dividends and cash',
+    copyable: true,
     sizes: ['full', 'twoThirds'],
     size: 'full',
     options: [
@@ -61,9 +69,11 @@ export const DASHBOARD_SECTIONS = [
   {
     id: 'holdings',
     label: 'Top holdings',
+    copyable: true,
     sizes: WIDE_SIZES,
     size: 'half',
     options: [
+      account,
       choice('count', 'How many', [[5, '5'], [10, '10'], [20, '20']], 5),
       choice('sort', 'Order', [['value', 'Value'], ['return', 'All time'], ['today', 'Today']], 'value'),
     ],
@@ -71,9 +81,11 @@ export const DASHBOARD_SECTIONS = [
   {
     id: 'allocation',
     label: 'Asset allocation',
+    copyable: true,
     sizes: ALL_SIZES,
     size: 'half',
     options: [
+      account,
       choice(
         'view',
         'Shown first',
@@ -87,9 +99,11 @@ export const DASHBOARD_SECTIONS = [
   {
     id: 'transactions',
     label: 'Recent transactions',
+    copyable: true,
     sizes: WIDE_SIZES,
     size: 'twoThirds',
     options: [
+      account,
       choice('count', 'How many', [[5, '5'], [10, '10'], [20, '20']], 5),
       choice(
         'type',
@@ -109,9 +123,75 @@ export const DASHBOARD_SECTIONS = [
       choice('period', 'Period first shown', [['today', 'Today'], ['all', 'All time']], 'today'),
     ],
   },
+  // Small cards, only there once added.
+  {
+    id: 'price',
+    label: 'Stock price',
+    extra: true,
+    note: 'One stock or ETF, live',
+    sizes: ALL_SIZES,
+    size: 'third',
+    options: [symbol],
+  },
+  {
+    id: 'target',
+    label: 'Target mix',
+    extra: true,
+    note: 'How close you are to your target',
+    sizes: ALL_SIZES,
+    size: 'third',
+    options: [],
+  },
+  {
+    id: 'dividend',
+    label: 'Next dividend',
+    extra: true,
+    note: 'The next payout expected',
+    sizes: ALL_SIZES,
+    size: 'third',
+    options: [],
+  },
+  {
+    id: 'cash',
+    label: 'Cash',
+    extra: true,
+    note: 'Cash in all accounts or one',
+    sizes: ALL_SIZES,
+    size: 'third',
+    options: [account],
+  },
 ];
-const IDS = DASHBOARD_SECTIONS.map(({ id }) => id);
+/** The parts of the default layout. */
+const IDS = DASHBOARD_SECTIONS.filter((section) => !section.extra).map(({ id }) => id);
 const BY_ID = Object.fromEntries(DASHBOARD_SECTIONS.map((section) => [section.id, section]));
+
+/** What can be added to a layout: the small cards, and another copy of some of the parts. */
+export const ADDABLE_CARDS = DASHBOARD_SECTIONS.filter((section) => section.extra);
+export const COPYABLE_CARDS = DASHBOARD_SECTIONS.filter((section) => section.copyable);
+export const MAX_ADDED_CARDS = 12;
+const ADDED_ID = /^([a-zA-Z]+)~([a-z0-9]{1,8})$/;
+
+/** The kind of a card: its own id, or for an added one, as "holdings~k3f", what it is a card of. */
+export function kindOf(id) {
+  const match = ADDED_ID.exec(id);
+  return match ? match[1] : id;
+}
+
+/** Whether the card was added to the layout, so it is removed instead of hidden. */
+export function isAddedCard(id) {
+  const match = ADDED_ID.exec(id);
+  return Boolean(match && (BY_ID[match[1]]?.extra || BY_ID[match[1]]?.copyable));
+}
+
+/** The section a card is one of. */
+export function sectionOf(id) {
+  return BY_ID[kindOf(id)];
+}
+
+/** A new card of this kind, with an id of its own. */
+export function addedCardId(kind) {
+  return `${kind}~${Math.random().toString(36).slice(2, 7) || 'a'}`;
+}
 const SPANS = Object.fromEntries(CARD_SIZES.map(({ id, span }) => [id, span]));
 const TOP = ['netWorth', 'chart'];
 const REST = IDS.filter((id) => !TOP.includes(id));
@@ -123,6 +203,15 @@ function readOptions(section, saved) {
   const out = {};
   for (const option of section.options) {
     const value = saved?.[option.key];
+    if (option.type === 'account') {
+      if (value !== option.fallback && typeof value === 'string' && ACCOUNT_ID.test(value)) out[option.key] = value;
+      continue;
+    }
+    if (option.type === 'symbol') {
+      const picked = typeof value === 'string' ? value.trim().toUpperCase() : '';
+      if (SYMBOL.test(picked)) out[option.key] = picked;
+      continue;
+    }
     const allowed = option.choices.map(([v]) => v);
     if (option.type === 'multi') {
       const picked = allowed.filter((v) => Array.isArray(value) && value.includes(v));
@@ -137,7 +226,14 @@ function readOptions(section, saved) {
 /** The order, hidden parts, widths and settings of one layout, with anything unknown dropped. */
 function readLayoutParts(saved) {
   const known = (list) => [...new Set(Array.isArray(list) ? list : [])].filter((id) => IDS.includes(id));
-  const order = known(saved?.order);
+  // The parts, and the cards added to the layout where they were put.
+  let added = 0;
+  const order = [...new Set(Array.isArray(saved?.order) ? saved.order : [])].filter((id) => {
+    if (IDS.includes(id)) return true;
+    if (!isAddedCard(id) || added >= MAX_ADDED_CARDS) return false;
+    added += 1;
+    return true;
+  });
   // A part added to the app later goes where the default has it: after the same part.
   REST.forEach((id, i) => {
     if (order.includes(id)) return;
@@ -150,10 +246,11 @@ function readLayoutParts(saved) {
   });
   const sizes = {};
   const options = {};
-  for (const id of IDS) {
+  for (const id of order) {
+    const section = sectionOf(id);
     const size = saved?.sizes?.[id];
-    if (BY_ID[id].sizes.includes(size) && size !== BY_ID[id].size) sizes[id] = size;
-    const picked = readOptions(BY_ID[id], saved?.options?.[id]);
+    if (section.sizes.includes(size) && size !== section.size) sizes[id] = size;
+    const picked = readOptions(section, saved?.options?.[id]);
     if (Object.keys(picked).length > 0) options[id] = picked;
   }
   return { order, hidden: known(saved?.hidden), sizes, options };
@@ -239,14 +336,14 @@ export function visibleSections({ isMine, order, hidden }) {
 
 /** How wide a card is: its own size in the user's layout, else the default. */
 export function sizeOf(layout, id) {
-  return (layout.isMine && layout.sizes?.[id]) || BY_ID[id]?.size || 'full';
+  return (layout.isMine && layout.sizes?.[id]) || sectionOf(id)?.size || 'full';
 }
 
 /** A card's settings, each the user's choice in their layout or else the default. */
 export function optionsOf(layout, id) {
   const saved = layout.isMine ? layout.options?.[id] || {} : {};
   return Object.fromEntries(
-    (BY_ID[id]?.options || []).map(({ key, fallback }) => [key, saved[key] ?? fallback])
+    (sectionOf(id)?.options || []).map(({ key, fallback }) => [key, saved[key] ?? fallback])
   );
 }
 

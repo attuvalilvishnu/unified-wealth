@@ -5,6 +5,8 @@ import { PreferencesProvider } from '@/components/layout/PreferencesContext';
 import { DashboardLayoutCard } from '@/components/settings/DashboardLayoutCard';
 import {
   DEFAULT_LAYOUT,
+  isAddedCard,
+  kindOf,
   optionsOf,
   readDashboardLayout,
   readDashboards,
@@ -146,10 +148,10 @@ it('keeps only sizes and settings each card can take', () => {
     transactions: { type: 'dividends' },
     chart: { range: 'ALL' },
   });
-  expect(optionsOf(layout, 'holdings')).toEqual({ count: 10, sort: 'value' });
+  expect(optionsOf(layout, 'holdings')).toEqual({ account: 'all', count: 10, sort: 'value' });
   expect(sizeOf(layout, 'holdings')).toBe('full');
   // The default layout uses the default of each.
-  expect(optionsOf({ ...layout, isMine: false }, 'holdings')).toEqual({ count: 5, sort: 'value' });
+  expect(optionsOf({ ...layout, isMine: false }, 'holdings')).toEqual({ account: 'all', count: 5, sort: 'value' });
   expect(sizeOf({ ...layout, isMine: false }, 'holdings')).toBe('half');
 });
 
@@ -460,4 +462,129 @@ it('puts the layouts that do not fit under More, keeping the one shown as a tab'
     width.mockRestore();
     room.mockRestore();
   }
+});
+
+const ACCOUNTS = [
+  { id: 'a', accountType: 'TFSA', accountName: 'TFSA', brokerageName: 'Wealthsimple', currency: 'CAD', totalBalance: 1100, cashBalance: 100 },
+  { id: 'b', accountType: 'RRSP', accountName: 'RRSP', brokerageName: 'Questrade', currency: 'CAD', totalBalance: 550, cashBalance: 50 },
+];
+const holding = (id, accountId, ticker, value) => ({
+  id, accountId, ticker, securityName: ticker, assetType: 'ETF', quantity: 10, averageCost: value / 10,
+  currentPrice: value / 10, marketValue: value, currency: 'CAD',
+});
+const HOLDINGS = [holding('h1', 'a', 'XEQT', 1000), holding('h2', 'b', 'VFV', 500)];
+
+it('keeps cards added to a layout, with settings of their own', () => {
+  const layout = readDashboardLayout({
+    isMine: true,
+    order: ['holdings~ab1', 'price~x9', 'bad~zz', 'netWorth~a1', 'holdings', 'Price~!!'],
+    hidden: ['price~x9', 'kpis'],
+    sizes: { 'price~x9': 'half', 'holdings~ab1': 'third' },
+    options: { 'price~x9': { symbol: 'vfv.to' }, 'holdings~ab1': { account: 'a', count: 10 } },
+  });
+  expect(isAddedCard('holdings~ab1')).toBe(true);
+  // Only small cards and some of the others can be added.
+  expect(isAddedCard('netWorth~a1')).toBe(false);
+  expect(kindOf('price~x9')).toBe('price');
+  // The net worth and chart still start at the top.
+  expect(layout.order.slice(0, 5)).toEqual(['netWorth', 'chart', 'holdings~ab1', 'price~x9', 'holdings']);
+  expect(layout.order).toHaveLength(12);
+  // An added card is removed, not hidden; Top holdings cannot be a third.
+  expect(layout.hidden).toEqual(['kpis']);
+  expect(layout.sizes).toEqual({ 'price~x9': 'half' });
+  expect(optionsOf(layout, 'price~x9')).toEqual({ symbol: 'VFV.TO' });
+  expect(optionsOf(layout, 'holdings~ab1')).toMatchObject({ account: 'a', count: 10 });
+  expect(sizeOf(layout, 'price~x9')).toBe('half');
+  expect(sizeOf(layout, 'holdings~ab1')).toBe('half');
+  // At most twelve added.
+  const many = Array.from({ length: 20 }, (_, i) => `cash~c${i}`);
+  expect(readDashboardLayout({ isMine: true, order: many }).order.filter(isAddedCard)).toHaveLength(12);
+});
+
+const showWith = (dashboard, extra = {}) =>
+  render(
+    <PreferencesProvider initialUser={{ id: 'u', dashboard, dashboardChoice: 'mine', ...extra }}>
+      <DashboardClient fxRate={{ rate: 1.4 }} accounts={ACCOUNTS} holdings={HOLDINGS} isSample />
+    </PreferencesProvider>
+  );
+
+it('adds cards in the window, sets them up, removes one, and saves', async () => {
+  showWith({ layouts: [{ id: 'mine', name: 'Mine' }] });
+  fireEvent.click(screen.getByRole('button', { name: /Customize$/ }));
+  const dialog = within(screen.getByRole('dialog', { name: 'Dashboard layout' }));
+  fireEvent.click(dialog.getByRole('button', { name: 'Add a card' }));
+  fireEvent.click(dialog.getByRole('button', { name: 'Add Stock price' }));
+  // Its settings open at once.
+  fireEvent.change(dialog.getByRole('combobox', { name: 'Stock or ETF in Stock price' }), {
+    target: { value: 'VFV' },
+  });
+  expect(dialog.getByRole('button', { name: 'Remove Stock price · VFV' })).toBeInTheDocument();
+
+  fireEvent.click(dialog.getByRole('button', { name: 'Add a card' }));
+  fireEvent.click(dialog.getByRole('button', { name: 'Add another Top holdings' }));
+  const account = dialog.getByRole('combobox', { name: 'Account in Top holdings' });
+  expect([...account.options].map((o) => o.textContent)).toEqual([
+    'All accounts',
+    'TFSA · Wealthsimple',
+    'RRSP · Questrade',
+  ]);
+  fireEvent.change(account, { target: { value: 'b' } });
+  expect(dialog.getByText('Top holdings · RRSP')).toBeInTheDocument();
+
+  fireEvent.click(dialog.getByRole('button', { name: 'Add a card' }));
+  fireEvent.click(dialog.getByRole('button', { name: 'Add Cash' }));
+  fireEvent.click(dialog.getByRole('button', { name: 'Remove Cash' }));
+  expect(dialog.queryByText('Cash')).toBeNull();
+
+  fireEvent.click(dialog.getByRole('button', { name: 'Save layout' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  const [mine] = savedLayouts().layouts;
+  const added = mine.order.filter(isAddedCard);
+  expect(added.map(kindOf)).toEqual(['price', 'holdings']);
+  expect(mine.options[added[0]]).toEqual({ symbol: 'VFV' });
+  expect(mine.options[added[1]]).toEqual({ account: 'b' });
+  // Both are on the Dashboard: the RRSP copy shows only what is in it.
+  expect(screen.getByRole('heading', { name: 'VFV' })).toBeInTheDocument();
+  const rrsp = screen.getByRole('heading', { name: 'Top holdings · RRSP' }).closest('section');
+  expect(within(rrsp).getByRole('link', { name: 'VFV' })).toBeInTheDocument();
+  expect(within(rrsp).queryByRole('link', { name: 'XEQT' })).toBeNull();
+  expect(within(rrsp).getByText('100.0%')).toBeInTheDocument();
+});
+
+it('shows the small cards on the Dashboard', () => {
+  showWith(
+    {
+      layouts: [
+        {
+          id: 'mine',
+          name: 'Mine',
+          order: ['cash~a1', 'cash~b2', 'target~c3', 'dividend~d4', 'allocation~e5', 'transactions~f6'],
+          hidden: ['netWorth', 'chart', 'kpis', 'watchlist', 'holdings', 'allocation', 'accounts', 'comingUp', 'transactions', 'movers'],
+          options: { 'cash~b2': { account: 'b' }, 'allocation~e5': { account: 'a' }, 'transactions~f6': { account: 'b' } },
+        },
+      ],
+    },
+    { targetMix: [{ symbol: 'XEQT', pct: 50 }, { symbol: 'VFV', pct: 50 }] }
+  );
+  const card = (name) => within(screen.getByRole('heading', { name }).closest('section'));
+  // All the cash, and one account's.
+  expect(card('Cash').getByText('$150.00')).toBeInTheDocument();
+  expect(card('Cash').getByText('In 2 accounts')).toBeInTheDocument();
+  expect(card('Cash').getByText('Questrade')).toBeInTheDocument();
+  expect(card('Cash · RRSP').getByText('$50.00')).toBeInTheDocument();
+  // Two thirds in XEQT against a half.
+  expect(card('Target mix').getByRole('img', { name: 'XEQT: 66.7% now, target 50%' })).toBeInTheDocument();
+  expect(card('Target mix').getByText('83% on target')).toBeInTheDocument();
+  expect(card('Next dividend').getByText('No payouts expected in the next two months.')).toBeInTheDocument();
+  expect(screen.getByRole('heading', { name: 'Asset allocation · TFSA' })).toBeInTheDocument();
+  expect(screen.getByRole('heading', { name: 'Recent transactions · RRSP' })).toBeInTheDocument();
+  // The parts that were hidden stay hidden.
+  expect(screen.queryByRole('heading', { name: 'Top holdings' })).toBeNull();
+});
+
+it('asks for a target mix when there is none', () => {
+  showWith({ layouts: [{ id: 'mine', name: 'Mine', order: ['target~a1'] }] });
+  const card = within(screen.getByRole('heading', { name: 'Target mix' }).closest('section'));
+  expect(card.getByText('No target mix yet. Set one on the Portfolio page.')).toBeInTheDocument();
+  expect(card.getByRole('link', { name: 'Set one' })).toHaveAttribute('href', '/portfolio');
 });
