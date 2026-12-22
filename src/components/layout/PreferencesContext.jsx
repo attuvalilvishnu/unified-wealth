@@ -5,6 +5,7 @@ import { normalizePlan, ratesKeyOf, WEALTHSIMPLE_PLANS } from '@/lib/portfolio/w
 import { readDashboardLayout, DEFAULT_LAYOUT } from '@/lib/portfolio/dashboardLayout';
 import { hydrateRoomOverridesFromServer } from '@/lib/portfolio/contributionLimits';
 import { labelBrokerage, normalizeBrokerageLabels } from '@/lib/portfolio/brokerageLabels';
+import { DEFAULT_LOW_CASH_TIME } from '@/lib/push/alertSchedule';
 
 const HIDE_BALANCES_KEY = 'uw_hide_balances';
 
@@ -25,6 +26,9 @@ const PreferencesContext = createContext({
   setMarketAlerts: async () => {},
   pushOff: [],
   setPushAlert: async () => {},
+  lowCashTime: null,
+  defaultLowCashTime: DEFAULT_LOW_CASH_TIME,
+  setLowCashTime: async () => {},
   priceAlerts: [],
   addPriceAlerts: async () => {},
   removePriceAlerts: async () => {},
@@ -78,6 +82,8 @@ export function PreferencesProvider({
     initialUser?.marketAlerts === true
   );
   const [pushOff, setPushOffState] = useState(initialUser?.pushOff || []);
+  // Null follows the default the admin sets.
+  const [lowCashTime, setLowCashTimeState] = useState(initialUser?.lowCashTime ?? null);
   const [priceAlerts, setPriceAlertsState] = useState(initialUser?.priceAlerts || []);
   const [watchlist, setWatchlistState] = useState(initialUser?.watchlist || []);
   const [dashboardLayout, setDashboardLayoutState] = useState(() =>
@@ -234,6 +240,13 @@ export function PreferencesProvider({
     setPushOffState(data.pushOff);
   };
 
+  /** When the low-cash warning goes out, in minutes after midnight in New York, or null for the
+   * default. Throws when it is not saved. */
+  const setLowCashTime = async (minute) => {
+    const data = await sendJson('/api/profile', 'PATCH', { lowCashTime: minute });
+    setLowCashTimeState(data.lowCashTime);
+  };
+
   /** Asks for a notification for each of `alerts`, [{ price, pct }]. Throws when it is not saved. */
   const addPriceAlerts = async ({ symbol, currency, alerts }) => {
     const data = await sendJson('/api/price-alerts', 'POST', { symbol, currency, alerts });
@@ -373,6 +386,9 @@ export function PreferencesProvider({
         setMarketAlerts,
         pushOff,
         setPushAlert,
+        lowCashTime,
+        setLowCashTime,
+        defaultLowCashTime: initialUser?.defaultLowCashTime ?? DEFAULT_LOW_CASH_TIME,
         priceAlerts,
         addPriceAlerts,
         removePriceAlerts,

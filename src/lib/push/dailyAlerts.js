@@ -1,9 +1,9 @@
 import { fetchLiveQuotesBatch } from '../market/instrumentMarketData';
-import { dayAfter, marketDayFrom, marketHoursOn } from '../market/marketHours';
+import { dayAfter, marketHoursOn } from '../market/marketHours';
 import { buildPortfolioSummary } from '../portfolio/calculator';
 import { computeDayChange, findDayChange, marketDayOf, quoteSymbolOf } from '../portfolio/dayChange';
 import { recurringBuysBetween } from '../portfolio/recurringPurchases';
-import { formatCurrency, formatPercent, formatShortDate, formatSymbol, getAccountDisplayName } from '@/utils/format';
+import { formatCurrency, formatPercent, formatSymbol, getAccountDisplayName } from '@/utils/format';
 
 const pctText = (pct) => formatPercent(pct, { signed: true, decimals: 1 });
 
@@ -52,21 +52,35 @@ export async function loadDaySummary(data, now = Date.now()) {
   return describeDay({ data, quotes: await fetchLiveQuotesBatch(symbols), now });
 }
 
-/** The warning on the last market day before a recurring buy that the cash does not cover. */
+/** The day after the last day the market was open before `day`. */
+function firstDayAfterLastOpen(market, day) {
+  let last = dayAfter(day, -1);
+  for (let i = 0; i < 10 && !marketHoursOn(market, last); i += 1) last = dayAfter(last, -1);
+  return dayAfter(last);
+}
+
+/**
+ * The warning on the morning of a recurring buy that the cash does not cover. A buy planned on a
+ * weekend or holiday takes place today, so the days since the market was last open count too.
+ */
 export function lowCashMessage(data, now = Date.now()) {
   const today = marketDayOf(now);
-  const buys = recurringBuysBetween({ ...data, from: dayAfter(today), days: 7 });
   const problems = [];
-  for (const { day, items, short } of buys) {
-    for (const { accountId, amount, currency } of short) {
-      const due = items.filter((item) => item.accountId === accountId);
-      const market = due[0].currency === 'USD' ? 'us' : 'canada';
-      if (!marketHoursOn(market, today) || marketDayFrom(market, dayAfter(today)) !== day) continue;
-      const account = data.accounts.find((item) => item.id === accountId);
-      const symbols = Array.from(new Set(due.map((item) => item.symbol))).join(' and ');
-      problems.push(
-        `${getAccountDisplayName(account)} needs ${formatCurrency(amount, currency)} more to buy ${symbols} on ${formatShortDate(`${day}T12:00:00Z`)}.`
-      );
+  for (const market of ['canada', 'us']) {
+    if (!marketHoursOn(market, today)) continue;
+    const from = firstDayAfterLastOpen(market, today);
+    const days = Math.round((Date.parse(today) - Date.parse(from)) / 86400000) + 1;
+    for (const { day, items, short } of recurringBuysBetween({ ...data, from, days })) {
+      if (day !== today) continue;
+      for (const { accountId, amount, currency } of short) {
+        const due = items.filter((item) => item.accountId === accountId);
+        if ((due[0].currency === 'USD' ? 'us' : 'canada') !== market) continue;
+        const account = data.accounts.find((item) => item.id === accountId);
+        const symbols = Array.from(new Set(due.map((item) => item.symbol))).join(' and ');
+        problems.push(
+          `${getAccountDisplayName(account)} needs ${formatCurrency(amount, currency)} more to buy ${symbols} today.`
+        );
+      }
     }
   }
   if (problems.length === 0) return null;

@@ -7,6 +7,8 @@ import { loadCachedWealthsimpleRates } from '@/lib/market/cachedWealthsimpleRate
 import { getAuthenticatedContext } from '@/lib/supabase/server';
 import { googlePictureOf } from '@/lib/auth/googlePicture';
 import { alertsOff } from '@/lib/push/alertKinds';
+import { chosenLowCashTime } from '@/lib/push/alertSchedule';
+import { loadCachedDefaultLowCashTime } from '@/lib/admin/cachedAppSettings';
 import { readPriceAlerts } from '@/lib/portfolio/priceAlerts';
 import { normalizeTargetMix } from '@/lib/portfolio/targetMix';
 import { normalizeBrokerageLabels } from '@/lib/portfolio/brokerageLabels';
@@ -22,6 +24,7 @@ async function PortalSessionShell({ children }) {
   }
 
   const ratesPromise = loadCachedWealthsimpleRates();
+  const defaultLowCashPromise = loadCachedDefaultLowCashTime();
 
   const initialUser = ctx.user
     ? {
@@ -38,6 +41,9 @@ async function PortalSessionShell({ children }) {
         showAiButton: ctx.user.user_metadata?.show_ai_button === true,
         marketAlerts: ctx.user.user_metadata?.market_alerts === true,
         pushOff: alertsOff(ctx.user),
+        // Null follows the admin's default.
+        lowCashTime: chosenLowCashTime(ctx.user),
+        defaultLowCashTime: await defaultLowCashPromise,
         priceAlerts: readPriceAlerts(ctx.user),
         dashboard: ctx.user.user_metadata?.dashboard || null,
         watchlist: readWatchlist(ctx.user),

@@ -140,9 +140,9 @@ function minuteOfDay(now) {
   return hours * 60 + minutes;
 }
 
-/** Whether it is 4 p.m. in New York, or at most `within` minutes later. */
-export function isFourOClock(now = Date.now(), within = 30) {
-  const since = minuteOfDay(now) - CLOSES;
+/** Whether it is `minute` (after midnight) in New York, or less than `within` minutes later. */
+export function isEasternTime(now, minute, within) {
+  const since = minuteOfDay(now) - minute;
   return since >= 0 && since < within;
 }
 

@@ -1,0 +1,65 @@
+.defaultRow,
+.job {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.defaultRow {
+  padding-bottom: var(--space-3);
+}
+
+.muted {
+  display: block;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.select {
+  flex: none;
+  min-height: 36px;
+  padding: 0 10px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-subtle);
+  background-color: var(--bg-surface-elevated);
+  color: var(--text-primary);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.jobs {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.job {
+  padding: 10px 0;
+  border-top: 1px solid var(--border-subtle);
+  font-size: 14px;
+}
+
+.lastRun {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-secondary);
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.done,
+.error {
+  margin: 0 0 var(--space-3);
+  font-size: 13px;
+}
+
+.done {
+  color: var(--accent-emerald-bright);
+}
+
+.error {
+  color: var(--accent-red-text);
+}

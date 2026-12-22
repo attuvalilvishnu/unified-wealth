@@ -10,6 +10,7 @@ import { Card } from '@/components/common/Card';
 import { PageHeader } from '@/components/common/PageHeader';
 import { PillSwitch } from '@/components/common/PillSwitch';
 import { RelativeTime } from '@/components/common/RelativeTime';
+import { AdminSchedule } from './AdminSchedule';
 import { ProfilePicture } from '@/components/layout/ProfilePicture';
 import { DELETION_REQUEST_EVENT } from '@/lib/account/deleteAccount';
 import { formatShortDate } from '@/utils/format';
@@ -186,7 +187,7 @@ function MemberRow({ member, now, isSelf, onDeleted }) {
   );
 }
 
-export function AdminView({ overview, selfId = null }) {
+export function AdminView({ overview, schedule = null, selfId = null }) {
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState('all');
   const [now] = useState(() => Date.now());
@@ -353,6 +354,8 @@ export function AdminView({ overview, selfId = null }) {
           <p className={styles.empty}>No members match.</p>
         )}
       </Card>
+
+      {schedule && <AdminSchedule {...schedule} />}
     </div>
   );
 }

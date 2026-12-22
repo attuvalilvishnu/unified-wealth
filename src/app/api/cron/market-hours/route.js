@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
-import { isFourOClock, marketBell } from '@/lib/market/marketHours';
+import { marketBell } from '@/lib/market/marketHours';
 import { loadPortalPortfolioData } from '@/lib/portfolio/repository';
-import { loadDaySummary, lowCashMessage } from '@/lib/push/dailyAlerts';
+import { loadDaySummary } from '@/lib/push/dailyAlerts';
 import { loadPushUsers } from '@/lib/push/pushUsers';
 import { sendPushToUser } from '@/lib/push/sendPush';
 import { createAdminClient } from '@/lib/supabase/admin';
@@ -20,7 +20,7 @@ const within = (promise, ms) => {
 
 /**
  * Called when the market opens and closes. Tells everyone who asked for it, at the end of the day
- * with how their investments did, and at 4 p.m. warns of a recurring buy without enough cash.
+ * with how their investments did. The low-cash warning has its own check: api/cron/low-cash.
  */
 export async function POST(request) {
   const cronSecret = process.env.CRON_SECRET?.trim();
@@ -33,8 +33,7 @@ export async function POST(request) {
 
   const now = Date.now();
   const bell = marketBell(now, LATEST_MINUTES);
-  const checkCash = isFourOClock(now, LATEST_MINUTES);
-  if (!bell && !checkCash) {
+  if (!bell) {
     return NextResponse.json({ ok: true, sent: 0, reason: 'The market did not just open or close.' });
   }
 
@@ -51,7 +50,7 @@ export async function POST(request) {
   }
 
   const sendBell = async (user, loading) => {
-    if (!bell || user.user_metadata?.market_alerts !== true) return 0;
+    if (user.user_metadata?.market_alerts !== true) return 0;
     // The message goes out without the summary when that cannot be made in time.
     const summary = bell.dayDone
       ? await within(loading.then((data) => loadDaySummary(data, now)), SUMMARY_TIMEOUT_MS).catch(() => null)
@@ -67,21 +66,12 @@ export async function POST(request) {
     return sent;
   };
 
-  const sendLowCash = async (user, loading) => {
-    if (!checkCash) return 0;
-    const message = lowCashMessage(await loading, now);
-    if (!message) return 0;
-    const { sent } = await sendPushToUser({ userId: user.id, kind: 'low_cash', ...message });
-    return sent;
-  };
-
   const results = await Promise.allSettled(
     users.flatMap((user) => {
-      const loading =
-        checkCash || bell?.dayDone
-          ? loadPortalPortfolioData({ configured: true, supabase: admin, user })
-          : Promise.resolve(null);
-      return [sendBell(user, loading), sendLowCash(user, loading)];
+      const loading = bell.dayDone && user.user_metadata?.market_alerts === true
+        ? loadPortalPortfolioData({ configured: true, supabase: admin, user })
+        : Promise.resolve(null);
+      return [sendBell(user, loading)];
     })
   );
   for (const { reason } of results) {

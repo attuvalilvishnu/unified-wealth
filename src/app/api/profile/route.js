@@ -3,6 +3,7 @@ import { normalizeBrokerageLabels } from '@/lib/portfolio/brokerageLabels';
 import { loadCachedWealthsimpleRates } from '@/lib/market/cachedWealthsimpleRates';
 import { normalizePlan, ratesKeyOf } from '@/lib/portfolio/wealthsimplePlan';
 import { withAlert } from '@/lib/push/alertKinds';
+import { normalizeLowCashTime } from '@/lib/push/alertSchedule';
 import { normalizeTargetMix } from '@/lib/portfolio/targetMix';
 import { readDashboardLayout } from '@/lib/portfolio/dashboardLayout';
 import { readPriceAlerts } from '@/lib/portfolio/priceAlerts';
@@ -101,6 +102,20 @@ export async function PATCH(request) {
       return NextResponse.json({ error: 'Failed to save your choice' }, { status: 500 });
     }
     return NextResponse.json({ pushOff: off });
+  }
+
+  // Also kept with the login and saved on its own.
+  if (body.lowCashTime !== undefined) {
+    // Null follows the default the admin sets.
+    const lowCashTime = normalizeLowCashTime(body.lowCashTime);
+    if (lowCashTime === null && body.lowCashTime !== null) {
+      return NextResponse.json({ error: 'Pick a time from the list' }, { status: 400 });
+    }
+    const { error } = await ctx.supabase.auth.updateUser({ data: { low_cash_time: lowCashTime } });
+    if (error) {
+      return NextResponse.json({ error: 'Failed to save your choice' }, { status: 500 });
+    }
+    return NextResponse.json({ lowCashTime });
   }
 
   // Also kept with the login and saved on its own.

@@ -22,6 +22,7 @@ import {
 } from '@/lib/auth/biometric';
 import { usePreferences } from '@/components/layout/PreferencesContext';
 import { ALERT_KINDS } from '@/lib/push/alertKinds';
+import { clockText, LOW_CASH_TIMES } from '@/lib/push/alertSchedule';
 import {
   ensurePush,
   resaveExistingPush,
@@ -65,7 +66,7 @@ export function SettingsView({
   onSavePreferences,
 }) {
   const router = useRouter();
-  const { displayCurrency, setDisplayCurrency, theme, setTheme, user, wealthsimplePlan, setWealthsimplePlan, wealthsimpleRates, showAiButton, setShowAiButton, marketAlerts, setMarketAlerts, pushOff, setPushAlert, priceAlerts } =
+  const { displayCurrency, setDisplayCurrency, theme, setTheme, user, wealthsimplePlan, setWealthsimplePlan, wealthsimpleRates, showAiButton, setShowAiButton, marketAlerts, setMarketAlerts, pushOff, setPushAlert, lowCashTime, setLowCashTime, defaultLowCashTime, priceAlerts } =
     usePreferences();
   const [aiBusy, setAiBusy] = useState(false);
   const [aiError, setAiError] = useState('');
@@ -211,6 +212,51 @@ export function SettingsView({
       setPushBusy(false);
     }
   };
+
+  const [scheduleBusy, setScheduleBusy] = useState(false);
+  const [scheduleMsg, setScheduleMsg] = useState('');
+  const handleLowCashTime = async (event) => {
+    setScheduleMsg('');
+    setScheduleBusy(true);
+    try {
+      await setLowCashTime(event.target.value === '' ? null : Number(event.target.value));
+      setScheduleMsg('Saved.');
+    } catch (err) {
+      setScheduleMsg(err?.message || 'Could not save the time.');
+    } finally {
+      setScheduleBusy(false);
+    }
+  };
+
+  // Only the notifications this member turned on.
+  const syncKinds = ALERT_KINDS.filter(
+    ({ kind }) => ['deposits', 'dividends', 'trades'].includes(kind) && !pushOff.includes(kind)
+  ).map(({ label }) => label.toLowerCase());
+  const scheduleRows = [
+    !pushOff.includes('low_cash') && {
+      id: 'low_cash',
+      label: 'Low cash before a recurring buy',
+      note: 'On the morning of the buy. The market opens at 9:30 a.m.',
+    },
+    marketAlerts && {
+      id: 'market',
+      label: 'Market open and close',
+      note: 'Set by the market; 1 p.m. close on short days',
+      time: '9:30 a.m. · 4 p.m.',
+    },
+    syncKinds.length > 0 && {
+      id: 'sync',
+      label: syncKinds.join(', ').replace(/^./, (c) => c.toUpperCase()),
+      note: 'When your brokerages sync',
+      time: 'Every 30 min',
+    },
+    priceAlerts.length > 0 && {
+      id: 'price',
+      label: 'Price alerts',
+      note: 'Checked against the latest prices',
+      time: 'Every 15 min',
+    },
+  ].filter(Boolean);
 
   const handleSendTestPush = async () => {
     setPushMsg('');
@@ -758,6 +804,49 @@ export function SettingsView({
             {pushMsg && <p className={styles.statusMsg}>{pushMsg}</p>}
           </div>
         </Card>
+
+        {(scheduleRows.length > 0 || scheduleMsg) && (
+          <Card title="Schedule">
+            <p className={styles.alertNote}>
+              New York time (ET), on market days only. Only notifications you turned on are listed.
+            </p>
+            <ul className={styles.alertList}>
+              {scheduleRows.map((row) => (
+                <li key={row.id} className={styles.alertRow}>
+                  <span>
+                    {row.label}
+                    <span className={styles.alertNote}>{row.note}</span>
+                  </span>
+                  {row.id === 'low_cash' ? (
+                    <select
+                      className={styles.scheduleSelect}
+                      aria-label="Time of the low-cash warning"
+                      value={lowCashTime ?? ''}
+                      disabled={scheduleBusy}
+                      onChange={handleLowCashTime}
+                    >
+                      <option value="">{clockText(defaultLowCashTime)} (default)</option>
+                      {LOW_CASH_TIMES.filter((minute) => minute !== defaultLowCashTime).map(
+                        (minute) => (
+                          <option key={minute} value={minute}>
+                            {clockText(minute)}
+                          </option>
+                        )
+                      )}
+                    </select>
+                  ) : (
+                    <span className={styles.scheduleTime}>{row.time}</span>
+                  )}
+                </li>
+              ))}
+            </ul>
+            {scheduleMsg && (
+              <p className={styles.statusMsg} role="status">
+                {scheduleMsg}
+              </p>
+            )}
+          </Card>
+        )}
 
       </div>
 

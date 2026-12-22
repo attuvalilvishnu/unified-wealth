@@ -180,6 +180,72 @@ describe('Notification choices in Settings', () => {
   });
 });
 
+describe('Schedule in Settings', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('lists when each notification comes and saves the low-cash time, or the default', async () => {
+    const save = vi
+      .fn()
+      .mockResolvedValueOnce(Response.json({ lowCashTime: 420 }))
+      .mockResolvedValueOnce(Response.json({ lowCashTime: null }));
+    vi.stubGlobal('fetch', save);
+    render(
+      <PreferencesProvider initialUser={{ id: 'u', displayName: 'Sam' }}>
+        <SettingsView />
+      </PreferencesProvider>
+    );
+    fireEvent.click(screen.getByRole('tab', { name: 'Notifications' }));
+    const select = screen.getByRole('combobox', { name: 'Time of the low-cash warning' });
+    expect(select).toHaveValue('');
+    expect(within(select).getAllByRole('option').map((o) => o.textContent)).toEqual(
+      expect.arrayContaining(['8:30 a.m. (default)', '6 a.m.', '9:15 a.m.'])
+    );
+    expect(screen.getByText('Deposits, dividends, stocks bought and sold')).toBeInTheDocument();
+    expect(screen.getByText('Every 30 min')).toBeInTheDocument();
+    // Turned off, so not listed.
+    expect(screen.queryByText('9:30 a.m. · 4 p.m.')).toBeNull();
+    expect(screen.queryByText('Every 15 min')).toBeNull();
+
+    fireEvent.change(select, { target: { value: '420' } });
+    await waitFor(() => expect(select).toHaveValue('420'));
+    expect(JSON.parse(save.mock.calls[0][1].body)).toEqual({ lowCashTime: 420 });
+    fireEvent.change(select, { target: { value: '' } });
+    await waitFor(() => expect(select).toHaveValue(''));
+    expect(JSON.parse(save.mock.calls[1][1].body)).toEqual({ lowCashTime: null });
+  });
+
+  it('lists only the notifications that are on', () => {
+    render(
+      <PreferencesProvider
+        initialUser={{
+          id: 'u',
+          displayName: 'Sam',
+          marketAlerts: true,
+          pushOff: ['low_cash', 'deposits', 'trades'],
+        }}
+      >
+        <SettingsView />
+      </PreferencesProvider>
+    );
+    fireEvent.click(screen.getByRole('tab', { name: 'Notifications' }));
+    expect(screen.queryByRole('combobox', { name: 'Time of the low-cash warning' })).toBeNull();
+    expect(screen.getByText('9:30 a.m. · 4 p.m.')).toBeInTheDocument();
+    expect(screen.getByText('Every 30 min').closest('li')).toHaveTextContent(/^Dividends/);
+  });
+
+  it('leaves the schedule out when every timed notification is off', () => {
+    render(
+      <PreferencesProvider
+        initialUser={{ id: 'u', displayName: 'Sam', pushOff: ['low_cash', 'deposits', 'dividends', 'trades'] }}
+      >
+        <SettingsView />
+      </PreferencesProvider>
+    );
+    fireEvent.click(screen.getByRole('tab', { name: 'Notifications' }));
+    expect(screen.queryByText('Schedule')).toBeNull();
+  });
+});
+
 describe('Price alerts in Settings', () => {
   it('says how many are set and leads to the Watchlist', () => {
     const alert = { id: 'a', symbol: 'XEQT.TO', currency: 'CAD', when: 'below', price: 37.5 };
