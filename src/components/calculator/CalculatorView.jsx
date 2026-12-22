@@ -72,6 +72,9 @@ function readNumber(text, min = 0) {
   return Number.isFinite(value) ? Math.max(min, value) : '';
 }
 
+// Without recurring buys or contributions this year, Add starts empty; this is offered instead.
+const SUGGESTED_MONTHLY = 1000;
+
 export function CalculatorView({
   accounts = [],
   holdings = [],
@@ -155,7 +158,10 @@ export function CalculatorView({
     const yours = estimate && Number.isFinite(yearlyPct) ? Number(yearlyPct.toFixed(1)) : null;
     return {
       balance: Math.round(defaults.startingBalance),
-      monthly: Math.round(defaults.defaultAnnualContribution / 12),
+      monthly:
+        defaults.recurringAnnual > 0 || defaults.currentYearRegistered > 0
+          ? Math.round(defaults.defaultAnnualContribution / 12)
+          : 0,
       monthlySource:
         defaults.recurringAnnual > 0
           ? 'your recurring buys'
@@ -836,15 +842,32 @@ export function CalculatorView({
                 ))}
               </div>
             </div>
-            <span className={styles.hint}>
-              {byYear
-                ? `${
-                    live.monthlySource ? `About ${whole(live.monthly * 12)} a year from ${live.monthlySource}. ` : ''
-                  }Goes in at the start of each year.`
-                : live.monthlySource
-                  ? `About ${whole(live.monthly)} a month from ${live.monthlySource}`
-                  : 'A starting guess, change it to what you plan to add'}
-            </span>
+            {!live.monthlySource && !(Number(amount) > 0) ? (
+              // Nothing to go by: no amount until one is typed or the suggestion is picked.
+              <span className={styles.hint}>
+                Nothing added yet.{' '}
+                <button
+                  type="button"
+                  className={styles.suggest}
+                  onClick={() =>
+                    set(byYear ? 'yearly' : 'monthly', byYear ? SUGGESTED_MONTHLY * 12 : SUGGESTED_MONTHLY)
+                  }
+                >
+                  Use a suggested{' '}
+                  {byYear ? `${whole(SUGGESTED_MONTHLY * 12)} a year` : `${whole(SUGGESTED_MONTHLY)} a month`}
+                </button>
+              </span>
+            ) : (
+              <span className={styles.hint}>
+                {byYear
+                  ? `${
+                      live.monthlySource ? `About ${whole(live.monthly * 12)} a year from ${live.monthlySource}. ` : ''
+                    }Goes in at the start of each year.`
+                  : live.monthlySource
+                    ? `About ${whole(live.monthly)} a month from ${live.monthlySource}`
+                    : 'Goes in each month.'}
+              </span>
+            )}
           </div>
 
           {canSplit && (

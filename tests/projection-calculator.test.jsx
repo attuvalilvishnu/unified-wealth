@@ -233,6 +233,22 @@ describe('Portfolio Return Projection Calculator', () => {
     return within(screen.getByRole('dialog', { name: 'Your plan' }));
   };
 
+  it('adds nothing until an amount is typed or the suggestion is picked, with nothing to go by', () => {
+    renderCalculator();
+    const plan = openPlan();
+    const add = () => plan.getByRole('spinbutton', { name: 'Add each year' });
+    expect(add()).toHaveValue(0);
+    expect(plan.getByText(/Nothing added yet/)).toBeInTheDocument();
+    fireEvent.click(plan.getByRole('button', { name: 'Use a suggested $12,000 a year' }));
+    expect(add()).toHaveValue(12000);
+    expect(plan.queryByText(/Nothing added yet/)).toBeNull();
+    // A month at a time it is offered as a month.
+    fireEvent.change(add(), { target: { value: '0' } });
+    fireEvent.click(plan.getByRole('button', { name: 'Each month' }));
+    fireEvent.click(plan.getByRole('button', { name: 'Use a suggested $1,000 a month' }));
+    expect(plan.getByRole('spinbutton', { name: 'Add each month' })).toHaveValue(1000);
+  });
+
   it('starts from today’s portfolio and answers first: the value in 20 years', () => {
     renderCalculator();
     expect(screen.getByRole('heading', { name: 'Calculator', level: 1 })).toBeInTheDocument();

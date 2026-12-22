@@ -60,6 +60,19 @@
   font-size: 12px;
 }
 
+/* Puts the suggested amount in, for someone with nothing to go by. */
+.suggest {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent-emerald-bright, var(--accent-emerald));
+  font: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
 .inputWrap {
   display: flex;
   align-items: center;
@@ -325,7 +338,7 @@
 
 .footButtons {
   display: grid;
-  grid-template-columns: 1fr 2fr;
+  grid-template-columns: 1fr 1fr;
   gap: 10px;
 }
 
