@@ -51,7 +51,8 @@ export function DashboardLiveClient({
       connections={connections}
       fxRate={fxRate}
       isSample={isSample}
-      onSyncAll={isSample ? undefined : handleSyncAll}
+      // Only with a brokerage linked: there is nothing to sync without one
+      onSyncAll={isSample || !(connections || []).some((c) => c.provider === 'snaptrade') ? undefined : handleSyncAll}
       syncing={syncing}
       syncMessage={syncMessage}
       syncWarnings={syncWarnings}

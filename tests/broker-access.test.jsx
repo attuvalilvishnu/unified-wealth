@@ -16,7 +16,7 @@ vi.mock('next/navigation', () => ({
 import { getAuthenticatedContext } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { brokerAccessOf } from '@/lib/admin/brokerAccess';
-import { POST as askPost } from '@/app/api/broker-access/route';
+import { DELETE as withdrawDelete, POST as askPost } from '@/app/api/broker-access/route';
 import { POST as answerPost } from '@/app/api/admin/members/[id]/broker-access/route';
 import { POST as connectPost } from '@/app/api/snaptrade/connect/route';
 import { PreferencesProvider } from '@/components/layout/PreferencesContext';
@@ -94,6 +94,26 @@ describe('broker access routes', () => {
     expect(update).not.toHaveBeenCalled();
   });
 
+  it('takes back a waiting request, and nothing else', async () => {
+    const update = adminClient();
+    getAuthenticatedContext.mockResolvedValue({
+      configured: true,
+      user: { id: 'm1', email: 'm@example.com', app_metadata: { broker_access: 'requested' } },
+      supabase: links(0),
+    });
+    expect(await (await withdrawDelete()).json()).toEqual({ access: 'none' });
+    expect(update).toHaveBeenCalledWith('m1', { app_metadata: { broker_access: null, broker_access_at: null } });
+
+    update.mockClear();
+    getAuthenticatedContext.mockResolvedValue({
+      configured: true,
+      user: { id: 'm1', email: 'm@example.com', app_metadata: { broker_access: 'approved' } },
+      supabase: links(0),
+    });
+    expect(await (await withdrawDelete()).json()).toEqual({ access: 'allowed' });
+    expect(update).not.toHaveBeenCalled();
+  });
+
   it('lets only the admin answer', async () => {
     const update = adminClient();
     const req = (approve) =>
@@ -144,6 +164,12 @@ describe('menus for a member with no portfolio', () => {
     fireEvent.click(screen.getByRole('menuitem', { name: 'Ask for broker access' }));
     await waitFor(() => expect(screen.getByRole('menuitem', { name: 'Broker access asked for' })).toBeDisabled());
     expect(fetchMock).toHaveBeenCalledWith('/api/broker-access', { method: 'POST' });
+
+    // And takes it back
+    fetchMock.mockResolvedValue({ ok: true, json: async () => ({ access: 'none' }) });
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Withdraw request' }));
+    await waitFor(() => expect(screen.getByRole('menuitem', { name: 'Ask for broker access' })).toBeEnabled());
+    expect(fetchMock).toHaveBeenCalledWith('/api/broker-access', { method: 'DELETE' });
     vi.unstubAllGlobals();
   });
 });

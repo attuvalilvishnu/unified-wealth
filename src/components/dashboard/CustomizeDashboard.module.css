@@ -291,15 +291,23 @@
 /* The layouts as tabs, and the button for a new one at their end. */
 .tabsRow {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
 }
 
 .tabsRow > .switch {
-  /* On a narrow screen the tabs get the whole line and the buttons go under them. */
-  flex: 1 1 240px;
+  /* The tabs fill the room the buttons leave; any that don't fit go under More. */
+  flex: 1 1 0;
   min-width: 0;
+}
+
+/* The buttons stay together at the right, beside the tabs or all under them. */
+.tabActions {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  margin-left: auto;
+  gap: 8px;
 }
 
 .add {

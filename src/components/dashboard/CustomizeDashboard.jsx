@@ -19,6 +19,7 @@ import { useDragOrder } from '@/lib/hooks/useDragOrder';
 import { cleanAccountLabel } from '@/lib/portfolio/accountLabel';
 import {
   ADDABLE_CARDS,
+  isGenericCard,
   addedCardId,
   CARD_SIZES,
   COPYABLE_CARDS,
@@ -41,7 +42,7 @@ import styles from './CustomizeDashboard.module.css';
 const SIZE_LABELS = Object.fromEntries(CARD_SIZES.map(({ id, label }) => [id, label]));
 
 /** The cards that can be added: new small ones, and another copy of some of the others. */
-function AddCards({ count, onAdd }) {
+function AddCards({ count, onAdd, generic = false }) {
   const [open, setOpen] = useState(false);
   const isFull = count >= MAX_ADDED_CARDS;
   const add = (kind) => {
@@ -81,8 +82,12 @@ function AddCards({ count, onAdd }) {
       </button>
       {open && !isFull && (
         <>
-          {group('New cards', ADDABLE_CARDS, false)}
-          {group('Another copy of', COPYABLE_CARDS, true)}
+          {group(
+            'New cards',
+            generic ? ADDABLE_CARDS.filter((card) => card.generic) : ADDABLE_CARDS,
+            false
+          )}
+          {!generic && group('Another copy of', COPYABLE_CARDS, true)}
         </>
       )}
     </div>
@@ -90,8 +95,9 @@ function AddCards({ count, onAdd }) {
 }
 
 function LayoutForm({ onSaved, accounts = [], symbols = [] }) {
-  const { dashboardLayout, dashboards, dashboardChoice, saveDashboards, chooseDashboardLayout } =
+  const { dashboardLayout, dashboards, dashboardChoice, saveDashboards, chooseDashboardLayout, user } =
     usePreferences();
+  const generic = user?.hasPortfolio === false;
   const current = dashboards.layouts.find((layout) => layout.id === dashboardChoice);
   const [name, setName] = useState(current?.name || '');
   const [order, setOrder] = useState(dashboardLayout.order);
@@ -215,39 +221,41 @@ function LayoutForm({ onSaved, accounts = [], symbols = [] }) {
     <>
       <div className={styles.tabsRow}>
         <LayoutSwitch />
-        <LayoutPicker
-          add
-          layouts={dashboards.layouts}
-          onChange={add}
-          disabled={isFull}
-          title={isFull ? `Up to ${MAX_LAYOUTS} layouts` : 'New layout'}
-          className={`${styles.button} ${styles.add}`}
-        />
-        {!isOff && (
-          <>
-            <button
-              type="button"
-              className={styles.button}
-              aria-label="Reset to default"
-              title="Reset to default"
-              disabled={isDefault}
-              aria-expanded={confirm === 'reset'}
-              onClick={() => setConfirm(confirm === 'reset' ? null : 'reset')}
-            >
-              <RotateCcw size={16} aria-hidden="true" />
-            </button>
-            <button
-              type="button"
-              className={`${styles.button} ${styles.deleteIcon}`}
-              aria-label={`Delete ${current.name}`}
-              title={`Delete ${current.name}`}
-              aria-expanded={confirm === 'delete'}
-              onClick={() => setConfirm(confirm === 'delete' ? null : 'delete')}
-            >
-              <Trash2 size={16} aria-hidden="true" />
-            </button>
-          </>
-        )}
+        <div className={styles.tabActions}>
+          <LayoutPicker
+            add
+            layouts={dashboards.layouts}
+            onChange={add}
+            disabled={isFull}
+            title={isFull ? `Up to ${MAX_LAYOUTS} layouts` : 'New layout'}
+            className={`${styles.button} ${styles.add}`}
+          />
+          {!isOff && (
+            <>
+              <button
+                type="button"
+                className={styles.button}
+                aria-label="Reset to default"
+                title="Reset to default"
+                disabled={isDefault}
+                aria-expanded={confirm === 'reset'}
+                onClick={() => setConfirm(confirm === 'reset' ? null : 'reset')}
+              >
+                <RotateCcw size={16} aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                className={`${styles.button} ${styles.deleteIcon}`}
+                aria-label={`Delete ${current.name}`}
+                title={`Delete ${current.name}`}
+                aria-expanded={confirm === 'delete'}
+                onClick={() => setConfirm(confirm === 'delete' ? null : 'delete')}
+              >
+                <Trash2 size={16} aria-hidden="true" />
+              </button>
+            </>
+          )}
+        </div>
       </div>
       {confirm && (
         <div className={styles.confirm} role="alertdialog" aria-label="Are you sure?">
@@ -304,6 +312,8 @@ function LayoutForm({ onSaved, accounts = [], symbols = [] }) {
           draggedIndex === null ? '' : styles.dragging
         }`}>
         {(isOff ? DEFAULT_LAYOUT.order : order).map((id, index) => {
+          // Without a portfolio, cards that would stay empty are left out (kept in the layout)
+          if (generic && !isGenericCard(id)) return null;
           const isHidden = !isOff && hidden.includes(id);
           const isAdded = isAddedCard(id);
           const label = labelOf(id);
@@ -378,7 +388,9 @@ function LayoutForm({ onSaved, accounts = [], symbols = [] }) {
           );
         })}
       </ol>
-      {!isOff && <AddCards count={order.filter(isAddedCard).length} onAdd={addCard} />}
+      {!isOff && (
+        <AddCards count={order.filter(isAddedCard).length} onAdd={addCard} generic={generic} />
+      )}
     </>
   );
 }

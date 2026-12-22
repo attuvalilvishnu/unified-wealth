@@ -183,12 +183,13 @@ export function CsvImportModal({ open, onClose, onImported, accounts = [] }) {
           <strong>
             {loading && !csvText
               ? 'Reading the statement…'
-              : filename || `Choose a Wealthsimple or Questrade ${kind.extension} file`}
+              : filename || `Choose a statement from your brokerage (${kind.extension})`}
           </strong>
           <span className={styles.hint}>
+            {/* PDFs are read for the brokerages whose layout is known; a CSV works from any */}
             {fileKind === 'pdf'
-              ? 'Account statements, and Questrade trade confirmations. The file itself is not stored.'
-              : `Max ${kind.maxMb} MB. You check everything before it is saved.`}
+              ? 'PDF statements from Wealthsimple and Questrade are read for now. From another brokerage, export a CSV instead. The file itself is not stored.'
+              : `A holdings or activity export from any brokerage. Max ${kind.maxMb} MB. You check everything before it is saved.`}
           </span>
           <input
             type="file"

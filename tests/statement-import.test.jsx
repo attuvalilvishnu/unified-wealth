@@ -204,6 +204,6 @@ describe('import window', () => {
     expect(JSON.parse(fetchMock.mock.calls.at(-1)[1].body)).toMatchObject({ accountId: 'w', brokerage: 'Wealthsimple' });
 
     fireEvent.click(screen.getByRole('button', { name: 'CSV file' }));
-    expect(screen.getByText('Choose a Wealthsimple or Questrade .csv file')).toBeInTheDocument();
+    expect(screen.getByText('Choose a statement from your brokerage (.csv)')).toBeInTheDocument();
   });
 });

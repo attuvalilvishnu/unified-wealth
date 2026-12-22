@@ -46,7 +46,15 @@ import {
   marketDayName,
   quoteSymbolOf,
 } from '@/lib/portfolio/dayChange';
-import { kindOf, optionsOf, rowColumns, toRows, visibleSections } from '@/lib/portfolio/dashboardLayout';
+import {
+  isGenericCard,
+  kindOf,
+  optionsOf,
+  rowColumns,
+  toRows,
+  visibleSections,
+} from '@/lib/portfolio/dashboardLayout';
+import { GetStartedCard } from './GetStartedCard';
 import { isDividendTransaction } from '@/lib/portfolio/dividends';
 import { useMarketRefresh } from '@/lib/hooks/useMarketRefresh';
 import { buildDividendAnalytics } from '@/lib/portfolio/dividends';
@@ -102,7 +110,10 @@ export function DashboardClient({
     setFavoriteAccounts,
     dashboardLayout,
     watchlist,
+    user,
   } = usePreferences();
+  // A member with no portfolio yet: the cards that would be empty are left out
+  const generic = user?.hasPortfolio === false && !isSample;
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
   // Each card's settings from the layout: the user's in their own, else the default.
   const optionsFor = (id) => optionsOf(dashboardLayout, id);
@@ -716,7 +727,11 @@ export function DashboardClient({
     if (kind === 'cash') return <CashCard accounts={accounts} account={optionsFor(id).account} fxRate={fxRate} />;
     return id === kind ? sections[id] : null;
   };
-  const cards = Object.fromEntries(visibleSections(dashboardLayout).map((id) => [id, cardFor(id)]));
+  const cards = Object.fromEntries(
+    visibleSections(dashboardLayout)
+      .filter((id) => !generic || isGenericCard(id))
+      .map((id) => [id, cardFor(id)])
+  );
   const rows = toRows(
     Object.keys(cards).filter((id) => cards[id]),
     dashboardLayout
@@ -784,6 +799,8 @@ export function DashboardClient({
 
 
       {!transactionsLoading && <MissedBuysPrompt transactions={transactions} accounts={accounts} />}
+
+      {generic && <GetStartedCard hasWatchlist={watchlist.length > 0} />}
 
       {rows.map(({ ids, spans }) => (
         <div

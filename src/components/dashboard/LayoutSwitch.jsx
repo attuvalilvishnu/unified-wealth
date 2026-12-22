@@ -45,12 +45,12 @@ export function LayoutSwitch({ inline = false }) {
             [DEFAULT_CHOICE, 'Default'],
             ...(layouts.length > 0
               ? layouts.map((layout) => [layout.id, layout.name])
-              : [[FIRST, 'My layout']]),
+              : [[FIRST, '+ New layout']]),
           ]}
           value={dashboardChoice}
           onChange={change}
         />
-      ) : layouts.length > 1 ? (
+      ) : layouts.length === 0 ? null : layouts.length > 1 ? (
         <LayoutPicker layouts={layouts} value={dashboardChoice} onChange={change} />
       ) : (
         <PillSwitch

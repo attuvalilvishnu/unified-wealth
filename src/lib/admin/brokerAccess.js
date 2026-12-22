@@ -32,6 +32,15 @@ export async function setBrokerAccess(admin, userId, access, now = new Date()) {
   return access;
 }
 
+/** Takes the member's request back: as if they had never asked. */
+export async function withdrawBrokerAccess(admin, userId) {
+  const { error } = await admin.auth.admin.updateUserById(userId, {
+    app_metadata: { broker_access: null, broker_access_at: null },
+  });
+  if (error) throw new Error('Could not take the request back. Try again in a minute.');
+  return 'none';
+}
+
 /** Whether the member has a SnapTrade link of any kind, read with their own session. */
 export async function hasBrokerConnection(supabase, userId) {
   const { count, error } = await supabase

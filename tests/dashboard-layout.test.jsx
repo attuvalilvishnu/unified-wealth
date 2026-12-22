@@ -220,7 +220,7 @@ it('makes a first layout, moves and hides sections, saves them, and switches bac
   expect(titles()).toEqual(['Top holdings', 'Asset allocation', 'Recent transactions']);
   fireEvent.click(screen.getByRole('button', { name: /Customize$/ }));
   const dialog = within(screen.getByRole('dialog', { name: 'Dashboard layout' }));
-  fireEvent.click(dialog.getByRole('button', { name: 'My layout' }));
+  fireEvent.click(dialog.getByRole('button', { name: '+ New layout' }));
   await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
   expect(savedLayouts().layouts.map((l) => l.name)).toEqual(['My layout']);
   const grip = () => dialog.getByRole('button', { name: /^Move Asset allocation/ });

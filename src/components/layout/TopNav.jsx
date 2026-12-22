@@ -244,7 +244,23 @@ export function TopNav({ unreadMessageCount: initialUnreadMessages = 0, onQuickS
     }
   };
 
-  // Opens SnapTrade to link Wealthsimple or Questrade, read-only
+  // Takes back a request the admin has not answered
+  const withdrawBrokerRequest = async () => {
+    setConnectError('');
+    setConnecting(true);
+    try {
+      const res = await fetch('/api/broker-access', { method: 'DELETE' });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || 'Could not take the request back.');
+      setBrokerAccess(data.access || 'none');
+    } catch (err) {
+      setConnectError(err.message || 'Could not take the request back.');
+    } finally {
+      setConnecting(false);
+    }
+  };
+
+  // Opens SnapTrade to link a brokerage, read-only
   const handleConnectBrokerage = async () => {
     if (brokerAccess !== 'allowed') {
       await askForBrokerAccess();
@@ -726,8 +742,31 @@ export function TopNav({ unreadMessageCount: initialUnreadMessages = 0, onQuickS
                     </span>
                     <Link2 size={14} aria-hidden="true" />
                   </button>
+                  {generic && (
+                    <Link
+                      href="/accounts?action=csv"
+                      role="menuitem"
+                      className={styles.dropdownItem}
+                      onClick={() => setProfileMenuOpen(false)}
+                    >
+                      <span>Import a brokerage statement</span>
+                      <Upload size={14} aria-hidden="true" />
+                    </Link>
+                  )}
                   {brokerAccess === 'requested' && (
-                    <p className={styles.dropdownNote}>Waiting for the admin. Once approved, you can connect here.</p>
+                    <>
+                      <p className={styles.dropdownNote}>Waiting for the admin. Once approved, you can connect here.</p>
+                      <button
+                        type="button"
+                        role="menuitem"
+                        className={styles.dropdownItem}
+                        onClick={withdrawBrokerRequest}
+                        disabled={connecting}
+                      >
+                        <span>{connecting ? 'Withdrawing…' : 'Withdraw request'}</span>
+                        <X size={14} aria-hidden="true" />
+                      </button>
+                    </>
                   )}
                   {brokerAccess === 'declined' && (
                     <p className={styles.dropdownNote}>Not approved yet. You can ask again.</p>

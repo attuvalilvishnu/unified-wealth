@@ -65,7 +65,7 @@ export const DASHBOARD_SECTIONS = [
       },
     ],
   },
-  { id: 'watchlist', label: 'Watchlist', sizes: ALL_SIZES, size: 'full', options: [] },
+  { id: 'watchlist', label: 'Watchlist', generic: true, sizes: ALL_SIZES, size: 'full', options: [] },
   {
     id: 'holdings',
     label: 'Top holdings',
@@ -128,6 +128,7 @@ export const DASHBOARD_SECTIONS = [
     id: 'price',
     label: 'Stock price',
     extra: true,
+    generic: true,
     note: 'One stock or ETF, live',
     sizes: ALL_SIZES,
     size: 'third',
@@ -181,6 +182,14 @@ export function kindOf(id) {
 export function isAddedCard(id) {
   const match = ADDED_ID.exec(id);
   return Boolean(match && (BY_ID[match[1]]?.extra || BY_ID[match[1]]?.copyable));
+}
+
+/**
+ * Whether a card works without a portfolio (the watchlist, a stock's price): a member with no
+ * accounts yet sees only these, on the Dashboard and in the layout window.
+ */
+export function isGenericCard(id) {
+  return Boolean(BY_ID[kindOf(id)]?.generic);
 }
 
 /** The section a card is one of. */
