@@ -9,6 +9,7 @@ import { AssistantDrawer } from '@/components/assistant/AssistantDrawer';
 import { useSettingsPopup } from '@/components/settings/SettingsPopup';
 import { useRememberPreviousPage } from '@/lib/hooks/usePreviousPage';
 import { TopNav } from './TopNav';
+import { NavProgress } from './NavProgress';
 import { PushKeeper } from './PushKeeper';
 import { PushPromptBanner } from './PushPromptBanner';
 import styles from './AppShell.module.css';
@@ -44,6 +45,7 @@ export function AppShell({
         <IdleLogoutGuard />
         <AutoSyncGuard enabled={hasConnectedSnaptrade} lastSyncedAt={lastSyncedAt} />
         <RememberPreviousPage />
+        <NavProgress />
       </Suspense>
       <main className={styles.main}>
         <PushPromptBanner />

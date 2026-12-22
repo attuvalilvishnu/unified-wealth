@@ -3,6 +3,7 @@
 import { startTransition, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
+import { useRefreshPages } from '@/lib/hooks/useRefreshPages';
 import {
   ArrowUpDown,
   ChevronDown,
@@ -250,6 +251,7 @@ export function AccountDetailClient({
   isSample = false,
 }) {
   const router = useRouter();
+  const refreshPages = useRefreshPages();
   const { displayCurrency, setDisplayCurrency, hideBalances, toggleHideBalances } = usePreferences();
   const [brokerFilter, setBrokerFilter] = useState('ALL');
   const [activityFilter, setActivityFilter] = useState('ALL');
@@ -864,7 +866,7 @@ export function AccountDetailClient({
       // Reloads this page and drops the copies kept of the others, which show the old name.
       // The saved name then takes over from the local one in the same update.
       startTransition(() => {
-        router.refresh();
+        refreshPages();
         setNicknameOverride(undefined);
       });
     } catch (err) {

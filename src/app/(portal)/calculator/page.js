@@ -27,7 +27,15 @@ async function CalculatorDataLoader() {
 
 export default function CalculatorPage() {
   return (
-    <Suspense fallback={<PageSkeleton />}>
+    <Suspense
+      fallback={
+        <PageSkeleton
+          title="Calculator"
+          subtitle="See what your portfolio could grow to, and what it would pay you each year."
+         
+        />
+      }
+    >
       <CalculatorDataLoader />
     </Suspense>
   );

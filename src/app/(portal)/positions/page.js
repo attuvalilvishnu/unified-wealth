@@ -1,16 +1,15 @@
 import { Suspense } from 'react';
 import { PageSkeleton } from '@/components/common/PageSkeleton';
 import { HoldingsLiveClient } from '@/components/holdings/HoldingsLiveClient';
-import { loadPortalPortfolioData } from '@/lib/portfolio/repository';
-import { getAuthenticatedContext } from '@/lib/supabase/server';
+import { loadPrivatePortfolio } from '@/lib/portfolio/privatePortfolio';
 
 export const metadata = {
   title: 'Positions — UnifiedWealth',
 };
 
 async function HoldingsDataLoader() {
-  const ctx = await getAuthenticatedContext();
-  const data = await loadPortalPortfolioData(ctx, {
+  // Kept per member in the browser, so the menu links load it before the page is opened.
+  const data = await loadPrivatePortfolio({
     transactions: false,
     snapshots: false,
     contributionEntries: false,
@@ -28,7 +27,7 @@ async function HoldingsDataLoader() {
 
 export default function HoldingsPage() {
   return (
-    <Suspense fallback={<PageSkeleton />}>
+    <Suspense fallback={<PageSkeleton title="Positions" />}>
       <HoldingsDataLoader />
     </Suspense>
   );

@@ -10,7 +10,7 @@ export const metadata = {
 
 export default function AdminPage() {
   return (
-    <Suspense fallback={<PageSkeleton />}>
+    <Suspense fallback={<PageSkeleton title="Admin" />}>
       <AdminLoader />
     </Suspense>
   );

@@ -10,7 +10,7 @@ export const metadata = {
 
 export default function PaperTradingPage() {
   return (
-    <Suspense fallback={<PageSkeleton />}>
+    <Suspense fallback={<PageSkeleton title="Paper trading" />}>
       <PaperTradingLoader />
     </Suspense>
   );

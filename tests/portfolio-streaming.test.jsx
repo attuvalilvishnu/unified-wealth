@@ -3,7 +3,8 @@ import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('next/navigation', () => ({
   usePathname: () => '/dashboard',
-  useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }),
+  useRouter: () => ({ push: vi.fn(), refresh: vi.fn(), replace: vi.fn() }),
+  useSearchParams: () => new URLSearchParams(),
 }));
 vi.mock('@/lib/currency/fx', () => ({
   getLatestUsdToCadRate: async () => ({ rate: 1.4, stale: false }),
@@ -143,5 +144,89 @@ describe('Dashboard while transactions load', () => {
     await act(async () => arrive(SAMPLE_TRANSACTIONS));
 
     expect(screen.getByText('Total return unavailable')).toBeInTheDocument();
+  });
+});
+
+describe('Pages while their data loads', () => {
+  it('shows the page title and a loading line, never grey boxes', async () => {
+    const { PageSkeleton } = await import('@/components/common/PageSkeleton');
+    const { container } = render(<PageSkeleton title="Positions" />);
+    expect(screen.getByRole('heading', { name: 'Positions' })).toBeInTheDocument();
+    expect(screen.getByLabelText('Loading Positions')).toBeInTheDocument();
+    expect(screen.getByRole('progressbar')).toBeInTheDocument();
+    expect(container.querySelector('[class*="shimmer"], [class*="Card"]')).toBeNull();
+  });
+
+  it('Portfolio shows holdings first and dividends once the history is in', async () => {
+    const { PortfolioBreakdownView } =
+      await import('@/components/portfolio/PortfolioBreakdownView');
+    let arrive;
+    const transactionsPromise = new Promise((resolve) => (arrive = resolve));
+    render(
+      <PreferencesProvider initialCurrency="CAD" initialTheme="dark">
+        <PortfolioBreakdownView
+          accounts={SAMPLE_ACCOUNTS}
+          holdings={SAMPLE_HOLDINGS}
+          snapshots={SAMPLE_SNAPSHOTS}
+          transactionsPromise={transactionsPromise}
+          fxRate={SAMPLE_FX_RATE}
+          isSample
+        />
+      </PreferencesProvider>,
+    );
+
+    expect(screen.getByRole('heading', { name: 'Portfolio' })).toBeInTheDocument();
+    const dividends = screen.getByRole('region', { name: 'Dividends' });
+    expect(dividends.textContent).not.toMatch(/expected in/);
+
+    await act(async () => arrive(SAMPLE_TRANSACTIONS));
+    expect(screen.getByRole('region', { name: 'Dividends' }).textContent).toMatch(/expected in/);
+  });
+
+  it('Accounts shows balances first and returns once the history is in', async () => {
+    const { AccountsLiveClient } = await import('@/components/accounts/AccountsLiveClient');
+    let arrive;
+    const transactionsPromise = new Promise((resolve) => (arrive = resolve));
+    const { container } = render(
+      <PreferencesProvider initialCurrency="CAD" initialTheme="dark">
+        <AccountsLiveClient
+          connections={SAMPLE_CONNECTIONS}
+          accounts={SAMPLE_ACCOUNTS}
+          holdings={SAMPLE_HOLDINGS}
+          transactionsPromise={transactionsPromise}
+          fxRate={SAMPLE_FX_RATE}
+          isSample
+        />
+      </PreferencesProvider>,
+    );
+
+    expect(screen.getByRole('heading', { name: 'Accounts' })).toBeInTheDocument();
+    const shimmering = () => container.querySelectorAll('[class*="skeleton"]').length;
+    expect(shimmering()).toBeGreaterThan(0);
+
+    await act(async () => arrive(SAMPLE_TRANSACTIONS));
+    expect(shimmering()).toBe(0);
+  });
+});
+
+describe('Transactions page with a long history', () => {
+  it('draws the first rows and adds more on request', async () => {
+    const { TransactionsView } = await import('@/components/transactions/TransactionsView');
+    const many = Array.from({ length: 250 }, (_, i) => ({
+      ...SAMPLE_TRANSACTIONS[0],
+      id: `tx-${i}`,
+      transactionType: 'BUY',
+      transactionDate: '2025-03-01',
+    }));
+    const { container } = render(
+      <PreferencesProvider initialCurrency="CAD" initialTheme="dark">
+        <TransactionsView transactions={many} accounts={SAMPLE_ACCOUNTS} fxRate={SAMPLE_FX_RATE} />
+      </PreferencesProvider>,
+    );
+    expect(container.querySelectorAll('tbody tr')).toHaveLength(100);
+    const more = screen.getByRole('button', { name: 'Show more (150 left)' });
+    await act(async () => more.click());
+    expect(container.querySelectorAll('tbody tr')).toHaveLength(250);
+    expect(screen.queryByRole('button', { name: /Show more/ })).toBeNull();
   });
 });

@@ -20,6 +20,8 @@ import { compareBrokerages } from '@/lib/portfolio/brokerages';
 import { EmptyState } from '@/components/common/EmptyState';
 import { FilterPillDropdown } from '@/components/common/FilterPillDropdown';
 import { InstrumentLogo } from '@/components/common/InstrumentLogo';
+import { Skeleton } from '@/components/common/Skeleton';
+import { LoadingSpinner } from '@/components/common/PageSkeleton';
 import { usePreferences } from '@/components/layout/PreferencesContext';
 import {
   buildPortfolioSummary,
@@ -33,6 +35,7 @@ import {
   marketDayName,
   quoteSymbolOf,
 } from '@/lib/portfolio/dayChange';
+import { useArrived } from '@/lib/hooks/useArrived';
 import { useMarketRefresh } from '@/lib/hooks/useMarketRefresh';
 import {
   buildDividendAnalytics,
@@ -138,17 +141,25 @@ const SORTS = {
   symbol: { column: 'symbol', value: (h) => h.symbol },
 };
 const firstDirection = (by) => (by === 'symbol' ? 'asc' : 'desc');
+const NO_TRANSACTIONS = [];
 
 export function PortfolioBreakdownView({
   accounts = [],
   holdings = [],
   snapshots = [],
-  transactions = [],
+  transactions: transactionsProp = [],
+  // The page streams the history: until it is in, returns and dividends shimmer.
+  transactionsPromise,
   fxRate = null,
   isSample = false,
   initialLiveQuotes = {},
 }) {
   const router = useRouter();
+  const streamedTransactions = useArrived(transactionsPromise);
+  const transactionsLoading = Boolean(transactionsPromise) && streamedTransactions === null;
+  const transactions = transactionsPromise
+    ? (streamedTransactions ?? NO_TRANSACTIONS)
+    : transactionsProp;
   const { displayCurrency, setDisplayCurrency, hideBalances } =
     usePreferences();
   const [selectedBrokerage, setSelectedBrokerage] = useState('ALL');
@@ -169,6 +180,10 @@ export function PortfolioBreakdownView({
         )
       : initialLiveQuotes
   );
+  const [quotesIn, setQuotesIn] = useState(
+    () => isSample || Object.keys(initialLiveQuotes).length > 0
+  );
+  const quotesLoading = !quotesIn && holdings.some((h) => quoteSymbolOf(h));
   const [returnPeriod, setReturnPeriod] = useState('TODAY');
   const [typeChoice, setTypeChoice] = useState('all');
   const [sort, setSort] = useState({ by: 'value', dir: 'desc' });
@@ -202,13 +217,11 @@ export function PortfolioBreakdownView({
     };
   }, [accountMenuOpen]);
 
-  // Discover distinct brokerages from accounts & holdings
+  // Every brokerage with an account gets a tab, an empty one too.
   const brokerageTabs = useMemo(() => {
     const names = new Set();
     for (const a of accounts) {
-      if (a.brokerageName && (Number(a.totalBalance || 0) > 0 || Number(a.cashBalance || 0) > 0)) {
-        names.add(a.brokerageName);
-      }
+      if (a.brokerageName) names.add(a.brokerageName);
     }
     for (const h of holdings) {
       if (h.brokerageName) names.add(h.brokerageName);
@@ -249,7 +262,8 @@ export function PortfolioBreakdownView({
           setLiveQuotes(json.quotes);
         }
       })
-      .catch(() => {});
+      .catch(() => {})
+      .finally(() => !cancelled && setQuotesIn(true));
 
     return () => {
       cancelled = true;
@@ -685,6 +699,8 @@ export function PortfolioBreakdownView({
     'All accounts';
 
   const allTimeEstimate = allTimeReturn.estimate;
+  // Today's figure waits for prices; the longer periods for the transaction history.
+  const periodLoading = returnPeriod === 'TODAY' ? quotesLoading : transactionsLoading;
   const periodDividends = dividendsForPeriod(dividends, dividendPeriod);
   // Explains why the holdings below can add up to less than the total.
   const heldSymbols = new Set(consolidatedHoldings.map((h) => h.symbol));
@@ -1028,7 +1044,9 @@ export function PortfolioBreakdownView({
               <span className={`${styles.kpiValue} ${gainTone(periodKpi.gain)} tabular-nums`}>
                 {hideBalances
                   ? '$••••••'
-                  : periodKpi.gain === null
+                  : periodLoading
+                    ? <Skeleton width={120} height={28} />
+                    : periodKpi.gain === null
                     ? '—'
                     : formatSignedCurrency(periodKpi.gain, displayCurrency)}
               </span>
@@ -1036,6 +1054,8 @@ export function PortfolioBreakdownView({
               <div className={`${styles.kpiSubLine} tabular-nums`}>
                 {hideBalances ? (
                   <span className={styles.kpiSubMuted}>••••</span>
+                ) : periodLoading ? (
+                  <Skeleton width={90} />
                 ) : (
                   <>
                     {periodKpi.pct !== null && (
@@ -1058,7 +1078,9 @@ export function PortfolioBreakdownView({
               >
                 {hideBalances
                   ? '$••••••'
-                  : allTimeEstimate
+                  : transactionsLoading
+                    ? <Skeleton width={120} height={28} />
+                    : allTimeEstimate
                     ? formatSignedCurrency(allTimeEstimate.totalReturnValue, displayCurrency)
                     : '—'}
               </span>
@@ -1066,6 +1088,8 @@ export function PortfolioBreakdownView({
               <div className={`${styles.kpiSubLine} tabular-nums`}>
                 {hideBalances ? (
                   <span className={styles.kpiSubMuted}>••••</span>
+                ) : transactionsLoading ? (
+                  <Skeleton width={90} />
                 ) : allTimeEstimate ? (
                   <>
                     <span className={gainTone(allTimeEstimate.totalReturnValue)}>
@@ -1094,6 +1118,10 @@ export function PortfolioBreakdownView({
               onChange={setDividendPeriod}
               linked
             />
+            {transactionsLoading ? (
+              <LoadingSpinner />
+            ) : (
+              <>
             <span className={`${styles.kpiValue} ${styles.dividendsValue}`}>
               {maskOrFormat(periodDividends.total)}
             </span>
@@ -1119,6 +1147,8 @@ export function PortfolioBreakdownView({
               <span className={styles.kpiSubMuted}>
                 Includes {maskOrFormat(dividendsNotHeld)} from investments you no longer hold
               </span>
+            )}
+              </>
             )}
           </section>
         </div>
@@ -1370,6 +1400,8 @@ export function PortfolioBreakdownView({
                       <span className={styles.mobileColLabel}>{marketDayText}</span>
                       {hideBalances ? (
                         <span className={styles.holdingPnlMuted}>••••</span>
+                      ) : quotesLoading ? (
+                        <Skeleton width={64} />
                       ) : item.hasTodayPnl ? (
                         <>
                           <span
@@ -1418,13 +1450,17 @@ export function PortfolioBreakdownView({
                     {/* Col 6: Dividends earned */}
                     <div data-col="dividends" className={`${styles.cellStack} ${styles.colRight} tabular-nums`}>
                       <span className={styles.mobileColLabel}>Dividends</span>
-                      <span
-                        className={
-                          item.dividendsEarned > 0 ? styles.holdingDividends : styles.holdingPnlMuted
-                        }
-                      >
-                        {maskOrFormat(item.dividendsEarned)}
-                      </span>
+                      {transactionsLoading ? (
+                        <Skeleton width={56} />
+                      ) : (
+                        <span
+                          className={
+                            item.dividendsEarned > 0 ? styles.holdingDividends : styles.holdingPnlMuted
+                          }
+                        >
+                          {maskOrFormat(item.dividendsEarned)}
+                        </span>
+                      )}
                     </div>
                   </Link>
                 );

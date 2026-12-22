@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { ArrowLeftRight, ArrowUpDown, Download, Repeat, Search, Upload } from 'lucide-react';
 import {
@@ -41,6 +41,10 @@ import {
   getAccountDisplayName,
 } from '@/utils/format';
 import styles from './TransactionsView.module.css';
+
+// Rows drawn at first and added each time the end of the list comes into view. Drawing all of a
+// long history at once kept the page from responding for a moment.
+const ROWS_AT_A_TIME = 100;
 
 /** Activity filter value covering every cash movement, used by the Cash page link. */
 const CASH_ACTIVITY = 'CASH_ACTIVITY';
@@ -264,6 +268,25 @@ export function TransactionsView({
       filtered
     );
   };
+
+  const [rowsShown, setRowsShown] = useState({ list: filtered, count: ROWS_AT_A_TIME });
+  // A new filter or search starts again from the top (adjusted while rendering).
+  if (rowsShown.list !== filtered) setRowsShown({ list: filtered, count: ROWS_AT_A_TIME });
+  const shownRows = filtered.slice(0, rowsShown.count);
+  const rowsLeft = filtered.length - shownRows.length;
+  const showMoreRows = () =>
+    setRowsShown((prev) => ({ ...prev, count: prev.count + ROWS_AT_A_TIME * 2 }));
+  const listEndRef = useRef(null);
+  useEffect(() => {
+    const end = listEndRef.current;
+    if (!end || rowsLeft <= 0 || typeof IntersectionObserver === 'undefined') return undefined;
+    const observer = new IntersectionObserver(
+      (entries) => entries.some((entry) => entry.isIntersecting) && showMoreRows(),
+      { rootMargin: '600px' }
+    );
+    observer.observe(end);
+    return () => observer.disconnect();
+  }, [rowsLeft]);
 
   return (
     <div className={styles.page}>
@@ -694,7 +717,7 @@ export function TransactionsView({
         ) : (
           accountFilter !== 'ALL' ? (
             <ActivityFeed
-              transactions={filtered}
+              transactions={shownRows}
               accounts={accounts}
               hideBalances={hideBalances}
             />
@@ -731,7 +754,7 @@ export function TransactionsView({
                     </tr>
                   </thead>
                   <tbody>
-                    {filtered.map((tx) => {
+                    {shownRows.map((tx) => {
                       const isPositive = Number(tx.totalAmount) > 0;
                       return (
                         <tr
@@ -800,13 +823,20 @@ export function TransactionsView({
 
               <div className={styles.mobileList}>
                 <ActivityFeed
-                  transactions={filtered}
+                  transactions={shownRows}
                   accounts={accounts}
                   hideBalances={hideBalances}
                 />
               </div>
             </>
           )
+        )}
+        {rowsLeft > 0 && (
+          <div ref={listEndRef} className={styles.showMoreRow}>
+            <Button variant="secondary" size="sm" pill onClick={showMoreRows}>
+              Show more ({rowsLeft} left)
+            </Button>
+          </div>
         )}
       </Card>
         </>

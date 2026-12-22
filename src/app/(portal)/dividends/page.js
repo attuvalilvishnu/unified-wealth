@@ -1,16 +1,15 @@
 import { Suspense } from 'react';
 import { PageSkeleton } from '@/components/common/PageSkeleton';
 import { DividendsView } from '@/components/dividends/DividendsView';
-import { loadPortalPortfolioData } from '@/lib/portfolio/repository';
-import { getAuthenticatedContext } from '@/lib/supabase/server';
+import { loadPrivatePortfolio } from '@/lib/portfolio/privatePortfolio';
 
 export const metadata = {
   title: 'Dividends — UnifiedWealth',
 };
 
 async function DividendsDataLoader() {
-  const ctx = await getAuthenticatedContext();
-  const data = await loadPortalPortfolioData(ctx, { snapshots: false, contributionEntries: false });
+  // Kept per member in the browser, so the menu links load it before the page is opened.
+  const data = await loadPrivatePortfolio({ snapshots: false, contributionEntries: false });
 
   return (
     <DividendsView
@@ -24,7 +23,7 @@ async function DividendsDataLoader() {
 
 export default function DividendsPage() {
   return (
-    <Suspense fallback={<PageSkeleton />}>
+    <Suspense fallback={<PageSkeleton title="Dividends" />}>
       <DividendsDataLoader />
     </Suspense>
   );

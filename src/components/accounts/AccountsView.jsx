@@ -62,6 +62,8 @@ import {
   subscribeRoomOverrides,
 } from '@/lib/portfolio/contributionLimits';
 import { RoomLeft } from '@/components/common/RoomLeft';
+import { Skeleton } from '@/components/common/Skeleton';
+import { LoadingSpinner } from '@/components/common/PageSkeleton';
 import { ContributionUploadModal } from './ContributionUploadModal';
 import styles from './AccountsView.module.css';
 
@@ -73,6 +75,7 @@ function statusTone(status) {
 }
 
 const ACCOUNT_CATEGORY_ORDER = ['TFSA', 'RRSP', 'FHSA', 'RESP', 'Crypto', 'Cash', 'Others'];
+const NO_TRANSACTIONS = [];
 
 export function AccountsView({
   initialCraUploadOpen = false,
@@ -80,7 +83,8 @@ export function AccountsView({
   connections = [],
   accounts = [],
   holdings = [],
-  transactions = [],
+  // null while the history is still loading: returns and contributions shimmer until it is in.
+  transactions: transactionsProp = [],
   contributionEntries = [],
   fxRate = null,
   isSample = false,
@@ -91,6 +95,8 @@ export function AccountsView({
   onOpenCsvModal,
 }) {
   const { displayCurrency, hideBalances } = usePreferences();
+  const transactionsLoading = transactionsProp === null;
+  const transactions = transactionsProp ?? NO_TRANSACTIONS;
   const maskCurrency = (amount, currency = displayCurrency) =>
     hideBalances ? '$••••••' : formatCurrency(amount, currency);
   const [busyAction, setBusyAction] = useState(null);
@@ -98,7 +104,8 @@ export function AccountsView({
   const [errorMsg, setErrorMsg] = useState('');
   const [brokerageFilter, setBrokerageFilter] = useState('ALL');
   const [typeFilter, setTypeFilter] = useState('ALL');
-  const [hideZeroBalance, setHideZeroBalance] = useState(true);
+  // Every account is listed, $0.00 ones too (a new link can be empty until its first sync).
+  const [hideZeroBalance, setHideZeroBalance] = useState(false);
   const [reviewOpen, setReviewOpen] = useState(false);
   const [reviewTypeFilter, setReviewTypeFilter] = useState('ALL');
   const [transferOverrides, setTransferOverrides] = useState({});
@@ -350,6 +357,7 @@ export function AccountsView({
 
   const renderContributionSummary = (accountType) => {
     if (brokerageFilter !== 'ALL') return null;
+    if (transactionsLoading) return <LoadingSpinner />;
 
     const row = contributions.byType.find((item) => item.accountType === accountType);
     const room = contributionRoom.find((item) => item.accountType === accountType);
@@ -643,11 +651,15 @@ export function AccountsView({
 
       {errorMsg && <div className={styles.errorBanner}>{errorMsg}</div>}
 
-      <RoomLeft
-        room={contributionRoom}
-        accounts={accounts}
-        onAddDocument={() => setContribModalOpen(true)}
-      />
+      {transactionsLoading ? (
+        <LoadingSpinner />
+      ) : (
+        <RoomLeft
+          room={contributionRoom}
+          accounts={accounts}
+          onAddDocument={() => setContribModalOpen(true)}
+        />
+      )}
 
       {connections.length === 0 && (
         <section aria-label="Brokerage connections">
@@ -700,6 +712,8 @@ export function AccountsView({
           </button>
         )}
       </div>
+
+      {activeTab === 'history' && transactionsLoading && <LoadingSpinner />}
 
       {activeTab === 'history' && contributions.years.length > 0 && (
         <section aria-label="Registered account contributions" className={styles.contribSection}>
@@ -1148,7 +1162,8 @@ export function AccountsView({
                           <span className={`${styles.acctBalance} tabular-nums`}>
                             {maskCurrency(acct.totalBalance, acct.currency)}
                           </span>
-                          {acct.returnPct !== null && !hideBalances && (
+                          {transactionsLoading && !hideBalances && <Skeleton width={96} />}
+                          {!transactionsLoading && acct.returnPct !== null && !hideBalances && (
                             <span
                               className={`${
                                 acct.returnPct >= 0

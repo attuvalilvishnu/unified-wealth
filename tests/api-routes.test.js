@@ -18,6 +18,10 @@ vi.mock('@/lib/market/wealthsimpleRates', async () => {
   const { WEALTHSIMPLE_PLANS } = await import('@/lib/portfolio/wealthsimplePlan');
   return { loadWealthsimpleRates: async () => ({ plans: WEALTHSIMPLE_PLANS, live: true }) };
 });
+vi.mock('@/lib/market/cachedWealthsimpleRates', async () => {
+  const { WEALTHSIMPLE_PLANS } = await import('@/lib/portfolio/wealthsimplePlan');
+  return { loadCachedWealthsimpleRates: async () => ({ plans: WEALTHSIMPLE_PLANS, live: true }) };
+});
 
 vi.mock('@/lib/snaptrade/sync', () => ({
   createBrokeragePortalUrl: vi.fn().mockResolvedValue('https://app.snaptrade.com/portal'),

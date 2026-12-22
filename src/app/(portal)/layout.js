@@ -3,7 +3,7 @@ import { redirect } from 'next/navigation';
 import { PageSkeleton } from '@/components/common/PageSkeleton';
 import { AppShell } from '@/components/layout/AppShell';
 import { PreferencesProvider } from '@/components/layout/PreferencesContext';
-import { loadWealthsimpleRates } from '@/lib/market/wealthsimpleRates';
+import { loadCachedWealthsimpleRates } from '@/lib/market/cachedWealthsimpleRates';
 import { getAuthenticatedContext } from '@/lib/supabase/server';
 import { googlePictureOf } from '@/lib/auth/googlePicture';
 import { alertsOff } from '@/lib/push/alertKinds';
@@ -20,7 +20,7 @@ async function PortalSessionShell({ children }) {
     redirect('/login');
   }
 
-  const ratesPromise = loadWealthsimpleRates();
+  const ratesPromise = loadCachedWealthsimpleRates();
 
   const initialUser = ctx.user
     ? {

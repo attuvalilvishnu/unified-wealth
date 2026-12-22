@@ -25,7 +25,15 @@ async function TaxDataLoader() {
 
 export default function TaxPage() {
   return (
-    <Suspense fallback={<PageSkeleton />}>
+    <Suspense
+      fallback={
+        <PageSkeleton
+          title="Tax refund"
+          subtitle="See your refund or what you owe, from your T4 slip, RRSP, FHSA and other deductions."
+         
+        />
+      }
+    >
       <TaxDataLoader />
     </Suspense>
   );

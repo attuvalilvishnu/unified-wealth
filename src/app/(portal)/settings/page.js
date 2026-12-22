@@ -15,7 +15,7 @@ async function SettingsDataLoader() {
 
 export default function SettingsPage() {
   return (
-    <Suspense fallback={<PageSkeleton />}>
+    <Suspense fallback={<PageSkeleton title="Settings" />}>
       <SettingsDataLoader />
     </Suspense>
   );

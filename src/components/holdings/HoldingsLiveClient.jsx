@@ -1,6 +1,7 @@
 'use client';
 
-import { useRouter, useSearchParams } from 'next/navigation';
+import { useSearchParams } from 'next/navigation';
+import { useRefreshPages } from '@/lib/hooks/useRefreshPages';
 import { HoldingsView } from './HoldingsView';
 
 export function HoldingsLiveClient({
@@ -9,7 +10,7 @@ export function HoldingsLiveClient({
   fxRate,
   isSample = false,
 }) {
-  const router = useRouter();
+  const refreshPages = useRefreshPages();
   const searchParams = useSearchParams();
   const initialOpenAdd = searchParams?.get('action') === 'add';
 
@@ -23,7 +24,7 @@ export function HoldingsLiveClient({
     if (!res.ok) {
       throw new Error(data.error || 'Failed to save manual holding.');
     }
-    router.refresh();
+    refreshPages();
   };
 
   const handleDeleteManualHolding = async (id) => {
@@ -34,7 +35,7 @@ export function HoldingsLiveClient({
     if (!res.ok) {
       throw new Error(data.error || 'Failed to delete manual holding.');
     }
-    router.refresh();
+    refreshPages();
   };
 
   return (

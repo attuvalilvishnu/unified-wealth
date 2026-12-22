@@ -1,16 +1,15 @@
 import { Suspense } from 'react';
 import { PageSkeleton } from '@/components/common/PageSkeleton';
 import { WatchlistClient } from '@/components/watchlist/WatchlistClient';
-import { loadPortalPortfolioData } from '@/lib/portfolio/repository';
-import { getAuthenticatedContext } from '@/lib/supabase/server';
+import { loadPrivatePortfolio } from '@/lib/portfolio/privatePortfolio';
 
 export const metadata = {
   title: 'Watchlist — UnifiedWealth',
 };
 
 async function WatchlistDataLoader() {
-  const ctx = await getAuthenticatedContext();
-  const data = await loadPortalPortfolioData(ctx, {
+  // Kept per member in the browser, so the menu links load it before the page is opened.
+  const data = await loadPrivatePortfolio({
     transactions: false,
     snapshots: false,
     contributionEntries: false,
@@ -31,7 +30,15 @@ async function WatchlistDataLoader() {
 
 export default function WatchlistPage() {
   return (
-    <Suspense fallback={<PageSkeleton />}>
+    <Suspense
+      fallback={
+        <PageSkeleton
+          title="Watchlist"
+          subtitle="Stocks and ETFs you follow, with their price alerts"
+         
+        />
+      }
+    >
       <WatchlistDataLoader />
     </Suspense>
   );

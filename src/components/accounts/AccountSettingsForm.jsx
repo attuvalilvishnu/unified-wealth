@@ -1,7 +1,7 @@
 'use client';
 
 import { useId, useState, useTransition } from 'react';
-import { useRouter } from 'next/navigation';
+import { useRefreshPages } from '@/lib/hooks/useRefreshPages';
 import { Save } from 'lucide-react';
 import { ModalHeaderAction } from '@/components/common/Modal';
 import { isSavingsAccount } from '@/lib/portfolio/accountLabel';
@@ -33,7 +33,7 @@ export function AccountSettingsForm({
   isSample = false,
   onSampleRename,
 }) {
-  const router = useRouter();
+  const refreshPages = useRefreshPages();
   const formId = useId();
   const [pickedUse, setPickedUse] = useState(null);
   const [nameDraft, setNameDraft] = useState(name);
@@ -71,7 +71,7 @@ export function AccountSettingsForm({
     } finally {
       setSaving(false);
       // Reloads this page and drops the copies kept of the others, which show the old values.
-      startTransition(() => router.refresh());
+      startTransition(() => refreshPages());
     }
   };
 

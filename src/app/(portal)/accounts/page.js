@@ -1,23 +1,27 @@
 import { Suspense } from 'react';
 import { PageSkeleton } from '@/components/common/PageSkeleton';
 import { AccountsLiveClient } from '@/components/accounts/AccountsLiveClient';
-import { loadPortalPortfolioData } from '@/lib/portfolio/repository';
-import { getAuthenticatedContext } from '@/lib/supabase/server';
+import {
+  loadPrivatePortfolioCore,
+  loadPrivateTransactions,
+} from '@/lib/portfolio/privatePortfolio';
 
 export const metadata = {
   title: 'Accounts — UnifiedWealth',
 };
 
 async function AccountsDataLoader() {
-  const ctx = await getAuthenticatedContext();
-  const data = await loadPortalPortfolioData(ctx, { snapshots: false });
+  // Kept per member in the browser, so the menu links load it before the page is opened.
+  // The page shows once balances are in; the transaction history follows.
+  const transactions = loadPrivateTransactions();
+  const data = await loadPrivatePortfolioCore({ snapshots: false });
 
   return (
     <AccountsLiveClient
       connections={data.connections}
       accounts={data.accounts}
       holdings={data.holdings}
-      transactions={data.transactions}
+      transactionsPromise={transactions}
       contributionEntries={data.contributionEntries}
       fxRate={data.fxRate}
       isSample={data.isSample}
@@ -27,7 +31,7 @@ async function AccountsDataLoader() {
 
 export default function AccountsPage() {
   return (
-    <Suspense fallback={<PageSkeleton />}>
+    <Suspense fallback={<PageSkeleton title="Accounts" />}>
       <AccountsDataLoader />
     </Suspense>
   );

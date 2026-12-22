@@ -1,24 +1,9 @@
 'use client';
 
-import { useEffect, useState } from 'react';
-import { useRouter } from 'next/navigation';
+import { useState } from 'react';
+import { useRefreshPages } from '@/lib/hooks/useRefreshPages';
+import { useArrived } from '@/lib/hooks/useArrived';
 import { DashboardClient } from './DashboardClient';
-
-/** The value of a promise once it is in: null until then, and the last value while a newer one loads. */
-function useArrived(promise) {
-  const [value, setValue] = useState(null);
-  useEffect(() => {
-    let active = true;
-    Promise.resolve(promise).then(
-      (result) => active && setValue(result),
-      () => active && setValue([])
-    );
-    return () => {
-      active = false;
-    };
-  }, [promise]);
-  return value;
-}
 
 export function DashboardLiveClient({
   accounts,
@@ -29,7 +14,7 @@ export function DashboardLiveClient({
   fxRate,
   isSample = false,
 }) {
-  const router = useRouter();
+  const refreshPages = useRefreshPages();
   const transactions = useArrived(transactionsPromise);
   const [syncing, setSyncing] = useState(false);
   const [syncMessage, setSyncMessage] = useState('');
@@ -49,7 +34,7 @@ export function DashboardLiveClient({
         `Synced ${data.accountsSynced || 0} accounts and ${data.holdingsSynced || 0} holdings.`
       );
       setSyncWarnings(Array.isArray(data.warnings) ? data.warnings : []);
-      router.refresh();
+      refreshPages();
     } catch (err) {
       setSyncMessage(err.message || 'Unable to sync brokerages.');
     } finally {

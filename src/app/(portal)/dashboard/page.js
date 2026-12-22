@@ -1,18 +1,20 @@
 import { Suspense } from 'react';
 import { PageSkeleton } from '@/components/common/PageSkeleton';
 import { DashboardLiveClient } from '@/components/dashboard/DashboardLiveClient';
-import { startPortalPortfolioLoad } from '@/lib/portfolio/repository';
-import { getAuthenticatedContext } from '@/lib/supabase/server';
+import {
+  loadPrivatePortfolioCore,
+  loadPrivateTransactions,
+} from '@/lib/portfolio/privatePortfolio';
 
 export const metadata = {
   title: 'Dashboard — UnifiedWealth',
 };
 
 async function DashboardDataLoader() {
-  const ctx = await getAuthenticatedContext();
-  // The page shows as soon as balances are in; the long transaction history follows.
-  const { core, transactions } = startPortalPortfolioLoad(ctx, { contributionEntries: false });
-  const data = await core;
+  // Kept per member in the browser, so the menu links load it before the page is opened.
+  // The page shows once balances are in; the transaction history follows.
+  const transactions = loadPrivateTransactions();
+  const data = await loadPrivatePortfolioCore({ contributionEntries: false });
 
   return (
     <DashboardLiveClient
@@ -29,7 +31,7 @@ async function DashboardDataLoader() {
 
 export default function DashboardPage() {
   return (
-    <Suspense fallback={<PageSkeleton />}>
+    <Suspense fallback={<PageSkeleton title="Dashboard" />}>
       <DashboardDataLoader />
     </Suspense>
   );

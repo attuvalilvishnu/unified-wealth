@@ -8,7 +8,7 @@ export const metadata = {
 
 export default function MessagesPage() {
   return (
-    <Suspense fallback={<PageSkeleton />}>
+    <Suspense fallback={<PageSkeleton title="Community" />}>
       <MessagesClient />
     </Suspense>
   );

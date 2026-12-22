@@ -1,0 +1,41 @@
+.bar {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 1000;
+  height: 3px;
+  width: 100%;
+  transform-origin: left;
+  background: var(--accent-emerald);
+  box-shadow: 0 0 8px var(--accent-emerald);
+  pointer-events: none;
+}
+
+/* Moves quickly at first, then slows down, never quite reaching the end. */
+.loading {
+  animation: grow 8s cubic-bezier(0.1, 0.8, 0.2, 1) forwards;
+}
+
+.done {
+  transform: scaleX(1);
+  opacity: 0;
+  transition:
+    transform 0.15s ease-out,
+    opacity 0.3s ease 0.1s;
+}
+
+@keyframes grow {
+  from {
+    transform: scaleX(0.05);
+  }
+  to {
+    transform: scaleX(0.9);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .loading {
+    animation: none;
+    transform: scaleX(0.6);
+  }
+}

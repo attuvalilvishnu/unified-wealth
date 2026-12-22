@@ -21,7 +21,8 @@ import { Card } from '@/components/common/Card';
 import { EmptyState } from '@/components/common/EmptyState';
 import { PillSwitch } from '@/components/common/PillSwitch';
 import { RelativeTime } from '@/components/common/RelativeTime';
-import { Skeleton, SkeletonCard, SkeletonText } from '@/components/common/Skeleton';
+import { Skeleton } from '@/components/common/Skeleton';
+import { LoadingSpinner } from '@/components/common/PageSkeleton';
 import { usePreferences } from '@/components/layout/PreferencesContext';
 import {
   isWaitingForAccounts,
@@ -408,7 +409,7 @@ export function DashboardClient({
       />
     ),
     kpis: transactionsLoading ? (
-      <SkeletonCard height={132} />
+      <LoadingSpinner />
     ) : (
       <KpiGrid
         summary={summary}
@@ -564,7 +565,7 @@ export function DashboardClient({
       </section>
     ),
     comingUp: transactionsLoading ? (
-      <SkeletonCard height={180} />
+      <LoadingSpinner />
     ) : (
       <ComingUpCard
         dividends={dividendSummary}
@@ -585,7 +586,7 @@ export function DashboardClient({
         }
       >
         {transactionsLoading ? (
-          <SkeletonText lines={5} />
+          <LoadingSpinner />
         ) : transactions.length === 0 ? (
           <EmptyState
             title="No transactions yet"

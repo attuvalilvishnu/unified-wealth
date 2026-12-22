@@ -37,6 +37,14 @@ export async function createClient() {
  */
 export const getAuthenticatedContext = cache(async function getAuthenticatedContext() {
   await connection();
+  return readAuthenticatedContext();
+});
+
+/**
+ * The same as getAuthenticatedContext, for use inside a `'use cache: private'` function, where
+ * connection() is not allowed. Reading the session cookies keeps the result to one member.
+ */
+export async function readAuthenticatedContext() {
   const supabase = await createClient();
   if (!supabase) {
     return { configured: false, supabase: null, user: null, profile: null };
@@ -84,4 +92,4 @@ export const getAuthenticatedContext = cache(async function getAuthenticatedCont
       share_portfolio_pct: true,
     },
   };
-});
+}

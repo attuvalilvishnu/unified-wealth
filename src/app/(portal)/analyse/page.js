@@ -1,16 +1,15 @@
 import { Suspense } from 'react';
 import { PageSkeleton } from '@/components/common/PageSkeleton';
 import { StockAnalyseClient } from '@/components/analyse/StockAnalyseClient';
-import { loadPortalPortfolioData } from '@/lib/portfolio/repository';
-import { getAuthenticatedContext } from '@/lib/supabase/server';
+import { loadPrivatePortfolio } from '@/lib/portfolio/privatePortfolio';
 
 export const metadata = {
   title: 'Analyse & Compare — UnifiedWealth',
 };
 
 async function AnalyseDataLoader() {
-  const ctx = await getAuthenticatedContext();
-  const data = await loadPortalPortfolioData(ctx, {
+  // Kept per member in the browser, so the menu links load it before the page is opened.
+  const data = await loadPrivatePortfolio({
     transactions: false,
     snapshots: false,
     contributionEntries: false,
@@ -28,7 +27,7 @@ async function AnalyseDataLoader() {
 
 export default function AnalysePage() {
   return (
-    <Suspense fallback={<PageSkeleton />}>
+    <Suspense fallback={<PageSkeleton title="Analyse" />}>
       <AnalyseDataLoader />
     </Suspense>
   );

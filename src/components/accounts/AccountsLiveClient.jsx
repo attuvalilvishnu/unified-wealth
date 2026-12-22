@@ -2,6 +2,8 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
+import { useRefreshPages } from '@/lib/hooks/useRefreshPages';
+import { useArrived } from '@/lib/hooks/useArrived';
 import { CsvImportModal } from '@/components/brokerage/CsvImportModal';
 import { AccountsView } from './AccountsView';
 
@@ -10,11 +12,15 @@ export function AccountsLiveClient({
   accounts,
   holdings = [],
   transactions = [],
+  // When given, the page shows before the history is in, and fills it in when it arrives.
+  transactionsPromise,
   contributionEntries = [],
   fxRate = null,
   isSample = false,
 }) {
   const router = useRouter();
+  const refreshPages = useRefreshPages();
+  const streamedTransactions = useArrived(transactionsPromise);
   const searchParams = useSearchParams();
   const [csvOpen, setCsvOpen] = useState(() => searchParams?.get('action') === 'csv');
   const [autoSyncError, setAutoSyncError] = useState('');
@@ -26,7 +32,7 @@ export function AccountsLiveClient({
     if (!res.ok) {
       throw new Error(data.error || 'Brokerage sync failed.');
     }
-    router.refresh();
+    refreshPages();
     if (Array.isArray(data.warnings) && data.warnings.length > 0 && data.accountsSynced === 0) {
       throw new Error(data.warnings[0]);
     }
@@ -76,7 +82,7 @@ export function AccountsLiveClient({
     if (!res.ok) {
       throw new Error(data.error || 'Failed to disconnect brokerage.');
     }
-    router.refresh();
+    refreshPages();
   };
 
   return (
@@ -89,11 +95,11 @@ export function AccountsLiveClient({
       <AccountsView
         initialCraUploadOpen={searchParams?.get('action') === 'cra'}
         // Other pages keep a copy of the contributions, so they are loaded again.
-        onContributionsSaved={isSample ? undefined : () => router.refresh()}
+        onContributionsSaved={isSample ? undefined : () => refreshPages()}
         connections={connections}
         accounts={accounts}
         holdings={holdings}
-        transactions={transactions}
+        transactions={transactionsPromise ? streamedTransactions : transactions}
         initialTab={searchParams?.get('tab')}
         contributionEntries={contributionEntries}
         fxRate={fxRate}
@@ -110,7 +116,7 @@ export function AccountsLiveClient({
           accounts={accounts}
           onClose={() => setCsvOpen(false)}
           onImported={() => {
-            router.refresh();
+            refreshPages();
           }}
         />
       )}

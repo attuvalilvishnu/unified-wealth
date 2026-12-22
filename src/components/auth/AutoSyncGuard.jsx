@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef } from 'react';
-import { useRouter } from 'next/navigation';
+import { useRefreshPages } from '@/lib/hooks/useRefreshPages';
 
 const AUTO_SYNC_INTERVAL_MS = 15 * 60 * 1000; // 15 minutes
 const CHECK_POLL_MS = 5 * 60 * 1000; // check every 5 minutes while open
@@ -12,7 +12,7 @@ const STORAGE_KEY = 'uw_last_auto_sync_at';
  * have elapsed since the last sync (on page load and every 5m while visible).
  */
 export function AutoSyncGuard({ enabled = false, lastSyncedAt = null }) {
-  const router = useRouter();
+  const refreshPages = useRefreshPages();
   const syncingRef = useRef(false);
 
   useEffect(() => {
@@ -37,7 +37,7 @@ export function AutoSyncGuard({ enabled = false, lastSyncedAt = null }) {
       try {
         const res = await fetch('/api/snaptrade/sync', { method: 'POST' });
         if (res.ok) {
-          router.refresh();
+          refreshPages();
         }
       } catch {
         // Silent background retry on next check
@@ -59,7 +59,7 @@ export function AutoSyncGuard({ enabled = false, lastSyncedAt = null }) {
       window.clearInterval(timer);
       document.removeEventListener('visibilitychange', onVisibility);
     };
-  }, [enabled, lastSyncedAt, router]);
+  }, [enabled, lastSyncedAt, refreshPages]);
 
   return null;
 }

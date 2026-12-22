@@ -1,94 +1,52 @@
 .page {
   display: flex;
   flex-direction: column;
-  gap: var(--space-5);
+  gap: var(--space-4);
   padding: var(--space-2) 0;
 }
 
-.header {
+.spinnerArea {
   display: flex;
-  flex-direction: column;
-  gap: 8px;
+  align-items: center;
+  justify-content: center;
 }
 
-.shimmer {
-  background: linear-gradient(
-    90deg,
-    var(--bg-surface) 25%,
-    var(--bg-surface-elevated) 50%,
-    var(--bg-surface) 75%
-  );
-  background-size: 200% 100%;
-  animation: pulseSlide 1.4s ease-in-out infinite;
-  border-radius: var(--radius-md);
+.small {
+  min-height: 72px;
 }
 
-@keyframes pulseSlide {
-  0% {
-    background-position: 200% 0;
-  }
-  100% {
-    background-position: -200% 0;
+.large {
+  min-height: 40vh;
+}
+
+.spinner {
+  border-radius: 50%;
+  border-style: solid;
+  border-color: var(--bg-surface-elevated);
+  border-top-color: var(--accent-emerald);
+  animation: turn 0.8s linear infinite;
+}
+
+.small .spinner {
+  width: 22px;
+  height: 22px;
+  border-width: 2px;
+}
+
+.large .spinner {
+  width: 36px;
+  height: 36px;
+  border-width: 3px;
+}
+
+@keyframes turn {
+  to {
+    transform: rotate(360deg);
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .shimmer {
-    animation: none;
-    background: var(--bg-surface-elevated);
-  }
-}
-
-.titleBar {
-  width: 180px;
-  height: 26px;
-}
-
-.subBar {
-  width: 260px;
-  max-width: 85%;
-  height: 14px;
-}
-
-.kpiGrid {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: var(--space-4);
-}
-
-.kpiCard {
-  height: 104px;
-  border-radius: var(--radius-lg);
-}
-
-.chartRow {
-  display: grid;
-  grid-template-columns: 1.5fr 1fr;
-  gap: var(--space-4);
-}
-
-.chartCard {
-  height: 280px;
-  border-radius: var(--radius-lg);
-}
-
-@media (max-width: 960px) {
-  .kpiGrid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 10px;
-  }
-
-  .chartRow {
-    grid-template-columns: 1fr;
-  }
-}
-
-@media (max-width: 540px) {
-  .kpiCard {
-    height: 86px;
-  }
-
-  .chartCard {
-    height: 220px;
+  .spinner {
+    animation-duration: 2s;
   }
 }
