@@ -28,35 +28,45 @@ export async function saveDefaultLowCashTime(admin, value) {
   return minute;
 }
 
-/** What each scheduled call does and when, in New York time. */
-const JOBS = {
-  'low-cash': {
-    name: 'Low-cash warning',
-    when: 'Checked every 15 min; sent at each member’s time',
-  },
-  'market-open-summer': { name: 'Market open (summer time)', when: '9:30 a.m.' },
-  'market-open-winter': { name: 'Market open (winter time)', when: '9:30 a.m.' },
-  'market-early-close-summer': { name: 'Short-day close (summer time)', when: '1 p.m.' },
-  'market-early-close-winter': { name: 'Short-day close (winter time)', when: '1 p.m.' },
-  'market-close-summer': { name: 'Market close (summer time)', when: '4 p.m.' },
-  'market-close-winter': { name: 'Market close (winter time)', when: '4 p.m.' },
-  'brokerage-sync': {
-    name: 'Brokerage sync',
-    when: 'Every 30 min; deposits, dividends and trades',
-  },
-  'price-alerts': { name: 'Price alerts', when: 'Every 15 min' },
-};
+/**
+ * What each scheduled call does and when, in New York time, in the order shown. The market calls
+ * run at two UTC hours, one for summer and one for winter time; older setups had a job for each,
+ * named with -summer or -winter, which are shown as one.
+ */
+const JOBS = [
+  ['low-cash', 'Low-cash warning', 'Checked every 15 min; sent at each member’s time'],
+  ['market-open', 'Market open', '9:30 a.m.'],
+  ['market-early-close', 'Short-day close', '1 p.m.'],
+  ['market-close', 'Market close', '4 p.m.'],
+  ['price-alerts', 'Price alerts', 'Every 15 min'],
+  ['brokerage-sync', 'Brokerage sync', 'Every 30 min; deposits, dividends and trades'],
+];
+
+const later = (a, b) => (!a ? b : !b ? a : a > b ? a : b);
 
 /** Each scheduled call with its last run; null when they cannot be read. */
 export async function loadScheduledJobs(admin) {
   const { data, error } = await admin.rpc('scheduled_jobs_status');
   if (error || !Array.isArray(data)) return null;
-  return data.map((job) => ({
-    id: job.jobname,
-    name: JOBS[job.jobname]?.name || job.jobname,
-    when: JOBS[job.jobname]?.when || `${job.schedule} (UTC)`,
-    active: job.active === true,
-    lastRun: job.last_run || null,
-    lastStatus: job.last_status || null,
-  }));
+  const byId = new Map();
+  for (const job of data) {
+    const id = job.jobname.replace(/-(summer|winter)$/, '');
+    const known = JOBS.find(([key]) => key === id);
+    const seen = byId.get(id);
+    const lastRun = later(seen?.lastRun, job.last_run || null);
+    byId.set(id, {
+      id,
+      name: known?.[1] || id,
+      when: known?.[2] || `${job.schedule} (UTC)`,
+      active: Boolean(seen?.active) || job.active === true,
+      lastRun,
+      lastStatus:
+        lastRun && lastRun === job.last_run ? job.last_status || null : seen?.lastStatus || null,
+    });
+  }
+  const order = (id) => {
+    const i = JOBS.findIndex(([key]) => key === id);
+    return i === -1 ? JOBS.length : i;
+  };
+  return [...byId.values()].sort((a, b) => order(a.id) - order(b.id));
 }

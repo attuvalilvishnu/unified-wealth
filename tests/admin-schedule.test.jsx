@@ -88,3 +88,26 @@ describe('Schedule on the Admin page', () => {
     await waitFor(() => expect(select).toHaveValue('420'));
   });
 });
+
+describe('Scheduled jobs read for the Admin page', () => {
+  it('shows a summer and a winter job as one, with the low-cash warning first', async () => {
+    const { loadScheduledJobs } = await import('@/lib/admin/appSettings');
+    const rows = [
+      { jobname: 'market-open-summer', schedule: '30 13 * * 1-5', active: true, last_run: '2026-12-21T13:30:00Z', last_status: 'succeeded' },
+      { jobname: 'market-open-winter', schedule: '30 14 * * 1-5', active: true, last_run: '2026-12-21T14:30:00Z', last_status: 'failed' },
+      { jobname: 'brokerage-sync', schedule: '*/30 * * * *', active: true, last_run: null, last_status: null },
+      { jobname: 'market-close', schedule: '0 20,21 * * 1-5', active: false, last_run: null, last_status: null },
+      { jobname: 'low-cash', schedule: '*/15 * * * *', active: true, last_run: null, last_status: null },
+    ];
+    const jobs = await loadScheduledJobs({ rpc: async () => ({ data: rows, error: null }) });
+    expect(jobs.map((job) => job.name)).toEqual([
+      'Low-cash warning',
+      'Market open',
+      'Market close',
+      'Brokerage sync',
+    ]);
+    expect(jobs[1]).toMatchObject({ when: '9:30 a.m.', lastRun: '2026-12-21T14:30:00Z', lastStatus: 'failed' });
+    expect(jobs[2].active).toBe(false);
+    expect(await loadScheduledJobs({ rpc: async () => ({ data: null, error: { message: 'no' } }) })).toBeNull();
+  });
+});
