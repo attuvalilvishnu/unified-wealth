@@ -773,7 +773,7 @@ export function buildPortfolioSummary({
 }
 
 /** One row per investment, however many accounts hold it. */
-function combineSameInvestment(holdings) {
+export function combineSameInvestment(holdings) {
   const rows = new Map();
   for (const holding of holdings) {
     const key = `${formatSymbol(holding.ticker)}|${holding.currency}`;

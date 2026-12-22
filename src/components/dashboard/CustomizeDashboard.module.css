@@ -132,3 +132,94 @@
 .button:disabled {
   opacity: 0.35;
 }
+
+/* The size beside the name, and the settings that open under a card. */
+.size {
+  margin-left: 8px;
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.row {
+  flex-wrap: wrap;
+}
+
+.openRow svg {
+  transform: rotate(180deg);
+}
+
+.settings {
+  display: flex;
+  flex-basis: 100%;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 6px;
+  padding: 12px;
+  border-radius: var(--radius-md);
+  background-color: var(--bg-surface-elevated);
+  cursor: default;
+}
+
+.setting {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.settingLabel {
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+
+.multi {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.multiOption {
+  min-height: 30px;
+  padding: 0 12px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+
+.multiOn {
+  border-color: var(--accent-emerald);
+  color: var(--text-primary);
+  background-color: var(--accent-emerald-bg);
+}
+
+.multiOption:disabled {
+  cursor: not-allowed;
+}
+
+/* Puts every card back as by default; saved with the layout. */
+.reset {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 10px;
+  padding: 6px 12px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+
+.reset:hover:not(:disabled) {
+  color: var(--text-primary);
+  border-color: var(--border-default);
+}
+
+.reset:disabled {
+  opacity: 0.4;
+  cursor: default;
+}

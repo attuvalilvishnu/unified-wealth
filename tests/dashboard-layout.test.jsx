@@ -3,7 +3,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { DashboardClient } from '@/components/dashboard/DashboardClient';
 import { PreferencesProvider } from '@/components/layout/PreferencesContext';
 import { DashboardLayoutCard } from '@/components/settings/DashboardLayoutCard';
-import { DEFAULT_LAYOUT, readDashboardLayout, toRows, visibleSections } from '@/lib/portfolio/dashboardLayout';
+import { DEFAULT_LAYOUT, optionsOf, readDashboardLayout, rowColumns, sizeOf, toRows, visibleSections } from '@/lib/portfolio/dashboardLayout';
 
 const context = vi.hoisted(() => vi.fn());
 vi.mock('@/lib/supabase/server', () => ({ getAuthenticatedContext: context }));
@@ -52,7 +52,7 @@ it('reads what was saved, whatever is in it', () => {
   // Once moved, they stay where they were put.
   const moved = readDashboardLayout({ isMine: true, order: ['kpis', 'chart', 'netWorth'] }).order;
   expect([moved[0], ...moved.slice(-2)]).toEqual(['kpis', 'chart', 'netWorth']);
-  expect(toRows(['holdings', 'kpis', 'movers', 'allocation', 'transactions'])).toEqual([
+  expect(toRows(['holdings', 'kpis', 'movers', 'allocation', 'transactions']).map((row) => row.ids)).toEqual([
     ['holdings'], ['kpis'], ['movers', 'allocation'], ['transactions'],
   ]);
 });
@@ -99,7 +99,7 @@ it('switches to the default in the window and keeps the own layout', async () =>
   expect(titles()[0]).toBe('Top holdings');
   expect(dialog.getByRole('button', { name: 'Save layout' })).toBeDisabled();
   // The window lists the default too, with nothing to change.
-  expect(dialog.getAllByRole('listitem').map((li) => li.textContent)[0]).toBe('Net worth');
+  expect(dialog.getAllByRole('listitem').map((li) => li.textContent)[0]).toBe('Net worthFull');
   expect(dialog.getByRole('list').className).toMatch(/readOnly/);
   await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
   expect(save.mock.calls[0][0].dashboard).toMatchObject({ isMine: false });
@@ -139,7 +139,7 @@ it('drags a section to another place', () => {
   fireEvent.click(screen.getByRole('button', { name: /Customize$/ }));
   const dialog = within(screen.getByRole('dialog', { name: 'Dashboard layout' }));
   const rows = () => dialog.getAllByRole('listitem');
-  const names = () => rows().map((row) => row.textContent);
+  const names = () => rows().map((row) => row.firstChild.firstChild.textContent);
   // Each is 50 pixels high.
   rows().forEach((row) => {
     row.getBoundingClientRect = () => ({ top: rows().indexOf(row) * 50, height: 50 });
@@ -170,7 +170,7 @@ it('is saved with the login, cleaned up', async () => {
   const response = await PATCH(new Request('http://localhost/api/profile', { method: 'PATCH', body }));
   expect(response.status).toBe(200);
   const { dashboard } = updateUser.mock.calls[0][0].data;
-  expect(dashboard).toEqual({ isMine: true, order: ['netWorth', 'chart', 'movers', ...DEFAULT_LAYOUT.order.slice(2, -1)], hidden: ['kpis'] });
+  expect(dashboard).toEqual({ isMine: true, order: ['netWorth', 'chart', 'movers', ...DEFAULT_LAYOUT.order.slice(2, -1)], hidden: ['kpis'], sizes: {}, options: {} });
 });
 
 it('switches layout from the Dashboard itself, without opening the window', async () => {
@@ -192,4 +192,133 @@ it('moves and hides the net worth and the chart like the rest', () => {
   // The net worth now comes after the returns, and the chart is hidden.
   expect(returns.compareDocumentPosition(summary) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   expect(screen.queryByRole('heading', { name: /Portfolio value/i })).toBeNull();
+});
+
+it('keeps only sizes and settings each card can take', () => {
+  const layout = readDashboardLayout({
+    isMine: true,
+    sizes: { chart: 'third', holdings: 'full', movers: 'third', nope: 'half' },
+    options: {
+      holdings: { count: 10, sort: 'loud' },
+      kpis: { stats: ['cash', 'x'] },
+      transactions: { type: 'dividends', count: 7 },
+      chart: { range: 'ALL' },
+    },
+  });
+  // The chart cannot be a third, and a third is the default of Best and worst.
+  expect(layout.sizes).toEqual({ holdings: 'full' });
+  expect(layout.options).toEqual({
+    holdings: { count: 10 },
+    kpis: { stats: ['cash'] },
+    transactions: { type: 'dividends' },
+    chart: { range: 'ALL' },
+  });
+  expect(optionsOf(layout, 'holdings')).toEqual({ count: 10, sort: 'value' });
+  expect(sizeOf(layout, 'holdings')).toBe('full');
+  // The default layout uses the default of each.
+  expect(optionsOf({ ...layout, isMine: false }, 'holdings')).toEqual({ count: 5, sort: 'value' });
+  expect(sizeOf({ ...layout, isMine: false }, 'holdings')).toBe('half');
+});
+
+it('puts cards in rows by their width, each keeping it', () => {
+  const layout = readDashboardLayout({
+    isMine: true,
+    sizes: { netWorth: 'third', watchlist: 'third', comingUp: 'third', allocation: 'twoThirds' },
+  });
+  const rows = toRows(['netWorth', 'watchlist', 'comingUp', 'allocation', 'transactions', 'kpis'], layout);
+  expect(rows).toEqual([
+    { ids: ['netWorth', 'watchlist', 'comingUp'], spans: [4, 4, 4] },
+    { ids: ['allocation'], spans: [8] },
+    { ids: ['transactions'], spans: [8] },
+    { ids: ['kpis'], spans: [12] },
+  ]);
+  // A row that is not full leaves the rest empty.
+  expect(rowColumns([8])).toBe('minmax(0, 8fr) minmax(0, 4fr)');
+  expect(rowColumns([6, 6])).toBe('minmax(0, 6fr) minmax(0, 6fr)');
+  // The default layout fills it.
+  expect(rowColumns([8], false)).toBe('minmax(0, 8fr)');
+  // By default: two halves, then the transactions beside Best and worst.
+  expect(toRows(DEFAULT_LAYOUT.order).map((row) => row.ids)).toEqual([
+    ['netWorth'], ['chart'], ['kpis'], ['watchlist'], ['holdings', 'allocation'], ['accounts'],
+    ['comingUp'], ['transactions', 'movers'],
+  ]);
+});
+
+it('shows what each card is set to show', () => {
+  const tx = (id, transactionType, totalAmount) => ({
+    id, accountId: 'a', ticker: 'XEQT', transactionType, totalAmount, currency: 'CAD',
+    transactionDate: `2026-12-${String(20 - id).padStart(2, '0')}`,
+  });
+  render(
+    <PreferencesProvider
+      initialUser={{
+        id: 'u',
+        dashboard: {
+          isMine: true,
+          options: {
+            kpis: { stats: ['cash'] },
+            netWorth: { otherCurrency: false },
+            transactions: { type: 'dividends' },
+          },
+        },
+      }}
+    >
+      <DashboardClient
+        fxRate={{ rate: 1.4 }}
+        accounts={[{ id: 'a', accountName: 'TFSA', currency: 'CAD', totalBalance: 100, cashBalance: 10 }]}
+        transactions={[tx(1, 'BUY', -50), tx(2, 'DIVIDEND', 3), tx(3, 'DEPOSIT', 100)]}
+      />
+    </PreferencesProvider>
+  );
+  const figures = within(screen.getByRole('region', { name: 'Portfolio metrics' }));
+  expect(figures.getByText('Cash')).toBeInTheDocument();
+  expect(figures.queryByText('Investments')).toBeNull();
+  expect(screen.queryByText(/1 USD = /)).toBeNull();
+  // Only dividends in the recent transactions.
+  expect(screen.getByText('Dividend · XEQT')).toBeInTheDocument();
+  expect(screen.queryByText('Buy XEQT')).toBeNull();
+});
+
+it('sets the width and settings of a card in the window', async () => {
+  show({ isMine: true });
+  fireEvent.click(screen.getByRole('button', { name: /Customize$/ }));
+  const dialog = within(screen.getByRole('dialog', { name: 'Dashboard layout' }));
+  fireEvent.click(dialog.getByRole('button', { name: 'Settings for Top holdings' }));
+  const width = within(dialog.getByRole('group', { name: 'Width of Top holdings' }));
+  // Too narrow for its table.
+  expect(width.queryByRole('button', { name: '1/3' })).toBeNull();
+  fireEvent.click(width.getByRole('button', { name: 'Full' }));
+  fireEvent.click(
+    within(dialog.getByRole('group', { name: 'How many in Top holdings' })).getByRole('button', { name: '10' })
+  );
+  fireEvent.click(dialog.getByRole('button', { name: 'Settings for Returns, dividends and cash' }));
+  const figures = within(dialog.getByRole('group', { name: 'Figures in Returns, dividends and cash' }));
+  fireEvent.click(figures.getByRole('button', { name: 'Investments' }));
+  fireEvent.click(figures.getByRole('button', { name: 'Dividends' }));
+  // The last one stays.
+  expect(figures.getByRole('button', { name: 'Cash' })).toBeDisabled();
+  fireEvent.click(dialog.getByRole('button', { name: 'Save layout' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  expect(save.mock.calls.at(-1)[0].dashboard).toMatchObject({
+    sizes: { holdings: 'full' },
+    options: { holdings: { count: 10 }, kpis: { stats: ['cash'] } },
+  });
+});
+
+it('resets the own layout to the default, kept once saved', async () => {
+  show({ isMine: true, order: ['movers'], hidden: ['kpis'], sizes: { holdings: 'full' }, options: { holdings: { count: 10 } } });
+  fireEvent.click(screen.getByRole('button', { name: /Customize$/ }));
+  const dialog = within(screen.getByRole('dialog', { name: 'Dashboard layout' }));
+  const reset = dialog.getByRole('button', { name: 'Reset to default' });
+  fireEvent.click(reset);
+  expect(reset).toBeDisabled();
+  expect(dialog.getAllByRole('listitem')[2]).toHaveTextContent('Returns, dividends and cash');
+  expect(dialog.getByRole('button', { name: 'Show Returns, dividends and cash' })).toHaveAttribute('aria-pressed', 'true');
+  // Nothing is saved until Save.
+  expect(save).not.toHaveBeenCalled();
+  fireEvent.click(dialog.getByRole('button', { name: 'Save layout' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  expect(save.mock.calls.at(-1)[0].dashboard).toEqual({
+    isMine: true, order: DEFAULT_LAYOUT.order, hidden: [], sizes: {}, options: {},
+  });
 });

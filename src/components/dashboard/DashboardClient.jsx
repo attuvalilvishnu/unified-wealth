@@ -34,6 +34,7 @@ import {
 } from '@/lib/portfolio/accountLabel';
 import {
   buildPortfolioSummary,
+  combineSameInvestment,
   computeEstimatedAccountReturns,
   computeInvestmentReturn,
   convertCurrency,
@@ -45,7 +46,8 @@ import {
   marketDayName,
   quoteSymbolOf,
 } from '@/lib/portfolio/dayChange';
-import { toRows, visibleSections } from '@/lib/portfolio/dashboardLayout';
+import { optionsOf, rowColumns, toRows, visibleSections } from '@/lib/portfolio/dashboardLayout';
+import { isDividendTransaction } from '@/lib/portfolio/dividends';
 import { useMarketRefresh } from '@/lib/hooks/useMarketRefresh';
 import { buildDividendAnalytics } from '@/lib/portfolio/dividends';
 import { computeEstimatedHoldingReturn } from '@/lib/portfolio/holdingReturns';
@@ -100,6 +102,8 @@ export function DashboardClient({
     watchlist,
   } = usePreferences();
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
+  // Each card's settings from the layout: the user's in their own, else the default.
+  const optionsFor = (id) => optionsOf(dashboardLayout, id);
   const transactionsLoading = transactionsProp === null;
   const transactions = transactionsProp ?? NO_TRANSACTIONS;
 
@@ -204,7 +208,10 @@ export function DashboardClient({
     return returns;
   }, [summary.holdings, transactions, displayCurrency, fxRate]);
 
-  const [moversPeriod, setMoversPeriod] = useState('today');
+  // The period picked on the card, else the one set in the layout.
+  const [moversPeriodPick, setMoversPeriod] = useState(null);
+  const moversOptions = optionsFor('movers');
+  const moversPeriod = moversPeriodPick ?? moversOptions.period;
   const moversToday = useMemo(() => {
     const bySymbol = new Map();
     for (const holding of summary.holdings) {
@@ -226,19 +233,42 @@ export function DashboardClient({
       gainers: all
         .filter((m) => m.pct >= 0)
         .sort((a, b) => b.pct - a.pct)
-        .slice(0, 3),
+        .slice(0, moversOptions.count),
       losers: all
         .filter((m) => m.pct < 0)
         .sort((a, b) => a.pct - b.pct)
-        .slice(0, 3),
+        .slice(0, moversOptions.count),
     };
-  }, [returnBySymbol, moversToday, showsMoversToday]);
+  }, [returnBySymbol, moversToday, showsMoversToday, moversOptions.count]);
 
-  const topHoldings = summary.topHoldings.map((item) => ({
-    ...item,
-    dayChange: findDayChange(item, quotes.bySymbol),
-    totalReturn: returnBySymbol.get(formatSymbol(item.ticker)) ?? null,
-  }));
+  const holdingsOptions = optionsFor('holdings');
+  const allHoldings = useMemo(() => combineSameInvestment(summary.holdings), [summary.holdings]);
+  const holdingSortValue = {
+    value: (item) => item.marketValueDisplay,
+    return: (item) => item.totalReturn?.totalReturnPct,
+    today: (item) => item.dayChange?.pct,
+  }[holdingsOptions.sort];
+  const topHoldings = allHoldings
+    .map((item) => ({
+      ...item,
+      dayChange: findDayChange(item, quotes.bySymbol),
+      totalReturn: returnBySymbol.get(formatSymbol(item.ticker)) ?? null,
+    }))
+    // Without a figure to sort by, a holding goes last.
+    .sort((a, b) => (holdingSortValue(b) ?? -Infinity) - (holdingSortValue(a) ?? -Infinity))
+    .slice(0, holdingsOptions.count);
+
+  const transactionOptions = optionsFor('transactions');
+  const transactionMatches = {
+    all: () => true,
+    trades: (tx) => /BUY|SELL|PURCHASE|DRIP/i.test(tx.transactionType || ''),
+    dividends: isDividendTransaction,
+    money: (tx) => /DEPOSIT|WITHDRAW|CONTRIBUTION/i.test(tx.transactionType || ''),
+  }[transactionOptions.type];
+  const recentTransactions = transactions
+    .filter(transactionMatches)
+    .slice(0, transactionOptions.count);
+  const netWorthOptions = optionsFor('netWorth');
   // One heading for the column, so a change from any other day is left out.
   const topHoldingsDay =
     dayChange?.day ??
@@ -310,8 +340,11 @@ export function DashboardClient({
     { key: 'losers', label: 'Down', items: topMovers.losers },
   ].filter((group) => group.items.length > 0);
 
+  const allocationView = optionsFor('allocation').view;
   const allocationChart = (
     <AllocationDonutChart
+      key={allocationView}
+      defaultDimension={allocationView}
       byAssetClass={summary.allocations.byAssetClass}
       byBrokerage={summary.allocations.byBrokerage}
       byCurrency={summary.allocations.byCurrency}
@@ -380,7 +413,7 @@ export function DashboardClient({
           </div>
           <CurrencySwitch value={displayCurrency} onChange={setDisplayCurrency} />
         </div>
-        {dayChange && !hideBalances && (
+        {netWorthOptions.dayChange && dayChange && !hideBalances && (
           <p className={`${styles.dayChange} tabular-nums`}>
             <span className={dayChange.amount >= 0 ? styles.positive : styles.negative}>
               {formatSignedCurrency(dayChange.amount, displayCurrency)} (
@@ -389,16 +422,20 @@ export function DashboardClient({
             {isMarketToday(dayChange.day) ? 'today' : `on ${marketDayName(dayChange.day)}`}
           </p>
         )}
-        <p className={`${styles.heroMeta} tabular-nums`}>
-          {otherTotal !== null && `${maskOrFormat(otherTotal, otherCurrency)} ${otherCurrency} · `}
-          {summary.fxRate.rate
-            ? `1 USD = ${summary.fxRate.rate.toFixed(4)} CAD${summary.fxRate.stale ? ' (cached)' : ''}`
-            : 'Exchange rate unavailable'}
-        </p>
+        {netWorthOptions.otherCurrency && (
+          <p className={`${styles.heroMeta} tabular-nums`}>
+            {otherTotal !== null && `${maskOrFormat(otherTotal, otherCurrency)} ${otherCurrency} · `}
+            {summary.fxRate.rate
+              ? `1 USD = ${summary.fxRate.rate.toFixed(4)} CAD${summary.fxRate.stale ? ' (cached)' : ''}`
+              : 'Exchange rate unavailable'}
+          </p>
+        )}
       </section>
     ),
     chart: (
       <PortfolioValueChart
+        key={optionsFor('chart').range}
+        defaultRange={optionsFor('chart').range}
         snapshots={snapshots}
         transactions={transactions}
         fxRate={fxRate}
@@ -410,6 +447,7 @@ export function DashboardClient({
       <LoadingSpinner />
     ) : (
       <KpiGrid
+        show={optionsFor('kpis').stats}
         summary={summary}
         dividends={dividendSummary}
         accountsWithCash={accountsWithCash}
@@ -427,7 +465,7 @@ export function DashboardClient({
           </Link>
         }
       >
-        {summary.topHoldings.length === 0 ? (
+        {topHoldings.length === 0 ? (
           <EmptyState
             title="No holdings yet"
             illustration={<HoldingsIllustration />}
@@ -585,15 +623,19 @@ export function DashboardClient({
       >
         {transactionsLoading ? (
           <LoadingSpinner />
-        ) : transactions.length === 0 ? (
+        ) : recentTransactions.length === 0 ? (
           <EmptyState
-            title="No transactions yet"
+            title={transactions.length === 0 ? 'No transactions yet' : 'None of this kind yet'}
             illustration={<TransactionsIllustration />}
-            description="Sync a connected brokerage or import a Wealthsimple/Questrade activity CSV."
+            description={
+              transactions.length === 0
+                ? 'Sync a connected brokerage or import a Wealthsimple/Questrade activity CSV.'
+                : 'Pick another kind in the Dashboard layout.'
+            }
           />
         ) : (
           <ActivityFeed
-            transactions={transactions.slice(0, 5)}
+            transactions={recentTransactions}
             accounts={accounts}
             hideBalances={hideBalances}
             showAccount
@@ -603,7 +645,10 @@ export function DashboardClient({
     ),
     movers: moversCard,
   };
-  const rows = toRows(visibleSections(dashboardLayout).filter((id) => sections[id]));
+  const rows = toRows(
+    visibleSections(dashboardLayout).filter((id) => sections[id]),
+    dashboardLayout
+  );
 
   return (
     <div className={styles.page}>
@@ -645,10 +690,11 @@ export function DashboardClient({
       )}
 
 
-      {rows.map((ids) => (
+      {rows.map(({ ids, spans }) => (
         <div
           key={ids.join()}
-          className={ids.join() === 'transactions,movers' ? styles.unevenRow : styles.sectionRow}
+          className={styles.sectionRow}
+          style={{ '--row-columns': rowColumns(spans, dashboardLayout.isMine) }}
         >
           {ids.map((id) => (
             <Fragment key={id}>{sections[id]}</Fragment>

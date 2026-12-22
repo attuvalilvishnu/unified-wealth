@@ -9,6 +9,8 @@
   display: flex;
   flex-direction: column;
   gap: 6px;
+  /* It can be set narrow in the layout: it then stacks by its own width. */
+  container-type: inline-size;
 }
 
 .heroLabel {
@@ -51,6 +53,18 @@
   color: var(--text-muted);
   font-size: 15px;
   font-weight: 600;
+}
+
+@container (max-width: 460px) {
+  .heroRow {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
+  }
+
+  .heroAmount {
+    font-size: clamp(28px, 10cqi, 40px);
+  }
 }
 
 .dayChange {
@@ -234,19 +248,9 @@
 /* Charts & Bottom Analytics Grid */
 .sectionRow {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  /* The cards' widths in the layout, set on each row. */
+  grid-template-columns: var(--row-columns, minmax(0, 1fr));
   gap: var(--space-4);
-}
-
-.unevenRow {
-  display: grid;
-  grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr);
-  gap: var(--space-4);
-}
-
-.sectionRow > :only-child,
-.unevenRow > :only-child {
-  grid-column: 1 / -1;
 }
 
 /* A part with nothing to show leaves no gap. */
@@ -379,8 +383,7 @@ a.holdingLink[href]:active {
 }
 
 @media (max-width: 720px) {
-  .sectionRow,
-  .unevenRow {
+  .sectionRow {
     grid-template-columns: minmax(0, 1fr);
   }
 }

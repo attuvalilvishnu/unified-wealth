@@ -57,10 +57,12 @@ export function PortfolioValueChart({
   fxRate = null,
   currency = 'CAD',
   isSample = false,
+  // The period shown first, when there is enough history for it.
+  defaultRange = null,
 }) {
   const { hideBalances } = usePreferences();
   const gradientId = useId();
-  const [range, setRange] = useState(null);
+  const [range, setRange] = useState(defaultRange);
   const [benchmark, setBenchmark] = useState('NONE');
   const [histories, setHistories] = useState({});
   const [hoverIndex, setHoverIndex] = useState(null);

@@ -40,7 +40,14 @@ function StatText({ stat, money }) {
 }
 
 /** One row: investments with their total return, dividends and cash. */
-export function KpiGrid({ summary, dividends, accountsWithCash = 0, investmentReturn }) {
+export function KpiGrid({
+  summary,
+  dividends,
+  accountsWithCash = 0,
+  investmentReturn,
+  // Which figures to show, from the Dashboard layout.
+  show = ['investments', 'dividends', 'cash'],
+}) {
   const { hideBalances } = usePreferences();
   const [dividendPeriod, setDividendPeriod] = useState('ALL');
   const { totals, displayCurrency, holdings = [] } = summary;
@@ -133,9 +140,14 @@ export function KpiGrid({ summary, dividends, accountsWithCash = 0, investmentRe
     },
   ];
 
+  const shown = stats.filter((stat) => show.includes(stat.id));
   return (
-    <section className={styles.kpiGrid} aria-label="Portfolio metrics">
-      {stats.map((stat) => (
+    <section
+      className={styles.kpiGrid}
+      aria-label="Portfolio metrics"
+      style={{ '--kpi-columns': shown.length }}
+    >
+      {shown.map((stat) => (
         <div key={stat.id} className={styles.stat}>
           {stat.heading ? (
             <div className={`${styles.statLink} tabular-nums`}>

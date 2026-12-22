@@ -1,21 +1,34 @@
 'use client';
 
 import { useState } from 'react';
-import { Eye, EyeOff, GripVertical, Save, SlidersHorizontal } from 'lucide-react';
+import { ChevronDown, Eye, EyeOff, GripVertical, RotateCcw, Save, SlidersHorizontal } from 'lucide-react';
 import { Modal, ModalHeaderButton } from '@/components/common/Modal';
 import { usePreferences } from '@/components/layout/PreferencesContext';
 import { useDragOrder } from '@/lib/hooks/useDragOrder';
-import { DASHBOARD_SECTIONS, DEFAULT_LAYOUT } from '@/lib/portfolio/dashboardLayout';
+import {
+  CARD_SIZES,
+  DASHBOARD_SECTIONS,
+  DEFAULT_LAYOUT,
+  optionsOf,
+  sizeOf,
+} from '@/lib/portfolio/dashboardLayout';
+import { CardSettings } from './CardSettings';
 import { LayoutSwitch } from './LayoutSwitch';
 import styles from './CustomizeDashboard.module.css';
 
 const LABELS = Object.fromEntries(DASHBOARD_SECTIONS.map(({ id, label }) => [id, label]));
+const SIZE_LABELS = Object.fromEntries(CARD_SIZES.map(({ id, label }) => [id, label]));
 
 function LayoutForm({ onSaved }) {
   const { dashboardLayout, setDashboardLayout } = usePreferences();
   const [order, setOrder] = useState(dashboardLayout.order);
   const [hidden, setHidden] = useState(dashboardLayout.hidden);
+  const [sizes, setSizes] = useState(dashboardLayout.sizes);
+  const [options, setOptions] = useState(dashboardLayout.options);
+  const [openId, setOpenId] = useState(null);
   const isOff = !dashboardLayout.isMine;
+  // What the window shows: the default while it is used, else the changes not saved yet.
+  const draft = isOff ? DEFAULT_LAYOUT : { isMine: true, sizes, options };
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
@@ -23,11 +36,25 @@ function LayoutForm({ onSaved }) {
   const toggle = (id) =>
     setHidden((all) => (all.includes(id) ? all.filter((item) => item !== id) : [...all, id]));
 
+  // Back to the default order, widths and settings; kept only once saved.
+  const isDefault =
+    order.join() === DEFAULT_LAYOUT.order.join() &&
+    hidden.length === 0 &&
+    Object.keys(sizes).length === 0 &&
+    Object.keys(options).length === 0;
+  const reset = () => {
+    setOrder(DEFAULT_LAYOUT.order);
+    setHidden([]);
+    setSizes({});
+    setOptions({});
+    setOpenId(null);
+  };
+
   const save = async () => {
     setError('');
     setBusy(true);
     try {
-      await setDashboardLayout({ isMine: true, order, hidden });
+      await setDashboardLayout({ isMine: true, order, hidden, sizes, options });
       onSaved();
     } catch (err) {
       setError(err?.message || 'Could not save your layout.');
@@ -43,8 +70,14 @@ function LayoutForm({ onSaved }) {
       <p className={styles.note}>
         {isOff
           ? 'This is the default order. Pick My layout to move or hide sections; yours is kept.'
-          : 'Drag sections to move them, or hide them.'}
+          : 'Drag sections to move them, hide them, or open one to set its width and what it shows. Cards that fit side by side share a row. On a phone each takes the whole width.'}
       </p>
+      {!isOff && (
+        <button type="button" className={styles.reset} disabled={isDefault} onClick={reset}>
+          <RotateCcw size={14} aria-hidden="true" />
+          Reset to default
+        </button>
+      )}
       {error && (
         <p className={styles.error} role="alert">
           {error}
@@ -63,7 +96,20 @@ function LayoutForm({ onSaved }) {
               }`}
               {...(isOff ? {} : rowProps(index))}
             >
-              <span className={styles.label}>{LABELS[id]}</span>
+              <span className={styles.label}>
+                {LABELS[id]}
+                <span className={styles.size}>{SIZE_LABELS[sizeOf(draft, id)]}</span>
+              </span>
+              <button
+                type="button"
+                className={`${styles.button} ${openId === id ? styles.openRow : ''}`}
+                aria-label={`Settings for ${LABELS[id]}`}
+                aria-expanded={openId === id}
+                title="Size and settings"
+                onClick={() => setOpenId(openId === id ? null : id)}
+              >
+                <ChevronDown size={16} aria-hidden="true" />
+              </button>
               <button
                 type="button"
                 className={styles.button}
@@ -83,6 +129,17 @@ function LayoutForm({ onSaved }) {
               >
                 <GripVertical size={18} aria-hidden="true" />
               </button>
+              {openId === id && !isOff && (
+                <CardSettings
+                  id={id}
+                  size={sizeOf(draft, id)}
+                  options={optionsOf(draft, id)}
+                  onSize={(size) => setSizes((all) => ({ ...all, [id]: size }))}
+                  onOption={(key, value) =>
+                    setOptions((all) => ({ ...all, [id]: { ...all[id], [key]: value } }))
+                  }
+                />
+              )}
             </li>
           );
         })}

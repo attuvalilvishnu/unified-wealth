@@ -17,11 +17,12 @@ export function AllocationDonutChart({
   assetLabel = 'By asset class',
   // Set when the surrounding dialog already supplies the title and frame.
   embedded = false,
+  defaultDimension = 'asset',
 }) {
   const { hideBalances } = usePreferences();
   const formatAmount = (value, options) =>
     hideBalances ? HIDDEN_AMOUNT : formatCurrency(value, currency, options);
-  const [dimension, setDimension] = useState('asset');
+  const [dimension, setDimension] = useState(defaultDimension);
   const [activeIndex, setActiveIndex] = useState(null);
 
   const activeItems =

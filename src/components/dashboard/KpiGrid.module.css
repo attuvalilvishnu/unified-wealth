@@ -1,6 +1,6 @@
 .kpiGrid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(var(--kpi-columns, 3), minmax(0, 1fr));
   gap: 18px 36px;
   padding: 18px;
   border: 1px solid var(--border-subtle);
