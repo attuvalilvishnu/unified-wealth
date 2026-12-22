@@ -1,0 +1,122 @@
+.button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 200px;
+  min-height: 32px;
+  padding: 0 10px 0 12px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-pill);
+  background-color: var(--bg-surface-elevated);
+  color: var(--text-primary);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.button:hover {
+  border-color: var(--border-default);
+}
+
+.button:focus-visible {
+  outline: 2px solid var(--accent-emerald);
+  outline-offset: 2px;
+}
+
+.button > svg {
+  flex: none;
+  color: var(--text-secondary);
+}
+
+.name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.turned {
+  transform: rotate(180deg);
+}
+
+.menu {
+  position: fixed;
+  z-index: 1100;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px;
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-lg, 14px);
+  background: var(--bg-surface-elevated);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.55);
+}
+
+[data-theme='light'] .menu {
+  background: var(--bg-surface);
+  box-shadow: 0 12px 30px rgba(25, 25, 25, 0.14);
+}
+
+.item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 40px;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--text-primary);
+  text-align: left;
+  cursor: pointer;
+}
+
+/* The default one, set apart from the user's own. */
+.first:not(:only-child) {
+  margin-bottom: 4px;
+  box-shadow: 0 5px 0 -4px var(--border-subtle);
+}
+
+.item:hover,
+.item:focus-visible {
+  background: var(--bg-surface-hover, rgba(127, 127, 127, 0.12));
+  outline: none;
+}
+
+.item[aria-checked='true'] > svg {
+  flex: none;
+  color: var(--accent-emerald);
+}
+
+.itemText {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  font-size: 14px;
+}
+
+.itemText strong {
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.itemText > span {
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.moreTab {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.heading {
+  margin: 4px 10px 6px;
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 600;
+}

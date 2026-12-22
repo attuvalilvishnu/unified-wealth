@@ -411,7 +411,6 @@ export function DashboardClient({
             </span>
             <span className={styles.heroCurrency}>{displayCurrency}</span>
           </div>
-          <CurrencySwitch value={displayCurrency} onChange={setDisplayCurrency} />
         </div>
         {netWorthOptions.dayChange && dayChange && !hideBalances && (
           <p className={`${styles.dayChange} tabular-nums`}>
@@ -653,6 +652,8 @@ export function DashboardClient({
   return (
     <div className={styles.page}>
       <PageHeader title="Dashboard" subtitle={<MarketStatus />} isSample={isSample} badge={<CustomizeDashboard />}>
+        {/* Up here, so it stays whatever the layout. */}
+        <CurrencySwitch value={displayCurrency} onChange={setDisplayCurrency} />
         {onSyncAll ? (
           <Button variant="primary" size="sm" onClick={onSyncAll} disabled={syncing}>
             <RefreshCw size={14} />

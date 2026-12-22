@@ -3,7 +3,16 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { DashboardClient } from '@/components/dashboard/DashboardClient';
 import { PreferencesProvider } from '@/components/layout/PreferencesContext';
 import { DashboardLayoutCard } from '@/components/settings/DashboardLayoutCard';
-import { DEFAULT_LAYOUT, optionsOf, readDashboardLayout, rowColumns, sizeOf, toRows, visibleSections } from '@/lib/portfolio/dashboardLayout';
+import {
+  DEFAULT_LAYOUT,
+  optionsOf,
+  readDashboardLayout,
+  readDashboards,
+  rowColumns,
+  sizeOf,
+  toRows,
+  visibleSections,
+} from '@/lib/portfolio/dashboardLayout';
 
 const context = vi.hoisted(() => vi.fn());
 vi.mock('@/lib/supabase/server', () => ({ getAuthenticatedContext: context }));
@@ -20,14 +29,18 @@ beforeEach(() => {
     url === '/api/profile' ? save(JSON.parse(options.body)) : Response.json({})
   );
 });
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  document.cookie = 'uw_dashboard_layout=; max-age=0; path=/';
+});
+const savedLayouts = () => save.mock.calls.at(-1)[0].dashboard;
 
 // The switch beside the Dashboard title (the window keeps its own).
 const bar = () => within(screen.getAllByRole('group', { name: 'Dashboard layout' })[0]);
 
-const show = (dashboard) =>
+const show = (dashboard, dashboardChoice = null) =>
   render(
-    <PreferencesProvider initialUser={{ id: 'u', dashboard }}>
+    <PreferencesProvider initialUser={{ id: 'u', dashboard, dashboardChoice }}>
       <DashboardClient fxRate={{ rate: 1.4 }} />
       <DashboardLayoutCard />
     </PreferencesProvider>
@@ -55,64 +68,6 @@ it('reads what was saved, whatever is in it', () => {
   expect(toRows(['holdings', 'kpis', 'movers', 'allocation', 'transactions']).map((row) => row.ids)).toEqual([
     ['holdings'], ['kpis'], ['movers', 'allocation'], ['transactions'],
   ]);
-});
-
-it('moves and hides sections, saves them, and switches back to the default', async () => {
-  show();
-  expect(titles()).toEqual(['Top holdings', 'Asset allocation', 'Recent transactions']);
-  fireEvent.click(screen.getByRole('button', { name: /Customize$/ }));
-  const dialog = within(screen.getByRole('dialog', { name: 'Dashboard layout' }));
-  fireEvent.click(dialog.getByRole('button', { name: 'My layout' }));
-  const grip = () => dialog.getByRole('button', { name: /^Move Asset allocation/ });
-  fireEvent.keyDown(grip(), { key: 'ArrowUp' });
-  expect(grip()).toHaveAccessibleName('Move Asset allocation, 5 of 10');
-  expect(grip()).toHaveFocus();
-  fireEvent.click(dialog.getByRole('button', { name: 'Show Recent transactions' }));
-  await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
-  save.mockReturnValueOnce(Response.json({ error: 'No connection.' }, { status: 500 }));
-  fireEvent.click(dialog.getByRole('button', { name: 'Save layout' }));
-  expect(await dialog.findByRole('alert')).toHaveTextContent('No connection.');
-  expect(titles()).toEqual(['Top holdings', 'Asset allocation', 'Recent transactions']);
-  fireEvent.click(dialog.getByRole('button', { name: 'Save layout' }));
-  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-  // The Dashboard itself says which layout it uses, and switches without the window.
-  expect(bar().getByRole('button', { name: 'My layout' })).toHaveAttribute('aria-pressed', 'true');
-  expect(titles()).toEqual(['Asset allocation', 'Top holdings']);
-  const { dashboard } = save.mock.calls.at(-1)[0];
-  expect(dashboard).toMatchObject({ isMine: true, hidden: ['transactions'] });
-  expect(dashboard.order.slice(2, 6)).toEqual(['kpis', 'watchlist', 'allocation', 'holdings']);
-
-  fireEvent.click(bar().getByRole('button', { name: 'Default' }));
-  await waitFor(() => expect(titles()).toEqual(['Top holdings', 'Asset allocation', 'Recent transactions']));
-  await waitFor(() => expect(bar().getByRole('button', { name: 'My layout' })).toBeEnabled());
-  fireEvent.click(bar().getByRole('button', { name: 'My layout' }));
-  await waitFor(() => expect(titles()).toEqual(['Asset allocation', 'Top holdings']));
-});
-
-it('switches to the default in the window and keeps the own layout', async () => {
-  show({ isMine: true, order: ['allocation'], hidden: ['movers'] });
-  expect(titles()[0]).toBe('Asset allocation');
-  fireEvent.click(screen.getByRole('button', { name: /Customize$/ }));
-  const dialog = within(screen.getByRole('dialog', { name: 'Dashboard layout' }));
-  fireEvent.click(dialog.getByRole('button', { name: 'Default' }));
-  // At once, before it is saved.
-  expect(titles()[0]).toBe('Top holdings');
-  expect(dialog.getByRole('button', { name: 'Save layout' })).toBeDisabled();
-  // The window lists the default too, with nothing to change.
-  expect(dialog.getAllByRole('listitem').map((li) => li.textContent)[0]).toBe('Net worthFull');
-  expect(dialog.getByRole('list').className).toMatch(/readOnly/);
-  await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
-  expect(save.mock.calls[0][0].dashboard).toMatchObject({ isMine: false });
-  expect(save.mock.calls[0][0].dashboard.order[2]).toBe('allocation');
-  fireEvent.click(dialog.getByRole('button', { name: 'My layout' }));
-  expect(titles()[0]).toBe('Asset allocation');
-  await waitFor(() => expect(save).toHaveBeenCalledTimes(2));
-  // One that is not saved goes back.
-  save.mockReturnValueOnce(Response.json({ error: 'No connection.' }, { status: 500 }));
-  fireEvent.click(dialog.getByRole('button', { name: 'Default' }));
-  expect(await dialog.findByRole('alert')).toHaveTextContent('No connection.');
-  expect(titles()[0]).toBe('Asset allocation');
-  expect(dialog.getByRole('button', { name: 'Move Asset allocation, 3 of 10' })).toBeInTheDocument();
 });
 
 it('shows the Watchlist with prices, only when something is on it', async () => {
@@ -161,28 +116,6 @@ it('drags a section to another place', () => {
   drag(2, 110, 'pointerUp', null);
   drag(2, 110, 'pointerUp', 'button');
   expect(names()).toEqual(before);
-});
-
-it('is saved with the login, cleaned up', async () => {
-  const updateUser = vi.fn(async () => ({}));
-  context.mockResolvedValue({ configured: true, user: { id: 'u' }, supabase: { auth: { updateUser } } });
-  const body = JSON.stringify({ dashboard: { isMine: true, order: ['movers', '<b>'], hidden: ['kpis'], more: 'x' } });
-  const response = await PATCH(new Request('http://localhost/api/profile', { method: 'PATCH', body }));
-  expect(response.status).toBe(200);
-  const { dashboard } = updateUser.mock.calls[0][0].data;
-  expect(dashboard).toEqual({ isMine: true, order: ['netWorth', 'chart', 'movers', ...DEFAULT_LAYOUT.order.slice(2, -1)], hidden: ['kpis'], sizes: {}, options: {} });
-});
-
-it('switches layout from the Dashboard itself, without opening the window', async () => {
-  show({ isMine: true, order: ['allocation'] });
-  expect(titles()[0]).toBe('Asset allocation');
-  const [beside] = screen.getAllByRole('group', { name: 'Dashboard layout' });
-  expect(beside.closest('[role="dialog"]')).toBeNull();
-  fireEvent.click(within(beside).getByRole('button', { name: 'Default' }));
-  expect(titles()[0]).toBe('Top holdings');
-  expect(screen.queryByRole('dialog')).toBeNull();
-  await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
-  expect(save.mock.calls[0][0].dashboard).toMatchObject({ isMine: false });
 });
 
 it('moves and hides the net worth and the chart like the rest', () => {
@@ -279,6 +212,188 @@ it('shows what each card is set to show', () => {
   expect(screen.queryByText('Buy XEQT')).toBeNull();
 });
 
+
+it('makes a first layout, moves and hides sections, saves them, and switches back', async () => {
+  show();
+  expect(titles()).toEqual(['Top holdings', 'Asset allocation', 'Recent transactions']);
+  fireEvent.click(screen.getByRole('button', { name: /Customize$/ }));
+  const dialog = within(screen.getByRole('dialog', { name: 'Dashboard layout' }));
+  fireEvent.click(dialog.getByRole('button', { name: 'My layout' }));
+  await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
+  expect(savedLayouts().layouts.map((l) => l.name)).toEqual(['My layout']);
+  const grip = () => dialog.getByRole('button', { name: /^Move Asset allocation/ });
+  fireEvent.keyDown(grip(), { key: 'ArrowUp' });
+  expect(grip()).toHaveAccessibleName('Move Asset allocation, 5 of 10');
+  fireEvent.click(dialog.getByRole('button', { name: 'Show Recent transactions' }));
+  save.mockReturnValueOnce(Response.json({ error: 'No connection.' }, { status: 500 }));
+  fireEvent.click(dialog.getByRole('button', { name: 'Save layout' }));
+  expect(await dialog.findByRole('alert')).toHaveTextContent('No connection.');
+  expect(titles()).toEqual(['Top holdings', 'Asset allocation', 'Recent transactions']);
+  fireEvent.click(dialog.getByRole('button', { name: 'Save layout' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  expect(titles()).toEqual(['Asset allocation', 'Top holdings']);
+  const [mine] = savedLayouts().layouts;
+  expect(mine).toMatchObject({ id: 'mine', hidden: ['transactions'] });
+  expect(mine.order.slice(2, 6)).toEqual(['kpis', 'watchlist', 'allocation', 'holdings']);
+
+  // Switching is kept on this device only: nothing is saved.
+  const calls = save.mock.calls.length;
+  fireEvent.click(bar().getByRole('button', { name: 'Default' }));
+  expect(titles()).toEqual(['Top holdings', 'Asset allocation', 'Recent transactions']);
+  expect(document.cookie).toContain('uw_dashboard_layout=default');
+  fireEvent.click(bar().getByRole('button', { name: 'My layout' }));
+  expect(titles()).toEqual(['Asset allocation', 'Top holdings']);
+  expect(document.cookie).toContain('uw_dashboard_layout=mine');
+  expect(save).toHaveBeenCalledTimes(calls);
+});
+
+it('keeps a layout saved before there could be several, and switches in the window', () => {
+  show({ isMine: true, order: ['allocation'], hidden: ['movers'] });
+  expect(titles()[0]).toBe('Asset allocation');
+  fireEvent.click(screen.getByRole('button', { name: /Customize$/ }));
+  const dialog = within(screen.getByRole('dialog', { name: 'Dashboard layout' }));
+  fireEvent.click(dialog.getByRole('button', { name: 'Default' }));
+  expect(titles()[0]).toBe('Top holdings');
+  expect(dialog.getByRole('button', { name: 'Save layout' })).toBeDisabled();
+  expect(dialog.getByRole('list').className).toMatch(/readOnly/);
+  fireEvent.click(dialog.getByRole('button', { name: 'My layout' }));
+  expect(titles()[0]).toBe('Asset allocation');
+  expect(dialog.getByRole('button', { name: 'Move Asset allocation, 3 of 10' })).toBeInTheDocument();
+  expect(save).not.toHaveBeenCalled();
+});
+
+it('switches layout from the Dashboard itself, without opening the window', () => {
+  show({ isMine: true, order: ['allocation'] });
+  const [beside] = screen.getAllByRole('group', { name: 'Dashboard layout' });
+  expect(beside.closest('[role="dialog"]')).toBeNull();
+  fireEvent.click(within(beside).getByRole('button', { name: 'Default' }));
+  expect(titles()[0]).toBe('Top holdings');
+  expect(screen.queryByRole('dialog')).toBeNull();
+});
+
+it('is saved with the login, cleaned up, and reads the old kind', async () => {
+  const updateUser = vi.fn(async () => ({}));
+  context.mockResolvedValue({ configured: true, user: { id: 'u' }, supabase: { auth: { updateUser } } });
+  const body = JSON.stringify({
+    dashboard: {
+      layouts: [
+        { id: 'phone', name: '  Phone  ', order: ['movers', '<b>'], hidden: ['kpis'], more: 'x' },
+        { id: 'BAD ID', name: '' },
+        'nope',
+      ],
+      fallback: 'phone',
+    },
+  });
+  const response = await PATCH(new Request('http://localhost/api/profile', { method: 'PATCH', body }));
+  expect(response.status).toBe(200);
+  const { dashboard } = updateUser.mock.calls[0][0].data;
+  expect(dashboard).toEqual({
+    layouts: [
+      { id: 'phone', name: 'Phone', order: ['netWorth', 'chart', 'movers', ...DEFAULT_LAYOUT.order.slice(2, -1)], hidden: ['kpis'], sizes: {}, options: {} },
+      { id: 'layout-2', name: 'Layout 2', order: DEFAULT_LAYOUT.order, hidden: [], sizes: {}, options: {} },
+    ],
+    fallback: 'phone',
+  });
+  expect(readDashboards({ isMine: false, order: ['movers'] })).toMatchObject({
+    layouts: [{ id: 'mine', name: 'My layout' }],
+    fallback: 'default',
+  });
+  expect(readDashboards({ layouts: Array(8).fill({}) }).layouts).toHaveLength(5);
+  expect(readDashboards(null)).toEqual({ layouts: [], fallback: 'default' });
+});
+
+it('keeps several named layouts, each device showing its own', async () => {
+  show(
+    {
+      layouts: [
+        { id: 'laptop', name: 'Laptop', order: ['allocation'] },
+        { id: 'phone', name: 'Phone', hidden: ['holdings'] },
+      ],
+      fallback: 'laptop',
+    },
+    'phone'
+  );
+  // This device picked the phone one.
+  expect(titles()).toEqual(['Asset allocation', 'Recent transactions']);
+  const picker = screen.getByRole('button', { name: 'Dashboard layout: Phone' });
+  fireEvent.click(picker);
+  const menu = within(screen.getByRole('menu', { name: 'Dashboard layout' }));
+  expect(menu.getAllByRole('menuitemradio').map((o) => o.textContent)).toEqual([
+    'DefaultThe app’s own layout',
+    'Laptop',
+    'Phone',
+  ]);
+  expect(menu.getByRole('menuitemradio', { name: 'Phone' })).toHaveAttribute('aria-checked', 'true');
+  fireEvent.click(menu.getByRole('menuitemradio', { name: 'Laptop' }));
+  expect(screen.queryByRole('menu')).toBeNull();
+  expect(screen.getByRole('button', { name: 'Dashboard layout: Laptop' })).toBeInTheDocument();
+  expect(titles()[0]).toBe('Asset allocation');
+  expect(titles()).toHaveLength(3);
+
+  fireEvent.click(screen.getByRole('button', { name: /Customize$/ }));
+  const dialog = within(screen.getByRole('dialog', { name: 'Dashboard layout' }));
+  fireEvent.click(dialog.getByRole('button', { name: 'New layout' }));
+  const from = within(screen.getByRole('menu', { name: 'Start the new layout from' }));
+  expect(from.getAllByRole('menuitemradio').map((o) => o.textContent)).toEqual([
+    'DefaultStart fresh',
+    'Laptop',
+    'Phone',
+  ]);
+  fireEvent.click(from.getByRole('menuitemradio', { name: /^Default/ }));
+  await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
+  const added = savedLayouts().layouts[2];
+  expect(added).toMatchObject({ name: 'Layout 3', order: DEFAULT_LAYOUT.order });
+  expect(dialog.getByRole('button', { name: 'Layout 3' })).toHaveAttribute('aria-pressed', 'true');
+  fireEvent.change(dialog.getByRole('textbox', { name: 'Layout name' }), { target: { value: 'iPad' } });
+  fireEvent.click(dialog.getByRole('button', { name: 'Save layout' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  expect(savedLayouts().layouts.map((l) => l.name)).toEqual(['Laptop', 'Phone', 'iPad']);
+
+  fireEvent.click(screen.getByRole('button', { name: /Customize$/ }));
+  const again = within(screen.getByRole('dialog', { name: 'Dashboard layout' }));
+  fireEvent.click(again.getByRole('button', { name: 'Delete iPad' }));
+  // Asks first; Cancel keeps it.
+  let ask = within(again.getByRole('alertdialog', { name: 'Are you sure?' }));
+  expect(ask.getByText('Delete iPad? Devices showing it go back to Default.')).toBeInTheDocument();
+  fireEvent.click(ask.getByRole('button', { name: 'Cancel' }));
+  expect(again.queryByRole('alertdialog')).toBeNull();
+  expect(save).toHaveBeenCalledTimes(2);
+  fireEvent.click(again.getByRole('button', { name: 'Delete iPad' }));
+  ask = within(again.getByRole('alertdialog', { name: 'Are you sure?' }));
+  fireEvent.click(ask.getByRole('button', { name: 'Delete' }));
+  await waitFor(() => expect(save).toHaveBeenCalledTimes(3));
+  expect(savedLayouts().layouts.map((l) => l.name)).toEqual(['Laptop', 'Phone']);
+  expect(again.getByRole('button', { name: 'Default' })).toHaveAttribute('aria-pressed', 'true');
+});
+
+it('starts a new layout as a copy of another one', async () => {
+  show(
+    { layouts: [{ id: 'laptop', name: 'Laptop', order: ['movers'], hidden: ['kpis'], sizes: { holdings: 'full' } }] },
+    'laptop'
+  );
+  fireEvent.click(screen.getByRole('button', { name: /Customize$/ }));
+  const dialog = within(screen.getByRole('dialog', { name: 'Dashboard layout' }));
+  for (const expected of [1, 2]) {
+    fireEvent.click(dialog.getByRole('button', { name: 'New layout' }));
+    const from = within(screen.getByRole('menu', { name: 'Start the new layout from' }));
+    fireEvent.click(from.getByRole('menuitemradio', { name: 'Laptop' }));
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(expected));
+  }
+  const [laptop, copy, second] = savedLayouts().layouts;
+  expect(copy).toMatchObject({ name: 'Laptop copy', hidden: ['kpis'], sizes: { holdings: 'full' } });
+  expect(copy.order).toEqual(readDashboards({ layouts: [laptop] }).layouts[0].order);
+  expect(copy.id).not.toBe('laptop');
+  expect(second.name).toBe('Laptop copy 2');
+});
+
+it('stops at five layouts', () => {
+  show({ layouts: [1, 2, 3, 4, 5].map((n) => ({ id: `l${n}`, name: `L${n}` })) }, 'l1');
+  fireEvent.click(screen.getByRole('button', { name: /Customize$/ }));
+  const dialog = within(screen.getByRole('dialog', { name: 'Dashboard layout' }));
+  expect(dialog.getByRole('button', { name: 'New layout' })).toBeDisabled();
+  expect(dialog.getByRole('button', { name: 'New layout' })).toHaveAttribute('title', 'Up to 5 layouts');
+});
+
 it('sets the width and settings of a card in the window', async () => {
   show({ isMine: true });
   fireEvent.click(screen.getByRole('button', { name: /Customize$/ }));
@@ -299,26 +414,50 @@ it('sets the width and settings of a card in the window', async () => {
   expect(figures.getByRole('button', { name: 'Cash' })).toBeDisabled();
   fireEvent.click(dialog.getByRole('button', { name: 'Save layout' }));
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-  expect(save.mock.calls.at(-1)[0].dashboard).toMatchObject({
+  expect(savedLayouts().layouts[0]).toMatchObject({
     sizes: { holdings: 'full' },
     options: { holdings: { count: 10 }, kpis: { stats: ['cash'] } },
   });
 });
 
-it('resets the own layout to the default, kept once saved', async () => {
+it('resets a layout to the default once asked, saving it', async () => {
   show({ isMine: true, order: ['movers'], hidden: ['kpis'], sizes: { holdings: 'full' }, options: { holdings: { count: 10 } } });
   fireEvent.click(screen.getByRole('button', { name: /Customize$/ }));
   const dialog = within(screen.getByRole('dialog', { name: 'Dashboard layout' }));
   const reset = dialog.getByRole('button', { name: 'Reset to default' });
   fireEvent.click(reset);
-  expect(reset).toBeDisabled();
-  expect(dialog.getAllByRole('listitem')[2]).toHaveTextContent('Returns, dividends and cash');
-  expect(dialog.getByRole('button', { name: 'Show Returns, dividends and cash' })).toHaveAttribute('aria-pressed', 'true');
-  // Nothing is saved until Save.
+  const ask = within(dialog.getByRole('alertdialog', { name: 'Are you sure?' }));
+  expect(ask.getByText('Reset My layout to the default order, widths and settings?')).toBeInTheDocument();
   expect(save).not.toHaveBeenCalled();
-  fireEvent.click(dialog.getByRole('button', { name: 'Save layout' }));
-  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-  expect(save.mock.calls.at(-1)[0].dashboard).toEqual({
-    isMine: true, order: DEFAULT_LAYOUT.order, hidden: [], sizes: {}, options: {},
+  fireEvent.click(ask.getByRole('button', { name: 'Reset' }));
+  await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
+  expect(reset).toBeDisabled();
+  expect(dialog.queryByRole('alertdialog')).toBeNull();
+  expect(dialog.getAllByRole('listitem')[2]).toHaveTextContent('Returns, dividends and cash');
+  expect(savedLayouts().layouts[0]).toEqual({
+    id: 'mine', name: 'My layout', order: DEFAULT_LAYOUT.order, hidden: [], sizes: {}, options: {},
   });
+});
+
+it('puts the layouts that do not fit under More, keeping the one shown as a tab', () => {
+  // Each tab 100 pixels wide in a window of 330: Default, the one shown, and More.
+  const width = vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockImplementation(function () {
+    return this.getAttribute('aria-hidden') === 'true' ? 6 * 100 + 8 : 100;
+  });
+  const room = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(330);
+  try {
+    show({ layouts: [1, 2, 3, 4].map((n) => ({ id: `l${n}`, name: `L${n}` })) }, 'l3');
+    fireEvent.click(screen.getByRole('button', { name: /Customize$/ }));
+    const tabs = () =>
+      within(within(screen.getByRole('dialog')).getByRole('group', { name: 'Dashboard layout' }));
+    expect(tabs().getAllByRole('button').map((b) => b.textContent)).toEqual(['Default', 'L3', 'More']);
+    fireEvent.click(tabs().getByRole('button', { name: 'More layouts (3)' }));
+    const more = within(screen.getByRole('menu', { name: 'More layouts' }));
+    expect(more.getAllByRole('menuitemradio').map((b) => b.textContent)).toEqual(['L1', 'L2', 'L4']);
+    fireEvent.click(more.getByRole('menuitemradio', { name: 'L4' }));
+    expect(tabs().getByRole('button', { name: 'L4' })).toHaveAttribute('aria-pressed', 'true');
+  } finally {
+    width.mockRestore();
+    room.mockRestore();
+  }
 });

@@ -5,7 +5,7 @@ import { normalizePlan, ratesKeyOf } from '@/lib/portfolio/wealthsimplePlan';
 import { withAlert } from '@/lib/push/alertKinds';
 import { normalizeLowCashTime } from '@/lib/push/alertSchedule';
 import { normalizeTargetMix } from '@/lib/portfolio/targetMix';
-import { readDashboardLayout } from '@/lib/portfolio/dashboardLayout';
+import { readDashboards } from '@/lib/portfolio/dashboardLayout';
 import { readPriceAlerts } from '@/lib/portfolio/priceAlerts';
 import { MAX_WATCHED, readWatchlist } from '@/lib/portfolio/watchlist';
 import { getAuthenticatedContext } from '@/lib/supabase/server';
@@ -120,7 +120,7 @@ export async function PATCH(request) {
 
   // Also kept with the login and saved on its own.
   if (body.dashboard !== undefined) {
-    const dashboard = readDashboardLayout(body.dashboard);
+    const dashboard = readDashboards(body.dashboard);
     const { error } = await ctx.supabase.auth.updateUser({ data: { dashboard } });
     if (error) {
       return NextResponse.json({ error: 'Failed to save your layout' }, { status: 500 });

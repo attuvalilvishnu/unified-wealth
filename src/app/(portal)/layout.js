@@ -1,4 +1,5 @@
 import { Suspense } from 'react';
+import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { PageSkeleton } from '@/components/common/PageSkeleton';
 import { AppShell } from '@/components/layout/AppShell';
@@ -8,6 +9,7 @@ import { getAuthenticatedContext } from '@/lib/supabase/server';
 import { googlePictureOf } from '@/lib/auth/googlePicture';
 import { alertsOff } from '@/lib/push/alertKinds';
 import { chosenLowCashTime } from '@/lib/push/alertSchedule';
+import { LAYOUT_COOKIE } from '@/lib/portfolio/dashboardLayout';
 import { loadCachedDefaultLowCashTime } from '@/lib/admin/cachedAppSettings';
 import { readPriceAlerts } from '@/lib/portfolio/priceAlerts';
 import { normalizeTargetMix } from '@/lib/portfolio/targetMix';
@@ -46,6 +48,8 @@ async function PortalSessionShell({ children }) {
         defaultLowCashTime: await defaultLowCashPromise,
         priceAlerts: readPriceAlerts(ctx.user),
         dashboard: ctx.user.user_metadata?.dashboard || null,
+        // The layout this device shows, so the Dashboard is drawn with it right away.
+        dashboardChoice: (await cookies()).get(LAYOUT_COOKIE)?.value || null,
         watchlist: readWatchlist(ctx.user),
         targetMix: normalizeTargetMix(ctx.user.user_metadata?.target_mix) || [],
         brokerageLabels: normalizeBrokerageLabels(ctx.user.user_metadata?.brokerage_labels),

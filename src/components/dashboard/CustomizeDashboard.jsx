@@ -1,18 +1,32 @@
 'use client';
 
 import { useState } from 'react';
-import { ChevronDown, Eye, EyeOff, GripVertical, RotateCcw, Save, SlidersHorizontal } from 'lucide-react';
+import {
+  ChevronDown,
+  Eye,
+  EyeOff,
+  GripVertical,
+  RotateCcw,
+  Save,
+  SlidersHorizontal,
+  Trash2,
+} from 'lucide-react';
 import { Modal, ModalHeaderButton } from '@/components/common/Modal';
 import { usePreferences } from '@/components/layout/PreferencesContext';
 import { useDragOrder } from '@/lib/hooks/useDragOrder';
 import {
   CARD_SIZES,
   DASHBOARD_SECTIONS,
+  DEFAULT_CHOICE,
   DEFAULT_LAYOUT,
+  MAX_LAYOUT_NAME,
+  MAX_LAYOUTS,
+  newLayout,
   optionsOf,
   sizeOf,
 } from '@/lib/portfolio/dashboardLayout';
 import { CardSettings } from './CardSettings';
+import { LayoutPicker } from './LayoutPicker';
 import { LayoutSwitch } from './LayoutSwitch';
 import styles from './CustomizeDashboard.module.css';
 
@@ -20,7 +34,10 @@ const LABELS = Object.fromEntries(DASHBOARD_SECTIONS.map(({ id, label }) => [id,
 const SIZE_LABELS = Object.fromEntries(CARD_SIZES.map(({ id, label }) => [id, label]));
 
 function LayoutForm({ onSaved }) {
-  const { dashboardLayout, setDashboardLayout } = usePreferences();
+  const { dashboardLayout, dashboards, dashboardChoice, saveDashboards, chooseDashboardLayout } =
+    usePreferences();
+  const current = dashboards.layouts.find((layout) => layout.id === dashboardChoice);
+  const [name, setName] = useState(current?.name || '');
   const [order, setOrder] = useState(dashboardLayout.order);
   const [hidden, setHidden] = useState(dashboardLayout.hidden);
   const [sizes, setSizes] = useState(dashboardLayout.sizes);
@@ -31,6 +48,8 @@ function LayoutForm({ onSaved }) {
   const draft = isOff ? DEFAULT_LAYOUT : { isMine: true, sizes, options };
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  // 'reset' or 'delete' while it asks first.
+  const [confirm, setConfirm] = useState(null);
 
   const { draggedIndex, rowProps, handleProps } = useDragOrder(order, setOrder);
   const toggle = (id) =>
@@ -42,19 +61,73 @@ function LayoutForm({ onSaved }) {
     hidden.length === 0 &&
     Object.keys(sizes).length === 0 &&
     Object.keys(options).length === 0;
-  const reset = () => {
-    setOrder(DEFAULT_LAYOUT.order);
-    setHidden([]);
-    setSizes({});
-    setOptions({});
-    setOpenId(null);
+  const keep = async (next, failed) => {
+    setError('');
+    try {
+      await saveDashboards(next);
+    } catch (err) {
+      setError(err?.message || failed);
+    }
   };
+
+  // Asked first; then back to the default order, widths and settings, saved at once.
+  const reset = async () => {
+    setConfirm(null);
+    const parts = { order: DEFAULT_LAYOUT.order, hidden: [], sizes: {}, options: {} };
+    setOrder(parts.order);
+    setHidden(parts.hidden);
+    setSizes(parts.sizes);
+    setOptions(parts.options);
+    setOpenId(null);
+    await keep(
+      {
+        ...dashboards,
+        layouts: dashboards.layouts.map((layout) =>
+          layout.id === current.id ? { ...layout, name: name.trim() || layout.name, ...parts } : layout
+        ),
+      },
+      'Could not reset the layout.'
+    );
+  };
+
+  // Asked first; devices that showed it go back to the default.
+  const remove = async () => {
+    setConfirm(null);
+    const next = {
+      layouts: dashboards.layouts.filter((layout) => layout.id !== current.id),
+      fallback: dashboards.fallback === current.id ? DEFAULT_CHOICE : dashboards.fallback,
+    };
+    chooseDashboardLayout(DEFAULT_CHOICE);
+    await keep(next, 'Could not delete the layout.');
+  };
+
+  // Like the default one, or a copy of one of the user's; this device shows it.
+  const add = async (fromId) => {
+    const layout = newLayout(
+      dashboards,
+      dashboards.layouts.find((item) => item.id === fromId) || null
+    );
+    const saving = keep(
+      { ...dashboards, layouts: [...dashboards.layouts, layout] },
+      'Could not add a layout.'
+    );
+    chooseDashboardLayout(layout.id);
+    await saving;
+  };
+  const isFull = dashboards.layouts.length >= MAX_LAYOUTS;
 
   const save = async () => {
     setError('');
     setBusy(true);
     try {
-      await setDashboardLayout({ isMine: true, order, hidden, sizes, options });
+      await saveDashboards({
+        ...dashboards,
+        layouts: dashboards.layouts.map((layout) =>
+          layout.id === current.id
+            ? { ...layout, name: name.trim() || layout.name, order, hidden, sizes, options }
+            : layout
+        ),
+      });
       onSaved();
     } catch (err) {
       setError(err?.message || 'Could not save your layout.');
@@ -64,20 +137,88 @@ function LayoutForm({ onSaved }) {
 
   return (
     <>
+      <div className={styles.tabsRow}>
+        <LayoutSwitch />
+        <LayoutPicker
+          add
+          layouts={dashboards.layouts}
+          onChange={add}
+          disabled={isFull}
+          title={isFull ? `Up to ${MAX_LAYOUTS} layouts` : 'New layout'}
+          className={`${styles.button} ${styles.add}`}
+        />
+        {!isOff && (
+          <>
+            <button
+              type="button"
+              className={styles.button}
+              aria-label="Reset to default"
+              title="Reset to default"
+              disabled={isDefault}
+              aria-expanded={confirm === 'reset'}
+              onClick={() => setConfirm(confirm === 'reset' ? null : 'reset')}
+            >
+              <RotateCcw size={16} aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              className={`${styles.button} ${styles.deleteIcon}`}
+              aria-label={`Delete ${current.name}`}
+              title={`Delete ${current.name}`}
+              aria-expanded={confirm === 'delete'}
+              onClick={() => setConfirm(confirm === 'delete' ? null : 'delete')}
+            >
+              <Trash2 size={16} aria-hidden="true" />
+            </button>
+          </>
+        )}
+      </div>
+      {confirm && (
+        <div className={styles.confirm} role="alertdialog" aria-label="Are you sure?">
+          <p>
+            {confirm === 'delete'
+              ? `Delete ${current.name}? Devices showing it go back to Default.`
+              : `Reset ${current.name} to the default order, widths and settings?`}
+          </p>
+          <div className={styles.confirmButtons}>
+            <button type="button" className={styles.reset} onClick={() => setConfirm(null)}>
+              Cancel
+            </button>
+            <button
+              type="button"
+              className={`${styles.reset} ${styles.danger}`}
+              onClick={confirm === 'delete' ? remove : reset}
+            >
+              {confirm === 'delete' ? 'Delete' : 'Reset'}
+            </button>
+          </div>
+        </div>
+      )}
+      {!isOff && (
+        <label className={styles.nameField}>
+          <span className={styles.nameLabel}>Name</span>
+          <span className={styles.nameBox}>
+            <input
+              value={name}
+              maxLength={MAX_LAYOUT_NAME}
+              placeholder="e.g. Phone"
+              onChange={(event) => setName(event.target.value)}
+              aria-label="Layout name"
+            />
+            <span className={styles.nameCount} aria-hidden="true">
+              {name.length}/{MAX_LAYOUT_NAME}
+            </span>
+          </span>
+        </label>
+      )}
       <ModalHeaderButton label="Save layout" disabled={busy || isOff} onClick={save}>
         <Save size={16} aria-hidden="true" />
       </ModalHeaderButton>
       <p className={styles.note}>
         {isOff
-          ? 'This is the default order. Pick My layout to move or hide sections; yours is kept.'
+          ? 'This is the default layout. Pick one of yours, or make a new one, to change it. Each device remembers which layout it shows.'
           : 'Drag sections to move them, hide them, or open one to set its width and what it shows. Cards that fit side by side share a row. On a phone each takes the whole width.'}
       </p>
-      {!isOff && (
-        <button type="button" className={styles.reset} disabled={isDefault} onClick={reset}>
-          <RotateCcw size={14} aria-hidden="true" />
-          Reset to default
-        </button>
-      )}
       {error && (
         <p className={styles.error} role="alert">
           {error}
@@ -148,6 +289,12 @@ function LayoutForm({ onSaved }) {
   );
 }
 
+// Starts again with what is saved when another layout is picked.
+function LayoutFormFor({ onSaved }) {
+  const { dashboardChoice } = usePreferences();
+  return <LayoutForm key={dashboardChoice} onSaved={onSaved} />;
+}
+
 /** The button on the Dashboard to move and hide its sections. */
 export function CustomizeDashboard() {
   const [open, setOpen] = useState(false);
@@ -166,8 +313,7 @@ export function CustomizeDashboard() {
         <SlidersHorizontal size={14} aria-hidden="true" />
       </button>
       <Modal open={open} onClose={close} title="Dashboard layout">
-        <LayoutSwitch />
-        <LayoutForm onSaved={close} />
+        <LayoutFormFor onSaved={close} />
       </Modal>
     </div>
   );

@@ -2,7 +2,12 @@
 
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { normalizePlan, ratesKeyOf, WEALTHSIMPLE_PLANS } from '@/lib/portfolio/wealthsimplePlan';
-import { readDashboardLayout, DEFAULT_LAYOUT } from '@/lib/portfolio/dashboardLayout';
+import {
+  DEFAULT_LAYOUT,
+  LAYOUT_COOKIE,
+  layoutInUse,
+  readDashboards,
+} from '@/lib/portfolio/dashboardLayout';
 import { hydrateRoomOverridesFromServer } from '@/lib/portfolio/contributionLimits';
 import { labelBrokerage, normalizeBrokerageLabels } from '@/lib/portfolio/brokerageLabels';
 import { DEFAULT_LOW_CASH_TIME } from '@/lib/push/alertSchedule';
@@ -36,7 +41,10 @@ const PreferencesContext = createContext({
   watchlist: [],
   setWatched: async () => {},
   dashboardLayout: DEFAULT_LAYOUT,
-  setDashboardLayout: async () => {},
+  dashboards: { layouts: [], fallback: 'default' },
+  dashboardChoice: 'default',
+  chooseDashboardLayout: () => {},
+  saveDashboards: async () => {},
   targetMix: [],
   setTargetMix: async () => {},
   brokerageLabels: {},
@@ -91,9 +99,13 @@ export function PreferencesProvider({
   );
   const [priceAlerts, setPriceAlertsState] = useState(initialUser?.priceAlerts || []);
   const [watchlist, setWatchlistState] = useState(initialUser?.watchlist || []);
-  const [dashboardLayout, setDashboardLayoutState] = useState(() =>
-    readDashboardLayout(initialUser?.dashboard)
-  );
+  // The user's layouts, kept with the login; which one this device shows, kept on the device.
+  const [dashboards, setDashboardsState] = useState(() => readDashboards(initialUser?.dashboard));
+  const [deviceChoice, setDeviceChoice] = useState(initialUser?.dashboardChoice || null);
+  const dashboardChoice = layoutInUse(dashboards, deviceChoice).isMine
+    ? deviceChoice ?? dashboards.fallback
+    : 'default';
+  const dashboardLayout = layoutInUse(dashboards, deviceChoice);
   const [targetMix, setTargetMixState] = useState(initialUser?.targetMix || []);
   const [brokerageLabels, setBrokerageLabelsState] = useState(initialUser?.brokerageLabels || {});
   const [showAiButton, setShowAiButtonState] = useState(initialUser?.showAiButton === true);
@@ -277,27 +289,33 @@ export function PreferencesProvider({
     setPriceAlertsState(data.priceAlerts);
   };
 
+  /** Picks the layout this device shows: 'default' or a layout's id. Kept on the device. */
+  const chooseDashboardLayout = (choice) => {
+    setDeviceChoice(choice);
+    document.cookie = `${LAYOUT_COOKIE}=${encodeURIComponent(choice)}; path=/; max-age=31536000; samesite=lax`;
+  };
+
   // What the server has, and the saves on their way, one after the other.
-  const savedLayout = useRef(dashboardLayout);
-  const layoutSaves = useRef(Promise.resolve());
+  const savedDashboards = useRef(dashboards);
+  const dashboardSaves = useRef(Promise.resolve());
   /**
-   * The order and hidden parts of the Dashboard, and whether to use them. Shown right away; when it
-   * cannot be saved it goes back to what was saved, and this throws.
+   * Saves all the layouts ({ layouts, fallback }). Shown right away; when it cannot be saved it
+   * goes back to what was saved, and this throws.
    */
-  const setDashboardLayout = (layout) => {
-    setDashboardLayoutState(layout);
+  const saveDashboards = (next) => {
+    setDashboardsState(next);
     if (!initialUser?.id) return Promise.resolve();
-    const save = layoutSaves.current.then(async () => {
+    const save = dashboardSaves.current.then(async () => {
       try {
-        await sendJson('/api/profile', 'PATCH', { dashboard: layout });
-        savedLayout.current = layout;
+        await sendJson('/api/profile', 'PATCH', { dashboard: next });
+        savedDashboards.current = next;
       } catch (err) {
-        // Unless something else was picked meanwhile.
-        setDashboardLayoutState((now) => (now === layout ? savedLayout.current : now));
+        // Unless something else was saved meanwhile.
+        setDashboardsState((now) => (now === next ? savedDashboards.current : now));
         throw err;
       }
     });
-    layoutSaves.current = save.catch(() => {});
+    dashboardSaves.current = save.catch(() => {});
     return save;
   };
 
@@ -401,7 +419,10 @@ export function PreferencesProvider({
         watchlist,
         setWatched,
         dashboardLayout,
-        setDashboardLayout,
+        dashboards,
+        dashboardChoice,
+        chooseDashboardLayout,
+        saveDashboards,
         targetMix,
         setTargetMix,
         brokerageLabels,

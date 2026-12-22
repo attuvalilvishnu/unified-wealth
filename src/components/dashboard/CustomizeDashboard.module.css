@@ -223,3 +223,120 @@
   opacity: 0.4;
   cursor: default;
 }
+
+/* The name of the layout, and adding or deleting one. */
+
+.nameField {
+  display: flex;
+  align-items: center;
+  margin: 12px 0;
+  gap: 10px;
+}
+
+.nameLabel {
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.nameBox {
+  position: relative;
+  display: flex;
+  flex: 1;
+  align-items: center;
+  min-width: 0;
+  max-width: 240px;
+}
+
+.nameBox input {
+  width: 100%;
+  height: 30px;
+  padding: 0 46px 0 10px;
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface-elevated);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 13px;
+  transition:
+    border-color 0.15s ease,
+    box-shadow 0.15s ease;
+}
+
+.nameBox input:hover {
+  border-color: var(--text-muted);
+}
+
+.nameBox input:focus {
+  outline: none;
+  border-color: var(--accent-emerald);
+  box-shadow: 0 0 0 2px var(--accent-emerald-bg);
+}
+
+/* How many letters are used, inside the box at its end. */
+.nameCount {
+  position: absolute;
+  right: 10px;
+  color: var(--text-muted);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+
+.danger {
+  border-color: var(--accent-red-text);
+  color: var(--accent-red-text);
+}
+
+/* The layouts as tabs, and the button for a new one at their end. */
+.tabsRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.tabsRow > .switch {
+  /* On a narrow screen the tabs get the whole line and the buttons go under them. */
+  flex: 1 1 240px;
+  min-width: 0;
+}
+
+.add {
+  color: var(--accent-emerald-bright, var(--accent-emerald));
+}
+
+
+.deleteIcon,
+.deleteIcon:hover {
+  color: var(--accent-red-text);
+}
+
+/* Asks before a layout is reset or deleted. */
+.confirm {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--accent-red-bg);
+  border-radius: var(--radius-md);
+  background-color: var(--bg-surface-elevated);
+}
+
+.confirm p {
+  margin: 0;
+  color: var(--text-primary);
+  font-size: 13px;
+}
+
+.confirmButtons {
+  display: flex;
+  gap: 8px;
+}
+
+.confirmButtons .reset {
+  margin: 0;
+}
