@@ -189,6 +189,13 @@
   gap: 6px;
 }
 
+.link {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
 .selfNote {
   color: var(--text-muted);
   font-size: 12px;

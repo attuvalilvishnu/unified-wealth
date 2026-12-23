@@ -164,6 +164,71 @@ function BrokerAccess({ member, onAnswered }) {
   );
 }
 
+/**
+ * One of the member's brokerage links, with Disconnect for the admin after a second click. Not on
+ * the admin's own row: their links are on the Accounts page.
+ */
+function BrokerageLink({ member, brokerage, canDisconnect, onDisconnected }) {
+  const [status, setStatus] = useState(brokerage.status);
+  const [confirming, setConfirming] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [tone, label] = STATUS[status] || ['neutral', status];
+
+  const disconnect = async () => {
+    setBusy(true);
+    setError('');
+    try {
+      const res = await fetch(`/api/admin/members/${member.id}/connections/${brokerage.id}`, { method: 'DELETE' });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(body.error || 'Could not disconnect it.');
+      setStatus('disconnected');
+      setConfirming(false);
+      onDisconnected?.(member);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const badge = (
+    <Badge tone={tone} dot>
+      {brokerage.name} · {label}
+    </Badge>
+  );
+  if (!canDisconnect || !brokerage.id || status === 'disconnected') return badge;
+  return (
+    <span className={styles.link}>
+      {badge}
+      {confirming ? (
+        <>
+          <Button variant="danger" size="sm" disabled={busy} onClick={disconnect}>
+            {busy ? 'Disconnecting…' : `Disconnect ${brokerage.name}`}
+          </Button>
+          <Button variant="secondary" size="sm" disabled={busy} onClick={() => setConfirming(false)}>
+            Cancel
+          </Button>
+        </>
+      ) : (
+        <Button
+          variant="secondary"
+          size="sm"
+          aria-label={`Disconnect ${brokerage.name}`}
+          onClick={() => setConfirming(true)}
+        >
+          Disconnect
+        </Button>
+      )}
+      {error && (
+        <span className={styles.deleteError} role="alert">
+          {error}
+        </span>
+      )}
+    </span>
+  );
+}
+
 /** Deletes a member who asked for it, after a second click. */
 function DeleteMember({ member, isSelf, onDeleted }) {
   const [confirming, setConfirming] = useState(false);
@@ -267,14 +332,15 @@ function MemberRow({ member, now, isSelf, onDeleted, onAnswered }) {
           <BrokerAccess member={member} onAnswered={onAnswered} />
         )}
         {!member.isConfirmed && <Badge tone="amber">Email not confirmed</Badge>}
-        {member.brokerages.map((brokerage, index) => {
-          const [tone, label] = STATUS[brokerage.status] || ['neutral', brokerage.status];
-          return (
-            <Badge key={`${brokerage.name}-${index}`} tone={tone} dot>
-              {brokerage.name} · {label}
-            </Badge>
-          );
-        })}
+        {member.brokerages.map((brokerage, index) => (
+          <BrokerageLink
+            key={brokerage.id || `${brokerage.name}-${index}`}
+            member={member}
+            brokerage={brokerage}
+            canDisconnect={!isSelf}
+            onDisconnected={onAnswered}
+          />
+        ))}
         {member.aiQuestions > 0 && (
           <Badge tone="blue">
             {member.aiQuestions} AI {member.aiQuestions === 1 ? 'question' : 'questions'}

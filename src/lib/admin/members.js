@@ -30,7 +30,7 @@ export function buildAdminOverview({
     if (row.provider !== 'snaptrade') continue;
     brokeragesOf.set(row.user_id, [
       ...(brokeragesOf.get(row.user_id) || []),
-      { name: row.brokerage_name, status: statusOf(row), lastSyncedAt: row.last_synced_at },
+      { id: row.id, name: row.brokerage_name, status: statusOf(row), lastSyncedAt: row.last_synced_at },
     ]);
   }
   const isRecent = (date) => Boolean(date) && now - new Date(date).getTime() < WEEK_MS;
