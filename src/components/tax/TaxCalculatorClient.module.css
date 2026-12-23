@@ -1276,13 +1276,45 @@
   color: var(--accent-emerald-bright, var(--accent-emerald));
 }
 
-/* A tab with amounts in it */
+/* A tab with amounts in it: a small dot beside its label, centred on the line */
+.sheetTabLabel {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
 .sheetTabDot {
-  width: 6px;
-  height: 6px;
   flex-shrink: 0;
+  width: 5px;
+  height: 5px;
   border-radius: 50%;
   background-color: var(--accent-emerald);
+}
+
+.sheetTabShort {
+  display: none;
+}
+
+@media (max-width: 640px) {
+  .sheetTabs {
+    gap: 0;
+    padding: 3px;
+  }
+
+  /* Each tab as wide as its word, the spare room shared out evenly */
+  .sheetTab {
+    flex: 1 1 auto;
+    padding: 0 10px;
+    font-size: 13px;
+  }
+
+  .sheetTabLong {
+    display: none;
+  }
+
+  .sheetTabShort {
+    display: inline;
+  }
 }
 
 .sheetSection[hidden] {

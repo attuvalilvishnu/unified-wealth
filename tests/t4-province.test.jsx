@@ -66,3 +66,56 @@ describe('Quebec in the province pickers', () => {
     expect(screen.getByRole('option', { name: /Quebec/ })).toBeInTheDocument();
   });
 });
+
+describe('a year with no T4', () => {
+  it('makes the return from the rest once "No T4" is ticked', () => {
+    window.localStorage.clear();
+    render(<TaxCalculatorClient accounts={[]} transactions={[]} contributionEntries={[]} fxRate={SAMPLE_FX_RATE} />);
+    expect(screen.getByText(/To get \d{4} ready to file, add employment income/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Edit numbers/ }));
+    const panel = within(screen.getByRole('tabpanel', { name: /T4/ }));
+    fireEvent.click(panel.getByRole('checkbox', { name: /No T4 for/ }));
+    expect(panel.queryByRole('button', { name: 'Read the boxes' })).toBeNull();
+    expect(panel.getByRole('note')).toHaveTextContent(/Canada Child Benefit and the GST\/HST credit/);
+    expect(screen.getByText(/Ready to file with CRA/)).toBeInTheDocument();
+    expect(screen.getByText('No T4 this year')).toBeInTheDocument();
+  });
+});
+
+describe('a year marked as filed before the newer fields', () => {
+  it('stays matched when only the child-benefit spouse income or a new default differs, and names a real change', () => {
+    window.localStorage.clear();
+    const year = String(new Date().getFullYear());
+    const amounts = { province: 'ON', employmentIncome: '60000', taxDeducted: '9000', cppPaid: '3500', eiPaid: '1000', claimSpouse: false, spouseNetIncome: '0' };
+    render(
+      <TaxCalculatorClient
+        accounts={[]}
+        transactions={[]}
+        contributionEntries={[]}
+        fxRate={SAMPLE_FX_RATE}
+        initialSavedDrafts={{
+          [year]: { ...amounts, spouseNetIncome: '42000', filed: { at: '2026-04-01T00:00:00Z', amounts }, updatedAt: 1 },
+        }}
+      />
+    );
+    expect(screen.queryByText(/no longer match/)).toBeNull();
+  });
+
+  it('names what changed', () => {
+    window.localStorage.clear();
+    const year = String(new Date().getFullYear());
+    const amounts = { province: 'ON', employmentIncome: '60000', taxDeducted: '9000', cppPaid: '3500', eiPaid: '1000' };
+    render(
+      <TaxCalculatorClient
+        accounts={[]}
+        transactions={[]}
+        contributionEntries={[]}
+        fxRate={SAMPLE_FX_RATE}
+        initialSavedDrafts={{
+          [year]: { ...amounts, employmentIncome: '61000', filed: { at: '2026-04-01T00:00:00Z', amounts }, updatedAt: 1 },
+        }}
+      />
+    );
+    expect(screen.getAllByText(/no longer match/)[0]).toHaveTextContent(/Changed: employment income\./);
+  });
+});

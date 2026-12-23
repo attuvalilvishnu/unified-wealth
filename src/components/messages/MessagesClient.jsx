@@ -12,6 +12,7 @@ import { usePreferences } from '@/components/layout/PreferencesContext';
 import { formatCurrency, formatSignedCurrency, maskAmount } from '@/utils/format';
 import { InstrumentLogo } from '@/components/common/InstrumentLogo';
 import { PortfolioRingChart } from '@/components/charts/PortfolioRingChart';
+import { SpouseLinkAction } from './SpouseLinkAction';
 import styles from './MessagesClient.module.css';
 
 function formatMsgTime(iso) {
@@ -460,17 +461,20 @@ function Community({ chatWith }) {
                   <span className={styles.userSub}>{activePeer.maskedEmail}</span>
                 )}
               </div>
-              {thread.length > 0 && (
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  onClick={() =>
-                    askToRemove({ peer: activePeer, upTo: thread[thread.length - 1].createdAt })
-                  }
-                >
-                  Clear chat
-                </Button>
-              )}
+              <span className={styles.chatHeaderActions}>
+                {!isSample && <SpouseLinkAction peer={activePeer} />}
+                {thread.length > 0 && (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() =>
+                      askToRemove({ peer: activePeer, upTo: thread[thread.length - 1].createdAt })
+                    }
+                  >
+                    Clear chat
+                  </Button>
+                )}
+              </span>
             </header>
           )}
 

@@ -545,3 +545,31 @@
     height: max(260px, calc(100dvh - 400px));
   }
 }
+
+/* Filing taxes together, in the chat header */
+.spouseBadge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px;
+  border: 1px solid var(--accent-emerald-border);
+  border-radius: 999px;
+  background-color: rgba(16, 185, 129, 0.14);
+  color: var(--accent-emerald-bright, var(--accent-emerald));
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.spouseAsk {
+  display: inline-flex;
+  gap: 6px;
+}
+
+.chatHeaderActions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+}

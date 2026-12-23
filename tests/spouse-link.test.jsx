@@ -1,0 +1,198 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { acceptLink, askToLink, describeLink, endLink, linkOf, spouseData } from '@/lib/tax/spouseLink';
+import { taxResultFromDraft } from '@/lib/tax/draftInputs';
+
+const A = '11111111-1111-4111-8111-111111111111';
+const B = '22222222-2222-4222-8222-222222222222';
+const C = '33333333-3333-4333-8333-333333333333';
+
+// Just enough of the Supabase query builder for the link functions, over in-memory tables
+function fakeAdmin(tables) {
+  return {
+    from(name) {
+      const rows = (tables[name] ||= []);
+      let filters = [];
+      let action = 'select';
+      let patch = null;
+      const matching = () => rows.filter((row) => filters.every((f) => f(row)));
+      const q = {
+        select: () => q,
+        limit: () => q,
+        eq: (col, val) => {
+          filters.push((row) => row[col] === val);
+          return q;
+        },
+        or: (expr) => {
+          const parts = expr.split(',').map((p) => p.split('.eq.'));
+          filters.push((row) => parts.some(([col, val]) => row[col] === val));
+          return q;
+        },
+        insert: (row) => {
+          action = 'insert';
+          patch = { id: `link-${rows.length + 1}`, created_at: 'now', accepted_at: null, ...row };
+          return q;
+        },
+        update: (values) => {
+          action = 'update';
+          patch = values;
+          return q;
+        },
+        delete: () => {
+          action = 'delete';
+          return q;
+        },
+        run() {
+          if (action === 'insert') {
+            rows.push(patch);
+            return { data: patch, error: null };
+          }
+          if (action === 'update') {
+            const hit = matching();
+            hit.forEach((row) => Object.assign(row, patch));
+            return { data: hit[0] || null, error: null };
+          }
+          if (action === 'delete') {
+            const hit = new Set(matching());
+            tables[name] = rows.filter((row) => !hit.has(row));
+            return { error: null };
+          }
+          return { data: matching()[0] || null, error: null };
+        },
+        maybeSingle: async () => q.run(),
+        single: async () => q.run(),
+        then: (resolve) => resolve(q.run()),
+      };
+      return q;
+    },
+  };
+}
+
+describe('linking two accounts as spouses', () => {
+  it('asks, and shares nothing until the other accepts', async () => {
+    const db = {
+      profiles: [{ id: A, display_name: 'Vishnu' }, { id: B, display_name: 'Arunima' }],
+      user_settings: [{ user_id: B, key: 'tax_drafts', value: { 2025: { employmentIncome: '40000' } } }],
+    };
+    const admin = fakeAdmin(db);
+    const { link } = await askToLink(admin, A, B);
+    expect(describeLink(link, A)).toMatchObject({ status: 'pending', role: 'asked', spouseId: B });
+    expect(describeLink(link, B)).toMatchObject({ role: 'invited', spouseId: A });
+    expect(await spouseData(admin, link, A)).toEqual({ name: 'Arunima', drafts: null });
+
+    // Only the one asked can accept
+    expect((await acceptLink(admin, A)).error).toBeTruthy();
+    const accepted = await acceptLink(admin, B);
+    expect(accepted.link.status).toBe('accepted');
+    expect((await spouseData(admin, accepted.link, A)).drafts[2025].employmentIncome).toBe('40000');
+  });
+
+  it('asking someone who already asked you accepts it', async () => {
+    const admin = fakeAdmin({});
+    await askToLink(admin, A, B);
+    const result = await askToLink(admin, B, A);
+    expect(result.accepted).toBe(true);
+    expect((await linkOf(admin, A)).status).toBe('accepted');
+  });
+
+  it('one link at a time, never with yourself', async () => {
+    const admin = fakeAdmin({});
+    expect((await askToLink(admin, A, A)).error).toBeTruthy();
+    expect((await askToLink(admin, A, 'not-an-id')).error).toBeTruthy();
+    await askToLink(admin, A, B);
+    expect((await askToLink(admin, A, C)).error).toMatch(/already/);
+    expect((await askToLink(admin, C, B)).error).toMatch(/already/);
+  });
+
+  it('either can end it', async () => {
+    const admin = fakeAdmin({});
+    await askToLink(admin, A, B);
+    await acceptLink(admin, B);
+    expect((await endLink(admin, B)).ended).toBe(true);
+    expect(await linkOf(admin, A)).toBeNull();
+    expect((await endLink(admin, A)).ended).toBe(false);
+  });
+});
+
+describe('the spouse’s return, from what they saved', () => {
+  it('works their net income out the way the tax page does', () => {
+    const r = taxResultFromDraft({ province: 'ON', employmentIncome: '40000', rrspContribution: '5000', otherIncome: '1000' }, 2025);
+    expect(r.netIncome).toBe(36000);
+    expect(taxResultFromDraft(null, 2025)).toBeNull();
+  });
+});
+
+describe('on the pages', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  const respond = (body) => ({ ok: true, json: async () => body });
+
+  it('Community: asks from the chat header, after saying what is shared', async () => {
+    const fetchMock = vi.fn(async (url, init) =>
+      init?.method === 'POST'
+        ? respond({ available: true, link: { status: 'pending', role: 'asked', spouseId: B }, spouse: { name: 'Arunima', drafts: null } })
+        : respond({ available: true, link: null, spouse: null })
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    const { SpouseLinkAction } = await import('@/components/messages/SpouseLinkAction');
+    render(<SpouseLinkAction peer={{ id: B, displayName: 'Arunima' }} />);
+    fireEvent.click(await screen.findByRole('button', { name: /Link as spouse/ }));
+    const dialog = within(screen.getByRole('dialog'));
+    expect(dialog.getByText(/Nothing is shared until they accept/)).toBeInTheDocument();
+    fireEvent.click(dialog.getByRole('button', { name: 'Send the ask' }));
+    expect(await screen.findByRole('button', { name: 'Ask sent' })).toBeInTheDocument();
+    expect(JSON.parse(fetchMock.mock.calls.find(([, i]) => i?.method === 'POST')[1].body)).toEqual({ spouseId: B });
+  });
+
+  it('Community: offers nothing for someone else while linked', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => respond({ available: true, link: { status: 'accepted', role: 'asked', spouseId: B }, spouse: { name: 'Arunima' } })));
+    const { SpouseLinkAction } = await import('@/components/messages/SpouseLinkAction');
+    const { container } = render(<SpouseLinkAction peer={{ id: C, displayName: 'Someone' }} />);
+    await waitFor(() => expect(fetch).toHaveBeenCalled());
+    expect(container).toBeEmptyDOMElement();
+  });
+
+  it('Tax page: a linked spouse’s saved income is used for the child benefit', async () => {
+    const year = String(new Date().getFullYear() - 1);
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url) =>
+        url === '/api/tax/spouse'
+          ? respond({
+              available: true,
+              link: { status: 'accepted', role: 'invited', spouseId: B },
+              spouse: { name: 'Arunima', drafts: { [year]: { province: 'ON', otherIncome: '15000' } } },
+            })
+          : respond({})
+      )
+    );
+    window.localStorage.clear();
+    const { TaxCalculatorClient } = await import('@/components/tax/TaxCalculatorClient');
+    render(
+      <TaxCalculatorClient
+        accounts={[]}
+        transactions={[]}
+        contributionEntries={[]}
+        fxRate={{ rate: 1.4 }}
+        initialSavedDrafts={{
+          [year]: {
+            province: 'ON',
+            otherIncome: '30000',
+            rrspContribution: '0',
+            fhsaContribution: '0',
+            family: { children: [{ id: 'k', birth: '2015-01' }] },
+            updatedAt: 1,
+          },
+        }}
+      />
+    );
+    fireEvent.click(screen.getAllByRole('button', { name: /Tax year/ })[0]);
+    fireEvent.click(screen.getByRole('option', { name: year }));
+    fireEvent.click(screen.getByRole('button', { name: /Edit numbers/ }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Family' }));
+    const panel = within(screen.getByRole('tabpanel', { name: 'Family' }));
+    expect(await panel.findByText(/Filing together with Arunima/)).toBeInTheDocument();
+    expect(panel.getByText(/From Arunima's Tax page/)).toBeInTheDocument();
+    expect(panel.getByText(/family net income of \$45,000/)).toBeInTheDocument();
+  });
+});

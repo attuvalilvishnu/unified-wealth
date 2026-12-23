@@ -17,6 +17,7 @@ import {
   SlidersHorizontal,
   Sparkles,
   Upload,
+  Users,
   X,
 } from 'lucide-react';
 import { PageHeader } from '@/components/common/PageHeader';
@@ -29,6 +30,10 @@ import { stableJson } from '@/lib/tax/stableJson';
 import { CarryOverModal } from './CarryOverModal';
 import { FilingHelperModal } from './FilingHelperModal';
 import { BrokerageGains } from './BrokerageGains';
+import { FamilyBenefit, familyBenefit } from './FamilyBenefit';
+import { readFamily } from '@/lib/tax/childBenefit';
+import { taxResultFromDraft } from '@/lib/tax/draftInputs';
+import { useSpouseLink } from './useSpouseLink';
 import {
   INVESTMENT_FIELDS,
   INVESTMENT_GROUPS,
@@ -65,11 +70,12 @@ function toInputStr(val) {
 
 const TAX_DRAFT_STORAGE_KEY = 'uw_tax_calculator_drafts_v1';
 
-// The numbers panel's tabs: [value, label].
+// The numbers panel's tabs: [value, label, shorter label for a phone].
 const SHEET_TABS = [
-  ['income', 'T4 & income'],
+  ['income', 'T4 & income', 'Income'],
   ['deductions', 'Deductions'],
   ['investments', 'Investments'],
+  ['family', 'Family'],
 ];
 const tabPanel = (value, current) => ({
   role: 'tabpanel',
@@ -92,7 +98,7 @@ function SheetTabs({ value, onChange, filled = {} }) {
   return (
     <div className={styles.sheetTabsBar}>
     <div className={styles.sheetTabs} role="tablist" aria-label="Your numbers" onKeyDown={onKeyDown}>
-      {SHEET_TABS.map(([tab, label]) => (
+      {SHEET_TABS.map(([tab, label, short]) => (
         <button
           key={tab}
           id={`tax-tab-${tab}-button`}
@@ -103,10 +109,20 @@ function SheetTabs({ value, onChange, filled = {} }) {
           tabIndex={tab === value ? 0 : -1}
           className={`${styles.sheetTab} ${tab === value ? styles.sheetTabOn : ''}`}
           title={filled[tab] ? `${label}: has amounts` : undefined}
+          aria-label={label}
           onClick={() => onChange(tab)}
         >
-          {label}
-          {filled[tab] && <span className={styles.sheetTabDot} aria-hidden="true" />}
+          <span className={styles.sheetTabLabel}>
+            {short ? (
+              <>
+                <span className={styles.sheetTabLong}>{label}</span>
+                <span className={styles.sheetTabShort}>{short}</span>
+              </>
+            ) : (
+              label
+            )}
+            {filled[tab] && <span className={styles.sheetTabDot} aria-hidden="true" />}
+          </span>
         </button>
       ))}
     </div>
@@ -183,7 +199,8 @@ const draftValue = (v) => (v !== null && typeof v === 'object' ? stableJson(v) :
 
 // A year marked as filed keeps its numbers as they were then. The what-if slider and the slips
 // list are left out: only the amounts the return was worked out from count.
-const NOT_FILED_AMOUNTS = new Set(['whatIfExtraRrsp', 't4Slips', 'updatedAt', 'filed']);
+// The family is for the child benefit, which is not on the return.
+const NOT_FILED_AMOUNTS = new Set(['whatIfExtraRrsp', 't4Slips', 'updatedAt', 'filed', 'family']);
 const filedAmountsOf = (payload) =>
   Object.fromEntries(Object.entries(payload).filter(([key]) => !NOT_FILED_AMOUNTS.has(key)));
 // The fields whose amounts differ from those filed, by name
@@ -193,12 +210,45 @@ const changedSinceFiled = (filed, payload) => {
   return Object.keys({ ...filed.amounts, ...now }).filter((key) => {
     // A year filed before investments were asked for has none: blank is the same as none.
     if (key === 'investments') return draftValue(readInvestments(filed.amounts[key])) !== draftValue(readInvestments(now[key]));
+    // The spouse's income is on the return only with the spouse amount claimed (it is also typed
+    // for the child benefit, which is not on the return).
+    if (key === 'spouseNetIncome' && !filed.amounts.claimSpouse && !now.claimSpouse) return false;
+    // A field asked for only after the year was filed, still at its default, is no change.
+    if (!(key in filed.amounts) && isBlankDraftValue(now[key])) return false;
+    if (!(key in now) && isBlankDraftValue(filed.amounts[key])) return false;
     return draftValue(filed.amounts[key] ?? '') !== draftValue(now[key] ?? '');
   });
 };
+
+// What the filed banner calls each field
+const FIELD_NAMES = {
+  province: 'province',
+  employmentIncome: 'employment income',
+  taxDeducted: 'tax deducted',
+  cppPaid: 'CPP paid',
+  eiPaid: 'EI paid',
+  rppContributions: 'RPP contributions',
+  unionDues: 'union dues',
+  rrspContribution: 'RRSP',
+  fhsaContribution: 'FHSA',
+  childCareExpenses: 'child care',
+  wfhExpenses: 'work from home',
+  wfhMode: 'work from home',
+  wfhCalc: 'work from home',
+  spouseTuitionTransfer: 'tuition transfer',
+  otherDeductions: 'other deductions',
+  donations: 'donations',
+  otherIncome: 'other income',
+  investments: 'investments',
+  claimSpouse: 'spouse amount',
+  spouseNetIncome: "spouse's net income",
+  noT4: 'No T4',
+};
+const changedNames = (keys) => [...new Set(keys.map((key) => FIELD_NAMES[key] || key))];
 // A field a saved year never had is the same as an empty one: nothing typed, the default kept.
 const BLANK_WFH = draftValue(readWorkFromHome());
 const BLANK_INVESTMENTS = draftValue(readInvestments());
+const BLANK_FAMILY = draftValue(readFamily());
 const isBlankDraftValue = (v) =>
   v === undefined ||
   v === null ||
@@ -207,7 +257,8 @@ const isBlankDraftValue = (v) =>
   Number(v) === 0 ||
   (Array.isArray(v) && v.length === 0) ||
   draftValue(v) === BLANK_WFH ||
-  draftValue(v) === BLANK_INVESTMENTS;
+  draftValue(v) === BLANK_INVESTMENTS ||
+  draftValue(v) === BLANK_FAMILY;
 
 const T4_BOXES = ['box14', 'box16', 'box16a', 'box18', 'box20', 'box22', 'box44', 'box52'];
 const hasT4 = (boxes) => boxes?.box14 !== null && boxes?.box14 !== undefined;
@@ -383,6 +434,14 @@ function TaxCalculator({
   // A filed year is locked until unlocked here; the unlock lasts while the year stays open
   const [unlockedYear, setUnlockedYear] = useState(null);
   const [spouseNetIncome, setSpouseNetIncome] = useState(initialDraft?.spouseNetIncome ?? '0');
+  // Filing together: with the spouse's account linked, their net income comes from what they saved
+  const spouseLink = useSpouseLink();
+  const linkedSpouse = spouseLink.link?.status === 'accepted' ? spouseLink.spouse : null;
+  const linkedSpouseIncome = useMemo(() => {
+    const draft = linkedSpouse?.drafts?.[String(taxYear)];
+    return draft ? taxResultFromDraft(draft, taxYear).netIncome : null;
+  }, [linkedSpouse, taxYear]);
+  const spouseIncomeUsed = linkedSpouseIncome ?? spouseNetIncome;
   // The T4 slips of this year, added up into the boxes above: one per employer
   const [t4Slips, setT4Slips] = useState(() =>
     Array.isArray(initialDraft?.t4Slips) ? initialDraft.t4Slips : []
@@ -416,6 +475,9 @@ function TaxCalculator({
   const [otherIncome, setOtherIncome] = useState(initialDraft?.otherIncome ?? '0');
   // Interest, dividends and capital gains, from the T5, T3 and T5008 slips
   const [investments, setInvestments] = useState(() => readInvestments(initialDraft?.investments));
+  const [family, setFamily] = useState(() => readFamily(initialDraft?.family));
+  // No T4 for the year: didn't work, or only other income. The return is still made, from the rest.
+  const [noT4, setNoT4] = useState(Boolean(initialDraft?.noT4));
   const setInvestment = (key) => (value) => setInvestments((before) => ({ ...before, [key]: value }));
   // The numbers panel in tabs, so each part fits without a long scroll
   const [sheetTab, setSheetTab] = useState('income');
@@ -454,8 +516,10 @@ function TaxCalculator({
       donations,
       otherIncome,
       investments,
+      family,
       whatIfExtraRrsp,
       t4Slips,
+      noT4,
       claimSpouse,
       spouseNetIncome,
       filed,
@@ -479,8 +543,10 @@ function TaxCalculator({
       donations,
       otherIncome,
       investments,
+      family,
       whatIfExtraRrsp,
       t4Slips,
+      noT4,
       claimSpouse,
       spouseNetIncome,
       filed,
@@ -525,8 +591,10 @@ function TaxCalculator({
       if (saved.donations !== undefined) setDonations(saved.donations);
       if (saved.otherIncome !== undefined) setOtherIncome(saved.otherIncome);
       setInvestments(readInvestments(saved.investments));
+      setFamily(readFamily(saved.family));
       if (saved.whatIfExtraRrsp !== undefined) setWhatIfExtraRrsp(Number(saved.whatIfExtraRrsp) || 0);
       setT4Slips(Array.isArray(saved.t4Slips) ? saved.t4Slips : []);
+      setNoT4(Boolean(saved.noT4));
       setClaimSpouse(Boolean(saved.claimSpouse));
       setFiled(saved.filed || null);
       setSpouseNetIncome(saved.spouseNetIncome ?? '0');
@@ -539,6 +607,7 @@ function TaxCalculator({
     setSpouseNetIncome('0');
     setFiled(null);
     setT4Slips([]);
+    setNoT4(false);
     setEmploymentIncome('');
     setTaxDeducted('');
     setCppPaid('');
@@ -554,6 +623,8 @@ function TaxCalculator({
     setDonations('0');
     setOtherIncome('0');
     setInvestments(readInvestments());
+    // The children are the same from one year to the next; the spouse's income is not.
+    setFamily(readFamily(draftsMap?.[String(Number(yr) - 1)]?.family));
     setWhatIfExtraRrsp(0);
     setRrspContribution('0');
     setFhsaContribution('0');
@@ -657,10 +728,12 @@ function TaxCalculator({
     setDonations('0');
     setOtherIncome('0');
     setInvestments(readInvestments());
+    setFamily(readFamily());
     setWhatIfExtraRrsp(0);
     setRrspContribution(toInputStr(syncedByType.RRSP));
     setFhsaContribution(toInputStr(syncedByType.FHSA));
     setT4Slips([]);
+    setNoT4(false);
     setClaimSpouse(false);
     setSpouseNetIncome('0');
     setFiled(null);
@@ -854,7 +927,7 @@ function TaxCalculator({
         taxYear,
         province,
         claimSpouse,
-        spouseNetIncome: Number(spouseNetIncome) || 0,
+        spouseNetIncome: Number(spouseIncomeUsed) || 0,
         employmentIncome: Number(employmentIncome) || 0,
         otherIncome: Number(otherIncome) || 0,
         taxDeducted: Number(taxDeducted) || 0,
@@ -875,7 +948,7 @@ function TaxCalculator({
       investments,
       taxYear,
       claimSpouse,
-      spouseNetIncome,
+      spouseIncomeUsed,
       province,
       employmentIncome,
       otherIncome,
@@ -938,7 +1011,7 @@ function TaxCalculator({
         <AlertTriangle size={16} aria-hidden="true" />
         <div>
           <strong>{taxYear} is marked as filed.</strong> These numbers no longer match the ones that
-          matched your notice of assessment.
+          matched your notice of assessment. Changed: {changedNames(filedChanges).join(', ')}.
           <span className={styles.filedActions}>
             <button type="button" className={styles.pasteLink} onClick={putBackFiled}>
               Put back the filed numbers
@@ -951,13 +1024,14 @@ function TaxCalculator({
       </div>
     ) : null;
 
-  // The PDF is offered once the year has its T4 amounts: what the summary is worked out from
-  const missingForPdf = [
+  // The PDF is offered once the year has its T4 amounts: what the summary is worked out from.
+  // With no T4 for the year, the return is made from the rest.
+  const missingForPdf = (noT4 ? [] : [
     [employmentIncome, 'employment income'],
     [taxDeducted, 'income tax deducted'],
     [cppPaid, 'CPP paid'],
     [eiPaid, 'EI paid'],
-  ]
+  ])
     .filter(([value]) => !(Number(value) > 0))
     .map(([, name]) => name);
   const pdfReady = missingForPdf.length === 0;
@@ -980,7 +1054,7 @@ function TaxCalculator({
     otherDeductions,
     donations,
     claimSpouse,
-    spouseNetIncome,
+    spouseNetIncome: spouseIncomeUsed,
     ...investmentNumbers(investments),
   };
   // What the summary PDF lists as entered
@@ -999,10 +1073,12 @@ function TaxCalculator({
     ['Spouse tuition transfer', spouseTuitionTransfer],
     ['Other deductions', otherDeductions],
     ['Donations', donations],
-    ...(claimSpouse ? [["Spouse's net income (spouse amount claimed)", spouseNetIncome]] : []),
+    ...(claimSpouse ? [["Spouse's net income (spouse amount claimed)", spouseIncomeUsed]] : []),
     ...INVESTMENT_FIELDS.filter(([key]) => Number(investments[key]) > 0).map(([key, label]) => [label, investments[key]]),
   ];
 
+  const familyNow = linkedSpouse ? { ...family, partner: true } : family;
+  const childBenefit = familyBenefit({ family: familyNow, netIncome: taxResult.netIncome, spouseNetIncome: spouseIncomeUsed, taxYear });
   const isRefund = taxResult.refundOrOwing >= 0;
   const refundText = `${isRefund ? '+' : '-'}${formatCurrency(Math.abs(taxResult.refundOrOwing), 'CAD')}`;
 
@@ -1129,6 +1205,13 @@ function TaxCalculator({
                 in tax.
               </div>
             )}
+            {childBenefit && (
+              <div style={{ fontSize: 13, color: 'var(--text-secondary)' }}>
+                Canada Child Benefit from {childBenefit.from}: about{' '}
+                <strong className={styles.positive}>{formatCurrency(childBenefit.firstMonth, 'CAD')}</strong> a month
+                {family.partner && family.recipient === 'spouse' ? ', paid to your spouse' : ''}.
+              </div>
+            )}
 
         <button type="button" className={styles.summary} onClick={() => setSheetOpen(true)}>
           <span className={styles.summaryItems}>
@@ -1138,7 +1221,7 @@ function TaxCalculator({
                     `Income ${dollars(Number(employmentIncome) + Number(otherIncome || 0))}`,
                     `Tax taken ${dollars(taxDeducted)}`,
                   ]
-                : ['Add your T4 to see your refund']),
+                : [noT4 ? 'No T4 this year' : 'Add your T4 to see your refund']),
               `RRSP ${dollars(effectiveRrspTotal)}`,
               `FHSA ${dollars(effectiveFhsaTotal)}`,
             ].map((item, index) => (
@@ -1386,6 +1469,7 @@ function TaxCalculator({
                 (value) => Number(value) > 0
               ),
               investments: hasInvestments(investments),
+              family: family.partner || family.children.length > 0,
             }}
           />
           <fieldset className={styles.lockSet} disabled={locked}>
@@ -1398,6 +1482,23 @@ function TaxCalculator({
               <FileText size={15} aria-hidden="true" />
               T4 slip &amp; income
             </h3>
+            {(noT4 || (t4Slips.length === 0 && !(Number(employmentIncome) > 0))) && (
+              <label className={styles.checkRow}>
+                <input type="checkbox" checked={noT4} onChange={(e) => setNoT4(e.target.checked)} />
+                <span>No T4 for {taxYear}: I didn&apos;t work, or had only other income</span>
+              </label>
+            )}
+            {noT4 ? (
+              <p className={styles.provinceNote} role="note">
+                <Info size={15} aria-hidden="true" />
+                <span>
+                  Your {taxYear} return is made from the rest: other income and deductions, investments, and family.
+                  Filing with little or no income still matters: it keeps the Canada Child Benefit and the GST/HST credit
+                  coming, and it adds to your RRSP room.
+                </span>
+              </p>
+            ) : (
+              <>
             <input
               ref={fileInputRef}
               type="file"
@@ -1560,6 +1661,8 @@ function TaxCalculator({
                 <MoneyInput value={unionDues} onChange={setUnionDues} />
               </label>
             </div>
+              </>
+            )}
           </section>
 
           <section
@@ -1759,7 +1862,13 @@ function TaxCalculator({
                   <span>Spouse or partner&apos;s net income</span>
                   <span className={styles.boxTag}>Line 23600</span>
                 </span>
-                <MoneyInput value={spouseNetIncome} onChange={setSpouseNetIncome} />
+                {linkedSpouseIncome !== null ? (
+                  <span className={`${styles.wfhFigure} tabular-nums`}>
+                    {formatCurrency(linkedSpouseIncome, 'CAD')} · from {linkedSpouse.name}&apos;s Tax page
+                  </span>
+                ) : (
+                  <MoneyInput value={spouseNetIncome} onChange={setSpouseNetIncome} />
+                )}
               </label>
             )}
           </section>
@@ -1831,6 +1940,29 @@ function TaxCalculator({
                 in the estimate: check it with Form T691 or a tax professional.
               </p>
             )}
+          </section>
+
+          <section
+            className={styles.sheetSection}
+            aria-label="Family and child benefit"
+            {...tabPanel('family', sheetTab)}
+          >
+            <div className={styles.sheetHeadRow}>
+              <h3 className={styles.sheetHeading}>
+                <Users size={15} aria-hidden="true" />
+                Family &amp; child benefit
+              </h3>
+            </div>
+            <FamilyBenefit
+              family={family}
+              setFamily={setFamily}
+              spouseNetIncome={spouseNetIncome}
+              spouseLink={spouseLink}
+              linkedSpouseIncome={linkedSpouseIncome}
+              setSpouseNetIncome={setSpouseNetIncome}
+              netIncome={taxResult.netIncome}
+              taxYear={taxYear}
+            />
           </section>
           </fieldset>
         </div>

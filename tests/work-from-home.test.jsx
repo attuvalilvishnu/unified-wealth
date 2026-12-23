@@ -102,6 +102,8 @@ describe('work from home on the tax page', () => {
 
 describe('copy from an earlier year', () => {
   let fetchMock;
+  // What was sent to the account; the spouse link is only read
+  const saves = () => fetchMock.mock.calls.filter(([url]) => url === '/api/profile');
   beforeEach(() => {
     window.localStorage.clear();
     vi.useFakeTimers();
@@ -249,7 +251,7 @@ describe('copy from an earlier year', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Copy 1' }));
     // Kept on this device only, until the save button on the page is pressed
     act(() => vi.advanceTimersByTime(5000));
-    expect(fetchMock).not.toHaveBeenCalled();
+    expect(saves()).toHaveLength(0);
     expect(saveIcon()).toHaveAccessibleName('Save to your account');
     expect(saveIcon()).toBeEnabled();
   });
@@ -285,15 +287,15 @@ describe('copy from an earlier year', () => {
     fireEvent.click(screen.getByRole('tab', { name: 'Deductions' }));
     fireEvent.change(screen.getByLabelText(/^Donations/), { target: { value: '250' } });
     fireEvent.click(screen.getByRole('button', { name: 'Close numbers' }));
-    expect(fetchMock).not.toHaveBeenCalled();
+    expect(saves()).toHaveLength(0);
     // The change is kept on the device
     expect(JSON.parse(window.localStorage.getItem('uw_tax_calculator_drafts_v1'))[String(year)].donations).toBe('250');
 
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Save to your account' }));
     });
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-    const sent = JSON.parse(fetchMock.mock.calls[0][1].body).taxDrafts;
+    expect(saves()).toHaveLength(1);
+    const sent = JSON.parse(saves()[0][1].body).taxDrafts;
     expect(sent[String(year)].donations).toBe('250');
     expect(sent[String(year - 1)].employmentIncome).toBe('70000');
     expect(screen.getByRole('button', { name: 'Saved in your account' })).toBeDisabled();
@@ -315,7 +317,7 @@ describe('copy from an earlier year', () => {
     expect(screen.getByRole('checkbox', { name: /I claim the spouse/ })).toBeChecked();
     fireEvent.click(screen.getByRole('button', { name: 'Reset' }));
     // Cleared on this device; the account is cleared too once saved
-    expect(fetchMock).not.toHaveBeenCalled();
+    expect(saves()).toHaveLength(0);
     expect(screen.getByRole('button', { name: 'Save to your account' })).toBeEnabled();
     fireEvent.click(screen.getByRole('button', { name: /Edit numbers/ }));
     fireEvent.click(screen.getByRole('tab', { name: 'Deductions' }));
