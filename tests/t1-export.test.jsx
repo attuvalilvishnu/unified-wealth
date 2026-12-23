@@ -64,7 +64,7 @@ describe('the T1 worksheet', () => {
     const json = JSON.parse(t1Json(t1, new Date('2026-03-01T00:00:00Z')));
     expect(json.form).toBe('T1');
     expect(json.identification['Social insurance number (SIN)']).toBeNull();
-    expect(json.identification['Province or territory of residence on December 31, 2025']).toBe('Ontario');
+    expect(json.identification['Your province or territory of residence on December 31, 2025']).toBe('Ontario');
     expect(json.steps[0].lines[0]).toEqual({ line: '10100', description: 'Employment income (box 14 of all T4 slips)', amount: 70000 });
   });
 
@@ -104,9 +104,41 @@ describe('the T1 worksheet', () => {
     await screen.findByRole('form', { name: 'Your details for 2025' });
     fireEvent.click(screen.getByRole('button', { name: 'Skip details' }));
     const json = JSON.parse((await screen.findByLabelText('JSON preview')).textContent);
-    expect(json.identification['First name and initial']).toBeNull();
+    expect(json.identification['First name']).toBeNull();
     expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'PUT')).toBe(false);
     vi.unstubAllGlobals();
+  });
+
+  it('asks about the spouse once married, starting with the linked spouse’s name', async () => {
+    const { FilingHelperModal } = await import('@/components/tax/FilingHelperModal');
+    URL.createObjectURL = vi.fn(() => 'blob:x');
+    URL.revokeObjectURL = vi.fn();
+    const fetchMock = vi.fn(async (url, init) =>
+      init?.method === 'PUT' ? Response.json({ details: {} }) : Response.json({ details: {} })
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    sessionStorage.clear();
+    render(
+      <FilingHelperModal taxYear={2025} province="ON" values={values} result={taxOf('ON')} spouseName="Arunima K" onClose={() => {}} />
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Preview T1 worksheet as JSON' }));
+    const form = await screen.findByRole('form', { name: 'Your details for 2025' });
+    expect(within(form).queryByLabelText('Their first name')).toBeNull();
+    fireEvent.click(within(form).getByRole('button', { name: 'Marital status on December 31, 2025' }));
+    fireEvent.click(screen.getByRole('option', { name: 'Married' }));
+    expect(within(form).getByLabelText('Their first name')).toHaveValue('Arunima');
+    fireEvent.change(within(form).getByLabelText('Their social insurance number'), { target: { value: '046 454 287' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save and continue' }));
+    // A SIN that fails CRA's check is caught before anything is saved
+    expect(await within(form).findByRole('alert')).toHaveTextContent('Your spouse’s SIN doesn’t look right');
+    fireEvent.change(within(form).getByLabelText('Their social insurance number'), { target: { value: '046 454 286' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save and continue' }));
+    const json = await screen.findByLabelText('JSON preview');
+    expect(json.textContent).toContain('"Your spouse’s or common-law partner’s information: their first name": "Arunima"');
+    // Saved without the SIN, which stays on this device for the session
+    const put = fetchMock.mock.calls.find(([, init]) => init?.method === 'PUT');
+    expect(JSON.parse(put[1].body).details).toMatchObject({ maritalStatus: 'Married', spouseFirstName: 'Arunima' });
+    expect(sessionStorage.getItem('uw_t1_spouse_sin_2025')).toBe('046454286');
   });
 
   it('previews, then downloads, from the Lines window', async () => {
@@ -126,7 +158,7 @@ describe('the T1 worksheet', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Preview T1 worksheet as JSON' }));
     const form = await screen.findByRole('form', { name: 'Your details for 2025' });
     expect(within(form).getByLabelText('City')).toHaveValue('Testville');
-    fireEvent.change(within(form).getByLabelText('First name and initial'), { target: { value: 'Sam' } });
+    fireEvent.change(within(form).getByLabelText('First name'), { target: { value: 'Sam' } });
     fireEvent.change(within(form).getByLabelText('Social insurance number'), { target: { value: '046 454 286' } });
     // Date of birth by Year, Month and Day lists; a day past the month's end moves back
     const choose = (list, option) => {
@@ -139,7 +171,7 @@ describe('the T1 worksheet', () => {
     expect(within(form).getByRole('button', { name: 'Day of birth' })).toHaveTextContent('29');
     fireEvent.click(screen.getByRole('button', { name: 'Save and continue' }));
     const json = await screen.findByLabelText('JSON preview');
-    expect(json.textContent).toContain('"First name and initial": "Sam"');
+    expect(json.textContent).toContain('"First name": "Sam"');
     expect(json.textContent).toContain('046 454 286');
     // Saved for the year, but not the SIN: that was not agreed to
     const put = fetchMock.mock.calls.find(([, init]) => init?.method === 'PUT');

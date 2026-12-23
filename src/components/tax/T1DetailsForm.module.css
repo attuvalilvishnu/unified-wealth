@@ -167,3 +167,21 @@
 .suggestions .suggestionNote:hover {
   background: none;
 }
+
+/* About the spouse or partner, once married or common-law. */
+.spouse {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0;
+  padding: 12px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+}
+
+.spouse legend {
+  padding: 0 6px;
+  color: var(--text-primary);
+  font-size: 13px;
+  font-weight: 700;
+}

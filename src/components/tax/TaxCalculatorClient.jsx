@@ -1682,6 +1682,7 @@ function TaxCalculator({
           result={taxResult}
           values={filingValues}
           summary={{ inputs: summaryInputs, missing: missingForPdf }}
+          spouseName={linkedSpouse?.name || ''}
           onClose={() => setFilingOpen(false)}
         />
       )}

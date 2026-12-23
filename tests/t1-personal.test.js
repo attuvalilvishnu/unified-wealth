@@ -10,6 +10,32 @@ import { cleanPersonal, formatSin, namesFrom, sinLooksValid } from '@/lib/tax/t1
 
 // Made-up details; 046 454 286 is the SIN CRA uses in its examples.
 describe('T1 personal details', () => {
+  it('asks about the spouse on the T1 whenever married or common-law', async () => {
+    const { buildT1 } = await import('@/lib/tax/t1Return');
+    const { calculateCanadianTax } = await import('@/lib/tax/canadianTax');
+    const values = { employmentIncome: 80000, spouseNetIncome: 42000.5 };
+    const result = calculateCanadianTax({ taxYear: 2025, province: 'ON', employmentIncome: 80000 });
+    const rows = (personal) =>
+      Object.fromEntries(buildT1({ taxYear: 2025, province: 'ON', values, result, personal }).identification.map((r) => [r.label, r.value]));
+    const single = rows({ maritalStatus: 'Single' });
+    expect(single).not.toHaveProperty('Their social insurance number (SIN)');
+    expect(single['Marital status on December 31, 2025']).toBe('6 Single');
+    const married = rows({ maritalStatus: 'Married', spouseFirstName: 'Ana', spouseSin: '046454286', birthDate: '1990-04-02' });
+    expect(married['Marital status on December 31, 2025']).toBe('1 Married');
+    expect(married['Date of birth (Year/Month/Day)']).toBe('1990/04/02');
+    expect(married['Your spouse’s or common-law partner’s information: their first name']).toBe('Ana');
+    expect(married['Their social insurance number (SIN)']).toBe('046 454 286');
+    expect(married['Tick this box if they were self-employed in 2025 (box 1)']).toBe('No');
+    expect(married['Net income from line 23600 of their return']).toBe('42000.50');
+    expect(married['Amount of universal child care benefit (UCCB) from line 11700 of their return']).toBe('0.00');
+    // In CRA's order: the spouse's first name, then SIN, then self-employed, then net income.
+    const labels = Object.keys(married);
+    expect(labels.indexOf('Their social insurance number (SIN)')).toBe(
+      labels.indexOf('Your spouse’s or common-law partner’s information: their first name') + 1
+    );
+  });
+
+
   it('keeps only known, well-formed fields', () => {
     expect(
       cleanPersonal({
@@ -53,6 +79,17 @@ describe('the T1 details route', () => {
       2024: { firstName: 'Old' },
       2025: { firstName: 'Sam', sin: '046454286' },
     });
+  });
+
+  it('keeps the spouse’s SIN out unless agreed to, like the member’s', async () => {
+    const details = { firstName: 'Sam', spouseFirstName: 'Ana', spouseSin: '046454286', spouseSelfEmployed: true };
+    await put({ year: 2025, details, saveSin: false });
+    expect(saveUserSetting).toHaveBeenLastCalledWith(expect.anything(), 'tax_personal', {
+      2024: { firstName: 'Old' },
+      2025: { firstName: 'Sam', spouseFirstName: 'Ana', spouseSelfEmployed: true },
+    });
+    await put({ year: 2025, details, saveSin: true });
+    expect(saveUserSetting.mock.calls.at(-1)[2][2025].spouseSin).toBe('046454286');
   });
 
   it('reads one year, never cached, and forgets a year', async () => {

@@ -1,5 +1,5 @@
 import { PROVINCES } from './canadianTax';
-import { formatSin } from './t1Personal';
+import { formatSin, hasPartner, MARITAL_STATUSES } from './t1Personal';
 
 /**
  * The year's return laid out like the CRA's T1 Income Tax and Benefit Return: Step 1 to Step 6,
@@ -200,25 +200,45 @@ export function buildT1({ taxYear, province, values, result, personal = {} }) {
     taxYear,
     province,
     notice: T1_NOTICE,
+    // Step 1 in the order and wording of CRA's 2025 T1: identification, marital status, residence,
+    // then the spouse's or common-law partner's information.
     identification: [
-      { label: 'First name and initial', value: personal.firstName || null },
+      { label: 'First name', value: personal.firstName || null },
       { label: 'Last name', value: personal.lastName || null },
-      { label: 'Social insurance number (SIN)', value: formatSin(personal.sin) || null },
-      { label: 'Date of birth (YYYY-MM-DD)', value: personal.birthDate || null },
-      { label: 'Mailing address: street', value: personal.street || null },
+      { label: 'Mailing address (apartment – number, street)', value: personal.street || null },
       { label: 'City', value: personal.city || null },
       {
-        label: 'Province or territory (mailing address)',
+        label: 'Province/Territory',
         value: PROVINCES.find((item) => item.code === personal.provinceCode)?.name || null,
       },
       { label: 'Postal code', value: personal.postalCode || null },
-      { label: `Province or territory of residence on December 31, ${taxYear}`, value: provinceName },
+      { label: 'Social insurance number (SIN)', value: formatSin(personal.sin) || null },
+      { label: 'Date of birth (Year/Month/Day)', value: personal.birthDate?.replaceAll('-', '/') || null },
       {
         label: `Marital status on December 31, ${taxYear}`,
-        value: personal.maritalStatus || (v.claimSpouse ? 'Married or living common-law' : null),
+        value: maritalBox(personal.maritalStatus) || (v.claimSpouse ? '1 Married or 2 Living common-law' : null),
       },
-      ...(v.claimSpouse
-        ? [{ label: 'Spouse or common-law partner’s net income (their line 23600)', value: cents(v.spouseNetIncome).toFixed(2) }]
+      { label: `Your province or territory of residence on December 31, ${taxYear}`, value: provinceName },
+      // Whenever married or common-law, not only with the spouse amount.
+      ...(v.claimSpouse || hasPartner(personal.maritalStatus) || personal.spouseFirstName
+        ? [
+            { label: 'Your spouse’s or common-law partner’s information: their first name', value: personal.spouseFirstName || null },
+            {
+              label: 'Their social insurance number (SIN)',
+              value: formatSin(personal.spouseSin) || null,
+            },
+            {
+              label: `Tick this box if they were self-employed in ${taxYear} (box 1)`,
+              value: personal.spouseSelfEmployed ? 'Yes' : 'No',
+            },
+            {
+              label: 'Net income from line 23600 of their return',
+              value: cents(v.spouseNetIncome).toFixed(2),
+            },
+            // The UCCB ended in 2016: CRA's form still asks, and it is nil.
+            { label: 'Amount of universal child care benefit (UCCB) from line 11700 of their return', value: '0.00' },
+            { label: 'Amount of UCCB repayment from line 21300 of their return', value: '0.00' },
+          ]
         : []),
     ],
     steps: [
@@ -231,6 +251,12 @@ export function buildT1({ taxYear, province, values, result, personal = {} }) {
       { id: 'step6', step: 6, title: 'Step 6 – Refund or balance owing', lines: refund },
     ],
   };
+}
+
+/** The marital status with its box number on the T1, as "1 Married". */
+function maritalBox(status) {
+  const box = MARITAL_STATUSES.indexOf(status);
+  return box < 0 ? null : `${box + 1} ${status}`;
 }
 
 /** The T1 as JSON, for software or a spreadsheet: line numbers as text, amounts as numbers. */

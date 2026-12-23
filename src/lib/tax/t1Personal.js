@@ -15,6 +15,9 @@ export const MARITAL_STATUSES = [
 
 export const PERSONAL_FIELDS = ['firstName', 'lastName', 'birthDate', 'street', 'city', 'provinceCode', 'postalCode', 'maritalStatus'];
 
+/** Married or common-law on December 31: Step 1 then asks about the spouse or partner. */
+export const hasPartner = (maritalStatus) => maritalStatus === 'Married' || maritalStatus === 'Living common-law';
+
 const text = (value, max = 120) => String(value ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
 
 /** The SIN as 9 digits, or '' when it is not one. */
@@ -57,6 +60,12 @@ export function cleanPersonal(input = {}) {
   if (MARITAL_STATUSES.includes(input.maritalStatus)) out.maritalStatus = input.maritalStatus;
   const sin = cleanSin(input.sin);
   if (sin) out.sin = sin;
+  // The spouse or common-law partner, for Step 1's section about them.
+  const spouseFirstName = text(input.spouseFirstName);
+  if (spouseFirstName) out.spouseFirstName = spouseFirstName;
+  const spouseSin = cleanSin(input.spouseSin);
+  if (spouseSin) out.spouseSin = spouseSin;
+  if (input.spouseSelfEmployed === true) out.spouseSelfEmployed = true;
   return out;
 }
 
@@ -67,21 +76,21 @@ export function namesFrom(displayName) {
   return parts.length === 1 ? { firstName: parts[0] } : { firstName: parts.slice(0, -1).join(' '), lastName: parts.at(-1) };
 }
 
-const SESSION_KEY = (year) => `uw_t1_sin_${year}`;
+const SESSION_KEY = (year, who = '') => `uw_t1_${who ? `${who}_` : ''}sin_${year}`;
 
-/** The SIN kept on this device for the session, for one year. */
-export function sessionSin(year) {
+/** The SIN kept on this device for the session, for one year: the member's, or `who` 'spouse'. */
+export function sessionSin(year, who = '') {
   try {
-    return cleanSin(sessionStorage.getItem(SESSION_KEY(year)));
+    return cleanSin(sessionStorage.getItem(SESSION_KEY(year, who)));
   } catch {
     return '';
   }
 }
 
-export function keepSessionSin(year, sin) {
+export function keepSessionSin(year, sin, who = '') {
   try {
-    if (cleanSin(sin)) sessionStorage.setItem(SESSION_KEY(year), cleanSin(sin));
-    else sessionStorage.removeItem(SESSION_KEY(year));
+    if (cleanSin(sin)) sessionStorage.setItem(SESSION_KEY(year, who), cleanSin(sin));
+    else sessionStorage.removeItem(SESSION_KEY(year, who));
   } catch {
     // Private mode: it lasts only while the window is open.
   }

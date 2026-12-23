@@ -11,6 +11,7 @@ import {
   cleanPersonal,
   cleanSin,
   formatSin,
+  hasPartner,
   keepSessionSin,
   MARITAL_STATUSES,
   namesFrom,
@@ -207,7 +208,7 @@ function AddressLookup({ value, onType, onPick }) {
  * the year with the account when asked; the SIN only with the member's OK, else on this device
  * until the browser closes.
  */
-export function T1DetailsForm({ taxYear, onDone, onBack, onSkip }) {
+export function T1DetailsForm({ taxYear, onDone, onBack, onSkip, spouseName = '' }) {
   const { user } = usePreferences() || {};
   const [form, setForm] = useState(null);
   // What the form started with, to tell whether anything changed.
@@ -229,16 +230,29 @@ export function T1DetailsForm({ taxYear, onDone, onBack, onSkip }) {
       }
       if (stopped) return;
       const sin = saved.sin || sessionSin(taxYear);
-      setSaveSin(Boolean(saved.sin));
-      const first = { ...namesFrom(user?.displayName), ...saved, sin: formatSin(sin) || '' };
+      const spouseSin = saved.spouseSin || sessionSin(taxYear, 'spouse');
+      setSaveSin(Boolean(saved.sin || saved.spouseSin));
+      // The linked spouse's first name, until one is saved.
+      const spouseFirstName = saved.spouseFirstName || namesFrom(spouseName).firstName || '';
+      const first = {
+        ...namesFrom(user?.displayName),
+        ...saved,
+        sin: formatSin(sin) || '',
+        spouseSin: formatSin(spouseSin) || '',
+        ...(spouseFirstName ? { spouseFirstName } : {}),
+      };
       setForm(first);
-      setStart({ details: JSON.stringify(cleanPersonal(first)), saveSin: Boolean(saved.sin), saved: Object.keys(saved).length > 0 });
+      setStart({
+        details: JSON.stringify(cleanPersonal(first)),
+        saveSin: Boolean(saved.sin || saved.spouseSin),
+        saved: Object.keys(saved).length > 0,
+      });
     };
     load();
     return () => {
       stopped = true;
     };
-  }, [taxYear, user?.displayName]);
+  }, [taxYear, user?.displayName, spouseName]);
 
   if (!form) return <p className={styles.loading}>Loading your details…</p>;
 
@@ -249,16 +263,26 @@ export function T1DetailsForm({ taxYear, onDone, onBack, onSkip }) {
     !start?.saved || JSON.stringify(cleanPersonal(form)) !== start.details || saveSin !== start.saveSin;
   const saving = saveForYear && changed;
   const sinWrong = sinTyped.length > 0 && !sinLooksValid(sinTyped);
+  const partner = hasPartner(form.maritalStatus);
+  const spouseSinTyped = String(form.spouseSin || '').replace(/\D/g, '');
+  const spouseSinWrong = partner && spouseSinTyped.length > 0 && !sinLooksValid(spouseSinTyped);
 
   const submit = async (event) => {
     event.preventDefault();
-    if (sinWrong) {
-      setError('That SIN doesn’t look right: check the 9 digits, or leave it blank.');
+    if (sinWrong || spouseSinWrong) {
+      setError(
+        `${sinWrong ? 'Your' : 'Your spouse’s'} SIN doesn’t look right: check the 9 digits, or leave it blank.`
+      );
       return;
     }
     setBusy(true);
     setError('');
-    const details = cleanPersonal({ ...form, sin: cleanSin(form.sin) });
+    // The spouse's details only while married or common-law.
+    const details = cleanPersonal({
+      ...form,
+      sin: cleanSin(form.sin),
+      ...(partner ? {} : { spouseFirstName: '', spouseSin: '', spouseSelfEmployed: false }),
+    });
     try {
       if (saving) {
         const res = await fetch('/api/tax/personal', {
@@ -270,6 +294,7 @@ export function T1DetailsForm({ taxYear, onDone, onBack, onSkip }) {
       }
       // Not saved with the account: kept on this device until the browser closes.
       keepSessionSin(taxYear, saveForYear && saveSin ? '' : details.sin);
+      keepSessionSin(taxYear, saveForYear && saveSin ? '' : details.spouseSin, 'spouse');
       onDone(details);
     } catch (err) {
       setError(err.message);
@@ -306,7 +331,7 @@ export function T1DetailsForm({ taxYear, onDone, onBack, onSkip }) {
       <p className={styles.intro}>Step 1 of the T1. Leave anything blank to write it in yourself, or skip it.</p>
       <div className={styles.grid}>
         <label>
-          <span>First name and initial</span>
+          <span>First name</span>
           <input value={form.firstName || ''} onChange={set('firstName')} autoComplete="given-name" maxLength={120} />
         </label>
         <label>
@@ -376,6 +401,41 @@ export function T1DetailsForm({ taxYear, onDone, onBack, onSkip }) {
         </div>
       </div>
 
+      {partner && (
+        <fieldset className={styles.spouse}>
+          <legend>Your spouse or common-law partner</legend>
+          <p className={styles.intro}>
+            Step 1 asks for this. Their net income (line 23600) comes from their Tax page, or what you entered.
+          </p>
+          <div className={styles.grid}>
+            <label>
+              <span>Their first name</span>
+              <input value={form.spouseFirstName || ''} onChange={set('spouseFirstName')} autoComplete="off" maxLength={120} />
+            </label>
+            <label>
+              <span>Their social insurance number</span>
+              <input
+                value={form.spouseSin || ''}
+                onChange={set('spouseSin')}
+                inputMode="numeric"
+                autoComplete="off"
+                placeholder="123 456 789"
+                maxLength={11}
+                aria-invalid={spouseSinWrong || undefined}
+              />
+            </label>
+          </div>
+          <label className={styles.check}>
+            <input
+              type="checkbox"
+              checked={Boolean(form.spouseSelfEmployed)}
+              onChange={(event) => setForm((before) => ({ ...before, spouseSelfEmployed: event.target.checked }))}
+            />
+            <span>They were self-employed in {taxYear}</span>
+          </label>
+        </fieldset>
+      )}
+
       <label className={styles.check}>
         <input type="checkbox" checked={saveForYear} onChange={(event) => setSaveForYear(event.target.checked)} />
         <span>Save these details for {taxYear}</span>
@@ -384,8 +444,12 @@ export function T1DetailsForm({ taxYear, onDone, onBack, onSkip }) {
         <label className={styles.check}>
           <input type="checkbox" checked={saveSin} onChange={(event) => setSaveSin(event.target.checked)} />
           <span>
-            Also save my SIN in my account, to use it on any device
-            <small>Without this, your SIN stays only on this device and is forgotten when the browser closes.</small>
+            {partner ? 'Also save the SINs in my account' : 'Also save my SIN in my account'}, to use{' '}
+            {partner ? 'them' : 'it'} on any device
+            <small>
+              Without this, {partner ? 'they stay' : 'your SIN stays'} only on this device and{' '}
+              {partner ? 'are' : 'is'} forgotten when the browser closes.
+            </small>
           </span>
         </label>
       )}

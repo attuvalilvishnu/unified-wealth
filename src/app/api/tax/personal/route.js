@@ -39,7 +39,11 @@ export async function PUT(request) {
   const year = yearOf(body.year);
   if (!year) return NextResponse.json({ error: 'Say which year.' }, { status: 400 });
   const details = cleanPersonal(body.details);
-  if (body.saveSin !== true) delete details.sin;
+  // The SINs, the member's and the spouse's, only with the member's OK.
+  if (body.saveSin !== true) {
+    delete details.sin;
+    delete details.spouseSin;
+  }
   const saved = (await readUserSetting(ctx, 'tax_personal')) || {};
   const next = { ...saved, [year]: details };
   if (Object.keys(details).length === 0) delete next[year];

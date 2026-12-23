@@ -121,7 +121,7 @@ function SheetPreview({ t1 }) {
  * `summary`: the one-page summary PDF's amounts as [label, amount] (`inputs`), and the T4 amounts
  * still missing (`missing`). Neither the summary nor the T1 worksheet is made without them.
  */
-export function FilingHelperModal({ taxYear, province = 'ON', values, result, summary, onClose }) {
+export function FilingHelperModal({ taxYear, province = 'ON', values, result, summary, onClose, spouseName = '' }) {
   const { groups, check } = filingGroups(values, result);
   const [exporting, setExporting] = useState(null);
   const [exportFailed, setExportFailed] = useState(false);
@@ -178,6 +178,7 @@ export function FilingHelperModal({ taxYear, province = 'ON', values, result, su
       <Modal open onClose={onClose} title={`Your details · ${taxYear}`}>
         <T1DetailsForm
           taxYear={taxYear}
+          spouseName={spouseName}
           onBack={() => setAskingFor(null)}
           onSkip={() => {
             setPersonal({});

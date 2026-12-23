@@ -38,7 +38,7 @@ Tests: `tax-calculator`, `tax-rules`, `tax-investments`, `tax-acb`, `tax-filed-p
 ### 1. Filing together
 
 - [ ] Export both spouses' T1 and summary PDFs in one action.
-- [ ] Fill the T1 Step 1 spouse section (name, SIN, net income, line 23600) from the linked spouse. The SIN must respect the privacy rules above.
+- [x] Fill the T1 Step 1 spouse section in CRA's 2025 order and wording: first name (from the linked spouse), SIN (typed, kept like the member's own), self-employed, net income (line 23600, from the linked spouse), and UCCB lines 11700/21300 as nil. Checked against CRA's 2025 T1 e-text (5006-r-25e.txt).
 
 ### 2. Phase 3: other kinds of income
 
