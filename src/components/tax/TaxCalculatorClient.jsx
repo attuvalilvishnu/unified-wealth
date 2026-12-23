@@ -10,6 +10,7 @@ import {
   Loader2,
   Lock,
   LockOpen,
+  RotateCcw,
   Save,
   ShieldCheck,
   Info,
@@ -1379,6 +1380,8 @@ function TaxCalculator({
 
 
   const [sheetOpen, setSheetOpen] = useState(false);
+  // Asking before Reset clears the year shown.
+  const [confirmReset, setConfirmReset] = useState(false);
   const hasIncome = Number(employmentIncome) > 0 || Number(otherIncome) > 0;
   // Provinces of employment on the slips (box 10) other than the year's province of residence
   const workedElsewhere = [
@@ -1688,11 +1691,25 @@ function TaxCalculator({
         title="Your numbers"
         closeLabel="Close numbers"
         action={
-          needsSave ? (
-            <em className={styles.tagTemp}>Not saved</em>
-          ) : (
-            <em className={styles.tagSaved}>Saved</em>
-          )
+          <span className={styles.sheetHeadActions}>
+            {needsSave ? (
+              <em className={styles.tagTemp}>Not saved</em>
+            ) : (
+              <em className={styles.tagSaved}>Saved</em>
+            )}
+            {/* Clears the whole year: asked first, below. */}
+            <button
+              type="button"
+              className={styles.resetIcon}
+              aria-label="Reset"
+              title={`Reset ${taxYear}`}
+              aria-expanded={confirmReset}
+              disabled={!savedDraft || locked}
+              onClick={() => setConfirmReset(!confirmReset)}
+            >
+              <RotateCcw size={16} aria-hidden="true" />
+            </button>
+          </span>
         }
         live={
           <div className={styles.liveAnswer}>
@@ -1713,23 +1730,33 @@ function TaxCalculator({
                 ? 'Changes are kept on this device. Save on the page to keep them in your account.'
                 : 'Everything here is saved in your account.'}
             </p>
-            <div className={styles.footButtons}>
-              <button
-                type="button"
-                className={styles.resetBtn}
-                disabled={!savedDraft || locked}
-                onClick={() => {
-                  handleClearSavedDraft();
-                  setSheetOpen(false);
-                }}
-              >
-                Reset
-              </button>
-            </div>
           </>
         }
       >
         <div className={styles.sheetBody}>
+          {confirmReset && (
+            <div className={styles.resetConfirm} role="alertdialog" aria-label="Reset the year?">
+              <p>
+                Clear all of {taxYear}&apos;s numbers? They&apos;re only removed from your account if you then save.
+              </p>
+              <div className={styles.resetConfirmButtons}>
+                <button type="button" className={styles.resetCancel} onClick={() => setConfirmReset(false)}>
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  className={styles.resetClear}
+                  onClick={() => {
+                    setConfirmReset(false);
+                    handleClearSavedDraft();
+                    setSheetOpen(false);
+                  }}
+                >
+                  Clear
+                </button>
+              </div>
+            </div>
+          )}
           {filedBanner}
           {filed && (
             <div className={styles.lockNote}>

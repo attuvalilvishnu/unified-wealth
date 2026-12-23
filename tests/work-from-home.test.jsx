@@ -316,6 +316,12 @@ describe('copy from an earlier year', () => {
     fireEvent.click(screen.getByRole('tab', { name: 'Deductions' }));
     expect(screen.getByRole('checkbox', { name: /I claim the spouse/ })).toBeChecked();
     fireEvent.click(screen.getByRole('button', { name: 'Reset' }));
+    // Asked first: Cancel keeps everything
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.getByRole('checkbox', { name: /I claim the spouse/ })).toBeChecked();
+    fireEvent.click(screen.getByRole('button', { name: 'Reset' }));
+    expect(screen.getByRole('alertdialog', { name: 'Reset the year?' })).toHaveTextContent(`Clear all of ${year}'s numbers?`);
+    fireEvent.click(screen.getByRole('button', { name: 'Clear' }));
     // Cleared on this device; the account is cleared too once saved
     expect(saves()).toHaveLength(0);
     expect(screen.getByRole('button', { name: 'Save to your account' })).toBeEnabled();
