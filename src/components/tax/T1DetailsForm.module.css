@@ -26,14 +26,16 @@
 }
 
 .grid label > span,
-.field > span {
+.field > span,
+.field > label {
   color: var(--text-secondary);
   font-size: 12px;
   font-weight: 600;
 }
 
 .grid input,
-.grid select {
+.grid select,
+.lookup input {
   width: 100%;
   min-width: 0;
   height: 38px;
@@ -124,4 +126,44 @@
   .grid {
     grid-template-columns: minmax(0, 1fr);
   }
+}
+
+/* Matching addresses under the street line. */
+.lookup {
+  position: relative;
+}
+
+.suggestions {
+  position: fixed;
+  z-index: 120; /* over the window the form is in */
+  margin: 0;
+  padding: 4px;
+  list-style: none;
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-md);
+  background: var(--bg-surface-elevated);
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.45);
+}
+
+.suggestions li {
+  padding: 8px 10px;
+  border-radius: 8px;
+  color: var(--text-primary);
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.suggestions li:hover,
+.suggestionActive {
+  background: var(--bg-surface);
+}
+
+.suggestions .suggestionNote {
+  color: var(--text-muted);
+  font-size: 12px;
+  cursor: default;
+}
+
+.suggestions .suggestionNote:hover {
+  background: none;
 }

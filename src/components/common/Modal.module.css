@@ -49,6 +49,17 @@
   gap: 8px;
 }
 
+/* No title shown: the actions start at the left, with the close button kept at the right. */
+.headerActionsFull {
+  flex: 1;
+  min-width: 0;
+}
+
+.headerActionsFull .headerSlot {
+  flex: 1;
+  min-width: 0;
+}
+
 .headerSlot:empty {
   display: none;
 }

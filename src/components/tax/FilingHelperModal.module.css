@@ -129,7 +129,7 @@
 
 .exports {
   display: flex;
-  flex-shrink: 0;
+  flex-wrap: wrap;
   align-items: center;
   gap: 6px;
 }
@@ -151,6 +151,15 @@
 .exportBtn:hover:not(:disabled) {
   border-color: var(--accent-emerald);
   color: var(--accent-emerald-bright, var(--accent-emerald));
+}
+
+.exportBtn[aria-disabled='true'] {
+  color: var(--text-muted);
+}
+
+.exportBtn[aria-disabled='true']:hover:not(:disabled) {
+  border-color: var(--border-default);
+  color: var(--text-muted);
 }
 
 .exportBtn:disabled {
@@ -233,4 +242,16 @@
 
 .sheetTotal td {
   font-weight: 700;
+}
+
+/* What the exports still need: a hint, not an error. */
+.needs {
+  margin: 0 0 12px;
+  padding: 10px 12px;
+  border: 1px solid rgba(245, 158, 11, 0.35);
+  border-radius: var(--radius-md);
+  background: rgba(245, 158, 11, 0.08);
+  color: var(--text-secondary);
+  font-size: 13px;
+  line-height: 1.45;
 }

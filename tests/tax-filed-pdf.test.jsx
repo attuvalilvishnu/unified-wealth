@@ -1,12 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { calculateCanadianTax } from '@/lib/tax/canadianTax';
-import { buildTaxSummaryPdf, downloadTaxSummaryPdf, summaryTableRows } from '@/lib/tax/summaryPdf';
+import { buildTaxSummaryPdf, summaryTableRows } from '@/lib/tax/summaryPdf';
 
-vi.mock('@/lib/tax/summaryPdf', async (importOriginal) => ({
-  ...(await importOriginal()),
-  downloadTaxSummaryPdf: vi.fn().mockResolvedValue(undefined),
-}));
+vi.mock('@/lib/tax/summaryPdf', async (importOriginal) => {
+  const original = await importOriginal();
+  return { ...original, buildTaxSummaryPdf: vi.fn(original.buildTaxSummaryPdf) };
+});
 import { TaxCalculatorClient } from '@/components/tax/TaxCalculatorClient';
 import { SAMPLE_FX_RATE } from '@/lib/sample/portfolioSample';
 
@@ -52,6 +52,7 @@ describe('filed years', () => {
   const year = new Date().getFullYear();
   beforeEach(() => {
     window.localStorage.clear();
+    vi.clearAllMocks();
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: async () => ({}) }));
   });
   afterEach(() => vi.unstubAllGlobals());
@@ -100,33 +101,49 @@ describe('filed years', () => {
     expect(screen.getByRole('checkbox', { name: /Filed with CRA/ })).not.toBeChecked();
   });
 
+  const openExport = () => {
+    fireEvent.click(screen.getByRole('button', { name: 'Export' }));
+    return screen.getByRole('button', { name: `Preview the ${year} summary PDF` });
+  };
+
   it('offers the PDF only once the T4 amounts are in', () => {
     renderYear({ cppPaid: '', eiPaid: '' });
-    const pdf = screen.getByRole('button', { name: `Download the ${year} summary as a PDF` });
+    expect(screen.getByText(`To get ${year} ready to file, add CPP paid, EI paid. The summary PDF and T1 worksheet in Export turn on then.`)).toBeTruthy();
+    const pdf = openExport();
     expect(pdf).toHaveAttribute('aria-disabled', 'true');
-    expect(pdf).toHaveAccessibleDescription(`Add CPP paid, EI paid for ${year} to download the summary`);
-    // Tapping it (no hover on a phone) says what is missing, and makes no PDF
+    // Tapping it says what is missing, and makes no PDF
     fireEvent.click(pdf);
-    expect(screen.getByText(`Add CPP paid, EI paid for ${year} to download the summary.`)).toBeTruthy();
-    expect(downloadTaxSummaryPdf).not.toHaveBeenCalled();
-    expect(screen.getByText(`To get ${year} ready to file, add CPP paid, EI paid. The summary PDF turns on then.`)).toBeTruthy();
+    expect(screen.getByText(`Add CPP paid, EI paid for ${year} to make the summary PDF and the T1 worksheet.`)).toBeTruthy();
+    expect(buildTaxSummaryPdf).not.toHaveBeenCalled();
+    // The T1 worksheet waits for the same amounts
+    const excel = screen.getByRole('button', { name: 'Preview T1 worksheet as Excel' });
+    expect(excel).toHaveAttribute('aria-disabled', 'true');
+    fireEvent.click(excel);
+    expect(screen.queryByRole('form', { name: `Your details for ${year}` })).toBeNull();
   });
 
   it('says the year is ready to file once the T4 amounts are in', () => {
     renderYear({ cppPaid: '4000', eiPaid: '1000' });
     expect(screen.getByText('Ready to file with CRA.')).toBeTruthy();
-    expect(screen.getByRole('button', { name: `Download the ${year} summary as a PDF` })).toHaveAttribute('aria-disabled', 'false');
+    expect(openExport()).toHaveAttribute('aria-disabled', 'false');
   });
 
-  it('downloads the shown year from the summary', async () => {
+  it('previews the shown year’s summary, then downloads it', async () => {
+    URL.createObjectURL = vi.fn(() => 'blob:summary');
+    URL.revokeObjectURL = vi.fn();
     renderYear({ cppPaid: '4000', eiPaid: '1000' });
-    await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: `Download the ${year} summary as a PDF` }));
-    });
-    expect(downloadTaxSummaryPdf).toHaveBeenCalledTimes(1);
-    const [options] = downloadTaxSummaryPdf.mock.calls[0];
+    fireEvent.click(openExport());
+    expect(await screen.findByTitle(`Summary ${year} PDF preview`)).toHaveAttribute('src', 'blob:summary');
+    expect(buildTaxSummaryPdf).toHaveBeenCalledTimes(1);
+    const [options] = buildTaxSummaryPdf.mock.calls[0];
     expect(options.taxYear).toBe(year);
     expect(options.inputs).toContainEqual(['Employment income (box 14)', '88000']);
+    // No Step 1 details for the summary
+    expect(screen.queryByRole('form', { name: `Your details for ${year}` })).toBeNull();
+    const doc = await buildTaxSummaryPdf.mock.results[0].value;
+    const save = vi.spyOn(doc, 'save').mockImplementation(() => {});
+    fireEvent.click(screen.getByRole('button', { name: 'Download Summary PDF' }));
+    expect(save).toHaveBeenCalledWith(`tax-summary-${year}.pdf`);
   });
 });
 

@@ -20,6 +20,8 @@ export function FilterPillDropdown({
   compact = false,
   disabled = false,
   fullWidth = false,
+  // On a phone: no prefix, and an option's `shortLabel` in place of its label, to save room.
+  phoneShort = false,
 }) {
   const [open, setOpen] = useState(false);
   const [menuPos, setMenuPos] = useState({ top: 0, left: 12, minWidth: 210 });
@@ -138,8 +140,15 @@ export function FilterPillDropdown({
         onClick={() => setOpen((v) => !v)}
         disabled={disabled}
       >
-        {prefix && <span className={styles.prefix}>{prefix}</span>}
-        <span className={styles.current}>{currentOpt?.label ?? value}</span>
+        {prefix && <span className={`${styles.prefix} ${phoneShort ? styles.phoneHide : ''}`}>{prefix}</span>}
+        {phoneShort && currentOpt?.shortLabel ? (
+          <span className={styles.current}>
+            <span className={styles.phoneHide}>{currentOpt.label}</span>
+            <span className={styles.phoneOnly}>{currentOpt.shortLabel}</span>
+          </span>
+        ) : (
+          <span className={styles.current}>{currentOpt?.label ?? value}</span>
+        )}
         <ChevronDown
           size={compact ? 13 : 15}
           className={`${styles.chevron} ${open ? styles.chevronOpen : ''}`}

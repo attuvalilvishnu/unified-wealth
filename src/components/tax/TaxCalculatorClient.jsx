@@ -4,8 +4,8 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import {
   AlertTriangle,
   ClipboardList,
-  Download,
   Check,
+  FileOutput,
   FileText,
   Loader2,
   Lock,
@@ -26,7 +26,7 @@ import { carryOverItems, carryOverYear, itemsStillToCopy } from '@/lib/tax/carry
 import { stableJson } from '@/lib/tax/stableJson';
 import { CarryOverModal } from './CarryOverModal';
 import { FilingHelperModal } from './FilingHelperModal';
-import { downloadTaxSummaryPdf, noticeRows } from '@/lib/tax/summaryPdf';
+import { noticeRows } from '@/lib/tax/summaryPdf';
 import { Badge } from '@/components/common/Badge';
 import { Button } from '@/components/common/Button';
 import { PlanSheet } from '@/components/calculator/PlanSheet';
@@ -104,7 +104,7 @@ export function mergeDraftStores(serverDrafts, localDrafts) {
 }
 
 const YEAR_OPTIONS = TAX_YEARS.map((y) => ({ value: y, label: String(y) }));
-const PROVINCE_OPTIONS = PROVINCES.map((p) => ({ value: p.code, label: `${p.name} (${p.code})` }));
+const PROVINCE_OPTIONS = PROVINCES.map((p) => ({ value: p.code, label: `${p.name} (${p.code})`, shortLabel: p.code }));
 
 // Saves the drafts of every year to the account, out of the sign-in cookie
 const saveDraftsToAccount = (drafts) =>
@@ -877,39 +877,44 @@ function TaxCalculator({
     .map(([, name]) => name);
   const pdfReady = missingForPdf.length === 0;
 
-  // The shown year's summary as a PDF, made in the browser
-  const [downloadingPdf, setDownloadingPdf] = useState(false);
   // The numbers to copy into filing software, apart from the summary.
   const [filingOpen, setFilingOpen] = useState(false);
-  const downloadSummary = async () => {
-    setDownloadingPdf(true);
-    try {
-      await downloadTaxSummaryPdf({
-        result: taxResult,
-        province,
-        taxYear,
-        inputs: [
-          ['Employment income (box 14)', employmentIncome],
-          ['Income tax deducted (box 22)', taxDeducted],
-          ['CPP / CPP2 paid', cppPaid],
-          ['EI premiums paid', eiPaid],
-          ['RPP contributions', rppContributions],
-          ['Union dues', unionDues],
-          ['Other income', otherIncome],
-          ['RRSP contributions', (Number(rrspContribution) || 0) + extraRrsp],
-          ['FHSA contributions', (Number(fhsaContribution) || 0) + extraFhsa],
-          ['Child care expenses', childCareExpenses],
-          ['Work from home', wfhClaim],
-          ['Spouse tuition transfer', spouseTuitionTransfer],
-          ['Other deductions', otherDeductions],
-          ['Donations', donations],
-          ...(claimSpouse ? [["Spouse's net income (spouse amount claimed)", spouseNetIncome]] : []),
-        ],
-      });
-    } finally {
-      setDownloadingPdf(false);
-    }
+  const filingValues = {
+    employmentIncome,
+    taxDeducted,
+    cppPaid,
+    eiPaid,
+    rppContributions,
+    unionDues,
+    otherIncome,
+    rrspContribution: (Number(rrspContribution) || 0) + extraRrsp,
+    fhsaContribution: (Number(fhsaContribution) || 0) + extraFhsa,
+    childCareExpenses,
+    wfhClaim,
+    spouseTuitionTransfer,
+    otherDeductions,
+    donations,
+    claimSpouse,
+    spouseNetIncome,
   };
+  // What the summary PDF lists as entered
+  const summaryInputs = [
+    ['Employment income (box 14)', employmentIncome],
+    ['Income tax deducted (box 22)', taxDeducted],
+    ['CPP / CPP2 paid', cppPaid],
+    ['EI premiums paid', eiPaid],
+    ['RPP contributions', rppContributions],
+    ['Union dues', unionDues],
+    ['Other income', otherIncome],
+    ['RRSP contributions', (Number(rrspContribution) || 0) + extraRrsp],
+    ['FHSA contributions', (Number(fhsaContribution) || 0) + extraFhsa],
+    ['Child care expenses', childCareExpenses],
+    ['Work from home', wfhClaim],
+    ['Spouse tuition transfer', spouseTuitionTransfer],
+    ['Other deductions', otherDeductions],
+    ['Donations', donations],
+    ...(claimSpouse ? [["Spouse's net income (spouse amount claimed)", spouseNetIncome]] : []),
+  ];
 
   const isRefund = taxResult.refundOrOwing >= 0;
   const refundText = `${isRefund ? '+' : '-'}${formatCurrency(Math.abs(taxResult.refundOrOwing), 'CAD')}`;
@@ -919,13 +924,29 @@ function TaxCalculator({
   const hasIncome = Number(employmentIncome) > 0 || Number(otherIncome) > 0;
   const closeSheet = useCallback(() => setSheetOpen(false), []);
 
+  // A tooltip near the screen's edge moves sideways to stay fully on screen (phones especially).
+  // Worked out from its button and its width, not its box: that moves while it fades in.
+  const keepTipOnScreen = (event) => {
+    const wrap = event.target.closest?.(`.${styles.tipWrap}`);
+    const tip = wrap?.querySelector(`.${styles.tip}`);
+    if (!tip) return;
+    const anchor = wrap.getBoundingClientRect();
+    const width = tip.offsetWidth;
+    const screen = document.documentElement.clientWidth;
+    const left = anchor.left + anchor.width / 2 - width / 2;
+    const shift = left < 8 ? 8 - left : left + width > screen - 8 ? screen - 8 - (left + width) : 0;
+    tip.style.setProperty('--tip-shift', `${Math.round(shift)}px`);
+  };
+
   return (
-    <div className={styles.page}>
+    <div className={styles.page} onMouseOver={keepTipOnScreen} onFocus={keepTipOnScreen}>
       <PageHeader
         title="Tax refund"
         subtitle="See your refund or what you owe, from your T4 slip, RRSP, FHSA and other deductions."
+        className={styles.header}
       >
         <FilterPillDropdown
+          phoneShort
           ariaLabel="Province or territory"
           value={province}
           options={PROVINCE_OPTIONS}
@@ -934,6 +955,7 @@ function TaxCalculator({
           disabled={locked}
         />
         <FilterPillDropdown
+          phoneShort
           prefix="Tax year"
           ariaLabel="Tax year"
           value={taxYear}
@@ -944,46 +966,16 @@ function TaxCalculator({
         <span className={styles.tipWrap}>
           <button
             type="button"
-            className={styles.pdfBtn}
-            onClick={() => {
-              // Not ready: a disabled button would show no tooltip, so say what is missing instead
-              if (!pdfReady) {
-                setSaveNotice(`Add ${missingForPdf.join(', ')} for ${taxYear} to download the summary.`);
-                return;
-              }
-              downloadSummary();
-            }}
-            disabled={downloadingPdf}
-            aria-disabled={!pdfReady}
-            aria-label={`Download the ${taxYear} summary as a PDF`}
-            aria-describedby="pdf-tip"
-          >
-            {downloadingPdf ? (
-              <Loader2 size={15} className={styles.spin} aria-hidden="true" />
-            ) : (
-              <Download size={15} aria-hidden="true" />
-            )}
-            PDF
-          </button>
-          <span id="pdf-tip" role="tooltip" className={styles.tip}>
-            {pdfReady
-              ? `Download the ${taxYear} summary as a PDF`
-              : `Add ${missingForPdf.join(', ')} for ${taxYear} to download the summary`}
-          </span>
-        </span>
-        <span className={styles.tipWrap}>
-          <button
-            type="button"
-            className={styles.pdfBtn}
+            className={styles.saveIconBtn}
             onClick={() => setFilingOpen(true)}
-            aria-label={`Copy the ${taxYear} numbers to your filing software`}
-            aria-describedby="filing-tip"
+            aria-label="Export"
+            aria-describedby="export-tip"
           >
-            <ClipboardList size={15} aria-hidden="true" />
-            Lines
+            <FileOutput size={16} aria-hidden="true" />
           </button>
-          <span id="filing-tip" role="tooltip" className={styles.tip}>
-            The {taxYear} numbers by T4 box and return line, to copy into your filing software
+          <span id="export-tip" role="tooltip" className={styles.tip}>
+            Export {taxYear}: the summary PDF, or the T1 worksheet as PDF, Excel or JSON, with the numbers by
+            return line to copy into your filing software
           </span>
         </span>
         <span className={styles.tipWrap}>
@@ -1151,12 +1143,12 @@ function TaxCalculator({
               <>
                 <Check size={15} aria-hidden="true" />
                 <span>
-                  <strong>Ready to file with CRA.</strong> Your {taxYear} summary PDF is ready at the top.
+                  <strong>Ready to file with CRA.</strong> Your {taxYear} summary PDF and T1 worksheet are ready in Export at the top.
                 </span>
               </>
             ) : (
               <span>
-                To get {taxYear} ready to file, add {missingForPdf.join(', ')}. The summary PDF turns on then.
+                To get {taxYear} ready to file, add {missingForPdf.join(', ')}. The summary PDF and T1 worksheet in Export turn on then.
               </span>
             )}
           </p>
@@ -1194,24 +1186,8 @@ function TaxCalculator({
           taxYear={taxYear}
           province={province}
           result={taxResult}
-          values={{
-            employmentIncome,
-            taxDeducted,
-            cppPaid,
-            eiPaid,
-            rppContributions,
-            unionDues,
-            otherIncome,
-            rrspContribution: (Number(rrspContribution) || 0) + extraRrsp,
-            fhsaContribution: (Number(fhsaContribution) || 0) + extraFhsa,
-            childCareExpenses,
-            wfhClaim,
-            spouseTuitionTransfer,
-            otherDeductions,
-            donations,
-            claimSpouse,
-            spouseNetIncome,
-          }}
+          values={filingValues}
+          summary={{ inputs: summaryInputs, missing: missingForPdf }}
           onClose={() => setFilingOpen(false)}
         />
       )}

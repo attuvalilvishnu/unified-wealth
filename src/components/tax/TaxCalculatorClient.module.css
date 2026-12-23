@@ -1124,10 +1124,10 @@
 .tip {
   position: absolute;
   top: calc(100% + 8px);
-  right: 0;
+  left: 50%;
   z-index: 60;
   width: max-content;
-  max-width: 260px;
+  max-width: min(260px, calc(100vw - 16px));
   padding: 7px 10px;
   border-radius: 8px;
   background-color: var(--bg-surface-elevated);
@@ -1140,19 +1140,43 @@
   text-align: left;
   pointer-events: none;
   opacity: 0;
-  transform: translateY(-2px);
+  transform: translate(calc(-50% + var(--tip-shift, 0px)), -2px);
   transition: opacity 0.12s ease, transform 0.12s ease;
 }
 
 .tipWrap:hover .tip,
 .tipWrap:focus-within .tip {
   opacity: 1;
-  transform: none;
+  transform: translateX(calc(-50% + var(--tip-shift, 0px)));
 }
 
 /* No hover on touch screens: the tap message says it instead */
 @media (hover: none) {
   .tip {
     display: none;
+  }
+}
+
+/* On a phone the four header controls (province, year, Export, save) fit on one line; a notice
+   such as what the summary still needs goes on its own line under them. */
+@media (max-width: 520px) {
+  .header > div:last-child {
+    width: 100%;
+    gap: 8px;
+  }
+
+  /* The province and year pills share the room the two icon buttons leave. */
+  .header > div:last-child > div {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+
+  .header > div:last-child > div > button {
+    width: 100%;
+    justify-content: space-between;
+  }
+
+  .header .saveStatus {
+    flex: 1 0 100%;
   }
 }

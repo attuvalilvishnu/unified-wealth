@@ -40,6 +40,7 @@ function Row({ row, copied, onCopy }) {
  * does not file; this only makes copying the numbers across easier.
  */
 const EXPORTS = [
+  ['summary', 'Summary PDF'],
   ['pdf', 'PDF'],
   ['xlsx', 'Excel'],
   ['json', 'JSON'],
@@ -49,6 +50,16 @@ const EXPORTS = [
  * Makes the T1 worksheet in the browser for a preview: nothing is sent anywhere. Returns what the
  * preview shows and how to save it.
  */
+async function makeSummary({ result, province, taxYear, inputs }) {
+  const { buildTaxSummaryPdf } = await import('@/lib/tax/summaryPdf');
+  const doc = await buildTaxSummaryPdf({ result, province, taxYear, inputs });
+  return {
+    kind: 'summary',
+    url: URL.createObjectURL(doc.output('blob')),
+    save: () => doc.save(`tax-summary-${taxYear}.pdf`),
+  };
+}
+
 async function makeT1(kind, t1) {
   const name = `T1-${t1.taxYear}-worksheet`;
   if (kind === 'json') {
@@ -105,7 +116,11 @@ function SheetPreview({ t1 }) {
   );
 }
 
-export function FilingHelperModal({ taxYear, province = 'ON', values, result, onClose }) {
+/**
+ * `summary`: the one-page summary PDF's amounts as [label, amount] (`inputs`), and the T4 amounts
+ * still missing (`missing`). Neither the summary nor the T1 worksheet is made without them.
+ */
+export function FilingHelperModal({ taxYear, province = 'ON', values, result, summary, onClose }) {
   const { groups, check } = filingGroups(values, result);
   const [exporting, setExporting] = useState(null);
   const [exportFailed, setExportFailed] = useState(false);
@@ -114,18 +129,34 @@ export function FilingHelperModal({ taxYear, province = 'ON', values, result, on
   const [personal, setPersonal] = useState(null);
   const [askingFor, setAskingFor] = useState(null);
   const t1 = buildT1({ taxYear, province, values, result, personal: personal || {} });
+  const [summaryNote, setSummaryNote] = useState('');
   const make = async (kind, details) => {
     setExporting(kind);
     setExportFailed(false);
     try {
-      setPreview(await makeT1(kind, buildT1({ taxYear, province, values, result, personal: details || {} })));
+      setPreview(
+        kind === 'summary'
+          ? await makeSummary({ result, province, taxYear, inputs: summary?.inputs })
+          : await makeT1(kind, buildT1({ taxYear, province, values, result, personal: details || {} }))
+      );
     } catch {
       setExportFailed(true);
     } finally {
       setExporting(null);
     }
   };
-  const open = (kind) => (personal ? make(kind, personal) : setAskingFor(kind));
+  const missing = summary?.missing || [];
+  const open = (kind) => {
+    // Both are worked out from the year's T4 amounts.
+    if (missing.length) {
+      setSummaryNote(`Add ${missing.join(', ')} for ${taxYear} to make the summary PDF and the T1 worksheet.`);
+      return undefined;
+    }
+    setSummaryNote('');
+    // The summary needs no Step 1 details.
+    if (kind === 'summary') return make('summary');
+    return personal ? make(kind, personal) : setAskingFor(kind);
+  };
   // The PDF's address in memory goes when its preview closes.
   useEffect(() => () => preview?.url && URL.revokeObjectURL(preview.url), [preview]);
 
@@ -166,29 +197,34 @@ export function FilingHelperModal({ taxYear, province = 'ON', values, result, on
 
   if (preview) {
     const label = EXPORTS.find(([kind]) => kind === preview.kind)[1];
+    const isSummary = preview.kind === 'summary';
     return (
-      <Modal open onClose={onClose} title={`T1 worksheet ${taxYear} · ${label}`}>
+      <Modal open onClose={onClose} title={isSummary ? `Summary ${taxYear} · PDF` : `T1 worksheet ${taxYear} · ${label}`}>
         <div className={styles.previewBar}>
           <Button variant="secondary" size="sm" onClick={() => setPreview(null)}>
             <ArrowLeft size={14} aria-hidden="true" />
             Back
           </Button>
-          <Button
-            variant="secondary"
-            size="sm"
-            onClick={() => {
-              setAskingFor(preview.kind);
-              setPreview(null);
-            }}
-          >
-            Your details
-          </Button>
+          {!isSummary && (
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => {
+                setAskingFor(preview.kind);
+                setPreview(null);
+              }}
+            >
+              Your details
+            </Button>
+          )}
           <Button variant="primary" size="sm" onClick={preview.save}>
             <Download size={14} aria-hidden="true" />
             Download {label}
           </Button>
         </div>
-        {preview.kind === 'pdf' ? (
+        {isSummary ? (
+          <iframe className={styles.pdf} src={preview.url} title={`Summary ${taxYear} PDF preview`} />
+        ) : preview.kind === 'pdf' ? (
           <iframe className={styles.pdf} src={preview.url} title={`T1 worksheet ${taxYear} PDF preview`} />
         ) : preview.kind === 'json' ? (
           <pre className={styles.json} aria-label="JSON preview">
@@ -201,18 +237,20 @@ export function FilingHelperModal({ taxYear, province = 'ON', values, result, on
     );
   }
   return (
-    <Modal open onClose={onClose} title={`Lines · ${taxYear}`}>
+    <Modal open onClose={onClose} title={`Lines · ${taxYear}`} hideTitle={groups.length > 0}>
       {groups.length > 0 && (
         // The T1 worksheet, in the CRA layout: a preview first, then the download.
         <ModalHeaderAction>
-          <div className={styles.exports} role="group" aria-label="T1 worksheet" title="T1 worksheet in the CRA layout">
+          <div className={styles.exports} role="group" aria-label="Export">
             {EXPORTS.map(([kind, label]) => (
               <button
                 key={kind}
                 type="button"
                 className={styles.exportBtn}
                 disabled={Boolean(exporting)}
-                aria-label={`Preview T1 worksheet as ${label}`}
+                aria-disabled={missing.length > 0}
+                aria-label={kind === 'summary' ? `Preview the ${taxYear} summary PDF` : `Preview T1 worksheet as ${label}`}
+                title={kind === 'summary' ? 'The estimate on one page' : 'T1 worksheet in the CRA layout'}
                 onClick={() => open(kind)}
               >
                 {exporting === kind ? '…' : label}
@@ -223,7 +261,12 @@ export function FilingHelperModal({ taxYear, province = 'ON', values, result, on
       )}
       {exportFailed && (
         <p className={styles.error} role="alert">
-          Could not make the T1 worksheet. Try again.
+          Could not make the file. Try again.
+        </p>
+      )}
+      {summaryNote && (
+        <p className={styles.needs} role="status">
+          {summaryNote}
         </p>
       )}
       <p className={styles.intro}>

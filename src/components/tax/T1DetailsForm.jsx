@@ -1,6 +1,7 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { FilterPillDropdown } from '@/components/common/FilterPillDropdown';
 import { ArrowLeft, ArrowRight, Check, Loader2, SkipForward } from 'lucide-react';
 import { ModalHeaderButton } from '@/components/common/Modal';
@@ -70,6 +71,134 @@ function BirthDate({ value, onChange, taxYear }) {
         />
       </div>
     </fieldset>
+  );
+}
+
+/**
+ * The street line, with Canadian addresses suggested as it is typed; picking one fills in the
+ * city, province and postal code too. Typing it all by hand works the same, lookup or not.
+ */
+function AddressLookup({ value, onType, onPick }) {
+  const [results, setResults] = useState([]);
+  const [open, setOpen] = useState(false);
+  const [active, setActive] = useState(-1);
+  const typed = useRef(false);
+  const inputRef = useRef(null);
+  // The list is drawn over the whole page, under the field, so the window it is in can't clip it.
+  const [place, setPlace] = useState(null);
+
+  useEffect(() => {
+    const text = value.trim();
+    // Only what was typed here: not a saved address, and not one just picked.
+    if (!typed.current || text.length < 4) return undefined;
+    const controller = new AbortController();
+    const timer = setTimeout(async () => {
+      try {
+        const res = await fetch(`/api/address?q=${encodeURIComponent(text)}`, { signal: controller.signal });
+        const data = res.ok ? await res.json() : {};
+        setResults(data.results || []);
+        setActive(-1);
+        setOpen(true);
+      } catch {
+        // Typing by hand still works.
+      }
+    }, 300);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [value]);
+
+  const pick = (item) => {
+    typed.current = false;
+    setOpen(false);
+    setResults([]);
+    onPick(item);
+  };
+  const shown = open && results.length > 0;
+  useLayoutEffect(() => {
+    if (!shown) return undefined;
+    const update = () => {
+      const box = inputRef.current?.getBoundingClientRect();
+      if (box) setPlace({ top: box.bottom + 4, left: box.left, width: box.width });
+    };
+    update();
+    window.addEventListener('scroll', update, true);
+    window.addEventListener('resize', update);
+    return () => {
+      window.removeEventListener('scroll', update, true);
+      window.removeEventListener('resize', update);
+    };
+  }, [shown]);
+  const onKeyDown = (event) => {
+    if (!shown) return;
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault();
+      const step = event.key === 'ArrowDown' ? 1 : -1;
+      setActive((i) => (i + step + results.length) % results.length);
+    } else if (event.key === 'Enter' && active >= 0) {
+      event.preventDefault();
+      pick(results[active]);
+    } else if (event.key === 'Escape') {
+      setOpen(false);
+    }
+  };
+
+  return (
+    <div className={`${styles.field} ${styles.wide} ${styles.lookup}`}>
+      <label htmlFor="t1-street">Mailing address</label>
+      <input
+        id="t1-street"
+        ref={inputRef}
+        role="combobox"
+        aria-expanded={shown}
+        aria-controls="t1-street-list"
+        aria-autocomplete="list"
+        aria-activedescendant={shown && active >= 0 ? `t1-street-${active}` : undefined}
+        value={value}
+        onChange={(event) => {
+          typed.current = true;
+          onType(event.target.value);
+        }}
+        onKeyDown={onKeyDown}
+        onBlur={() => setTimeout(() => setOpen(false), 150)}
+        // Off here only: the browser's saved-address popup would cover the suggestions.
+        autoComplete="off"
+        maxLength={120}
+        placeholder="Start typing your address"
+      />
+      {shown &&
+        place &&
+        createPortal(
+          <ul
+            id="t1-street-list"
+            role="listbox"
+            aria-label="Matching addresses"
+            className={styles.suggestions}
+            style={{ top: place.top, left: place.left, width: place.width }}
+          >
+            {results.map((item, i) => (
+              <li
+                key={item.label}
+                id={`t1-street-${i}`}
+                role="option"
+                aria-selected={i === active}
+                className={i === active ? styles.suggestionActive : undefined}
+                onMouseDown={(event) => {
+                  event.preventDefault();
+                  pick(item);
+                }}
+              >
+                {item.label}
+              </li>
+            ))}
+            <li className={styles.suggestionNote} aria-hidden="true">
+              Not listed? Keep typing it yourself.
+            </li>
+          </ul>,
+          document.body
+        )}
+    </div>
   );
 }
 
@@ -201,10 +330,19 @@ export function T1DetailsForm({ taxYear, onDone, onBack, onSkip }) {
           taxYear={taxYear}
           onChange={(birthDate) => setForm((before) => ({ ...before, birthDate }))}
         />
-        <label className={styles.wide}>
-          <span>Mailing address</span>
-          <input value={form.street || ''} onChange={set('street')} autoComplete="street-address" maxLength={120} placeholder="Apt – Street number and name" />
-        </label>
+        <AddressLookup
+          value={form.street || ''}
+          onType={(street) => setForm((before) => ({ ...before, street }))}
+          onPick={(item) =>
+            setForm((before) => ({
+              ...before,
+              street: item.street,
+              city: item.city || before.city,
+              provinceCode: item.provinceCode || before.provinceCode,
+              postalCode: item.postalCode || before.postalCode,
+            }))
+          }
+        />
         <label>
           <span>City</span>
           <input value={form.city || ''} onChange={set('city')} autoComplete="address-level2" maxLength={120} />
