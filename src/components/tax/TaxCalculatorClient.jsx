@@ -533,11 +533,18 @@ function TaxCalculator({
   // Filing together: with the spouse's account linked, their net income comes from what they saved
   const spouseLink = useSpouseLink();
   const linkedSpouse = spouseLink.link?.status === 'accepted' ? spouseLink.spouse : null;
+  // A spouse who hides their figures (Settings) sends only their net income, used but not shown
+  const spouseHidden = Boolean(linkedSpouse?.hidden);
   const linkedSpouseResult = useMemo(() => {
     const draft = linkedSpouse?.drafts?.[String(taxYear)];
-    return draft ? taxResultFromDraft(draft, taxYear) : null;
-  }, [linkedSpouse, taxYear]);
-  const linkedSpouseIncome = linkedSpouseResult ? linkedSpouseResult.netIncome : null;
+    return draft && !spouseHidden ? taxResultFromDraft(draft, taxYear) : null;
+  }, [linkedSpouse, taxYear, spouseHidden]);
+  const hiddenSpouseIncome = spouseHidden ? linkedSpouse?.drafts?.[String(taxYear)]?.netIncome : undefined;
+  const linkedSpouseIncome = linkedSpouseResult
+    ? linkedSpouseResult.netIncome
+    : hiddenSpouseIncome !== undefined
+      ? Number(hiddenSpouseIncome) || 0
+      : null;
   const spouseIncomeUsed = linkedSpouseIncome ?? spouseNetIncome;
   // What the linked spouse's spousal RRSP received: contributions this member may have made
   const spouseSpousalRrsp = Number(linkedSpouse?.drafts?.[String(taxYear)]?.spousalRrsp) || 0;
@@ -1202,9 +1209,9 @@ function TaxCalculator({
   // The linked spouse's return as their own page works it out: with this member's net income as theirs
   const spouseReturn = useMemo(() => {
     const draft = linkedSpouse?.drafts?.[String(taxYear)];
-    if (!draft) return null;
+    if (!draft || spouseHidden) return null;
     return calculateCanadianTax({ ...taxInputsFromDraft(draft, taxYear), spouseNetIncome: taxResult.netIncome });
-  }, [linkedSpouse, taxYear, taxResult.netIncome]);
+  }, [linkedSpouse, taxYear, taxResult.netIncome, spouseHidden]);
   // The Family tab as the account has it, for Undo changes
   const accountYear = accountDrafts[String(taxYear)] || null;
   const familyChanged =
@@ -2159,6 +2166,7 @@ function TaxCalculator({
               grossIncome={taxResult.grossIncome}
               spouseGrossIncome={linkedSpouseResult ? linkedSpouseResult.grossIncome : null}
               refund={taxResult.refundOrOwing}
+              spouseHidden={spouseHidden}
               spouseRefund={spouseReturn ? spouseReturn.refundOrOwing : null}
               taxYear={taxYear}
             />

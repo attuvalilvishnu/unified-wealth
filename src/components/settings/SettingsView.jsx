@@ -89,6 +89,29 @@ export function SettingsView({
   const [sharePortfolioValue, setSharePortfolioValue] = useState(
     user?.sharePortfolioValue === true && user?.sharePortfolioPct !== false
   );
+  // Saved the moment it is changed, like the Face ID lock
+  const [shareFinancesWithSpouse, setShareFinancesWithSpouse] = useState(user?.shareFinancesWithSpouse !== false);
+  const [spouseShareBusy, setSpouseShareBusy] = useState(false);
+  const [spouseShareMsg, setSpouseShareMsg] = useState('');
+  const changeSpouseShare = async (value) => {
+    if (value === shareFinancesWithSpouse || spouseShareBusy) return;
+    setSpouseShareBusy(true);
+    setSpouseShareMsg('');
+    try {
+      const res = await fetch('/api/profile', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ shareFinancesWithSpouse: value }),
+      });
+      if (!res.ok) throw new Error('not saved');
+      setShareFinancesWithSpouse(value);
+      setSpouseShareMsg('Saved');
+    } catch {
+      setSpouseShareMsg('Could not save. Try again.');
+    } finally {
+      setSpouseShareBusy(false);
+    }
+  };
   // What is saved now; the save button stays quiet until something differs from it.
   const [saved, setSaved] = useState(() => ({
     displayName,
@@ -1002,6 +1025,37 @@ export function SettingsView({
               </Button>
             </div>
           </form>
+        </Card>
+
+        <Card title="Spouse privacy">
+          <div className={styles.form}>
+            <div className={styles.field}>
+              <span className={styles.label}>Show my personal financial info to my spouse</span>
+              <div className={styles.segmented} role="group" aria-label="Show my personal financial info to my spouse">
+                {[
+                  [true, 'Show'],
+                  [false, 'Hide'],
+                ].map(([value, label]) => (
+                  <button
+                    key={label}
+                    type="button"
+                    aria-pressed={shareFinancesWithSpouse === value}
+                    disabled={spouseShareBusy}
+                    className={`${styles.segBtn} ${shareFinancesWithSpouse === value ? styles.segBtnActive : ''}`}
+                    onClick={() => changeSpouseShare(value)}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+              <p className={styles.muted}>
+                {shareFinancesWithSpouse
+                  ? 'With your spouse linked for taxes, their Tax page shows your total income, net income and estimated refund.'
+                  : 'Your spouse’s Tax page won’t show your income or refund. Your net income is still used, without being shown, for their spouse amount and the child benefit.'}
+              </p>
+              {spouseShareMsg && <p className={styles.statusMsg}>{spouseShareMsg}</p>}
+            </div>
+          </div>
         </Card>
 
         <Card title="Touch ID / Face ID lock">

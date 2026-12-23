@@ -256,6 +256,20 @@ export async function PATCH(request) {
     updates.cra_room_overrides = cleaned;
   }
 
+  // Kept with the login, and on for everyone who has not turned it off: whether a linked spouse's
+  // Tax page shows this member's own figures (income, refund).
+  if (typeof body.shareFinancesWithSpouse === 'boolean') {
+    const { error } = await ctx.supabase.auth.updateUser({
+      data: { share_finances_with_spouse: body.shareFinancesWithSpouse },
+    });
+    if (error) {
+      return NextResponse.json({ error: 'Failed to save your choice' }, { status: 500 });
+    }
+    if (Object.keys(updates).length === 0 && typeof body.sharePortfolioValue !== 'boolean') {
+      return NextResponse.json({ shareFinancesWithSpouse: body.shareFinancesWithSpouse });
+    }
+  }
+
   // Also kept with the login, so it is off for everyone who has not turned it on.
   if (typeof body.sharePortfolioValue === 'boolean') {
     const { error } = await ctx.supabase.auth.updateUser({

@@ -358,3 +358,25 @@ describe('Settings tabs', () => {
     expect(screen.getByRole('heading', { name: 'Wealthsimple plan' })).toBeInTheDocument();
   });
 });
+
+describe('Spouse privacy, under Security', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('shows by default, and saves Hide the moment it is tapped', async () => {
+    const fetchMock = vi.fn(async () => ({ ok: true, json: async () => ({ shareFinancesWithSpouse: false }) }));
+    vi.stubGlobal('fetch', fetchMock);
+    render(
+      <PreferencesProvider>
+        <SettingsView user={{ id: 'u1', email: 'a@example.com' }} />
+      </PreferencesProvider>
+    );
+    fireEvent.click(screen.getByRole('tab', { name: 'Security' }));
+    const group = within(screen.getByRole('group', { name: 'Show my personal financial info to my spouse' }));
+    expect(group.getByRole('button', { name: 'Show' })).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(group.getByRole('button', { name: 'Hide' }));
+    await waitFor(() => expect(group.getByRole('button', { name: 'Hide' })).toHaveAttribute('aria-pressed', 'true'));
+    const call = fetchMock.mock.calls.find(([url, init]) => url === '/api/profile' && init?.method === 'PATCH');
+    expect(JSON.parse(call[1].body)).toEqual({ shareFinancesWithSpouse: false });
+    expect(screen.getByText(/won’t show your income or refund/)).toBeInTheDocument();
+  });
+});

@@ -60,6 +60,7 @@ async function PortalSessionShell({ children }) {
         brokerageLabels: normalizeBrokerageLabels(ctx.user.user_metadata?.brokerage_labels),
         sharePortfolioPct: ctx.profile?.share_portfolio_pct !== false,
         sharePortfolioValue: ctx.user.user_metadata?.share_portfolio_value === true,
+        shareFinancesWithSpouse: ctx.user.user_metadata?.share_finances_with_spouse !== false,
         deletionRequestedAt: deletionRequestOf(ctx.user),
         // Added only for the admin, so nobody else is sent any trace of the page.
         ...(isAdmin(ctx.user) ? { isAdmin: true } : {}),

@@ -58,6 +58,7 @@ export function FamilyBenefit({
   spouseGrossIncome = null,
   refund = 0,
   spouseRefund = null,
+  spouseHidden = false,
 }) {
   const link = spouseLink?.available ? spouseLink.link : null;
   const linked = link?.status === 'accepted';
@@ -123,8 +124,12 @@ export function FamilyBenefit({
               </span>
               {linkedSpouseIncome !== null ? (
                 <span className={own.linkedIncome}>
-                  <span className="tabular-nums">{money(linkedSpouseIncome)}</span>
-                  <span>From {spouseName}&apos;s Tax page</span>
+                  <span className="tabular-nums">{spouseHidden ? 'Hidden' : money(linkedSpouseIncome)}</span>
+                  <span>
+                    {spouseHidden
+                      ? `${spouseName} keeps their figures private; their net income still counts here`
+                      : `From ${spouseName}'s Tax page`}
+                  </span>
                 </span>
               ) : (
                 <>
@@ -192,9 +197,11 @@ export function FamilyBenefit({
           {family.partner && (
             <tr>
               <th scope="row">{linked ? spouseName : 'Spouse'}</th>
-              <td>{spouseGrossIncome !== null ? money(spouseGrossIncome) : '–'}</td>
-              <td>{money(Number(spouseNetIncome) || 0)}</td>
-              <td className={spouseRefund < 0 ? own.owing : undefined}>{spouseRefund !== null ? signed(spouseRefund) : '–'}</td>
+              <td>{spouseHidden ? 'Hidden' : spouseGrossIncome !== null ? money(spouseGrossIncome) : '–'}</td>
+              <td>{spouseHidden ? 'Hidden' : money(Number(spouseNetIncome) || 0)}</td>
+              <td className={spouseRefund < 0 ? own.owing : undefined}>
+                {spouseHidden ? 'Hidden' : spouseRefund !== null ? signed(spouseRefund) : '–'}
+              </td>
             </tr>
           )}
           <tr className={own.incomeTotal}>
@@ -206,7 +213,7 @@ export function FamilyBenefit({
                   ? money(grossIncome + spouseGrossIncome)
                   : '–'}
             </td>
-            <td>{money(familyNetIncome({ family, netIncome, spouseNetIncome }))}</td>
+            <td>{spouseHidden ? 'Hidden' : money(familyNetIncome({ family, netIncome, spouseNetIncome }))}</td>
             <td>
               {!family.partner ? signed(refund) : spouseRefund !== null ? signed(refund + spouseRefund) : '–'}
             </td>
@@ -346,8 +353,9 @@ export function FamilyBenefit({
             <span className={own.sub}> · {money(result.total)} for the 12 months</span>
           </p>
           <p className={styles.sectionNote}>
-            From a family net income of {money(result.afni)}
-            {family.partner ? ' (both your line 23600s)' : ' (your line 23600)'}, on the {taxYear} returns.
+            {spouseHidden
+              ? `From your family net income (both your line 23600s), on the ${taxYear} returns.`
+              : `From a family net income of ${money(result.afni)}${family.partner ? ' (both your line 23600s)' : ' (your line 23600)'}, on the ${taxYear} returns.`}
             {family.partner && ` Paid to ${family.recipient === 'spouse' ? 'your spouse' : 'you'}.`} Both of you have to
             file for it to be paid.
             {result.estimate &&

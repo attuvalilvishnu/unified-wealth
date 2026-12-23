@@ -9,6 +9,8 @@
  * that the signed-in member is one of the two people in the link before it reads or changes it.
  */
 
+import { taxResultFromDraft } from '@/lib/tax/draftInputs';
+
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 export const isUserId = (value) => UUID.test(String(value || ''));
 
@@ -93,11 +95,41 @@ export async function spouseData(admin, link, userId) {
   const { data: profile } = await admin.from('profiles').select('display_name').eq('id', seen.spouseId).maybeSingle();
   const name = profile?.display_name || 'Your spouse';
   if (seen.status !== 'accepted') return { name, drafts: null };
-  const { data } = await admin
-    .from('user_settings')
-    .select('value')
-    .eq('user_id', seen.spouseId)
-    .eq('key', 'tax_drafts')
-    .maybeSingle();
-  return { name, drafts: data?.value && typeof data.value === 'object' ? data.value : {} };
+  const [{ data }, shares] = await Promise.all([
+    admin.from('user_settings').select('value').eq('user_id', seen.spouseId).eq('key', 'tax_drafts').maybeSingle(),
+    sharesFinances(admin, seen.spouseId),
+  ]);
+  const drafts = data?.value && typeof data.value === 'object' ? data.value : {};
+  return shares ? { name, drafts, hidden: false } : { name, drafts: onlyWhatIsNeeded(drafts), hidden: true };
+}
+
+/** Whether the member shows their own figures to their spouse (Settings): on unless turned off. */
+async function sharesFinances(admin, userId) {
+  try {
+    const { data } = await admin.auth.admin.getUserById(userId);
+    return data?.user?.user_metadata?.share_finances_with_spouse !== false;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * A spouse who hides their figures: per year, only what the other return needs and never shows
+ * as such: their net income (spouse amount, child benefit), the children, and the spousal RRSP.
+ */
+export function onlyWhatIsNeeded(drafts) {
+  return Object.fromEntries(
+    Object.entries(drafts || {}).map(([year, draft]) => {
+      const result = taxResultFromDraft(draft, year);
+      return [
+        year,
+        {
+          netIncome: result ? result.netIncome : 0,
+          family: draft?.family,
+          spousalRrsp: draft?.spousalRrsp,
+          spousalPays: draft?.spousalPays,
+        },
+      ];
+    })
+  );
 }

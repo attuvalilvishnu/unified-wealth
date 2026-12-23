@@ -8,8 +8,9 @@ const B = '22222222-2222-4222-8222-222222222222';
 const C = '33333333-3333-4333-8333-333333333333';
 
 // Just enough of the Supabase query builder for the link functions, over in-memory tables
-function fakeAdmin(tables) {
+function fakeAdmin(tables, metadata = {}) {
   return {
+    auth: { admin: { getUserById: async (id) => ({ data: { user: { id, user_metadata: metadata[id] || {} } } }) } },
     from(name) {
       const rows = (tables[name] ||= []);
       let filters = [];
@@ -330,5 +331,81 @@ describe('a spousal RRSP', () => {
     fireEvent.click(await within(field).findByRole('button', { name: 'Add it to mine' }));
     expect(within(field).getByRole('textbox')).toHaveValue('8,010');
     expect(within(field).getByText(/Added\./)).toBeInTheDocument();
+  });
+});
+
+
+describe('a spouse who keeps their figures private', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('sends only their net income, the children and the spousal RRSP', async () => {
+    const db = {
+      profiles: [{ id: B, display_name: 'Arunima' }],
+      user_settings: [
+        { user_id: B, key: 'tax_drafts', value: { 2025: { province: 'ON', employmentIncome: '40000', taxDeducted: '6000', family: { partner: true } } } },
+      ],
+    };
+    const admin = fakeAdmin(db, { [B]: { share_finances_with_spouse: false } });
+    await askToLink(admin, A, B);
+    const { link } = await acceptLink(admin, B);
+    const data = await spouseData(admin, link, A);
+    expect(data.hidden).toBe(true);
+    expect(Object.keys(data.drafts[2025]).sort()).toEqual(['family', 'netIncome', 'spousalPays', 'spousalRrsp']);
+    expect(data.drafts[2025].netIncome).toBeGreaterThan(30000);
+    expect(JSON.stringify(data)).not.toContain('taxDeducted');
+    // Shown by default
+    expect((await spouseData(fakeAdmin(db), link, A)).hidden).toBe(false);
+  });
+
+  it('their page hides the figures but still counts the income for the child benefit', async () => {
+    const year = String(new Date().getFullYear() - 1);
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url) =>
+        url === '/api/tax/spouse'
+          ? {
+              ok: true,
+              json: async () => ({
+                available: true,
+                link: { status: 'accepted', role: 'invited', spouseId: B },
+                spouse: { name: 'Arunima', hidden: true, drafts: { [year]: { netIncome: 15000 } } },
+              }),
+            }
+          : { ok: true, json: async () => ({}) }
+      )
+    );
+    window.localStorage.clear();
+    const { TaxCalculatorClient } = await import('@/components/tax/TaxCalculatorClient');
+    render(
+      <TaxCalculatorClient
+        accounts={[]}
+        transactions={[]}
+        contributionEntries={[]}
+        fxRate={{ rate: 1.4 }}
+        initialSavedDrafts={{
+          [year]: {
+            province: 'ON',
+            otherIncome: '30000',
+            rrspContribution: '0',
+            fhsaContribution: '0',
+            family: { children: [{ id: 'k', birth: '2015-01' }] },
+            updatedAt: 1,
+          },
+        }}
+      />
+    );
+    fireEvent.click(screen.getAllByRole('button', { name: /Tax year/ })[0]);
+    fireEvent.click(screen.getByRole('option', { name: year }));
+    fireEvent.click(screen.getByRole('button', { name: /Edit numbers/ }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Family' }));
+    const panel = within(screen.getByRole('tabpanel', { name: 'Family' }));
+    expect(await panel.findByText(/keeps their figures private/)).toBeInTheDocument();
+    const table = within(panel.getByRole('table', { name: 'Family income' }));
+    expect(table.getByRole('row', { name: /^Arunima/ })).toHaveTextContent('ArunimaHiddenHiddenHidden');
+    expect(table.getByRole('row', { name: /^Family/ })).toHaveTextContent(/^Family–Hidden–$/);
+    expect(panel.queryByText(/family net income of \$/)).toBeNull();
+    expect(screen.queryByText(/Arunima's estimated/)).toBeNull();
+    // 2025 table, 45,000 family: 6,883 − 6,763 × 7% = 6,409.59 a year → 534.13 a month
+    if (year === '2025') expect(panel.getAllByText(/534\.13/).length).toBeGreaterThan(0);
   });
 });
