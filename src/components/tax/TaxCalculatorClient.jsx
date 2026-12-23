@@ -84,6 +84,63 @@ const tabPanel = (value, current) => ({
   hidden: value !== current,
 });
 
+/**
+ * A spousal RRSP in this member's accounts. Both spouses may see it, and only the one who pays in
+ * deducts it, so the page asks; then it offers to put the amount in or take it out of the RRSP.
+ */
+function SpousalRrspNote({ amount, pays, onPays, rrsp, own, setRrsp }) {
+  const near = (a, b) => Math.abs(a - b) < 0.01;
+  const ask = (
+    <span className={styles.modeToggle} role="group" aria-label="Who pays into the spousal RRSP">
+      {[
+        ['me', 'Me'],
+        ['spouse', 'My spouse'],
+      ].map(([value, label]) => (
+        <button
+          key={value}
+          type="button"
+          aria-pressed={pays === value}
+          onClick={(e) => {
+            e.preventDefault();
+            onPays(value);
+          }}
+        >
+          {label}
+        </button>
+      ))}
+    </span>
+  );
+  const fix = (label, value) => (
+    <button
+      type="button"
+      className={styles.pasteLink}
+      onClick={(e) => {
+        e.preventDefault();
+        setRrsp(value);
+      }}
+    >
+      {label}
+    </button>
+  );
+  return (
+    <small className={styles.fieldHint}>
+      A spousal RRSP received {dollars(amount)}. Who pays into it? {ask}{' '}
+      {pays === 'me' &&
+        (near(rrsp, own) ? (
+          <>Then it&apos;s your deduction. {fix('Add it', own + amount)}</>
+        ) : (
+          'It counts here, as your deduction.'
+        ))}
+      {pays === 'spouse' &&
+        (near(rrsp, own + amount) ? (
+          <>Then your spouse deducts it, not you. {fix('Take it out', own)}</>
+        ) : (
+          'Not counted here: your spouse deducts it on their return.'
+        ))}
+    </small>
+  );
+}
+
 /** Tabs over the numbers panel; the arrow keys move between them, as tabs do. */
 function SheetTabs({ value, onChange, filled = {} }) {
   const onKeyDown = (event) => {
@@ -200,7 +257,7 @@ const draftValue = (v) => (v !== null && typeof v === 'object' ? stableJson(v) :
 // A year marked as filed keeps its numbers as they were then. The what-if slider and the slips
 // list are left out: only the amounts the return was worked out from count.
 // The family is for the child benefit, which is not on the return.
-const NOT_FILED_AMOUNTS = new Set(['whatIfExtraRrsp', 't4Slips', 'updatedAt', 'filed', 'family', 'spousalRrsp']);
+const NOT_FILED_AMOUNTS = new Set(['whatIfExtraRrsp', 't4Slips', 'updatedAt', 'filed', 'family', 'spousalRrsp', 'spousalPays']);
 const filedAmountsOf = (payload) =>
   Object.fromEntries(Object.entries(payload).filter(([key]) => !NOT_FILED_AMOUNTS.has(key)));
 // The fields whose amounts differ from those filed, by name
@@ -243,6 +300,11 @@ const FIELD_NAMES = {
   claimSpouse: 'spouse amount',
   spouseNetIncome: "spouse's net income",
   noT4: 'No T4',
+  family: 'family',
+  spousalPays: 'who pays into the spousal RRSP',
+  t4Slips: 'T4 slips',
+  whatIfExtraRrsp: 'what-if contribution',
+  filed: 'marked as filed',
 };
 const changedNames = (keys) => [...new Set(keys.map((key) => FIELD_NAMES[key] || key))];
 // A field a saved year never had is the same as an empty one: nothing typed, the default kept.
@@ -431,6 +493,8 @@ function TaxCalculator({
     return Number(group?.byYearMap?.[String(taxYear)]?.contributions || 0);
   }, [spousalSummary, taxYear]);
   const [addedSpouseRrsp, setAddedSpouseRrsp] = useState({});
+  // Both spouses may see a spousal RRSP; whoever pays into it deducts it. Asked once a year.
+  const [spousalPays, setSpousalPays] = useState(initialDraft?.spousalPays || '');
 
   const [province, setProvince] = useState(initialDraft?.province || 'ON');
 
@@ -462,6 +526,9 @@ function TaxCalculator({
   const spouseIncomeUsed = linkedSpouseIncome ?? spouseNetIncome;
   // What the linked spouse's spousal RRSP received: contributions this member may have made
   const spouseSpousalRrsp = Number(linkedSpouse?.drafts?.[String(taxYear)]?.spousalRrsp) || 0;
+  // Not answered here: the linked spouse's answer, turned round
+  const spouseSaidPays = linkedSpouse?.drafts?.[String(taxYear)]?.spousalPays;
+  const spousalPaysNow = spousalPays || (spouseSaidPays === 'me' ? 'spouse' : spouseSaidPays === 'spouse' ? 'me' : '');
   // The T4 slips of this year, added up into the boxes above: one per employer
   const [t4Slips, setT4Slips] = useState(() =>
     Array.isArray(initialDraft?.t4Slips) ? initialDraft.t4Slips : []
@@ -540,7 +607,9 @@ function TaxCalculator({
       whatIfExtraRrsp,
       t4Slips,
       noT4,
-      spousalRrsp: toInputStr(spousalRrsp),
+      // Told to the linked spouse only when they are the one who pays in
+      spousalRrsp: spousalPaysNow === 'spouse' ? toInputStr(spousalRrsp) : '0',
+      spousalPays,
       claimSpouse,
       spouseNetIncome,
       filed,
@@ -569,6 +638,8 @@ function TaxCalculator({
       t4Slips,
       noT4,
       spousalRrsp,
+      spousalPaysNow,
+      spousalPays,
       claimSpouse,
       spouseNetIncome,
       filed,
@@ -617,6 +688,7 @@ function TaxCalculator({
       if (saved.whatIfExtraRrsp !== undefined) setWhatIfExtraRrsp(Number(saved.whatIfExtraRrsp) || 0);
       setT4Slips(Array.isArray(saved.t4Slips) ? saved.t4Slips : []);
       setNoT4(Boolean(saved.noT4));
+      setSpousalPays(saved.spousalPays || '');
       setClaimSpouse(Boolean(saved.claimSpouse));
       setFiled(saved.filed || null);
       setSpouseNetIncome(saved.spouseNetIncome ?? '0');
@@ -630,6 +702,8 @@ function TaxCalculator({
     setFiled(null);
     setT4Slips([]);
     setNoT4(false);
+    // Who pays into the spousal RRSP stays the same from year to year
+    setSpousalPays(draftsMap?.[String(Number(yr) - 1)]?.spousalPays || '');
     setEmploymentIncome('');
     setTaxDeducted('');
     setCppPaid('');
@@ -651,9 +725,13 @@ function TaxCalculator({
     setRrspContribution('0');
     setFhsaContribution('0');
 
+    // Paid into a spousal RRSP by this member: their deduction too
+    const paysSpousal = draftsMap?.[String(Number(yr) - 1)]?.spousalPays === 'me';
+    const spousalGroup = (spousalSummary.byType || []).find((g) => g.accountType === 'RRSP');
+    const spousalThisYear = paysSpousal ? Number(spousalGroup?.byYearMap?.[yrKey]?.contributions || 0) : 0;
     for (const group of syncedSummary.byType || []) {
       if (group.accountType === 'RRSP') {
-        setRrspContribution(toInputStr(group.byYearMap?.[yrKey]?.contributions || 0));
+        setRrspContribution(toInputStr(Number(group.byYearMap?.[yrKey]?.contributions || 0) + spousalThisYear));
       } else if (group.accountType === 'FHSA') {
         setFhsaContribution(toInputStr(group.byYearMap?.[yrKey]?.contributions || 0));
       }
@@ -694,6 +772,8 @@ function TaxCalculator({
       keys.delete('updatedAt');
       const fields = [...keys].filter((key) => {
         const val = mine[key];
+        // Worked out from the accounts, not typed: saved along with the rest, never a reason to save
+        if (key === 'spousalRrsp') return false;
         if (!theirs) {
           // Carried over or worked out, not typed: a year is not unsaved for these alone
           if (key === 'province' || key === 'family' || key === 'spousalRrsp') return false;
@@ -710,7 +790,7 @@ function TaxCalculator({
     });
   }, [deviceDrafts, accountDrafts, taxYear, syncedRrsp, syncedFhsa]);
   const needsSave = unsavedChanges.length > 0;
-  const unsavedText = unsavedChanges.map(({ year, fields }) => `${year}: ${fields.join(', ')}`).join('; ');
+  const unsavedText = unsavedChanges.map(({ year, fields }) => `${year}: ${changedNames(fields).join(', ')}`).join('; ');
 
   // Sends every year's numbers to the account
   const saveToAccount = async () => {
@@ -1801,29 +1881,17 @@ function TaxCalculator({
                   {rrspOverLimit > 0 && <Badge tone="red">Over limit</Badge>}
                 </span>
                 <MoneyInput value={rrspContribution} onChange={setRrspContribution} error={rrspOverLimit > 0} />
-                {spousalRrsp > 0 &&
-                  (Math.abs((Number(rrspContribution) || 0) - (Number(syncedByType.RRSP) + spousalRrsp)) < 0.01 ? (
-                    <small className={styles.fieldHint}>
-                      {dollars(spousalRrsp)} of this went into your spousal RRSP, which your spouse deducts on their
-                      return.{' '}
-                      <button
-                        type="button"
-                        className={styles.pasteLink}
-                        onClick={(e) => {
-                          e.preventDefault();
-                          setRrspContribution(toInputStr(syncedByType.RRSP));
-                        }}
-                      >
-                        Take it out
-                      </button>
-                    </small>
-                  ) : (
-                    <small className={styles.fieldHint}>
-                      Not counted here: {dollars(spousalRrsp)} into your spousal RRSP, which your spouse deducts on their
-                      return.
-                    </small>
-                  ))}
-                {spouseSpousalRrsp > 0 && (
+                {spousalRrsp > 0 && (
+                  <SpousalRrspNote
+                    amount={spousalRrsp}
+                    pays={spousalPaysNow}
+                    onPays={setSpousalPays}
+                    rrsp={Number(rrspContribution) || 0}
+                    own={Number(syncedByType.RRSP) || 0}
+                    setRrsp={(value) => setRrspContribution(toInputStr(value))}
+                  />
+                )}
+                {spouseSpousalRrsp > 0 && !(spousalRrsp > 0 && spousalPaysNow === 'me') && (
                   <small className={styles.fieldHint}>
                     {linkedSpouse.name}&apos;s spousal RRSP received {dollars(spouseSpousalRrsp)} for {taxYear}. If you
                     paid it in, it&apos;s your deduction.{' '}

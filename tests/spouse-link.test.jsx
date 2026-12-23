@@ -279,7 +279,7 @@ describe('a spousal RRSP', () => {
     { id: 't', accountId: 'sp', transactionType: 'CONTRIBUTION', totalAmount: 8010, currency: 'CAD', transactionDate: `${year}-06-02` },
   ];
 
-  it('her return leaves its deposits out, and says why', async () => {
+  it('asks who pays in, then counts it only on that return', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, json: async () => ({}) })));
     window.localStorage.clear();
     const { TaxCalculatorClient } = await import('@/components/tax/TaxCalculatorClient');
@@ -288,7 +288,16 @@ describe('a spousal RRSP', () => {
     fireEvent.click(screen.getByRole('tab', { name: 'Deductions' }));
     const field = screen.getByText('RRSP contributions').closest('label');
     expect(within(field).getByRole('textbox')).toHaveValue('0');
-    expect(within(field).getByText(/Not counted here: \$8,010 into your spousal RRSP/)).toBeInTheDocument();
+    const who = within(within(field).getByRole('group', { name: 'Who pays into the spousal RRSP' }));
+    expect(within(field).getByText(/A spousal RRSP received \$8,010/)).toBeInTheDocument();
+    // Her side: her spouse pays in
+    fireEvent.click(who.getByRole('button', { name: 'My spouse' }));
+    expect(within(field).getByText(/Not counted here: your spouse deducts it/)).toBeInTheDocument();
+    // His side: he pays in, and adds it
+    fireEvent.click(who.getByRole('button', { name: 'Me' }));
+    fireEvent.click(within(field).getByRole('button', { name: 'Add it' }));
+    expect(within(field).getByRole('textbox')).toHaveValue('8,010');
+    expect(within(field).getByText(/It counts here, as your deduction/)).toBeInTheDocument();
   });
 
   it('his return offers what her spousal RRSP received, once she saved', async () => {
