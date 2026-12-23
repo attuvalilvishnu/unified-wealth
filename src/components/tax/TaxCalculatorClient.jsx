@@ -12,6 +12,7 @@ import {
   LockOpen,
   Save,
   ShieldCheck,
+  TrendingUp,
   SlidersHorizontal,
   Sparkles,
   Upload,
@@ -26,6 +27,14 @@ import { carryOverItems, carryOverYear, itemsStillToCopy } from '@/lib/tax/carry
 import { stableJson } from '@/lib/tax/stableJson';
 import { CarryOverModal } from './CarryOverModal';
 import { FilingHelperModal } from './FilingHelperModal';
+import {
+  INVESTMENT_FIELDS,
+  INVESTMENT_GROUPS,
+  INVESTMENT_HINTS,
+  hasInvestments,
+  investmentNumbers,
+  readInvestments,
+} from '@/lib/tax/investments';
 import { noticeRows } from '@/lib/tax/summaryPdf';
 import { Badge } from '@/components/common/Badge';
 import { Button } from '@/components/common/Button';
@@ -53,6 +62,55 @@ function toInputStr(val) {
 }
 
 const TAX_DRAFT_STORAGE_KEY = 'uw_tax_calculator_drafts_v1';
+
+// The numbers panel's tabs: [value, label].
+const SHEET_TABS = [
+  ['income', 'T4 & income'],
+  ['deductions', 'Deductions'],
+  ['investments', 'Investments'],
+];
+const tabPanel = (value, current) => ({
+  role: 'tabpanel',
+  id: `tax-tab-${value}`,
+  'aria-labelledby': `tax-tab-${value}-button`,
+  hidden: value !== current,
+});
+
+/** Tabs over the numbers panel; the arrow keys move between them, as tabs do. */
+function SheetTabs({ value, onChange, filled = {} }) {
+  const onKeyDown = (event) => {
+    const step = { ArrowRight: 1, ArrowLeft: -1 }[event.key];
+    if (!step) return;
+    event.preventDefault();
+    const index = SHEET_TABS.findIndex(([tab]) => tab === value);
+    const [next] = SHEET_TABS[(index + step + SHEET_TABS.length) % SHEET_TABS.length];
+    onChange(next);
+    document.getElementById(`tax-tab-${next}-button`)?.focus();
+  };
+  return (
+    <div className={styles.sheetTabsBar}>
+    <div className={styles.sheetTabs} role="tablist" aria-label="Your numbers" onKeyDown={onKeyDown}>
+      {SHEET_TABS.map(([tab, label]) => (
+        <button
+          key={tab}
+          id={`tax-tab-${tab}-button`}
+          type="button"
+          role="tab"
+          aria-selected={tab === value}
+          aria-controls={`tax-tab-${tab}`}
+          tabIndex={tab === value ? 0 : -1}
+          className={`${styles.sheetTab} ${tab === value ? styles.sheetTabOn : ''}`}
+          title={filled[tab] ? `${label}: has amounts` : undefined}
+          onClick={() => onChange(tab)}
+        >
+          {label}
+          {filled[tab] && <span className={styles.sheetTabDot} aria-hidden="true" />}
+        </button>
+      ))}
+    </div>
+    </div>
+  );
+}
 
 function readLocalDrafts() {
   if (typeof window === 'undefined') return {};
@@ -125,12 +183,15 @@ const filedAmountsOf = (payload) =>
 const changedSinceFiled = (filed, payload) => {
   if (!filed?.amounts) return [];
   const now = filedAmountsOf(payload);
-  return Object.keys({ ...filed.amounts, ...now }).filter(
-    (key) => draftValue(filed.amounts[key] ?? '') !== draftValue(now[key] ?? '')
-  );
+  return Object.keys({ ...filed.amounts, ...now }).filter((key) => {
+    // A year filed before investments were asked for has none: blank is the same as none.
+    if (key === 'investments') return draftValue(readInvestments(filed.amounts[key])) !== draftValue(readInvestments(now[key]));
+    return draftValue(filed.amounts[key] ?? '') !== draftValue(now[key] ?? '');
+  });
 };
 // A field a saved year never had is the same as an empty one: nothing typed, the default kept.
 const BLANK_WFH = draftValue(readWorkFromHome());
+const BLANK_INVESTMENTS = draftValue(readInvestments());
 const isBlankDraftValue = (v) =>
   v === undefined ||
   v === null ||
@@ -138,7 +199,8 @@ const isBlankDraftValue = (v) =>
   v === 'amount' ||
   Number(v) === 0 ||
   (Array.isArray(v) && v.length === 0) ||
-  draftValue(v) === BLANK_WFH;
+  draftValue(v) === BLANK_WFH ||
+  draftValue(v) === BLANK_INVESTMENTS;
 
 const T4_BOXES = ['box14', 'box16', 'box16a', 'box18', 'box20', 'box22', 'box44', 'box52'];
 const hasT4 = (boxes) => boxes?.box14 !== null && boxes?.box14 !== undefined;
@@ -345,6 +407,11 @@ function TaxCalculator({
   );
   const [donations, setDonations] = useState(initialDraft?.donations ?? '0');
   const [otherIncome, setOtherIncome] = useState(initialDraft?.otherIncome ?? '0');
+  // Interest, dividends and capital gains, from the T5, T3 and T5008 slips
+  const [investments, setInvestments] = useState(() => readInvestments(initialDraft?.investments));
+  const setInvestment = (key) => (value) => setInvestments((before) => ({ ...before, [key]: value }));
+  // The numbers panel in tabs, so each part fits without a long scroll
+  const [sheetTab, setSheetTab] = useState('income');
   const [whatIfExtraRrsp, setWhatIfExtraRrsp] = useState(
     Number(initialDraft?.whatIfExtraRrsp || 0)
   );
@@ -379,6 +446,7 @@ function TaxCalculator({
       otherDeductions,
       donations,
       otherIncome,
+      investments,
       whatIfExtraRrsp,
       t4Slips,
       claimSpouse,
@@ -403,6 +471,7 @@ function TaxCalculator({
       otherDeductions,
       donations,
       otherIncome,
+      investments,
       whatIfExtraRrsp,
       t4Slips,
       claimSpouse,
@@ -448,6 +517,7 @@ function TaxCalculator({
       if (saved.otherDeductions !== undefined) setOtherDeductions(saved.otherDeductions);
       if (saved.donations !== undefined) setDonations(saved.donations);
       if (saved.otherIncome !== undefined) setOtherIncome(saved.otherIncome);
+      setInvestments(readInvestments(saved.investments));
       if (saved.whatIfExtraRrsp !== undefined) setWhatIfExtraRrsp(Number(saved.whatIfExtraRrsp) || 0);
       setT4Slips(Array.isArray(saved.t4Slips) ? saved.t4Slips : []);
       setClaimSpouse(Boolean(saved.claimSpouse));
@@ -476,6 +546,7 @@ function TaxCalculator({
     setOtherDeductions('0');
     setDonations('0');
     setOtherIncome('0');
+    setInvestments(readInvestments());
     setWhatIfExtraRrsp(0);
     setRrspContribution('0');
     setFhsaContribution('0');
@@ -578,6 +649,7 @@ function TaxCalculator({
     setOtherDeductions('0');
     setDonations('0');
     setOtherIncome('0');
+    setInvestments(readInvestments());
     setWhatIfExtraRrsp(0);
     setRrspContribution(toInputStr(syncedByType.RRSP));
     setFhsaContribution(toInputStr(syncedByType.FHSA));
@@ -787,8 +859,10 @@ function TaxCalculator({
         spouseTuitionTransfer: Number(spouseTuitionTransfer) || 0,
         otherDeductions: Number(otherDeductions) || 0,
         donations: Number(donations) || 0,
+        ...investmentNumbers(investments),
       }),
     [
+      investments,
       taxYear,
       claimSpouse,
       spouseNetIncome,
@@ -844,6 +918,7 @@ function TaxCalculator({
     setOtherDeductions(text(a.otherDeductions));
     setDonations(text(a.donations));
     setOtherIncome(text(a.otherIncome));
+    setInvestments(readInvestments(a.investments));
     setClaimSpouse(Boolean(a.claimSpouse));
     setSpouseNetIncome(text(a.spouseNetIncome));
   };
@@ -896,6 +971,7 @@ function TaxCalculator({
     donations,
     claimSpouse,
     spouseNetIncome,
+    ...investmentNumbers(investments),
   };
   // What the summary PDF lists as entered
   const summaryInputs = [
@@ -914,6 +990,7 @@ function TaxCalculator({
     ['Other deductions', otherDeductions],
     ['Donations', donations],
     ...(claimSpouse ? [["Spouse's net income (spouse amount claimed)", spouseNetIncome]] : []),
+    ...INVESTMENT_FIELDS.filter(([key]) => Number(investments[key]) > 0).map(([key, label]) => [label, investments[key]]),
   ];
 
   const isRefund = taxResult.refundOrOwing >= 0;
@@ -1277,8 +1354,23 @@ function TaxCalculator({
               />
             </span>
           </div>
+          <SheetTabs
+            value={sheetTab}
+            onChange={setSheetTab}
+            filled={{
+              income: Number(employmentIncome) > 0 || t4Slips.length > 0,
+              deductions: [rrspContribution, fhsaContribution, childCareExpenses, wfhClaim, otherDeductions, donations, otherIncome, spouseTuitionTransfer].some(
+                (value) => Number(value) > 0
+              ),
+              investments: hasInvestments(investments),
+            }}
+          />
           <fieldset className={styles.lockSet} disabled={locked}>
-          <section className={styles.sheetSection} aria-label="T4 slip upload and income">
+          <section
+            className={styles.sheetSection}
+            aria-label="T4 slip upload and income"
+            {...tabPanel('income', sheetTab)}
+          >
             <h3 className={styles.sheetHeading}>
               <FileText size={15} aria-hidden="true" />
               T4 slip &amp; income
@@ -1432,7 +1524,11 @@ function TaxCalculator({
             </div>
           </section>
 
-          <section className={styles.sheetSection} aria-label="Registered contributions and deductions">
+          <section
+            className={styles.sheetSection}
+            aria-label="Registered contributions and deductions"
+            {...tabPanel('deductions', sheetTab)}
+          >
             <div className={styles.sheetHeadRow}>
               <h3 className={styles.sheetHeading}>
                 <ShieldCheck size={15} aria-hidden="true" />
@@ -1590,7 +1686,7 @@ function TaxCalculator({
 
               <label className={styles.field}>
                 <span className={styles.fieldLabel}>
-                  <span>Other income (interest, side)</span>
+                  <span>Other income (side work, tips)</span>
                 </span>
                 <MoneyInput value={otherIncome} onChange={setOtherIncome} />
               </label>
@@ -1627,6 +1723,60 @@ function TaxCalculator({
                 </span>
                 <MoneyInput value={spouseNetIncome} onChange={setSpouseNetIncome} />
               </label>
+            )}
+          </section>
+
+          <section
+            className={styles.sheetSection}
+            aria-label="Investments and capital gains"
+            {...tabPanel('investments', sheetTab)}
+          >
+            <div className={styles.sheetHeadRow}>
+              <h3 className={styles.sheetHeading}>
+                <TrendingUp size={15} aria-hidden="true" />
+                Investments &amp; capital gains
+              </h3>
+            </div>
+            <p className={styles.sectionNote}>
+              From your T5, T3 and T5008 slips and your broker&apos;s realized gains report. Leave out TFSA, RRSP and
+              FHSA accounts.
+            </p>
+            {INVESTMENT_GROUPS.map(([title, keys]) => (
+              <div key={title} className={styles.fieldGroup} role="group" aria-label={title}>
+                <h4 className={styles.fieldGroupTitle}>{title}</h4>
+                <div className={styles.fieldsGrid}>
+                  {keys.map((key) => {
+                    const [, label, where] = INVESTMENT_FIELDS.find(([k]) => k === key);
+                    return (
+                      <label key={key} className={styles.field}>
+                        <span className={styles.fieldLabel}>
+                          <span>{label}</span>
+                          <span className={styles.boxTag}>{where}</span>
+                        </span>
+                        <MoneyInput value={investments[key]} onChange={setInvestment(key)} />
+                        {INVESTMENT_HINTS[key] && <small className={styles.fieldHint}>{INVESTMENT_HINTS[key]}</small>}
+                      </label>
+                    );
+                  })}
+                </div>
+              </div>
+            ))}
+            {(taxResult.taxableCapitalGains > 0 || taxResult.newNetCapitalLoss > 0) && (
+              <p className={styles.sectionNote} role="status">
+                {taxResult.taxableCapitalGains > 0
+                  ? `Half of the net gain is taxed: ${formatCurrency(taxResult.taxableCapitalGains, 'CAD')} on line 12700.`
+                  : `A net capital loss of ${formatCurrency(taxResult.newNetCapitalLoss, 'CAD')} this year, to use against gains in other years.`}
+                {taxResult.netCapitalLossesLeft > 0 &&
+                  ` Net capital losses left for later years: ${formatCurrency(taxResult.netCapitalLossesLeft, 'CAD')}.`}
+              </p>
+            )}
+            {taxResult.minimumTax.possible && (
+              <p className={styles.minimumTaxWarning} role="alert">
+                <AlertTriangle size={15} aria-hidden="true" />
+                With this much in capital gains you may owe the alternative minimum tax (about{' '}
+                {formatCurrency(taxResult.minimumTax.amount, 'CAD')} federally, more than the regular tax). It isn&apos;t
+                in the estimate: check it with Form T691 or a tax professional.
+              </p>
             )}
           </section>
           </fieldset>

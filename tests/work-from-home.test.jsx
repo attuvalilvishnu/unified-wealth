@@ -70,6 +70,7 @@ describe('work from home on the tax page', () => {
     const year = String(new Date().getFullYear());
     renderPage({ [year]: { employmentIncome: '90000', wfhExpenses: '1600', updatedAt: 1 } });
     fireEvent.click(screen.getByRole('button', { name: /Edit numbers/ }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Deductions' }));
     expect(screen.getByDisplayValue('1,600')).toBeTruthy();
 
     fireEvent.click(screen.getByRole('button', { name: 'Calculate' }));
@@ -93,6 +94,7 @@ describe('work from home on the tax page', () => {
       },
     });
     fireEvent.click(screen.getByRole('button', { name: /Edit numbers/ }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Deductions' }));
     expect(screen.getByDisplayValue('1200')).toBeTruthy();
     expect(screen.getAllByText('$150.00').length).toBeGreaterThan(0);
   });
@@ -147,6 +149,7 @@ describe('copy from an earlier year', () => {
       />
     );
     fireEvent.click(screen.getByRole('button', { name: /Edit numbers/ }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Deductions' }));
     fireEvent.click(screen.getByRole('button', { name: `Copy from ${year - 1}` }));
     const dialog = screen.getByRole('dialog', { name: `Copy from ${year - 1}` });
     expect(dialog).toHaveTextContent('Work from home');
@@ -180,6 +183,7 @@ describe('copy from an earlier year', () => {
       />
     );
     fireEvent.click(screen.getByRole('button', { name: /Edit numbers/ }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Deductions' }));
     fireEvent.click(screen.getByRole('button', { name: `Copy from ${year - 1}` }));
     const dialog = screen.getByRole('dialog', { name: `Copy from ${year - 1}` });
     const box = (name) => within(dialog).getByRole('checkbox', { name });
@@ -205,6 +209,7 @@ describe('copy from an earlier year', () => {
       />
     );
     fireEvent.click(screen.getByRole('button', { name: /Edit numbers/ }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Deductions' }));
     fireEvent.click(screen.getByRole('button', { name: `Copy from ${year - 1}` }));
     fireEvent.click(screen.getByRole('button', { name: 'Copy 2' }));
     expect(screen.getByRole('button', { name: `Copied from ${year - 1}` })).toBeDisabled();
@@ -239,6 +244,7 @@ describe('copy from an earlier year', () => {
     const saveIcon = () => screen.getByRole('button', { name: /(Save to|Saved in) your account/ });
     expect(saveIcon()).toBeDisabled();
     fireEvent.click(screen.getByRole('button', { name: /Edit numbers/ }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Deductions' }));
     fireEvent.click(screen.getByRole('button', { name: `Copy from ${year - 1}` }));
     fireEvent.click(screen.getByRole('button', { name: 'Copy 1' }));
     // Kept on this device only, until the save button on the page is pressed
@@ -276,6 +282,7 @@ describe('copy from an earlier year', () => {
       />
     );
     fireEvent.click(screen.getByRole('button', { name: /Edit numbers/ }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Deductions' }));
     fireEvent.change(screen.getByLabelText(/^Donations/), { target: { value: '250' } });
     fireEvent.click(screen.getByRole('button', { name: 'Close numbers' }));
     expect(fetchMock).not.toHaveBeenCalled();
@@ -304,12 +311,14 @@ describe('copy from an earlier year', () => {
       />
     );
     fireEvent.click(screen.getByRole('button', { name: /Edit numbers/ }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Deductions' }));
     expect(screen.getByRole('checkbox', { name: /I claim the spouse/ })).toBeChecked();
     fireEvent.click(screen.getByRole('button', { name: 'Reset' }));
     // Cleared on this device; the account is cleared too once saved
     expect(fetchMock).not.toHaveBeenCalled();
     expect(screen.getByRole('button', { name: 'Save to your account' })).toBeEnabled();
     fireEvent.click(screen.getByRole('button', { name: /Edit numbers/ }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Deductions' }));
     expect(screen.getByRole('checkbox', { name: /I claim the spouse/ })).not.toBeChecked();
   });
 });

@@ -1180,3 +1180,154 @@
     flex: 1 0 100%;
   }
 }
+
+/* Investments: a line under the heading, hints under fields, and the minimum tax warning. */
+.sectionNote {
+  margin: 0 0 10px;
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.fieldsGrid + .sectionNote {
+  margin: 12px 0 0;
+}
+
+.fieldHint {
+  color: var(--text-muted);
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+.minimumTaxWarning {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  margin: 12px 0 0;
+  padding: 10px 12px;
+  border: 1px solid rgba(245, 158, 11, 0.4);
+  border-radius: var(--radius-md);
+  background-color: rgba(245, 158, 11, 0.1);
+  color: var(--text-primary);
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+
+.minimumTaxWarning svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+  color: #f59e0b;
+}
+
+/* Tabs over the numbers panel: they stay at the top while a tab scrolls, on a strip of the
+   panel's own colour so nothing shows through around them. */
+.sheetTabsBar {
+  position: sticky;
+  top: -18px; /* the panel's top padding */
+  z-index: 3;
+  margin: -18px -20px -10px;
+  padding: 18px 20px 10px;
+  background: var(--bg-canvas);
+}
+
+.sheetTabs {
+  display: flex;
+  gap: 4px;
+  padding: 4px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 999px;
+  background-color: var(--bg-surface);
+}
+
+.sheetTab {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  flex: 1 1 0;
+  min-width: 0;
+  height: 34px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.sheetTab:hover {
+  color: var(--text-primary);
+}
+
+.sheetTab:focus-visible {
+  outline: 2px solid var(--accent-emerald);
+  outline-offset: 1px;
+}
+
+.sheetTabOn,
+.sheetTabOn:hover {
+  background-color: rgba(16, 185, 129, 0.16);
+  color: var(--accent-emerald-bright, var(--accent-emerald));
+}
+
+/* A tab with amounts in it */
+.sheetTabDot {
+  width: 6px;
+  height: 6px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background-color: var(--accent-emerald);
+}
+
+.sheetSection[hidden] {
+  display: none;
+}
+
+/* Investments: small groups, each with a quiet title */
+.fieldGroup {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  background-color: var(--bg-surface);
+}
+
+.fieldGroupTitle {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+/* The year and province: on a phone the label goes above, and the two pickers share the row */
+.sheetYear {
+  flex-wrap: wrap;
+}
+
+@media (max-width: 520px) {
+  .sheetYear > span:first-child {
+    flex: 1 0 100%;
+    font-size: 12px;
+  }
+
+  .sheetYearPickers {
+    flex: 1 0 100%;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+
+  .sheetYearPickers > div > button {
+    width: 100%;
+    justify-content: space-between;
+  }
+}

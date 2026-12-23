@@ -50,6 +50,46 @@ export function filingGroups(values, result) {
       ]),
     },
     {
+      id: 'investments',
+      title: 'Investment income (T5, T3 and T5008 slips)',
+      note: 'Enter each slip as it is in the software, by box: these are the totals, to check against.',
+      rows: rows([
+        { id: 'l12100', where: 'Line 12100', label: 'Interest and other investment income', amount: v.interestIncome },
+        {
+          id: 'eligible',
+          where: 'T5 box 24',
+          label: 'Eligible dividends (actual amount)',
+          amount: v.eligibleDividends,
+          note: 'The software grosses it up by 38% for line 12000.',
+        },
+        {
+          id: 'otherDiv',
+          where: 'T5 box 10',
+          label: 'Other than eligible dividends (actual amount)',
+          amount: v.otherDividends,
+          note: 'The software grosses it up by 15% for lines 12000 and 12010.',
+        },
+        { id: 'gains', where: 'Schedule 3', label: 'Capital gains', amount: v.capitalGains },
+        { id: 'losses', where: 'Schedule 3', label: 'Capital losses', amount: v.capitalLosses },
+        {
+          id: 'l12700',
+          where: 'Line 12700',
+          label: 'Taxable capital gains (50% of the net gain)',
+          amount: result?.taxableCapitalGains,
+        },
+        {
+          id: 'l25300',
+          where: 'Line 25300',
+          label: 'Net capital losses of other years, used this year',
+          amount: result?.netCapitalLossesUsed,
+          note: 'Your notice of assessment shows the losses you have left.',
+        },
+        { id: 'l22100', where: 'Line 22100', label: 'Carrying charges and interest expenses', amount: v.carryingCharges },
+        { id: 'foreignIncome', where: 'Form T2209', label: 'Foreign income (T5 box 15)', amount: v.foreignIncome },
+        { id: 'foreignTax', where: 'Form T2209', label: 'Foreign tax paid (T5 box 16)', amount: v.foreignTaxPaid },
+      ]),
+    },
+    {
       id: 'deductions',
       title: 'Deductions and credits',
       rows: rows([

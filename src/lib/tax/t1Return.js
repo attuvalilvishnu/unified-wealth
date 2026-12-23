@@ -49,10 +49,15 @@ export function buildT1({ taxYear, province, values, result, personal = {} }) {
     line('11400', 'CPP or QPP benefits'),
     line('11500', 'Other pensions and superannuation'),
     line('11900', 'Employment insurance and other benefits'),
-    line('12000', 'Taxable amount of dividends from taxable Canadian corporations'),
-    line('12100', 'Interest and other investment income'),
+    line(
+      '12000',
+      'Taxable amount of dividends from taxable Canadian corporations',
+      some(amountOf(r.taxableEligibleDividends) + amountOf(r.taxableOtherDividends))
+    ),
+    line('12010', 'Taxable amount of other than eligible dividends (included in line 12000)', some(r.taxableOtherDividends)),
+    line('12100', 'Interest and other investment income', some(r.interestIncome)),
     line('12600', 'Net rental income'),
-    line('12700', 'Taxable capital gains'),
+    line('12700', 'Taxable capital gains (Schedule 3)', some(r.taxableCapitalGains)),
     line('13000', 'Other income', some(v.otherIncome), {
       note: amountOf(v.otherIncome) > 0 ? 'Entered as one amount: move it to the line for its kind if it has one.' : undefined,
     }),
@@ -69,7 +74,7 @@ export function buildT1({ taxYear, province, values, result, personal = {} }) {
     line('21400', 'Child care expenses (Form T778)', some(v.childCareExpenses)),
     line('21900', 'Moving expenses'),
     line('22000', 'Support payments allowed'),
-    line('22100', 'Carrying charges, interest expenses, and other expenses'),
+    line('22100', 'Carrying charges, interest expenses, and other expenses', some(r.carryingCharges)),
     line('22215', 'Deduction for CPP or QPP enhanced contributions on employment income', some(r.cppDeduction)),
     line('22900', 'Other employment expenses (Form T777S or T777)', some(v.wfhClaim), {
       note:
@@ -96,13 +101,35 @@ export function buildT1({ taxYear, province, values, result, personal = {} }) {
     line('24900', 'Security options deductions'),
     line('25000', 'Other payments deduction'),
     line('25200', 'Non-capital losses of other years'),
-    line('25300', 'Net capital losses of other years'),
+    line('25300', 'Net capital losses of other years', some(r.netCapitalLossesUsed)),
     line('25400', 'Capital gains deduction'),
     line('25500', 'Northern residents deductions (Form T2222)'),
     line('25600', 'Additional deductions'),
-    line('25700', 'Total of lines 24400 to 25600'),
+    line('25700', 'Total of lines 24400 to 25600', some(r.netCapitalLossesUsed)),
     line('26000', 'Taxable income', r.taxableIncome, { total: true }),
   ];
+
+  // Schedule 3 in short: gains and losses of the year, half of the net gain taxed.
+  const gains = amountOf(v.capitalGains);
+  const losses = amountOf(v.capitalLosses);
+  const schedule3 =
+    gains > 0 || losses > 0
+      ? [
+          line('', 'Capital gains on what was sold, and distributions (T3 box 21, T5 box 18)', some(gains)),
+          line('', 'Capital losses on what was sold', some(losses)),
+          line('19700', 'Total capital gains (or losses)', r.netCapitalGain, {
+            note: amountOf(-r.netCapitalGain) > 0 ? `A net loss of ${cents(-r.netCapitalGain).toFixed(2)}.` : undefined,
+          }),
+          line('19900', 'Total capital gains (or losses), less any reserve', r.netCapitalGain),
+          line('12700', 'Taxable capital gains: line 19900 multiplied by 50%', some(r.taxableCapitalGains), { total: true }),
+          ...(amountOf(r.newNetCapitalLoss) > 0
+            ? [line('', 'Net capital loss of the year, to carry to other years (50% of the loss)', r.newNetCapitalLoss)]
+            : []),
+          ...(amountOf(r.netCapitalLossesLeft) > 0
+            ? [line('', 'Net capital losses left for later years', r.netCapitalLossesLeft)]
+            : []),
+        ]
+      : null;
 
   const ratePct = Number(((p.creditRate || 0) * 100).toFixed(2));
   const credits = [
@@ -128,14 +155,14 @@ export function buildT1({ taxYear, province, values, result, personal = {} }) {
     line('', 'Federal tax on taxable income (line 26000) from the tax rate table', p.federalTaxOnIncome),
     line('40400', 'Federal tax', p.federalTaxOnIncome),
     line('35000', 'Total federal non-refundable tax credits (from line 35000)', r.federalCredits),
-    line('40425', 'Federal dividend tax credit'),
+    line('40425', 'Federal dividend tax credit', some(p.federalDividendCredit)),
     line('42900', 'Basic federal tax', p.basicFederalTax),
-    line('40500', 'Federal foreign tax credit'),
-    line('42000', 'Net federal tax', p.basicFederalTax, { total: true }),
+    line('40500', 'Federal foreign tax credit (Form T2209)', some(p.federalForeignTaxCredit)),
+    line('42000', 'Net federal tax', p.netFederalTax ?? p.basicFederalTax, { total: true }),
   ];
 
   // Quebec's abatement is a credit on line 44000, so the federal tax above is before it.
-  const netFederal = amountOf(p.basicFederalTax);
+  const netFederal = amountOf(p.netFederalTax ?? p.basicFederalTax);
   const provincialTax = amountOf(r.provincialTax);
   const totalPayable = netFederal + provincialTax;
   const abatement = quebec ? amountOf(p.quebecAbatement) : 0;
@@ -195,6 +222,7 @@ export function buildT1({ taxYear, province, values, result, personal = {} }) {
         : []),
     ],
     steps: [
+      ...(schedule3 ? [{ id: 'schedule3', step: 2, title: 'Schedule 3 – Capital gains (or losses)', lines: schedule3 }] : []),
       { id: 'step2', step: 2, title: 'Step 2 – Total income', lines: income },
       { id: 'step3', step: 3, title: 'Step 3 – Net income', lines: net },
       { id: 'step4', step: 4, title: 'Step 4 – Taxable income', lines: taxable },

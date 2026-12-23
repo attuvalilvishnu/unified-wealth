@@ -175,6 +175,7 @@ describe('T4 Slip Parser & Canadian Tax Calculator', () => {
       />
     );
     fireEvent.click(screen.getByRole('button', { name: /Edit numbers/ }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Deductions' }));
     const alert = screen.getByRole('alert');
     expect(alert.textContent).toMatch(/RRSP over the limit/i);
     expect(alert.textContent).toMatch(/FHSA over the limit/i);
