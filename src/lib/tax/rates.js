@@ -79,6 +79,26 @@ export const PAYROLL = {
   2026: { cppMax: 4230.45, cpp2Max: 416, eiMax: 1123.07 },
 };
 
+/**
+ * Social benefits repayment (line 23500, added to the tax on line 42200), worked out on net
+ * income before adjustments (line 23400): the EI repayment first, then the OAS recovery on what
+ * is left after it.
+ *
+ * OAS recovery tax: 15% of net income over the threshold, at most the OAS received.
+ * https://www.canada.ca/en/services/benefits/publicpensions/old-age-security/recovery-tax.html
+ *
+ * EI repayment: 30% (box 7 of the T4E) of the lesser of the benefits in box 15 and net income
+ * over 1.25 times the year's maximum insurable earnings (63,200 in 2024, 65,700 in 2025, 68,900
+ * in 2026, the same ones the EI premium maximums above are on). CRA states 82,125 for 2025:
+ * https://www.canada.ca/en/revenue-agency/services/tax/individuals/topics/about-your-tax-return/tax-return/completing-a-tax-return/deductions-credits-expenses/line-23500-social-benefits-repayment.html
+ */
+export const SOCIAL_BENEFITS_REPAYMENT = {
+  oasRate: 0.15,
+  eiRate: 0.3,
+  oasThreshold: { 2024: 90997, 2025: 93454, 2026: 95323 },
+  eiThreshold: { 2024: 79000, 2025: 82125, 2026: 86125 },
+};
+
 // Dividend tax credit as [eligible, other] rates of the grossed-up dividend, by province.
 const DTC = {
   NL: [0.063, 0.032],

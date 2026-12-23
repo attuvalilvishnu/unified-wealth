@@ -25,8 +25,9 @@ This file lists what is built, what is left, and the rules to follow. Work throu
 | Work from home (T777S) | `src/lib/tax/workFromHome.js` |
 | RRSP deduction from contributions; spousal RRSP ("Who pays into it?") | `TaxCalculatorClient.jsx`, `src/lib/portfolio/contributions.js` (`isSpousalRrsp`) |
 | Carry-over between years | `src/lib/tax/carryOver.js` |
-| T1 lines, worksheet and exports (PDF, XLSX, JSON, summary PDF), with phone preview | `t1Return.js`, `t1Files.js`, `summaryPdf.js`, `filingLines.js`, `components/tax/PdfPreview.jsx` |
-| Personal details for T1 Step 1 | `t1Personal.js`, `components/tax/T1DetailsForm.jsx` |
+| T1 lines, worksheet and exports (PDF, XLSX, CSV, JSON, summary PDF) | `t1Return.js` (`buildT1`, `t1Csv`, `t1Json`), `t1Files.js`, `summaryPdf.js`, `filingLines.js` |
+| PDF preview on every screen: pages drawn with unpdf, thumbnails on the left (hidden on phones), zoom 50–300% and fit to width, in a window up to 1200px wide (`Modal` `page` prop) | `components/tax/PdfPreview.jsx`, `components/common/Modal.jsx` |
+| Personal details for T1 Step 1, with the spouse section; "Skip details" and "Save and continue" are labelled buttons at the foot of the form, and a skip lasts for one export only | `t1Personal.js`, `components/tax/T1DetailsForm.jsx`, `components/tax/FilingHelperModal.jsx` |
 | Canada Child Benefit and Child Disability Benefit estimate (base years 2024 and 2025 checked against canada.ca) | `src/lib/tax/childBenefit.js`, `components/tax/FamilyBenefit.jsx` |
 | Spouse linking (asked for in Community chat, approved by the other spouse), spouse's net income and refund, shared children | `supabase/migrations/0021_tax_spouse_links.sql`, `src/lib/tax/spouseLink.js`, `src/app/api/tax/spouse/route.js`, `components/tax/useSpouseLink.js`, `components/messages/SpouseLinkAction.jsx` |
 | Spouse privacy setting (Settings, Security tab) | `components/settings/SettingsView.jsx`, `src/app/api/profile/route.js` |
@@ -42,26 +43,30 @@ Tests: `tax-calculator`, `tax-rules`, `tax-investments`, `tax-acb`, `tax-filed-p
 
 ### 2. Phase 3: other kinds of income
 
-Nothing here has been started.
+Done so far (2026-12-23): the slips in `src/lib/tax/incomeSlips.js`, kept in the draft as `incomeSlips` (like `investments`), shown on the Income tab under the T4. The social benefits repayment is in `canadianTax.js` (`socialBenefitsRepayment`), with its thresholds in `rates.js` (`SOCIAL_BENEFITS_REPAYMENT`). Tests: `tax-income-slips`.
 
-- [ ] OAS (line 11300), with the OAS recovery tax (lines 23500 and 42200). Thresholds are in the reference figures below.
-- [ ] CPP and QPP benefits (line 11400).
-- [ ] Pensions, RRIF and annuities (line 11500), and pension income splitting (T1032, lines 21000 and 11600).
-- [ ] EI benefits (line 11900), and EI benefit repayment (lines 23500 and 42200).
-- [ ] RRSP withdrawals (line 12900); Home Buyers' Plan and Lifelong Learning Plan repayments (Schedule 7).
-- [ ] T4A slips: pension, other income, scholarships (line 13010), and self-employed commissions.
+- [x] OAS (line 11300, T4A(OAS) box 18), with the OAS recovery tax (lines 23500 and 42200): 15% of net income over the threshold, at most the OAS received.
+- [x] CPP and QPP benefits (line 11400, T4A(P) box 20).
+- [x] Pensions (line 11500, T4A box 016) and RRIF payments (T4RIF box 16: line 11500 at 65 or older, else line 13000; the page asks "65 or older on December 31").
+- [ ] Pension income splitting (T1032, lines 21000 and 11600), between linked spouses.
+- [x] EI benefits (line 11900, T4E box 14), and EI benefit repayment (lines 23500 and 42200): 30% of the lesser of T4E box 15 and net income over 1.25 times the maximum insurable earnings, worked out before the OAS recovery. CRA's page states only the 2025 threshold (82,125); 2024 and 2026 come from the same rule. Exemptions are left to the slip: the member enters box 15 only when box 7 shows 30%.
+- [x] RRSP withdrawals (line 12900, T4RSP boxes 16, 18, 20, 22, 26, 28 and 34 together).
+- [ ] Spousal RRSP withdrawals within 3 years of the spouse's last contribution: taxed to the contributor, not the annuitant.
+- [ ] Home Buyers' Plan and Lifelong Learning Plan repayments (Schedule 7).
+- [x] T4A slips: pension (box 016), lump sums and other income (boxes 018 and 028, line 13000), taxable scholarships (box 105, line 13010; the member leaves out the exempt part), and the tax deducted on all these slips (line 43700).
+- [ ] T4A box 020 self-employed commissions: with self-employment below.
 - [ ] Self-employment (T2125, lines 13500–14300), with CPP on self-employment (Schedule 8) and its deduction (lines 22200 and 31000).
 - [ ] Rental income (T776, line 12600).
 - [ ] Other income (line 13000) and the TFSA over-contribution warning.
-- [x] Add CSV to the T1 export options, next to PDF, XLSX, JSON and the summary PDF. Use the same rows as the XLSX (`t1SheetRows` in `t1Files.js`) and add a matching test in `t1-export.test.jsx`.
+- [x] CSV in the T1 export options, next to PDF, XLSX, JSON and the summary PDF (`t1Csv` in `t1Return.js`: columns Section, Line, Description, Amount or entry, Note; UTF-8 with a byte-order mark so Excel reads it; tested in `t1-export.test.jsx`).
 
 ### 3. Phase 4: credits and benefits
 
-- [ ] Age amount (line 30100) and pension income amount (line 31400), both federal and provincial. Figures are below.
+- [ ] Age amount (line 30100) and pension income amount (line 31400), both federal and provincial. Figures are below. Do this next: pensioners now enter their pensions, but get neither credit yet. The page's "65 or older" box (`incomeSlips.age65`) can drive the age amount; the pension amount is on line 11500 income (and line 11600 split pension).
 - [ ] Own tuition (Schedule 11, line 32300) and its carry-forward; student loan interest (line 31900).
 - [ ] Medical expenses (line 33099/33199): 3% of net income or the threshold, whichever is lower.
 - [ ] Disability amount (line 31600) and transfer from a dependant (line 31800); caregiver amounts (line 30450 and others).
-- [ ] Eligible dependant (line 30400); home buyers' amount (line 31270); donations (Schedule 9).
+- [ ] Eligible dependant (line 30400); home buyers' amount (line 31270). Donations (Schedule 9, line 34900) are already in the engine.
 - [ ] Moving expenses (line 21900), support payments (line 22000), child care expenses (T778, line 21400).
 - [ ] Canada workers benefit (Schedule 6, line 45300).
 - [ ] Provincial credits and benefits, such as the Ontario Trillium Benefit (ON-BEN) and the Ontario Child Benefit.
@@ -74,6 +79,9 @@ Nothing here has been started.
 - [ ] Part-year residents (immigrants and emigrants); business income in more than one province (T2203); instalments.
 
 ### 5. Smaller items
+
+- [x] Desktop PDF preview was too small to read (the browser's viewer opened with a thumbnail sidebar): now drawn by the app, with its own thumbnails and zoom.
+- [x] T1 Step 1 came out blank when "Skip details" (an icon beside Continue) was pressed by mistake: Skip is now a labelled button, and lasts one export only.
 
 - [ ] Schedule 3: list each sale on its own line; today the PDF shows totals only.
 - [ ] The Contributions page still counts spousal RRSP deposits the old way, against the annuitant. They should count for the contributor, as the Tax page does.

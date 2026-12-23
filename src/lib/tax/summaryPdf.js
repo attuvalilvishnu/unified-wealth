@@ -9,6 +9,12 @@ export function noticeRows(result, province) {
   return [
     { line: '15000', label: 'Total income', amount: result.grossIncome, kind: 'whole' },
     { line: '', label: 'Deductions from total income', amount: result.totalDeductions, kind: 'whole' },
+    ...(result.socialBenefitsRepayment > 0
+      ? [
+          { line: '23400', label: 'Net income before adjustments', amount: result.netIncomeBeforeAdjustments, kind: 'whole' },
+          { line: '23500', label: 'Social benefits repayment (EI, OAS)', amount: result.socialBenefitsRepayment, kind: 'cents' },
+        ]
+      : []),
     { line: '23600', label: 'Net income', amount: result.netIncome, kind: 'whole' },
     { line: '26000', label: 'Taxable income', amount: result.taxableIncome, kind: 'whole' },
     {
@@ -31,6 +37,9 @@ export function noticeRows(result, province) {
       kind: 'cents',
       hint: result.healthPremium > 0 ? result.healthPremium : null,
     },
+    ...(result.socialBenefitsRepayment > 0
+      ? [{ line: '42200', label: 'Social benefits repayment', amount: result.socialBenefitsRepayment, kind: 'cents' }]
+      : []),
     { line: '43500', label: 'Total payable', amount: result.totalTax, kind: 'cents', strong: true },
     { line: '43700', label: 'Total income tax deducted', amount: result.taxDeducted, kind: 'cents' },
     ...(result.cppOverpayment > 0

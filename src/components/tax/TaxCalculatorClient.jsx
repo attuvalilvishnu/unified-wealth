@@ -43,6 +43,14 @@ import {
   investmentNumbers,
   readInvestments,
 } from '@/lib/tax/investments';
+import {
+  INCOME_SLIP_FIELDS,
+  INCOME_SLIP_GROUPS,
+  INCOME_SLIP_HINTS,
+  hasIncomeSlips,
+  incomeSlipNumbers,
+  readIncomeSlips,
+} from '@/lib/tax/incomeSlips';
 import { noticeRows } from '@/lib/tax/summaryPdf';
 import { Badge } from '@/components/common/Badge';
 import { Button } from '@/components/common/Button';
@@ -375,6 +383,7 @@ const changedSinceFiled = (filed, payload) => {
   return Object.keys({ ...filed.amounts, ...now }).filter((key) => {
     // A year filed before investments were asked for has none: blank is the same as none.
     if (key === 'investments') return draftValue(readInvestments(filed.amounts[key])) !== draftValue(readInvestments(now[key]));
+    if (key === 'incomeSlips') return draftValue(readIncomeSlips(filed.amounts[key])) !== draftValue(readIncomeSlips(now[key]));
     // The spouse's income is on the return only with the spouse amount claimed (it is also typed
     // for the child benefit, which is not on the return).
     if (key === 'spouseNetIncome' && !filed.amounts.claimSpouse && !now.claimSpouse) return false;
@@ -405,6 +414,7 @@ const FIELD_NAMES = {
   donations: 'donations',
   otherIncome: 'other income',
   investments: 'investments',
+  incomeSlips: 'pensions and benefits',
   claimSpouse: 'spouse amount',
   spouseNetIncome: "spouse's net income",
   noT4: 'No T4',
@@ -419,6 +429,7 @@ const changedNames = (keys) => [...new Set(keys.map((key) => FIELD_NAMES[key] ||
 // A field a saved year never had is the same as an empty one: nothing typed, the default kept.
 const BLANK_WFH = draftValue(readWorkFromHome());
 const BLANK_INVESTMENTS = draftValue(readInvestments());
+const BLANK_INCOME_SLIPS = draftValue(readIncomeSlips());
 const BLANK_FAMILY = draftValue(readFamily());
 const isBlankDraftValue = (v) =>
   v === undefined ||
@@ -429,6 +440,7 @@ const isBlankDraftValue = (v) =>
   (Array.isArray(v) && v.length === 0) ||
   draftValue(v) === BLANK_WFH ||
   draftValue(v) === BLANK_INVESTMENTS ||
+  draftValue(v) === BLANK_INCOME_SLIPS ||
   draftValue(v) === BLANK_FAMILY;
 
 const T4_BOXES = ['box14', 'box16', 'box16a', 'box18', 'box20', 'box22', 'box44', 'box52'];
@@ -728,6 +740,9 @@ function TaxCalculator({
   const [otherIncome, setOtherIncome] = useState(initialDraft?.otherIncome ?? '0');
   // Interest, dividends and capital gains, from the T5, T3 and T5008 slips
   const [investments, setInvestments] = useState(() => readInvestments(initialDraft?.investments));
+  // Pensions, benefits and other slips: T4A(OAS), T4A(P), T4A, T4RIF, T4E and T4RSP
+  const [incomeSlips, setIncomeSlips] = useState(() => readIncomeSlips(initialDraft?.incomeSlips));
+  const setIncomeSlip = (key) => (value) => setIncomeSlips((before) => ({ ...before, [key]: value }));
   const [family, setFamily] = useState(() => readFamily(initialDraft?.family));
   // No T4 for the year: didn't work, or only other income. The return is still made, from the rest.
   const [noT4, setNoT4] = useState(Boolean(initialDraft?.noT4));
@@ -769,6 +784,7 @@ function TaxCalculator({
       donations,
       otherIncome,
       investments,
+      incomeSlips,
       family,
       whatIfExtraRrsp,
       t4Slips,
@@ -802,6 +818,7 @@ function TaxCalculator({
       donations,
       otherIncome,
       investments,
+      incomeSlips,
       family,
       whatIfExtraRrsp,
       t4Slips,
@@ -854,6 +871,7 @@ function TaxCalculator({
       if (saved.donations !== undefined) setDonations(saved.donations);
       if (saved.otherIncome !== undefined) setOtherIncome(saved.otherIncome);
       setInvestments(readInvestments(saved.investments));
+      setIncomeSlips(readIncomeSlips(saved.incomeSlips));
       setFamily(readFamily(saved.family));
       if (saved.whatIfExtraRrsp !== undefined) setWhatIfExtraRrsp(Number(saved.whatIfExtraRrsp) || 0);
       setT4Slips(Array.isArray(saved.t4Slips) ? saved.t4Slips : []);
@@ -891,6 +909,7 @@ function TaxCalculator({
     setDonations('0');
     setOtherIncome('0');
     setInvestments(readInvestments());
+    setIncomeSlips(readIncomeSlips());
     // The children are the same from one year to the next; the spouse's income is not.
     setFamily(earlierFamilyIn(draftsMap, yr)?.family || readFamily());
     setWhatIfExtraRrsp(0);
@@ -1005,6 +1024,7 @@ function TaxCalculator({
     setDonations('0');
     setOtherIncome('0');
     setInvestments(readInvestments());
+    setIncomeSlips(readIncomeSlips());
     setFamily(readFamily());
     setWhatIfExtraRrsp(0);
     setRrspContribution(toInputStr(syncedByType.RRSP));
@@ -1220,9 +1240,11 @@ function TaxCalculator({
         otherDeductions: Number(otherDeductions) || 0,
         donations: Number(donations) || 0,
         ...investmentNumbers(investments),
+        ...incomeSlipNumbers(incomeSlips),
       }),
     [
       investments,
+      incomeSlips,
       taxYear,
       claimSpouse,
       spouseIncomeUsed,
@@ -1279,6 +1301,7 @@ function TaxCalculator({
     setDonations(text(a.donations));
     setOtherIncome(text(a.otherIncome));
     setInvestments(readInvestments(a.investments));
+    setIncomeSlips(readIncomeSlips(a.incomeSlips));
     setClaimSpouse(Boolean(a.claimSpouse));
     setSpouseNetIncome(text(a.spouseNetIncome));
   };
@@ -1333,6 +1356,7 @@ function TaxCalculator({
     claimSpouse,
     spouseNetIncome: spouseIncomeUsed,
     ...investmentNumbers(investments),
+    ...incomeSlipNumbers(incomeSlips),
   };
   // What the summary PDF lists as entered
   const summaryInputs = [
@@ -1352,6 +1376,10 @@ function TaxCalculator({
     ['Donations', donations],
     ...(claimSpouse ? [["Spouse's net income (spouse amount claimed)", spouseIncomeUsed]] : []),
     ...INVESTMENT_FIELDS.filter(([key]) => Number(investments[key]) > 0).map(([key, label]) => [label, investments[key]]),
+    ...INCOME_SLIP_FIELDS.filter(([key]) => Number(incomeSlips[key]) > 0).map(([key, label, where]) => [
+      `${label} (${where})`,
+      incomeSlips[key],
+    ]),
   ];
 
   // Linked, with no children here: the ones the spouse saved on their Tax page
@@ -1382,7 +1410,7 @@ function TaxCalculator({
   const [sheetOpen, setSheetOpen] = useState(false);
   // Asking before Reset clears the year shown.
   const [confirmReset, setConfirmReset] = useState(false);
-  const hasIncome = Number(employmentIncome) > 0 || Number(otherIncome) > 0;
+  const hasIncome = Number(employmentIncome) > 0 || Number(otherIncome) > 0 || hasIncomeSlips(incomeSlips);
   // Provinces of employment on the slips (box 10) other than the year's province of residence
   const workedElsewhere = [
     ...new Set(t4Slips.map((slip) => slip.provinceOfEmployment).filter((code) => code && !['ZZ', 'US', province].includes(code))),
@@ -1800,7 +1828,7 @@ function TaxCalculator({
             value={sheetTab}
             onChange={setSheetTab}
             filled={{
-              income: Number(employmentIncome) > 0 || t4Slips.length > 0,
+              income: Number(employmentIncome) > 0 || t4Slips.length > 0 || hasIncomeSlips(incomeSlips),
               deductions: [rrspContribution, fhsaContribution, childCareExpenses, wfhClaim, otherDeductions, donations, otherIncome, spouseTuitionTransfer].some(
                 (value) => Number(value) > 0
               ),
@@ -1828,7 +1856,7 @@ function TaxCalculator({
               <p className={styles.provinceNote} role="note">
                 <Info size={15} aria-hidden="true" />
                 <span>
-                  Your {taxYear} return is made from the rest: other income and deductions, investments, and family.
+                  Your {taxYear} return is made from the rest: pensions and benefits (below), other income and deductions, investments, and family.
                   Filing with little or no income still matters: it keeps the Canada Child Benefit and the GST/HST credit
                   coming, and it adds to your RRSP room.
                 </span>
@@ -1998,6 +2026,64 @@ function TaxCalculator({
               </label>
             </div>
               </>
+            )}
+          </section>
+
+          <section
+            className={styles.sheetSection}
+            aria-label="Pensions, benefits and other slips"
+            // Part of the Income tab, under the T4: that tab's panel is the section above.
+            hidden={sheetTab !== 'income'}
+          >
+            <h3 className={styles.sheetHeading}>
+              <FileText size={15} aria-hidden="true" />
+              Pensions, benefits &amp; other slips
+            </h3>
+            <p className={styles.sectionNote}>
+              OAS, CPP, pensions, RRIF, EI and RRSP withdrawals, from your T4A(OAS), T4A(P), T4A, T4RIF, T4E and T4RSP
+              slips. Add up the same box when you have more than one slip.
+            </p>
+            {INCOME_SLIP_GROUPS.map(([title, keys]) => (
+              <div key={title} className={styles.fieldGroup} role="group" aria-label={title}>
+                <h4 className={styles.fieldGroupTitle}>{title}</h4>
+                <div className={styles.fieldsGrid}>
+                  {keys.map((key) => {
+                    const [, label, where] = INCOME_SLIP_FIELDS.find(([k]) => k === key);
+                    return (
+                      <label key={key} className={styles.field}>
+                        <span className={styles.fieldLabel}>
+                          <span>{label}</span>
+                          <span className={styles.boxTag}>{where}</span>
+                        </span>
+                        <MoneyInput value={incomeSlips[key]} onChange={setIncomeSlip(key)} />
+                        {INCOME_SLIP_HINTS[key] && <small className={styles.fieldHint}>{INCOME_SLIP_HINTS[key]}</small>}
+                      </label>
+                    );
+                  })}
+                </div>
+                {title === 'Pensions & RRIF' && (
+                  <label className={styles.checkRow}>
+                    <input
+                      type="checkbox"
+                      checked={incomeSlips.age65}
+                      onChange={(e) => setIncomeSlips((before) => ({ ...before, age65: e.target.checked }))}
+                    />
+                    <span>I was 65 or older on December 31, {taxYear}</span>
+                  </label>
+                )}
+              </div>
+            ))}
+            {taxResult.socialBenefitsRepayment > 0 && (
+              <p className={styles.sectionNote} role="status">
+                {[
+                  taxResult.eiRepayment > 0 && `${formatCurrency(taxResult.eiRepayment, 'CAD')} of EI benefits to pay back`,
+                  taxResult.oasRecovery > 0 && `${formatCurrency(taxResult.oasRecovery, 'CAD')} of OAS to pay back (the OAS recovery tax)`,
+                ]
+                  .filter(Boolean)
+                  .join(', and ')}
+                : net income is over the year&apos;s threshold. It comes off net income (line 23500) and is added to
+                what you owe (line 42200).
+              </p>
             )}
           </section>
 

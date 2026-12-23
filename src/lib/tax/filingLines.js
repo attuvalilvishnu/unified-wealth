@@ -37,6 +37,41 @@ export function filingGroups(values, result) {
       ]),
     },
     {
+      id: 'slips',
+      title: 'Pensions, benefits and other slips',
+      note: 'Enter each slip as it is in the software, by box: these are the totals, to check against.',
+      rows: rows([
+        { id: 'l11300', where: 'T4A(OAS) box 18', label: 'Old age security pension (line 11300)', amount: v.oasPension },
+        { id: 'l11400', where: 'T4A(P) box 20', label: 'CPP benefits (line 11400)', amount: v.cppBenefits },
+        { id: 'l11500', where: 'T4A box 016', label: 'Pension or superannuation (line 11500)', amount: v.pensionIncome },
+        {
+          id: 'rrif',
+          where: 'T4RIF box 16',
+          label: v.age65 ? 'RRIF payments (line 11500)' : 'RRIF payments (line 13000)',
+          amount: v.rrifIncome,
+        },
+        { id: 'l11900', where: 'T4E box 14', label: 'EI benefits (line 11900)', amount: v.eiBenefits },
+        {
+          id: 'eiRepayable',
+          where: 'T4E box 15',
+          label: 'Regular benefits, box 7 at 30%',
+          amount: v.eiRepayable,
+          note: 'The software works out any repayment (line 23500) from it.',
+        },
+        { id: 'l12900', where: 'T4RSP', label: 'RRSP income (line 12900)', amount: v.rrspIncome },
+        { id: 't4aOther', where: 'T4A box 018, 028', label: 'Lump sums and other income (line 13000)', amount: v.t4aOtherIncome },
+        { id: 'l13010', where: 'T4A box 105', label: 'Taxable scholarships (line 13010)', amount: v.scholarships },
+        { id: 'slipTax', where: 'Line 43700', label: 'Income tax deducted on these slips', amount: v.slipTaxDeducted },
+        {
+          id: 'l23500',
+          where: 'Line 23500',
+          label: 'Social benefits repayment (EI, OAS)',
+          amount: result?.socialBenefitsRepayment,
+          note: 'Worked out by the software; this is to check against.',
+        },
+      ]),
+    },
+    {
       id: 'income',
       title: 'Other income',
       rows: rows([

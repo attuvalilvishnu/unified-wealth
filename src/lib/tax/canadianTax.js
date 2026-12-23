@@ -13,6 +13,7 @@ import {
   MINIMUM_TAX,
   PAYROLL,
   PROVINCIAL,
+  SOCIAL_BENEFITS_REPAYMENT,
   TAX_YEARS,
   provincialDividendRates,
 } from './rates';
@@ -222,6 +223,19 @@ function computeTaxForIncome({
  * gross-up, 20.5% over the exemption, less half of the federal non-refundable credits. Owed only
  * where it is more than the regular federal tax; returned for a warning, not added to the tax.
  */
+/**
+ * Line 23500: the EI benefits repayment, then the OAS recovery tax on net income less it. Both
+ * come off net income (line 23600) and are added to the tax (line 42200).
+ */
+function socialBenefitsRepayment({ year, netBeforeAdjustments, oasPension, eiRepayable }) {
+  const rules = SOCIAL_BENEFITS_REPAYMENT;
+  const eiOver = Math.max(0, netBeforeAdjustments - rules.eiThreshold[year]);
+  const ei = eiRepayable > 0 ? rules.eiRate * Math.min(eiRepayable, eiOver) : 0;
+  const oasOver = Math.max(0, netBeforeAdjustments - ei - rules.oasThreshold[year]);
+  const oas = oasPension > 0 ? Math.min(oasPension, rules.oasRate * oasOver) : 0;
+  return { ei, oas, total: ei + oas };
+}
+
 function minimumTaxCheck({ year, taxableIncome, taxableCapitalGains, dividendGrossUp, federalCredits, basicFederalTax }) {
   const fed = FEDERAL[year];
   const base = taxableIncome + taxableCapitalGains / CAPITAL_GAINS_INCLUSION - taxableCapitalGains - dividendGrossUp;
@@ -261,12 +275,31 @@ export function calculateCanadianTax({
   carryingCharges = 0, // line 22100: interest on money borrowed to invest, advisory fees
   foreignIncome = 0, // the part of the income above from outside Canada (T5 box 15)
   foreignTaxPaid = 0, // foreign tax withheld on it (T5 box 16)
+  // Pensions, benefits and other slips (./incomeSlips.js)
+  oasPension = 0, // line 11300: T4A(OAS) box 18
+  cppBenefits = 0, // line 11400: T4A(P) box 20
+  pensionIncome = 0, // line 11500: T4A box 016
+  rrifIncome = 0, // T4RIF box 16: line 11500 at 65 or older, else line 13000
+  age65 = false, // 65 or older on December 31
+  eiBenefits = 0, // line 11900: T4E box 14, less box 18
+  eiRepayable = 0, // T4E box 15, when box 7 shows 30%
+  rrspIncome = 0, // line 12900: T4RSP
+  t4aOtherIncome = 0, // line 13000: T4A box 018 and 028
+  scholarships = 0, // line 13010: the taxable part of T4A box 105
+  slipTaxDeducted = 0, // line 43700: tax deducted on the slips above
 }) {
   const year = yearOf(Number(taxYear));
   const payroll = PAYROLL[year];
   const emp = amount(employmentIncome);
   const other = amount(otherIncome);
   const interest = amount(interestIncome);
+  const oas = amount(oasPension);
+  const rrif = amount(rrifIncome);
+  // Line 11500 and line 13000: RRIF payments are pension income at 65 or older.
+  const pensions = amount(pensionIncome) + (age65 ? rrif : 0);
+  const otherLine = other + amount(t4aOtherIncome) + (age65 ? 0 : rrif);
+  const benefitIncome =
+    oas + amount(cppBenefits) + pensions + amount(eiBenefits) + amount(rrspIncome) + amount(scholarships);
   const eligibleTaxable = amount(eligibleDividends) * (1 + FEDERAL_DIVIDENDS.eligible.grossUp);
   const otherTaxable = amount(otherDividends) * (1 + FEDERAL_DIVIDENDS.other.grossUp);
   const dividendGrossUp = eligibleTaxable + otherTaxable - amount(eligibleDividends) - amount(otherDividends);
@@ -279,9 +312,10 @@ export function calculateCanadianTax({
   const lossesAvailable = amount(netCapitalLossesCarryforward);
   const netCapitalLossesUsed = Math.min(lossesAvailable, taxableCapitalGains);
 
-  const grossIncome = emp + other + interest + eligibleTaxable + otherTaxable + taxableCapitalGains;
+  const grossIncome =
+    emp + otherLine + benefitIncome + interest + eligibleTaxable + otherTaxable + taxableCapitalGains;
 
-  const deducted = amount(taxDeducted);
+  const deducted = amount(taxDeducted) + amount(slipTaxDeducted);
   const cpp = amount(cppPaid);
   const ei = amount(eiPaid);
   const rrsp = amount(rrspContribution);
@@ -310,9 +344,15 @@ export function calculateCanadianTax({
     amount(carryingCharges) +
     cppDeduction;
   const totalDeductions = registeredDeductions + otherDeductionsTotal;
-  const netIncome = Math.max(0, grossIncome - totalDeductions);
+  const repaymentOn = (netBeforeAdjustments) =>
+    socialBenefitsRepayment({ year, netBeforeAdjustments, oasPension: oas, eiRepayable: amount(eiRepayable) });
+  const netBeforeAdjustments = Math.max(0, grossIncome - totalDeductions);
+  const repayment = repaymentOn(netBeforeAdjustments);
+  const netIncome = netBeforeAdjustments - repayment.total;
   const taxableIncome = Math.max(0, netIncome - netCapitalLossesUsed);
-  const netWithoutReg = Math.max(0, grossIncome - otherDeductionsTotal);
+  const beforeWithoutReg = Math.max(0, grossIncome - otherDeductionsTotal);
+  const repaymentWithoutReg = repaymentOn(beforeWithoutReg);
+  const netWithoutReg = beforeWithoutReg - repaymentWithoutReg.total;
 
   const common = {
     taxYear: year,
@@ -336,14 +376,16 @@ export function calculateCanadianTax({
     taxableIncome: Math.max(0, netWithoutReg - netCapitalLossesUsed),
   });
 
-  const rrspFhsaTaxSavings = Math.max(0, withoutReg.totalTax - withReg.totalTax);
+  // Total payable (line 43500) includes the social benefits repayment (line 42200).
+  const totalTax = withReg.totalTax + repayment.total;
+  const rrspFhsaTaxSavings = Math.max(0, withoutReg.totalTax + repaymentWithoutReg.total - totalTax);
   // Quebec's abatement is paid back as a credit (line 44000): it is in federalTax already.
   const totalCredits = deducted + cppOverpayment + eiOverpayment;
-  const refundOrOwing = totalCredits - withReg.totalTax; // positive = refund, negative = owing
-  const effectiveTaxRatePct = grossIncome > 0 ? (withReg.totalTax / grossIncome) * 100 : 0;
+  const refundOrOwing = totalCredits - totalTax; // positive = refund, negative = owing
+  const effectiveTaxRatePct = grossIncome > 0 ? (totalTax / grossIncome) * 100 : 0;
   const netAfterTaxIncome = Math.max(
     0,
-    grossIncome - dividendGrossUp - withReg.totalTax - (cpp - cppOverpayment) - (ei - eiOverpayment)
+    grossIncome - dividendGrossUp - totalTax - (cpp - cppOverpayment) - (ei - eiOverpayment)
   );
   const minimumTax = minimumTaxCheck({
     year,
@@ -359,6 +401,19 @@ export function calculateCanadianTax({
     taxYear: year,
     province,
     grossIncome: money(grossIncome),
+    // Lines 11300 to 13010, as the T1 has them
+    oasPension: money(oas),
+    cppBenefits: money(amount(cppBenefits)),
+    pensionIncome: money(pensions),
+    eiBenefits: money(amount(eiBenefits)),
+    rrspIncome: money(amount(rrspIncome)),
+    otherIncome: money(otherLine),
+    scholarships: money(amount(scholarships)),
+    netIncomeBeforeAdjustments: money(netBeforeAdjustments),
+    // Line 23500 and line 42200
+    socialBenefitsRepayment: money(repayment.total),
+    eiRepayment: money(repayment.ei),
+    oasRecovery: money(repayment.oas),
     netIncome: money(netIncome),
     cppDeduction: money(cppDeduction),
     federalCredits: money(withReg.federalCredits),
@@ -383,7 +438,7 @@ export function calculateCanadianTax({
     carryingCharges: money(amount(carryingCharges)),
     federalTax: money(withReg.federalTax),
     provincialTax: money(withReg.provincialTax),
-    totalTax: money(withReg.totalTax),
+    totalTax: money(totalTax),
     taxDeducted: money(deducted),
     refundOrOwing: money(refundOrOwing),
     rrspFhsaTaxSavings: money(rrspFhsaTaxSavings),

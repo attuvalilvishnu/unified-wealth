@@ -1,4 +1,5 @@
 import { calculateCanadianTax } from '@/lib/tax/canadianTax';
+import { incomeSlipNumbers, readIncomeSlips } from '@/lib/tax/incomeSlips';
 import { investmentNumbers, readInvestments } from '@/lib/tax/investments';
 import { calculateWorkFromHome, readWorkFromHome } from '@/lib/tax/workFromHome';
 
@@ -32,6 +33,7 @@ export function taxInputsFromDraft(draft = {}, taxYear) {
     otherDeductions: num(d.otherDeductions),
     donations: num(d.donations),
     ...investmentNumbers(readInvestments(d.investments)),
+    ...incomeSlipNumbers(readIncomeSlips(d.incomeSlips)),
   };
 }
 

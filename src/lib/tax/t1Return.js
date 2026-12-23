@@ -22,6 +22,18 @@ const line = (number, label, amount = null, extra = {}) => ({
 /** Only shows the amount when there is one; 0 stays blank, as on the paper form. */
 const some = (value) => (amountOf(value) > 0 ? value : null);
 
+/** What line 13000 is made of, when it is more than one thing. */
+function otherIncomeNote(v) {
+  const parts = [
+    amountOf(v.otherIncome) > 0 && 'other income entered as one amount (move it to the line for its kind if it has one)',
+    amountOf(v.t4aOtherIncome) > 0 && 'T4A boxes 018 and 028',
+    amountOf(v.rrifIncome) > 0 && !v.age65 && 'RRIF payments (T4RIF box 16): under 65',
+  ].filter(Boolean);
+  if (parts.length === 0) return undefined;
+  const text = parts.join('; ');
+  return `${text[0].toUpperCase()}${text.slice(1)}.`;
+}
+
 export const T1_NOTICE =
   'A worksheet in the layout of the CRA T1 return, made by UnifiedWealth from your numbers. It is not the CRA form and cannot be filed or mailed: file with NETFILE-certified software.';
 
@@ -45,10 +57,12 @@ export function buildT1({ taxYear, province, values, result, personal = {} }) {
   const income = [
     line('10100', 'Employment income (box 14 of all T4 slips)', some(v.employmentIncome)),
     line('10400', 'Other employment income'),
-    line('11300', 'Old age security pension'),
-    line('11400', 'CPP or QPP benefits'),
-    line('11500', 'Other pensions and superannuation'),
-    line('11900', 'Employment insurance and other benefits'),
+    line('11300', 'Old age security pension (box 18 of the T4A(OAS) slip)', some(r.oasPension)),
+    line('11400', 'CPP or QPP benefits (box 20 of the T4A(P) slip)', some(r.cppBenefits)),
+    line('11500', 'Other pensions and superannuation', some(r.pensionIncome), {
+      note: amountOf(v.rrifIncome) > 0 && v.age65 ? 'Includes RRIF payments (T4RIF box 16): you are 65 or older.' : undefined,
+    }),
+    line('11900', 'Employment insurance and other benefits (box 14 of the T4E slip)', some(r.eiBenefits)),
     line(
       '12000',
       'Taxable amount of dividends from taxable Canadian corporations',
@@ -58,9 +72,11 @@ export function buildT1({ taxYear, province, values, result, personal = {} }) {
     line('12100', 'Interest and other investment income', some(r.interestIncome)),
     line('12600', 'Net rental income'),
     line('12700', 'Taxable capital gains (Schedule 3)', some(r.taxableCapitalGains)),
-    line('13000', 'Other income', some(v.otherIncome), {
-      note: amountOf(v.otherIncome) > 0 ? 'Entered as one amount: move it to the line for its kind if it has one.' : undefined,
+    line('12900', 'RRSP income (from all T4RSP slips)', some(r.rrspIncome)),
+    line('13000', 'Other income', some(r.otherIncome ?? v.otherIncome), {
+      note: otherIncomeNote(v),
     }),
+    line('13010', 'Taxable scholarships, fellowships, bursaries, and artists’ project grants', some(r.scholarships)),
     line('13500', 'Net business income'),
     line('15000', 'Total income', r.grossIncome, { total: true }),
   ];
@@ -86,12 +102,20 @@ export function buildT1({ taxYear, province, values, result, personal = {} }) {
   ];
   const totalDeductions = deductionLines.reduce((sum, row) => sum + (row.amount || 0), 0);
   const netIncome = r.netIncome ?? Math.max(0, amountOf(r.grossIncome) - totalDeductions);
+  const netBefore = r.netIncomeBeforeAdjustments ?? netIncome;
+  const repayment = amountOf(r.socialBenefitsRepayment);
+  const repaymentNote = [
+    amountOf(r.eiRepayment) > 0 && `EI benefits repayment ${cents(r.eiRepayment).toFixed(2)}`,
+    amountOf(r.oasRecovery) > 0 && `OAS recovery tax ${cents(r.oasRecovery).toFixed(2)}`,
+  ]
+    .filter(Boolean)
+    .join('; ');
   const net = [
     line('15000', 'Total income (from line 15000)', r.grossIncome),
     ...deductionLines,
     line('23300', 'Total deductions', totalDeductions, { total: true }),
-    line('23400', 'Net income before adjustments', netIncome),
-    line('23500', 'Social benefits repayment'),
+    line('23400', 'Net income before adjustments', netBefore),
+    line('23500', 'Social benefits repayment', some(repayment), { note: repaymentNote ? `${repaymentNote}.` : undefined }),
     line('23600', 'Net income', netIncome, { total: true }),
   ];
 
@@ -164,7 +188,7 @@ export function buildT1({ taxYear, province, values, result, personal = {} }) {
   // Quebec's abatement is a credit on line 44000, so the federal tax above is before it.
   const netFederal = amountOf(p.netFederalTax ?? p.basicFederalTax);
   const provincialTax = amountOf(r.provincialTax);
-  const totalPayable = netFederal + provincialTax;
+  const totalPayable = netFederal + repayment + provincialTax;
   const abatement = quebec ? amountOf(p.quebecAbatement) : 0;
   const totalCredits = amountOf(r.taxDeducted) + abatement + amountOf(r.cppOverpayment) + amountOf(r.eiOverpayment);
   const difference = totalCredits - totalPayable;
@@ -172,7 +196,7 @@ export function buildT1({ taxYear, province, values, result, personal = {} }) {
     line('42000', 'Net federal tax (from line 42000)', netFederal),
     line('42100', 'CPP contributions payable on self-employment and other earnings'),
     line('42120', 'Employment insurance premiums payable on self-employment and other eligible earnings'),
-    line('42200', 'Social benefits repayment'),
+    line('42200', 'Social benefits repayment (from line 23500)', some(repayment)),
     line('42800', quebec ? 'Provincial tax (Quebec: filed on the TP-1 with Revenu Québec)' : `Provincial or territorial tax (Form 428, ${provinceName})`, provincialTax, {
       note:
         amountOf(r.healthPremium) > 0
@@ -182,7 +206,9 @@ export function buildT1({ taxYear, province, values, result, personal = {} }) {
             : undefined,
     }),
     line('43500', 'Total payable', totalPayable, { total: true }),
-    line('43700', 'Total income tax deducted (box 22 of T4 slips)', r.taxDeducted),
+    line('43700', 'Total income tax deducted', r.taxDeducted, {
+      note: amountOf(v.slipTaxDeducted) > 0 ? `Includes ${cents(v.slipTaxDeducted).toFixed(2)} deducted on pension, benefit and RRSP slips.` : undefined,
+    }),
     line('44000', 'Refundable Quebec abatement', quebec ? abatement : null),
     line('44800', 'CPP or QPP overpayment', some(r.cppOverpayment)),
     line('45000', 'Employment insurance overpayment', some(r.eiOverpayment)),
