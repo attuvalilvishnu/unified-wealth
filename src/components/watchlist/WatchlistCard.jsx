@@ -8,10 +8,21 @@ import { useWatchlistRows } from './useWatchlistRows';
 import styles from './WatchlistCard.module.css';
 
 const SHOWN = 6;
+const WIDTHS = { price: 'auto', today: '64px' };
 
-/** The Watchlist on the Dashboard: the first few with their price and change. */
-export function WatchlistCard({ holdings }) {
-  const rows = useWatchlistRows(holdings);
+// Your own order, today's biggest gain first, or by symbol.
+function ranked(rows, sort) {
+  if (sort === 'today') {
+    return [...rows].sort((a, b) => (b.dayPct ?? -Infinity) - (a.dayPct ?? -Infinity));
+  }
+  if (sort === 'symbol') return [...rows].sort((a, b) => a.symbol.localeCompare(b.symbol));
+  return rows;
+}
+
+/** The Watchlist on the Dashboard: the first few, with the figures picked in their order. */
+export function WatchlistCard({ holdings, sort = 'list', columns = ['price', 'today'] }) {
+  const rows = ranked(useWatchlistRows(holdings), sort);
+  const template = ['minmax(0, 1fr)', ...columns.map((column) => WIDTHS[column])].join(' ');
   return (
     <Card
       title="Watchlist"
@@ -26,20 +37,30 @@ export function WatchlistCard({ holdings }) {
       <ul className={styles.list} aria-label="Watchlist">
         {rows.slice(0, SHOWN).map((row) => (
           <li key={row.symbol}>
-            <Link href={row.href} className={`${styles.row} tabular-nums`}>
+            <Link
+              href={row.href}
+              className={`${styles.row} tabular-nums`}
+              style={{ gridTemplateColumns: template }}
+            >
               <span className={styles.symbol}>{formatSymbol(row.symbol)}</span>
-              <span className={styles.price}>
-                {row.price ? formatCurrency(row.price, row.currency) : '—'}{' '}
-                <small>{row.price ? row.currency : ''}</small>
-              </span>
-              <span
-                className={`${styles.change} ${
-                  row.dayPct === null ? '' : row.dayPct < 0 ? styles.down : styles.up
-                }`}
-                title={row.day}
-              >
-                {row.dayPct === null ? '—' : formatPercent(row.dayPct, { signed: true })}
-              </span>
+              {columns.map((column) =>
+                column === 'price' ? (
+                  <span key={column} className={styles.price}>
+                    {row.price ? formatCurrency(row.price, row.currency) : '—'}{' '}
+                    <small>{row.price ? row.currency : ''}</small>
+                  </span>
+                ) : (
+                  <span
+                    key={column}
+                    className={`${styles.change} ${
+                      row.dayPct === null ? '' : row.dayPct < 0 ? styles.down : styles.up
+                    }`}
+                    title={row.day}
+                  >
+                    {row.dayPct === null ? '—' : formatPercent(row.dayPct, { signed: true })}
+                  </span>
+                )
+              )}
             </Link>
           </li>
         ))}

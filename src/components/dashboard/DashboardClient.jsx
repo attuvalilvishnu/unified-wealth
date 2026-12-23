@@ -1,6 +1,6 @@
 'use client';
 
-import { Fragment, useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import {
   ChevronRight,
@@ -50,6 +50,8 @@ import {
   isGenericCard,
   kindOf,
   optionsOf,
+  columnsOf,
+  isPhoneHalf,
   rowColumns,
   toRows,
   visibleSections,
@@ -69,6 +71,7 @@ import {
   HIDDEN_AMOUNT,
 } from '@/utils/format';
 import { MissedBuysPrompt } from '@/components/recurring/MissedBuysPrompt';
+import { ArrangeDashboard } from './ArrangeDashboard';
 import { CustomizeDashboard } from './CustomizeDashboard';
 import { CashCard, NextDividendCard, StockPriceCard, TargetProgressCard } from './SmallCards';
 import { KpiGrid } from './KpiGrid';
@@ -115,6 +118,8 @@ export function DashboardClient({
   // A member with no portfolio yet: the cards that would be empty are left out
   const generic = user?.hasPortfolio === false && !isSample;
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
+  // While the cards are dragged into another order on the page itself.
+  const [arranging, setArranging] = useState(false);
   // Each card's settings from the layout: the user's in their own, else the default.
   const optionsFor = (id) => optionsOf(dashboardLayout, id);
   const transactionsLoading = transactionsProp === null;
@@ -337,6 +342,20 @@ export function DashboardClient({
       shortLabel: cleanAccountLabel(acct),
     }));
 
+    // Ranked by balance or return: the top ones of all of them.
+    const { sort } = optionsOf(dashboardLayout, 'accounts');
+    if (sort === 'return') {
+      return allProcessed
+        .filter((a) => a.returnPct !== null && a.returnPct !== undefined)
+        .sort((a, b) => b.returnPct - a.returnPct)
+        .slice(0, 8);
+    }
+    if (sort === 'balance') {
+      return allProcessed
+        .sort((a, b) => Number(b.totalBalance || 0) - Number(a.totalBalance || 0))
+        .slice(0, 8);
+    }
+
     if (favoriteAccounts && favoriteAccounts.length > 0) {
       return favoriteAccounts
         .map((id) => allProcessed.find((a) => a.id === id))
@@ -346,7 +365,7 @@ export function DashboardClient({
     return allProcessed
       .sort((a, b) => Number(b.totalBalance || 0) - Number(a.totalBalance || 0))
       .slice(0, 8);
-  }, [accounts, holdings, transactions, favoriteAccounts, fxRate, displayCurrency]);
+  }, [accounts, holdings, transactions, favoriteAccounts, fxRate, displayCurrency, dashboardLayout]);
 
   const sectorAllocation = useMemo(
     () => computePortfolioSectorBreakdown(summary.holdings),
@@ -475,6 +494,10 @@ export function DashboardClient({
         .filter(Boolean)
         .sort()
         .at(-1);
+    // The columns the user picked, in their order; today's only once there is a day to show.
+    const columns = columnsOf(id, optionsFor(id)).filter(
+      (column) => column !== 'today' || day
+    );
     return (
       <Card
         title={withAccount('Top holdings', account)}
@@ -497,13 +520,11 @@ export function DashboardClient({
             <thead>
               <tr>
                 <th scope="col">Holding</th>
-                {day && (
-                  <th scope="col">
-                    {marketDayName(day)}
+                {columns.map((column) => (
+                  <th key={column} scope="col">
+                    {column === 'today' ? marketDayName(day) : column === 'return' ? 'All time' : 'Value'}
                   </th>
-                )}
-                <th scope="col">All time</th>
-                <th scope="col">Value</th>
+                ))}
               </tr>
             </thead>
             <tbody>
@@ -522,28 +543,31 @@ export function DashboardClient({
                       <span className={styles.ofTotal}>{account ? ' of account' : ' of total'}</span>
                     </span>
                   </th>
-                  {day && (
-                    <td>
-                      {item.dayChange?.day === day
-                        ? returnCell(
-                            item.dayChange.pct,
-                            item.marketValueDisplay -
-                              item.marketValueDisplay / (1 + item.dayChange.pct / 100)
-                          )
-                        : returnCell(null)}
-                    </td>
+                  {columns.map((column) =>
+                    column === 'today' ? (
+                      <td key={column}>
+                        {item.dayChange?.day === day
+                          ? returnCell(
+                              item.dayChange.pct,
+                              item.marketValueDisplay -
+                                item.marketValueDisplay / (1 + item.dayChange.pct / 100)
+                            )
+                          : returnCell(null)}
+                      </td>
+                    ) : column === 'return' ? (
+                      <td key={column}>
+                        {transactionsLoading ? (
+                          <Skeleton width={56} />
+                        ) : (
+                          returnCell(item.totalReturn?.totalReturnPct, item.totalReturn?.totalReturnValue)
+                        )}
+                      </td>
+                    ) : (
+                      <td key={column} className={`${styles.holdingVal} tabular-nums`}>
+                        {maskOrFormat(item.marketValueDisplay, displayCurrency)}
+                      </td>
+                    )
                   )}
-                  <td>
-                    {transactionsLoading ? (
-                      <Skeleton width={56} />
-                    ) : returnCell(
-                      item.totalReturn?.totalReturnPct,
-                      item.totalReturn?.totalReturnValue
-                    )}
-                  </td>
-                  <td className={`${styles.holdingVal} tabular-nums`}>
-                    {maskOrFormat(item.marketValueDisplay, displayCurrency)}
-                  </td>
                 </tr>
               ))}
             </tbody>
@@ -559,8 +583,11 @@ export function DashboardClient({
     const account = accountOf(options);
     const shown = transactions
       .filter((tx) => !account || tx.accountId === account.id)
-      .filter(transactionKinds[options.type])
-      .slice(0, options.count);
+      .filter(transactionKinds[options.type]);
+    // Largest: by amount, a US dollar one counted in Canadian dollars.
+    const size = (tx) => Math.abs(Number(tx.totalAmount) || 0) * (tx.currency === 'USD' ? fxRate?.rate || 1 : 1);
+    if (options.sort === 'largest') shown.sort((a, b) => size(b) - size(a));
+    shown.splice(options.count);
     return (
       <Card
         title={withAccount('Recent transactions', account)}
@@ -631,7 +658,13 @@ export function DashboardClient({
         )}
       </section>
     ),
-    watchlist: watchlist.length > 0 && <WatchlistCard holdings={holdings} />,
+    watchlist: watchlist.length > 0 && (
+      <WatchlistCard
+        holdings={holdings}
+        sort={optionsFor('watchlist').sort}
+        columns={columnsOf('watchlist', optionsFor('watchlist'))}
+      />
+    ),
     accounts: (
       <section className={styles.wsAccountsSection} aria-label={accountsHeading}>
         <div className={styles.wsSectionHeader}>
@@ -677,21 +710,28 @@ export function DashboardClient({
                   </span>
                 </div>
                 <div className={styles.wsAccountRight}>
-                  <span className={`${styles.wsAccountBal} tabular-nums`}>
-                    {maskOrFormat(acct.totalBalance, acct.currency)}
-                  </span>
-                  {transactionsLoading && !hideBalances && <Skeleton width={96} />}
-                  {!transactionsLoading && acct.returnPct !== null && !hideBalances && (
-                    <span
-                      className={`${
-                        acct.returnPct >= 0
-                          ? styles.wsAccountGainPos
-                          : styles.wsAccountGainNeg
-                      } tabular-nums`}
-                    >
-                      {acct.returnPct >= 0 ? '+ ' : '- '}
-                      {Math.abs(acct.returnPct).toFixed(2)}% all time
-                    </span>
+                  {/* The figures picked for the card, in their order. */}
+                  {columnsOf('accounts', optionsFor('accounts')).map((column) =>
+                    column === 'balance' ? (
+                      <span key={column} className={`${styles.wsAccountBal} tabular-nums`}>
+                        {maskOrFormat(acct.totalBalance, acct.currency)}
+                      </span>
+                    ) : transactionsLoading ? (
+                      !hideBalances && <Skeleton key={column} width={96} />
+                    ) : (
+                      acct.returnPct !== null &&
+                      !hideBalances && (
+                        <span
+                          key={column}
+                          className={`${
+                            acct.returnPct >= 0 ? styles.wsAccountGainPos : styles.wsAccountGainNeg
+                          } tabular-nums`}
+                        >
+                          {acct.returnPct >= 0 ? '+ ' : '- '}
+                          {Math.abs(acct.returnPct).toFixed(2)}% all time
+                        </span>
+                      )
+                    )
                   )}
                 </div>
               </Link>
@@ -754,6 +794,7 @@ export function DashboardClient({
         isSample={isSample}
         badge={
           <CustomizeDashboard
+            onArrange={arranging ? undefined : () => setArranging(true)}
             accounts={accounts}
             symbols={[...new Set([...summary.holdings.map(quoteSymbolOf).filter(Boolean), ...watchlist])].sort()}
           />
@@ -810,17 +851,30 @@ export function DashboardClient({
 
       {generic && <GetStartedCard hasWatchlist={watchlist.length > 0} />}
 
-      {rows.map(({ ids, spans }) => (
-        <div
-          key={ids.join()}
-          className={styles.sectionRow}
-          style={{ '--row-columns': rowColumns(spans, dashboardLayout.isMine) }}
-        >
-          {ids.map((id) => (
-            <Fragment key={id}>{cards[id]}</Fragment>
+      {arranging && (
+        <ArrangeDashboard cardFor={cardFor} generic={generic} onDone={() => setArranging(false)} />
+      )}
+
+      {!arranging && (
+        <div className={styles.cards}>
+          {rows.map(({ ids, spans }) => (
+            <div
+              key={ids.join()}
+              className={styles.sectionRow}
+              style={{ '--row-columns': rowColumns(spans, dashboardLayout.isMine) }}
+            >
+              {ids.map((id) => (
+                <div
+                  key={id}
+                  className={`${styles.cell} ${isPhoneHalf(dashboardLayout, id) ? styles.phoneHalf : ''}`}
+                >
+                  {cards[id]}
+                </div>
+              ))}
+            </div>
           ))}
         </div>
-      ))}
+      )}
 
       {isEditModalOpen && (
         <EditFavoritesModal

@@ -134,7 +134,7 @@ it('keeps only sizes and settings each card can take', () => {
     isMine: true,
     sizes: { chart: 'third', holdings: 'full', movers: 'third', nope: 'half' },
     options: {
-      holdings: { count: 10, sort: 'loud' },
+      holdings: { count: 10, sort: 'loud', columns: ['value', 'x', 'today', 'value'] },
       kpis: { stats: ['cash', 'x'] },
       transactions: { type: 'dividends', count: 7 },
       chart: { range: 'ALL' },
@@ -143,15 +143,15 @@ it('keeps only sizes and settings each card can take', () => {
   // The chart cannot be a third, and a third is the default of Best and worst.
   expect(layout.sizes).toEqual({ holdings: 'full' });
   expect(layout.options).toEqual({
-    holdings: { count: 10 },
+    holdings: { count: 10, columns: ['value', 'today'] },
     kpis: { stats: ['cash'] },
     transactions: { type: 'dividends' },
     chart: { range: 'ALL' },
   });
-  expect(optionsOf(layout, 'holdings')).toEqual({ account: 'all', count: 10, sort: 'value' });
+  expect(optionsOf(layout, 'holdings')).toEqual({ account: 'all', count: 10, sort: 'value', columns: ['value', 'today'] });
   expect(sizeOf(layout, 'holdings')).toBe('full');
   // The default layout uses the default of each.
-  expect(optionsOf({ ...layout, isMine: false }, 'holdings')).toEqual({ account: 'all', count: 5, sort: 'value' });
+  expect(optionsOf({ ...layout, isMine: false }, 'holdings')).toEqual({ account: 'all', count: 5, sort: 'value', columns: ['today', 'return', 'value'] });
   expect(sizeOf({ ...layout, isMine: false }, 'holdings')).toBe('half');
 });
 
@@ -283,7 +283,7 @@ it('is saved with the login, cleaned up, and reads the old kind', async () => {
   const body = JSON.stringify({
     dashboard: {
       layouts: [
-        { id: 'phone', name: '  Phone  ', order: ['movers', '<b>'], hidden: ['kpis'], more: 'x' },
+        { id: 'phone', name: '  Phone  ', order: ['movers', '<b>'], hidden: ['kpis'], phoneHalf: ['movers', '<b>'], more: 'x' },
         { id: 'BAD ID', name: '' },
         'nope',
       ],
@@ -295,8 +295,8 @@ it('is saved with the login, cleaned up, and reads the old kind', async () => {
   const { dashboard } = updateUser.mock.calls[0][0].data;
   expect(dashboard).toEqual({
     layouts: [
-      { id: 'phone', name: 'Phone', order: ['netWorth', 'chart', 'movers', ...DEFAULT_LAYOUT.order.slice(2, -1)], hidden: ['kpis'], sizes: {}, options: {} },
-      { id: 'layout-2', name: 'Layout 2', order: DEFAULT_LAYOUT.order, hidden: [], sizes: {}, options: {} },
+      { id: 'phone', name: 'Phone', order: ['netWorth', 'chart', 'movers', ...DEFAULT_LAYOUT.order.slice(2, -1)], hidden: ['kpis'], sizes: {}, options: {}, phoneHalf: ['movers'] },
+      { id: 'layout-2', name: 'Layout 2', order: DEFAULT_LAYOUT.order, hidden: [], sizes: {}, options: {}, phoneHalf: [] },
     ],
     fallback: 'phone',
   });
@@ -412,22 +412,28 @@ it('sets the width and settings of a card in the window', async () => {
   fireEvent.click(
     within(dialog.getByRole('group', { name: 'How many in Top holdings' })).getByRole('button', { name: '10' })
   );
+  // The columns in the order they are tapped: Today, taken away and tapped again, goes last.
+  const columns = within(dialog.getByRole('group', { name: 'Columns in Top holdings' }));
+  fireEvent.click(columns.getByRole('button', { name: /Today/ }));
+  fireEvent.click(columns.getByRole('button', { name: /Today/ }));
+  expect(columns.getByRole('button', { name: /Today/ })).toHaveAccessibleName('3. Today');
   fireEvent.click(dialog.getByRole('button', { name: 'Settings for Returns, dividends and cash' }));
   const figures = within(dialog.getByRole('group', { name: 'Figures in Returns, dividends and cash' }));
-  fireEvent.click(figures.getByRole('button', { name: 'Investments' }));
-  fireEvent.click(figures.getByRole('button', { name: 'Dividends' }));
+  fireEvent.click(figures.getByRole('button', { name: /Investments/ }));
+  fireEvent.click(figures.getByRole('button', { name: /Dividends/ }));
   // The last one stays.
-  expect(figures.getByRole('button', { name: 'Cash' })).toBeDisabled();
+  expect(figures.getByRole('button', { name: /Cash/ })).toBeDisabled();
+  expect(figures.getByRole('button', { name: /Cash/ })).toHaveAccessibleName('1. Cash');
   fireEvent.click(dialog.getByRole('button', { name: 'Save layout' }));
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   expect(savedLayouts().layouts[0]).toMatchObject({
     sizes: { holdings: 'full' },
-    options: { holdings: { count: 10 }, kpis: { stats: ['cash'] } },
+    options: { holdings: { count: 10, columns: ['return', 'value', 'today'] }, kpis: { stats: ['cash'] } },
   });
 });
 
 it('resets a layout to the default once asked, saving it', async () => {
-  show({ isMine: true, order: ['movers'], hidden: ['kpis'], sizes: { holdings: 'full' }, options: { holdings: { count: 10 } } });
+  show({ isMine: true, order: ['movers'], hidden: ['kpis'], sizes: { holdings: 'full' }, options: { holdings: { count: 10 } }, phoneHalf: ['movers'] });
   fireEvent.click(screen.getByRole('button', { name: /Customize$/ }));
   const dialog = within(screen.getByRole('dialog', { name: 'Layouts' }));
   const reset = dialog.getByRole('button', { name: 'Reset to default' });
@@ -441,7 +447,7 @@ it('resets a layout to the default once asked, saving it', async () => {
   expect(dialog.queryByRole('alertdialog')).toBeNull();
   expect(dialog.getAllByRole('listitem')[2]).toHaveTextContent('Returns, dividends and cash');
   expect(savedLayouts().layouts[0]).toEqual({
-    id: 'mine', name: 'My layout', order: DEFAULT_LAYOUT.order, hidden: [], sizes: {}, options: {},
+    id: 'mine', name: 'My layout', order: DEFAULT_LAYOUT.order, hidden: [], sizes: {}, options: {}, phoneHalf: [],
   });
 });
 
@@ -591,4 +597,115 @@ it('asks for a target mix when there is none', () => {
   const card = within(screen.getByRole('heading', { name: 'Target mix' }).closest('section'));
   expect(card.getByText('No target mix yet. Set one on the Portfolio page.')).toBeInTheDocument();
   expect(card.getByRole('link', { name: 'Set one' })).toHaveAttribute('href', '/portfolio');
+});
+
+it('arranges the cards on the page itself, making a layout of its own from the default', async () => {
+  show();
+  fireEvent.click(screen.getByRole('button', { name: 'Arrange' }));
+  const arrange = within(screen.getByRole('region', { name: 'Arrange the dashboard' }));
+  expect(arrange.getByText(/makes a layout of your own/)).toBeInTheDocument();
+  const save = () => arrange.getByRole('button', { name: 'Save' });
+  expect(save()).toBeDisabled();
+  // Cancel keeps nothing.
+  fireEvent.keyDown(arrange.getByRole('button', { name: /^Move Asset allocation/ }), { key: 'ArrowUp' });
+  fireEvent.click(arrange.getByRole('button', { name: 'Cancel' }));
+  expect(screen.queryByRole('region', { name: 'Arrange the dashboard' })).toBeNull();
+  expect(titles()).toEqual(['Top holdings', 'Asset allocation', 'Recent transactions']);
+
+  fireEvent.click(screen.getByRole('button', { name: 'Arrange' }));
+  const again = within(screen.getByRole('region', { name: 'Arrange the dashboard' }));
+  const rows = () => [...screen.getByRole('region', { name: 'Arrange the dashboard' }).querySelectorAll('ol > li[data-drag-id]')];
+  // One under the other, each 50 pixels high and 300 wide.
+  rows().forEach((row) => {
+    row.getBoundingClientRect = () => {
+      const top = rows().indexOf(row) * 50;
+      return { top, bottom: top + 50, left: 0, right: 300, height: 50, width: 300 };
+    };
+  });
+  // A finger drags at once by the handle: Asset allocation takes the place of Top holdings.
+  const at = (name) => rows().find((row) => row.dataset.dragId === name);
+  const from = at('allocation');
+  const y = (id) => rows().indexOf(at(id)) * 50 + 25;
+  fireEvent.pointerDown(from.querySelector('[data-drag-handle]'), { clientX: 20, clientY: y('allocation'), button: 0, pointerType: 'touch' });
+  fireEvent.pointerMove(from, { clientX: 20, clientY: y('holdings') });
+  fireEvent.pointerUp(from, { clientX: 20, clientY: y('holdings') });
+  expect(rows().indexOf(at('allocation'))).toBeLessThan(rows().indexOf(at('holdings')));
+  fireEvent.click(again.getByRole('button', { name: 'Show Recent transactions' }));
+  fireEvent.click(again.getByRole('button', { name: 'Save' }));
+  await waitFor(() => expect(screen.queryByRole('region', { name: 'Arrange the dashboard' })).toBeNull());
+  expect(titles()).toEqual(['Asset allocation', 'Top holdings']);
+  const [mine] = savedLayouts().layouts;
+  expect(mine).toMatchObject({ name: 'Layout 1', hidden: ['transactions'] });
+  expect(document.cookie).toContain(`uw_dashboard_layout=${mine.id}`);
+
+  // Half a phone's width: the card shares a line there with the next half card.
+  fireEvent.click(screen.getByRole('button', { name: 'Arrange' }));
+  const third = within(screen.getByRole('region', { name: 'Arrange the dashboard' }));
+  const width = third.getByRole('button', { name: 'Half width for Asset allocation on a phone' });
+  expect(width).toHaveAttribute('aria-pressed', 'false');
+  fireEvent.click(width);
+  expect(width).toHaveAttribute('aria-pressed', 'true');
+  // Shown at once as on a phone: half the width.
+  expect(width.closest('li').className).toContain('half');
+  fireEvent.click(third.getByRole('button', { name: 'Save' }));
+  await waitFor(() => expect(screen.queryByRole('region', { name: 'Arrange the dashboard' })).toBeNull());
+  expect(savedLayouts().layouts[0].phoneHalf).toEqual(['allocation']);
+  const allocation = screen.getByRole('heading', { name: 'Asset allocation' });
+  expect(allocation.closest('[class*="cell"]').className).toContain('phoneHalf');
+});
+
+it('shows the figures and the holdings columns in the order picked', () => {
+  show({ isMine: true, options: { kpis: { stats: ['cash', 'investments'] }, holdings: { columns: ['value', 'return'] } } });
+  const metrics = screen.getByRole('region', { name: 'Portfolio metrics' });
+  const text = metrics.textContent;
+  expect(text.indexOf('Cash')).toBeLessThan(text.indexOf('Investments'));
+  expect(text).not.toContain('Dividends earned');
+});
+
+it('ranks the Watchlist and shows only the columns picked, in their order', async () => {
+  const time = new Date().toISOString();
+  const quotes = {
+    AAA: { price: 10, currency: 'USD', dayChangePct: -2, marketTime: time },
+    BBB: { price: 20, currency: 'USD', dayChangePct: 3, marketTime: time },
+  };
+  vi.stubGlobal('fetch', async () => Response.json({ quotes }));
+  const dashboard = {
+    isMine: true,
+    options: { watchlist: { sort: 'today', columns: ['today'] } },
+  };
+  render(
+    <PreferencesProvider initialUser={{ id: 'u', watchlist: ['AAA', 'BBB'], dashboard }}>
+      <DashboardClient fxRate={{ rate: 1.4 }} />
+    </PreferencesProvider>
+  );
+  const list = within(screen.getByRole('list', { name: 'Watchlist' }));
+  expect(await list.findByText('+3.00%')).toBeInTheDocument();
+  // Today's biggest gain first, and no price.
+  expect(list.getAllByRole('link').map((link) => link.getAttribute('href'))).toEqual([
+    '/positions/BBB',
+    '/positions/AAA',
+  ]);
+  expect(list.queryByText(/\$20/)).toBeNull();
+});
+
+it('always shows the column a list is ranked by, locked in the settings', async () => {
+  show({ isMine: true, options: { holdings: { sort: 'return', columns: ['today'] } } });
+  fireEvent.click(screen.getByRole('button', { name: /Customize$/ }));
+  const dialog = within(screen.getByRole('dialog', { name: 'Layouts' }));
+  fireEvent.click(dialog.getByRole('button', { name: 'Settings for Top holdings' }));
+  const columns = within(dialog.getByRole('group', { name: 'Columns in Top holdings' }));
+  // All time is not picked but shows, last, and cannot be turned off.
+  expect(columns.getByRole('button', { name: /All time/ })).toHaveAccessibleName('2. All time, ranked by this');
+  expect(columns.getByRole('button', { name: /Value/ })).toHaveAttribute('aria-pressed', 'false');
+  // Tapping it moves it last: here, after Value.
+  fireEvent.click(columns.getByRole('button', { name: /Value/ }));
+  fireEvent.click(columns.getByRole('button', { name: /All time/ }));
+  expect(columns.getByRole('button', { name: /All time/ })).toHaveAccessibleName('3. All time, ranked by this');
+  // Ranked by value instead: All time stays, as it is now picked; Value is the locked one.
+  fireEvent.click(within(dialog.getByRole('group', { name: 'Rank by in Top holdings' })).getByRole('button', { name: 'Value' }));
+  expect(columns.getByRole('button', { name: /Value/ })).toHaveAccessibleName('2. Value, ranked by this');
+  expect(columns.getByRole('button', { name: /All time/ })).toHaveAccessibleName('3. All time');
+  fireEvent.click(dialog.getByRole('button', { name: 'Save layout' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  expect(savedLayouts().layouts[0].options.holdings).toMatchObject({ columns: ['today', 'value', 'return'] });
 });

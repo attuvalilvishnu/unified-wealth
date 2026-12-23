@@ -6,6 +6,7 @@ import {
   Eye,
   EyeOff,
   GripVertical,
+  Move,
   Plus,
   RotateCcw,
   Save,
@@ -155,7 +156,8 @@ function LayoutForm({ onSaved, accounts = [], symbols = [] }) {
     order.join() === DEFAULT_LAYOUT.order.join() &&
     hidden.length === 0 &&
     Object.keys(sizes).length === 0 &&
-    Object.keys(options).length === 0;
+    Object.keys(options).length === 0 &&
+    !current?.phoneHalf?.length;
   const keep = async (next, failed) => {
     setError('');
     try {
@@ -168,7 +170,7 @@ function LayoutForm({ onSaved, accounts = [], symbols = [] }) {
   // Asked first; then back to the default order, widths and settings, saved at once.
   const reset = async () => {
     setConfirm(null);
-    const parts = { order: DEFAULT_LAYOUT.order, hidden: [], sizes: {}, options: {} };
+    const parts = { order: DEFAULT_LAYOUT.order, hidden: [], sizes: {}, options: {}, phoneHalf: [] };
     setOrder(parts.order);
     setHidden(parts.hidden);
     setSizes(parts.sizes);
@@ -425,7 +427,7 @@ function LayoutFormFor(props) {
 }
 
 /** The button on the Dashboard to move and hide its sections. */
-export function CustomizeDashboard({ accounts = [], symbols = [] }) {
+export function CustomizeDashboard({ accounts = [], symbols = [], onArrange }) {
   const { refreshDashboards } = usePreferences();
   const [open, setOpen] = useState(false);
   const close = () => setOpen(false);
@@ -442,6 +444,20 @@ export function CustomizeDashboard({ accounts = [], symbols = [] }) {
     <div className={styles.inline}>
       {/* Switching needs no window; it is only for moving or hiding sections. */}
       <LayoutSwitch inline />
+      {onArrange && (
+        <button
+          type="button"
+          className={`${styles.button} ${styles.open}`}
+          aria-label="Arrange"
+          title="Drag cards into another order"
+          onClick={() => {
+            refreshDashboards();
+            onArrange();
+          }}
+        >
+          <Move size={14} aria-hidden="true" />
+        </button>
+      )}
       <button
         type="button"
         className={`${styles.button} ${styles.open}`}

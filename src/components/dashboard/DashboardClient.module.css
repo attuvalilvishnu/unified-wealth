@@ -382,9 +382,45 @@ a.holdingLink[href]:active {
   color: var(--text-muted);
 }
 
+/* The cards, row by row; each card stretches to its row's height. */
+.cards {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+}
+
+.cell {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.cell > * {
+  flex: 1 1 auto;
+}
+
+.cell:empty {
+  display: none;
+}
+
+/* A phone has two columns of its own: a card takes both unless it is set to half. */
 @media (max-width: 720px) {
+  .cards {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-5) var(--space-3);
+  }
+
   .sectionRow {
-    grid-template-columns: minmax(0, 1fr);
+    display: contents;
+  }
+
+  .cell {
+    grid-column: span 2;
+  }
+
+  .cell.phoneHalf {
+    grid-column: span 1;
   }
 }
 

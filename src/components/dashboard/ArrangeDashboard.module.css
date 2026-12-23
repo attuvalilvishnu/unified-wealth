@@ -1,0 +1,202 @@
+.arrange {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+/* Stays in sight while the cards are scrolled past. */
+.bar {
+  position: sticky;
+  top: calc(var(--nav-height) + env(safe-area-inset-top) + 8px);
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-lg);
+  background: var(--bg-surface);
+  box-shadow: var(--shadow-card);
+}
+
+.note,
+.error {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+
+.error {
+  color: var(--accent-red-text);
+  font-weight: 600;
+}
+
+.actions {
+  display: flex;
+  flex-shrink: 0;
+  gap: 8px;
+}
+
+.cancel,
+.save {
+  min-height: 36px;
+  padding: 0 14px;
+  border: 1px solid var(--border-default);
+  border-radius: 999px;
+  background: none;
+  color: var(--text-primary);
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.save {
+  border-color: transparent;
+  background: var(--cta-bg);
+  color: var(--cta-fg);
+}
+
+.cancel:disabled,
+.save:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.item {
+  grid-column: span 2;
+  min-width: 0;
+  overflow: hidden;
+  touch-action: manipulation;
+  -webkit-touch-callout: none;
+  border: 1px dashed var(--border-default);
+  border-radius: var(--radius-lg);
+  background: var(--bg-surface);
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 14px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border: none;
+  border-radius: var(--radius-md);
+  background: none;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.icon:hover {
+  background: var(--bg-surface-hover);
+  color: var(--text-primary);
+}
+
+/* Half a phone's width. */
+.on {
+  background: var(--bg-surface-hover);
+  color: var(--accent-primary);
+}
+
+/* A finger drags by this, so the page can still be scrolled anywhere else. */
+.grip {
+  cursor: grab;
+  touch-action: none;
+}
+
+.danger:hover {
+  color: var(--accent-red-text);
+}
+
+/* Cut short, so several cards fit on a phone's screen at once. */
+.preview {
+  position: relative;
+  max-height: 150px;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.preview > * {
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.preview::after {
+  content: '';
+  position: absolute;
+  inset: auto 0 0;
+  height: 48px;
+  background: linear-gradient(transparent, var(--bg-surface));
+}
+
+.hidden .head {
+  border-bottom: none;
+  opacity: 0.55;
+}
+
+.item.half {
+  grid-column: span 1;
+}
+
+/* Two half cards share a line: room for the name between the buttons. */
+.half .head {
+  gap: 0;
+  padding: 4px;
+}
+
+.half .icon {
+  width: 32px;
+}
+
+.dragging .item {
+  cursor: grabbing;
+}
+
+.dragged {
+  position: relative;
+  z-index: 2;
+  border-style: solid;
+  border-color: var(--accent-primary);
+  box-shadow: 0 12px 32px rgb(0 0 0 / 28%);
+}
+
+@media (max-width: 640px) {
+  .bar {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .actions > * {
+    flex: 1;
+  }
+}

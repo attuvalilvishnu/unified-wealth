@@ -1,6 +1,7 @@
 /**
  * The parts of the Dashboard, in the default order, with the widths each can take and its
- * default. Cards in a row share its width; on a phone each takes the whole width.
+ * default. Cards in a row share its width. A phone has a width of its own: each card takes the
+ * whole of it unless the layout makes it half, when it shares the line with the next half card.
  */
 export const CARD_SIZES = [
   { id: 'full', label: 'Full', span: 12 },
@@ -12,6 +13,23 @@ const ALL_SIZES = CARD_SIZES.map(({ id }) => id);
 const WIDE_SIZES = ['full', 'twoThirds', 'half'];
 
 const choice = (key, label, choices, fallback) => ({ key, label, type: 'choice', choices, fallback });
+// Which list items come first: the label is the same on every card that has one.
+const rankBy = (choices, fallback, hint = 'Which ones make the list, and in what order') => ({
+  ...choice('sort', 'Rank by', choices, fallback),
+  hint,
+});
+// The figures on each row, in the order tapped. `ranks` names the column each Rank by choice
+// keeps showing, so the list is never ranked by a figure it does not show.
+const columns = (choices, ranks = {}, key = 'columns') => ({
+  key,
+  ranks,
+  label: 'Columns',
+  hint: 'Tap in the order you want them',
+  type: 'multi',
+  ordered: true,
+  choices,
+  fallback: choices.map(([value]) => value),
+});
 // One of the user's accounts, or all of them; its choices come from the accounts.
 const account = { key: 'account', label: 'Account', type: 'account', fallback: 'all' };
 // A stock or ETF; without one the largest holding is shown.
@@ -55,7 +73,9 @@ export const DASHBOARD_SECTIONS = [
       {
         key: 'stats',
         label: 'Figures',
+        hint: 'Tap in the order you want them',
         type: 'multi',
+        ordered: true,
         choices: [
           ['investments', 'Investments'],
           ['dividends', 'Dividends'],
@@ -65,7 +85,23 @@ export const DASHBOARD_SECTIONS = [
       },
     ],
   },
-  { id: 'watchlist', label: 'Watchlist', generic: true, sizes: ALL_SIZES, size: 'full', options: [] },
+  {
+    id: 'watchlist',
+    label: 'Watchlist',
+    generic: true,
+    sizes: ALL_SIZES,
+    size: 'full',
+    options: [
+      rankBy([['list', 'Your order'], ['today', 'Today'], ['symbol', 'A–Z']], 'list'),
+      columns(
+        [
+          ['price', 'Price'],
+          ['today', 'Today'],
+        ],
+        { today: 'today' }
+      ),
+    ],
+  },
   {
     id: 'holdings',
     label: 'Top holdings',
@@ -75,7 +111,15 @@ export const DASHBOARD_SECTIONS = [
     options: [
       account,
       choice('count', 'How many', [[5, '5'], [10, '10'], [20, '20']], 5),
-      choice('sort', 'Order', [['value', 'Value'], ['return', 'All time'], ['today', 'Today']], 'value'),
+      rankBy([['value', 'Value'], ['return', 'All time'], ['today', 'Today']], 'value', 'Which holdings make the list'),
+      columns(
+        [
+          ['today', 'Today'],
+          ['return', 'All time'],
+          ['value', 'Value'],
+        ],
+        { value: 'value', return: 'return', today: 'today' }
+      ),
     ],
   },
   {
@@ -94,7 +138,26 @@ export const DASHBOARD_SECTIONS = [
       ),
     ],
   },
-  { id: 'accounts', label: 'Accounts', sizes: WIDE_SIZES, size: 'full', options: [] },
+  {
+    id: 'accounts',
+    label: 'Accounts',
+    sizes: WIDE_SIZES,
+    size: 'full',
+    options: [
+      rankBy(
+        [['favorites', 'Favorites'], ['balance', 'Balance'], ['return', 'All time']],
+        'favorites',
+        'Favorites keeps the ones you picked, in your order'
+      ),
+      columns(
+        [
+          ['balance', 'Balance'],
+          ['return', 'All time'],
+        ],
+        { balance: 'balance', return: 'return' }
+      ),
+    ],
+  },
   { id: 'comingUp', label: 'Coming up', sizes: ALL_SIZES, size: 'full', options: [] },
   {
     id: 'transactions',
@@ -111,6 +174,7 @@ export const DASHBOARD_SECTIONS = [
         [['all', 'All'], ['trades', 'Trades'], ['dividends', 'Dividends'], ['money', 'Money in/out']],
         'all'
       ),
+      rankBy([['newest', 'Newest'], ['largest', 'Largest']], 'newest', 'Newest first, or the largest amounts'),
     ],
   },
   {
@@ -208,7 +272,12 @@ const SPANS = Object.fromEntries(CARD_SIZES.map(({ id, span }) => [id, span]));
 const TOP = ['netWorth', 'chart'];
 const REST = IDS.filter((id) => !TOP.includes(id));
 
-export const DEFAULT_LAYOUT = { isMine: false, order: IDS, hidden: [], sizes: {}, options: {} };
+export const DEFAULT_LAYOUT = { isMine: false, order: IDS, hidden: [], sizes: {}, options: {}, phoneHalf: [] };
+
+/** Whether the card takes half a phone's width in this layout, else the whole of it. */
+export function isPhoneHalf(layout, id) {
+  return Boolean(layout.isMine && layout.phoneHalf?.includes(id));
+}
 
 /** One card's settings as saved, with anything unknown dropped. */
 function readOptions(section, saved) {
@@ -226,7 +295,11 @@ function readOptions(section, saved) {
     }
     const allowed = option.choices.map(([v]) => v);
     if (option.type === 'multi') {
-      const picked = allowed.filter((v) => Array.isArray(value) && value.includes(v));
+      const list = Array.isArray(value) ? value : [];
+      // In the user's order where it counts, else in the choices' own.
+      const picked = option.ordered
+        ? [...new Set(list)].filter((v) => allowed.includes(v))
+        : allowed.filter((v) => list.includes(v));
       if (picked.length > 0) out[option.key] = picked;
     } else if (allowed.includes(value)) {
       out[option.key] = value;
@@ -265,7 +338,8 @@ function readLayoutParts(saved) {
     const picked = readOptions(section, saved?.options?.[id]);
     if (Object.keys(picked).length > 0) options[id] = picked;
   }
-  return { order, hidden: known(saved?.hidden), sizes, options };
+  const phoneHalf = order.filter((id) => Array.isArray(saved?.phoneHalf) && saved.phoneHalf.includes(id));
+  return { order, hidden: known(saved?.hidden), sizes, options, phoneHalf };
 }
 
 /** One layout as the Dashboard uses it: `isMine` is false for the default one. */
@@ -286,7 +360,7 @@ const cleanName = (name) =>
     .slice(0, MAX_LAYOUT_NAME);
 
 /**
- * The user's layouts as saved: { layouts: [{ id, name, order, hidden, sizes, options }], fallback }.
+ * The user's layouts as saved: { layouts: [{ id, name, order, hidden, sizes, options, phoneHalf }], fallback }.
  * `fallback` is what a device uses until it picks one. A layout saved before there could be
  * several becomes "My layout", used where it was.
  */
@@ -357,6 +431,19 @@ export function optionsOf(layout, id) {
   return Object.fromEntries(
     (sectionOf(id)?.options || []).map(({ key, fallback }) => [key, saved[key] ?? fallback])
   );
+}
+
+/** The column a card's list is ranked by, which always shows; none for its own or A–Z order. */
+export function rankedColumn(id, options) {
+  const option = sectionOf(id)?.options.find((item) => item.ranks);
+  return option?.ranks[options?.sort] ?? null;
+}
+
+/** The columns a card shows: those picked, in their order, then the one it is ranked by if not picked. */
+export function columnsOf(id, options) {
+  const picked = options?.columns || [];
+  const ranked = rankedColumn(id, options);
+  return ranked && !picked.includes(ranked) ? [...picked, ranked] : picked;
 }
 
 /** Cards in rows of up to 12 columns: [{ ids, spans }]. A card that does not fit starts a new row. */

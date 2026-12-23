@@ -140,7 +140,8 @@ export function KpiGrid({
     },
   ];
 
-  const shown = stats.filter((stat) => show.includes(stat.id));
+  // In the order picked for the card.
+  const shown = show.map((id) => stats.find((stat) => stat.id === id)).filter(Boolean);
   return (
     <section
       className={styles.kpiGrid}

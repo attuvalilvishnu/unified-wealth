@@ -174,6 +174,51 @@
   max-width: 60%;
 }
 
+/* Choices that do not fit beside the label go on the next line, and wrap there if they must. */
+.pills {
+  flex-wrap: wrap;
+  max-width: 100%;
+}
+
+.settingHint {
+  display: block;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+/* Where each picked one comes, in order. */
+.multiPlace {
+  display: inline-grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  margin-right: 6px;
+  border-radius: 50%;
+  background: var(--accent-emerald);
+  color: var(--bg-surface);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+/* On a phone each setting's label sits above its choices, which take the whole width. */
+@media (max-width: 720px) {
+  .setting {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  /* A list takes the whole width, so a long account name still shows. */
+  .setting > .select {
+    align-self: stretch;
+    max-width: 100%;
+  }
+
+  .setting > .select select {
+    width: 100%;
+    height: 36px;
+  }
+}
+
 .settingLabel {
   color: var(--text-secondary);
   font-size: 13px;
@@ -186,6 +231,8 @@
 }
 
 .multiOption {
+  display: inline-flex;
+  align-items: center;
   min-height: 30px;
   padding: 0 12px;
   border: 1px solid var(--border-subtle);
@@ -199,6 +246,15 @@
   border-color: var(--accent-emerald);
   color: var(--text-primary);
   background-color: var(--accent-emerald-bg);
+}
+
+.multiLocked {
+  border-style: dashed;
+}
+
+.multiLock {
+  margin-left: 6px;
+  color: var(--text-muted);
 }
 
 .multiOption:disabled {
