@@ -61,7 +61,7 @@ export function filingGroups(values, result) {
           where: 'Line 22900',
           label: 'Work from home (Form T777S)',
           amount: v.wfhClaim,
-          note: 'The software asks for the costs on the form and works out this line.',
+          note: 'The software asks for the costs on the form and works out this line. Needs your employer’s signed T2200S or T2200: keep it, don’t send it.',
         },
         { id: 'l23200', where: 'Line 23200', label: 'Other deductions', amount: v.otherDeductions },
         {

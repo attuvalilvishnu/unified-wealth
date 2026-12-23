@@ -107,13 +107,15 @@ export async function answerBrokerages(admin, member, approve, wanted = null, no
   return answered;
 }
 
-/** Whether the member has a SnapTrade link of any kind, read with their own session. */
+/** Whether the member has a SnapTrade link still in place (not disconnected), read with their own session. */
 export async function hasBrokerConnection(supabase, userId) {
   const { count, error } = await supabase
     .from('brokerage_connections')
     .select('id', { count: 'exact', head: true })
     .eq('user_id', userId)
-    .eq('provider', 'snaptrade');
+    .eq('provider', 'snaptrade')
+    // A disconnected link no longer counts: the member asks again.
+    .neq('connection_status', 'disconnected');
   if (error) throw new Error('Could not check your brokerage links.');
   return (count || 0) > 0;
 }

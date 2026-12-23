@@ -19,6 +19,7 @@ export function FilterPillDropdown({
   isActive = null,
   compact = false,
   disabled = false,
+  fullWidth = false,
 }) {
   const [open, setOpen] = useState(false);
   const [menuPos, setMenuPos] = useState({ top: 0, left: 12, minWidth: 210 });
@@ -48,6 +49,8 @@ export function FilterPillDropdown({
   useLayoutEffect(() => {
     if (!open) return;
     updatePosition();
+    // A long list (like years) opens at the current choice.
+    menuRef.current?.querySelector('[aria-selected="true"]')?.scrollIntoView?.({ block: 'nearest' });
   }, [open, updatePosition]);
 
   useEffect(() => {
@@ -124,14 +127,14 @@ export function FilterPillDropdown({
   ) : null;
 
   return (
-    <div className={styles.wrap} ref={wrapRef}>
+    <div className={`${styles.wrap} ${fullWidth ? styles.wrapFull : ''}`} ref={wrapRef}>
       <button
         ref={btnRef}
         type="button"
         aria-haspopup="listbox"
         aria-expanded={open}
         aria-label={ariaLabel}
-        className={`${styles.btn} ${compact ? styles.btnCompact : ''} ${activeState ? styles.btnActive : ''}`}
+        className={`${styles.btn} ${compact ? styles.btnCompact : ''} ${fullWidth ? styles.btnFull : ''} ${activeState ? styles.btnActive : ''}`}
         onClick={() => setOpen((v) => !v)}
         disabled={disabled}
       >

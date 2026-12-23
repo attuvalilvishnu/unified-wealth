@@ -20,6 +20,27 @@
   transition: border-color 0.15s ease, background-color 0.15s ease;
 }
 
+/* As a form field: the whole width, the arrow at the end. */
+.wrapFull {
+  display: block;
+  min-width: 0;
+}
+
+.btnFull {
+  width: 100%;
+  height: 38px;
+  justify-content: space-between;
+  border-radius: var(--radius-md, 10px);
+  border-color: var(--border-default);
+  font-weight: 500;
+}
+
+.btnFull .current {
+  overflow: hidden;
+  font-weight: 500;
+  text-overflow: ellipsis;
+}
+
 .btn:hover {
   border-color: var(--border-default);
 }

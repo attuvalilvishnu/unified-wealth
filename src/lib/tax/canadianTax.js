@@ -333,7 +333,8 @@ function computeTaxForIncome({
       ? Math.min(donations, 200) * fedRate + Math.max(0, donations - 200) * 0.29
       : 0;
   const federalCredits = fedCreditsBase * fedRate + fedDonationCredit;
-  let federalTax = Math.max(0, fedGross.tax - federalCredits);
+  const basicFederalTax = Math.max(0, fedGross.tax - federalCredits);
+  let federalTax = basicFederalTax;
   if (prov.abatementPct) {
     federalTax = federalTax * (1 - prov.abatementPct);
   }
@@ -379,6 +380,23 @@ function computeTaxForIncome({
     provincialCredits,
     healthPremium,
     marginalRatePct: combinedMarginalRate * 100,
+    // Line by line, for the T1 worksheet: Schedule 1 and the provincial Form 428 in short.
+    parts: {
+      federalTaxOnIncome: fedGross.tax,
+      basicPersonal: bpa,
+      spouseAmount: fedSpouse,
+      cppCredit,
+      eiCredit,
+      employmentAmount: Math.min(employmentIncome, fed.cea),
+      tuitionTransfer: cappedFedTuition,
+      creditsBase: fedCreditsBase,
+      creditRate: fedRate,
+      donationCredit: fedDonationCredit,
+      basicFederalTax,
+      quebecAbatement: basicFederalTax - federalTax,
+      provincialTaxOnIncome: provGross.tax,
+      provincialSurtax: surtaxAmt,
+    },
   };
 }
 
@@ -485,6 +503,9 @@ export function calculateCanadianTax({
     refundOrOwing: Number(refundOrOwing.toFixed(2)),
     rrspFhsaTaxSavings: Number(rrspFhsaTaxSavings.toFixed(2)),
     marginalRatePct: Number(withReg.marginalRatePct.toFixed(1)),
+    parts: Object.fromEntries(
+      Object.entries(withReg.parts).map(([key, value]) => [key, key === 'creditRate' ? value : money(value)])
+    ),
     effectiveTaxRatePct: Number(effectiveTaxRatePct.toFixed(1)),
     netAfterTaxIncome: Number(netAfterTaxIncome.toFixed(2)),
   };

@@ -1192,6 +1192,7 @@ function TaxCalculator({
       {filingOpen && (
         <FilingHelperModal
           taxYear={taxYear}
+          province={province}
           result={taxResult}
           values={{
             employmentIncome,

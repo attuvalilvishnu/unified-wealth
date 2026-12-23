@@ -24,12 +24,25 @@ import { PreferencesProvider } from '@/components/layout/PreferencesContext';
 import { TopNav } from '@/components/layout/TopNav';
 import { buildAdminOverview } from '@/lib/admin/members';
 
-const links = (count) => ({
-  from: () => {
-    const q = { select: () => q, eq: () => q, then: (ok) => ok({ count, error: null }) };
-    return q;
-  },
-});
+// The member's links, by status; a count of working ones stands for that many connected links.
+const links = (count) => {
+  const rows = typeof count === 'number' ? Array.from({ length: count }, () => 'connected') : count;
+  return {
+    from: () => {
+      let shown = rows;
+      const q = {
+        select: () => q,
+        eq: () => q,
+        neq: (field, value) => {
+          if (field === 'connection_status') shown = shown.filter((status) => status !== value);
+          return q;
+        },
+        then: (ok) => ok({ count: shown.length, error: null }),
+      };
+      return q;
+    },
+  };
+};
 const adminClient = (member = { id: 'm1' }) => {
   const updateUserById = vi.fn().mockResolvedValue({ error: null });
   const getUserById = vi.fn().mockResolvedValue({ data: { user: member }, error: null });
@@ -94,6 +107,13 @@ describe('broker access routes', () => {
     expect((await connect({})).status).toBe(403);
 
     signedIn({ id: 'm1', email: 'm@example.com' }, 1);
+    expect((await connect({})).status).toBe(200);
+  });
+
+  it('does not count a disconnected link: the member asks again', async () => {
+    signedIn({ id: 'm1', email: 'm@example.com' }, ['disconnected']);
+    expect((await connect({})).status).toBe(403);
+    signedIn({ id: 'm1', email: 'm@example.com' }, ['disconnected', 'needs_reauth']);
     expect((await connect({})).status).toBe(200);
   });
 

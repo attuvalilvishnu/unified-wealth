@@ -106,10 +106,14 @@ async function PortalSessionShell({ children }) {
     }
 
     const hasConnection = (connRows || []).some((row) => row.provider === 'snaptrade');
-    initialUser.brokerAccess = brokerAccessOf(ctx.user, { hasConnection });
+    // Only a link still in place lets a member link more without asking; a disconnected one doesn't.
+    const hasWorkingLink = (connRows || []).some(
+      (row) => row.provider === 'snaptrade' && row.connection_status !== 'disconnected'
+    );
+    initialUser.brokerAccess = brokerAccessOf(ctx.user, { hasConnection: hasWorkingLink });
     // Each brokerage asked for, and which may be linked (null: any)
     initialUser.brokerRequests = brokerRequestsOf(ctx.user.app_metadata).requests;
-    initialUser.connectable = connectableOf(ctx.user, { hasConnection });
+    initialUser.connectable = connectableOf(ctx.user, { hasConnection: hasWorkingLink });
     initialUser.hasPortfolio = hasConnection || (accountCount || 0) > 0 || (manualCount || 0) > 0;
   }
 

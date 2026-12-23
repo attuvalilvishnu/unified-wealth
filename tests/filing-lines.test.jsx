@@ -98,7 +98,7 @@ describe('the Lines window on the tax page', () => {
       />
     );
     fireEvent.click(screen.getByRole('button', { name: `Copy the ${year} numbers to your filing software` }));
-    const dialog = within(screen.getByRole('dialog', { name: `Copy to your filing software · ${year}` }));
+    const dialog = within(screen.getByRole('dialog', { name: `Lines · ${year}` }));
     expect(dialog.getByText(/can’t file with CRA/)).toBeInTheDocument();
     const t4 = within(dialog.getByRole('region', { name: 'Your T4 slip' }));
     expect(t4.getByText('Box 14')).toBeInTheDocument();

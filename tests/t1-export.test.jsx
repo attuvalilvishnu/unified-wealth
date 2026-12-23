@@ -1,0 +1,158 @@
+import { describe, expect, it, vi } from 'vitest';
+import { fireEvent, render, screen, within } from '@testing-library/react';
+import { strFromU8, unzipSync } from 'fflate';
+import { calculateCanadianTax } from '@/lib/tax/canadianTax';
+import { buildT1, t1Json } from '@/lib/tax/t1Return';
+import { buildT1Xlsx } from '@/lib/tax/t1Files';
+
+// Made-up numbers
+const values = {
+  employmentIncome: 70000,
+  taxDeducted: 12000,
+  cppPaid: 4000,
+  eiPaid: 1000,
+  rppContributions: 1500,
+  unionDues: 600,
+  otherIncome: 500,
+  rrspContribution: 3000,
+  fhsaContribution: 2000,
+  childCareExpenses: 0,
+  wfhClaim: 400,
+  spouseTuitionTransfer: 0,
+  otherDeductions: 0,
+  donations: 300,
+  claimSpouse: false,
+  spouseNetIncome: 0,
+};
+const taxOf = (province) => calculateCanadianTax({ taxYear: 2025, province, ...values, wfhExpenses: values.wfhClaim });
+const lineOf = (t1, number, stepId) =>
+  t1.steps.filter((step) => !stepId || step.id === stepId).flatMap((step) => step.lines).find((row) => row.line === number);
+
+describe('the T1 worksheet', () => {
+  it('follows the T1 steps, and its totals agree with the estimate', () => {
+    const result = taxOf('ON');
+    const t1 = buildT1({ taxYear: 2025, province: 'ON', values, result });
+    expect(t1.steps.map((step) => step.step)).toEqual([2, 3, 4, 5, 5, 6]);
+    expect(lineOf(t1, '15000', 'step2').amount).toBe(70500);
+    expect(lineOf(t1, '23300').amount).toBeCloseTo(result.totalDeductions, 2);
+    expect(lineOf(t1, '23600', 'step3').amount).toBeCloseTo(result.netIncome, 2);
+    expect(lineOf(t1, '26000').amount).toBeCloseTo(result.taxableIncome, 2);
+    expect(lineOf(t1, '35000', 'schedule1').amount).toBeCloseTo(result.federalCredits, 2);
+    expect(lineOf(t1, '42000', 'step5').amount).toBeCloseTo(result.federalTax, 2);
+    expect(lineOf(t1, '43500').amount).toBeCloseTo(result.totalTax, 2);
+    const last = t1.steps.at(-1).lines.at(-1);
+    expect(last.line).toBe(result.refundOrOwing >= 0 ? '48400' : '48500');
+    expect(last.amount).toBeCloseTo(Math.abs(result.refundOrOwing), 2);
+    // Lines with nothing stay on the form, blank
+    expect(lineOf(t1, '12100').amount).toBeNull();
+    expect(lineOf(t1, '22900').note).toMatch(/T2200S or T2200/);
+    // Schedule 1's lines add up
+    const s1 = (n) => lineOf(t1, n, 'schedule1').amount || 0;
+    expect(s1('30000') + s1('30800') + s1('31200') + s1('31260')).toBeCloseTo(s1('33500'), 1);
+  });
+
+  it('puts Quebec’s abatement on line 44000, with the same refund', () => {
+    const result = taxOf('QC');
+    const t1 = buildT1({ taxYear: 2025, province: 'QC', values, result });
+    expect(lineOf(t1, '44000').amount).toBeGreaterThan(0);
+    const last = t1.steps.at(-1).lines.at(-1);
+    expect(last.amount).toBeCloseTo(Math.abs(result.refundOrOwing), 1);
+  });
+
+  it('leaves the identification blank, apart from the province', () => {
+    const t1 = buildT1({ taxYear: 2025, province: 'ON', values, result: taxOf('ON') });
+    const json = JSON.parse(t1Json(t1, new Date('2026-03-01T00:00:00Z')));
+    expect(json.form).toBe('T1');
+    expect(json.identification['Social insurance number (SIN)']).toBeNull();
+    expect(json.identification['Province or territory of residence on December 31, 2025']).toBe('Ontario');
+    expect(json.steps[0].lines[0]).toEqual({ line: '10100', description: 'Employment income (box 14 of all T4 slips)', amount: 70000 });
+  });
+
+  it('makes an Excel workbook with the T1 and identification sheets', () => {
+    const t1 = buildT1({ taxYear: 2025, province: 'ON', values, result: taxOf('ON') });
+    const files = unzipSync(buildT1Xlsx(t1));
+    expect(Object.keys(files)).toEqual(expect.arrayContaining(['xl/workbook.xml', 'xl/worksheets/sheet1.xml', 'xl/worksheets/sheet2.xml', '[Content_Types].xml']));
+    expect(strFromU8(files['xl/workbook.xml'])).toContain('name="Identification"');
+    const sheet = strFromU8(files['xl/worksheets/sheet1.xml']);
+    expect(sheet).toContain('<v>70000</v>');
+    expect(sheet).toContain('Step 6 – Refund or balance owing');
+  });
+
+  it('offers to save only when something changed', async () => {
+    const { FilingHelperModal } = await import('@/components/tax/FilingHelperModal');
+    const fetchMock = vi.fn(async () => Response.json({ details: { firstName: 'Sam', city: 'Testville' } }));
+    vi.stubGlobal('fetch', fetchMock);
+    render(<FilingHelperModal taxYear={2025} province="ON" values={values} result={taxOf('ON')} onClose={() => {}} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Preview T1 worksheet as JSON' }));
+    const form = await screen.findByRole('form', { name: 'Your details for 2025' });
+    expect(screen.queryByRole('button', { name: 'Save and continue' })).toBeNull();
+    fireEvent.change(within(form).getByLabelText('City'), { target: { value: 'Elsewhere' } });
+    expect(screen.getByRole('button', { name: 'Save and continue' })).toBeEnabled();
+    fireEvent.change(within(form).getByLabelText('City'), { target: { value: 'Testville' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    await screen.findByLabelText('JSON preview');
+    expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'PUT')).toBe(false);
+    vi.unstubAllGlobals();
+  });
+
+  it('skips the details and makes the worksheet with Step 1 blank', async () => {
+    const { FilingHelperModal } = await import('@/components/tax/FilingHelperModal');
+    const fetchMock = vi.fn(async () => Response.json({ details: {} }));
+    vi.stubGlobal('fetch', fetchMock);
+    render(<FilingHelperModal taxYear={2025} province="ON" values={values} result={taxOf('ON')} onClose={() => {}} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Preview T1 worksheet as JSON' }));
+    await screen.findByRole('form', { name: 'Your details for 2025' });
+    fireEvent.click(screen.getByRole('button', { name: 'Skip details' }));
+    const json = JSON.parse((await screen.findByLabelText('JSON preview')).textContent);
+    expect(json.identification['First name and initial']).toBeNull();
+    expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'PUT')).toBe(false);
+    vi.unstubAllGlobals();
+  });
+
+  it('previews, then downloads, from the Lines window', async () => {
+    const { FilingHelperModal } = await import('@/components/tax/FilingHelperModal');
+    const saved = [];
+    URL.createObjectURL = vi.fn(() => 'blob:x');
+    URL.revokeObjectURL = vi.fn();
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function () {
+      saved.push(this.download);
+    });
+    const fetchMock = vi.fn(async (url, init) =>
+      init?.method === 'PUT' ? Response.json({ details: {} }) : Response.json({ details: { city: 'Testville' } })
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    render(<FilingHelperModal taxYear={2025} province="ON" values={values} result={taxOf('ON')} onClose={() => {}} />);
+    // The details come first, with what was saved for the year
+    fireEvent.click(screen.getByRole('button', { name: 'Preview T1 worksheet as JSON' }));
+    const form = await screen.findByRole('form', { name: 'Your details for 2025' });
+    expect(within(form).getByLabelText('City')).toHaveValue('Testville');
+    fireEvent.change(within(form).getByLabelText('First name and initial'), { target: { value: 'Sam' } });
+    fireEvent.change(within(form).getByLabelText('Social insurance number'), { target: { value: '046 454 286' } });
+    // Date of birth by Year, Month and Day lists; a day past the month's end moves back
+    const choose = (list, option) => {
+      fireEvent.click(within(form).getByRole('button', { name: list }));
+      fireEvent.click(screen.getByRole('option', { name: option }));
+    };
+    choose('Day of birth', '31');
+    choose('Year of birth', '1988');
+    choose('Month of birth', 'February');
+    expect(within(form).getByRole('button', { name: 'Day of birth' })).toHaveTextContent('29');
+    fireEvent.click(screen.getByRole('button', { name: 'Save and continue' }));
+    const json = await screen.findByLabelText('JSON preview');
+    expect(json.textContent).toContain('"First name and initial": "Sam"');
+    expect(json.textContent).toContain('046 454 286');
+    // Saved for the year, but not the SIN: that was not agreed to
+    const put = fetchMock.mock.calls.find(([, init]) => init?.method === 'PUT');
+    expect(JSON.parse(put[1].body)).toEqual({ year: 2025, details: { firstName: 'Sam', city: 'Testville', birthDate: '1988-02-29', sin: '046454286' }, saveSin: false });
+    expect(sessionStorage.getItem('uw_t1_sin_2025')).toBe('046454286');
+    fireEvent.click(screen.getByRole('button', { name: 'Download JSON' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+    // Asked once per window
+    fireEvent.click(screen.getByRole('button', { name: 'Preview T1 worksheet as Excel' }));
+    expect(await screen.findByText('Step 6 – Refund or balance owing')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Download Excel' }));
+    expect(saved).toEqual(['T1-2025-worksheet.json', 'T1-2025-worksheet.xlsx']);
+    vi.unstubAllGlobals();
+    click.mockRestore();
+  });
+});

@@ -47,6 +47,8 @@ export async function saveUserSetting(ctx, key, value) {
     error = err;
   }
   if (error && isMissingTable(error)) {
+    // A setting that was never kept with the login (like T1 personal details) never goes there.
+    if (!loginKey) return { error };
     // No table yet: keep it with the login, as before
     const fallback = await ctx.supabase.auth.updateUser({ data: { [loginKey]: value } });
     return { error: fallback.error || null };

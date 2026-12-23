@@ -65,13 +65,16 @@
   justify-content: center;
 }
 
-.closeBtn:hover {
+.closeBtn:hover:not(:disabled) {
   color: var(--text-primary);
   border-color: var(--border-default);
 }
 
+/* Clearly off: faint, flat and not clickable. */
 .closeBtn:disabled {
-  opacity: 0.4;
+  opacity: 0.3;
+  border-style: dashed;
+  cursor: not-allowed;
 }
 
 .body {

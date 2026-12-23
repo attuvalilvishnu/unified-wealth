@@ -1,0 +1,246 @@
+import { PROVINCES } from './canadianTax';
+import { formatSin } from './t1Personal';
+
+/**
+ * The year's return laid out like the CRA's T1 Income Tax and Benefit Return: Step 1 to Step 6,
+ * each line with its CRA number, plus Schedule 1's federal credits. Lines the app has nothing for
+ * stay on, blank, as on the form. A worksheet to check numbers and copy them across: not the CRA
+ * form, and it can't be filed.
+ */
+
+const amountOf = (value) => Math.max(0, Number(value) || 0);
+const cents = (value) => Math.round(amountOf(value) * 100) / 100;
+
+/** A line: `amount` null for a blank line. `total` marks a line that adds up the ones above. */
+const line = (number, label, amount = null, extra = {}) => ({
+  line: number,
+  label,
+  amount: amount === null || amount === undefined ? null : cents(amount),
+  ...extra,
+});
+
+/** Only shows the amount when there is one; 0 stays blank, as on the paper form. */
+const some = (value) => (amountOf(value) > 0 ? value : null);
+
+export const T1_NOTICE =
+  'A worksheet in the layout of the CRA T1 return, made by UnifiedWealth from your numbers. It is not the CRA form and cannot be filed or mailed: file with NETFILE-certified software.';
+
+/**
+ * The T1, as `{ form, taxYear, province, notice, identification, steps }`; each step is
+ * `{ id, step, title, lines }`.
+ * @param {object} options
+ * @param {number} options.taxYear
+ * @param {string} options.province code, e.g. 'ON'
+ * @param {object} options.values the amounts entered (the same ones the Lines window uses)
+ * @param {object} options.result what calculateCanadianTax gave
+ * @param {object} [options.personal] Step 1 details the member entered (see t1Personal)
+ */
+export function buildT1({ taxYear, province, values, result, personal = {} }) {
+  const v = values || {};
+  const r = result || {};
+  const p = r.parts || {};
+  const provinceName = PROVINCES.find((item) => item.code === province)?.name || province;
+  const quebec = province === 'QC';
+
+  const income = [
+    line('10100', 'Employment income (box 14 of all T4 slips)', some(v.employmentIncome)),
+    line('10400', 'Other employment income'),
+    line('11300', 'Old age security pension'),
+    line('11400', 'CPP or QPP benefits'),
+    line('11500', 'Other pensions and superannuation'),
+    line('11900', 'Employment insurance and other benefits'),
+    line('12000', 'Taxable amount of dividends from taxable Canadian corporations'),
+    line('12100', 'Interest and other investment income'),
+    line('12600', 'Net rental income'),
+    line('12700', 'Taxable capital gains'),
+    line('13000', 'Other income', some(v.otherIncome), {
+      note: amountOf(v.otherIncome) > 0 ? 'Entered as one amount: move it to the line for its kind if it has one.' : undefined,
+    }),
+    line('13500', 'Net business income'),
+    line('15000', 'Total income', r.grossIncome, { total: true }),
+  ];
+
+  const deductionLines = [
+    line('20700', 'Registered pension plan (RPP) deduction (box 20 of T4 slips)', some(v.rppContributions)),
+    line('20800', 'RRSP deduction (Schedule 7)', some(v.rrspContribution)),
+    line('20805', 'FHSA deduction (Schedule 15)', some(v.fhsaContribution)),
+    line('21000', 'Deduction for elected split-pension amount'),
+    line('21200', 'Annual union, professional, or like dues (box 44 of T4 slips)', some(v.unionDues)),
+    line('21400', 'Child care expenses (Form T778)', some(v.childCareExpenses)),
+    line('21900', 'Moving expenses'),
+    line('22000', 'Support payments allowed'),
+    line('22100', 'Carrying charges, interest expenses, and other expenses'),
+    line('22215', 'Deduction for CPP or QPP enhanced contributions on employment income', some(r.cppDeduction)),
+    line('22900', 'Other employment expenses (Form T777S or T777)', some(v.wfhClaim), {
+      note:
+        amountOf(v.wfhClaim) > 0
+          ? 'Work from home. Needs your employer’s signed T2200S or T2200: keep it, don’t send it.'
+          : undefined,
+    }),
+    line('23200', 'Other deductions', some(v.otherDeductions)),
+  ];
+  const totalDeductions = deductionLines.reduce((sum, row) => sum + (row.amount || 0), 0);
+  const netIncome = r.netIncome ?? Math.max(0, amountOf(r.grossIncome) - totalDeductions);
+  const net = [
+    line('15000', 'Total income (from line 15000)', r.grossIncome),
+    ...deductionLines,
+    line('23300', 'Total deductions', totalDeductions, { total: true }),
+    line('23400', 'Net income before adjustments', netIncome),
+    line('23500', 'Social benefits repayment'),
+    line('23600', 'Net income', netIncome, { total: true }),
+  ];
+
+  const taxable = [
+    line('23600', 'Net income (from line 23600)', netIncome),
+    line('24400', 'Canadian Armed Forces personnel and police deduction'),
+    line('24900', 'Security options deductions'),
+    line('25000', 'Other payments deduction'),
+    line('25200', 'Non-capital losses of other years'),
+    line('25300', 'Net capital losses of other years'),
+    line('25400', 'Capital gains deduction'),
+    line('25500', 'Northern residents deductions (Form T2222)'),
+    line('25600', 'Additional deductions'),
+    line('25700', 'Total of lines 24400 to 25600'),
+    line('26000', 'Taxable income', r.taxableIncome, { total: true }),
+  ];
+
+  const ratePct = Number(((p.creditRate || 0) * 100).toFixed(2));
+  const credits = [
+    line('30000', 'Basic personal amount', p.basicPersonal),
+    line('30100', 'Age amount'),
+    line('30300', 'Spouse or common-law partner amount', some(p.spouseAmount)),
+    line('30400', 'Amount for an eligible dependant'),
+    line('30800', 'Base CPP or QPP contributions through employment', some(p.cppCredit)),
+    line('31200', 'Employment insurance premiums through employment', some(p.eiCredit)),
+    line('31260', 'Canada employment amount', some(p.employmentAmount)),
+    line('31270', 'Home buyers’ amount'),
+    line('31900', 'Interest paid on your student loans'),
+    line('32300', 'Your tuition, education, and textbook amounts'),
+    line('32600', 'Amounts transferred from your spouse or common-law partner', some(p.tuitionTransfer)),
+    line('33099', 'Medical expenses'),
+    line('33500', 'Total of lines 30000 to 33400', p.creditsBase, { total: true }),
+    line('33800', `Line 33500 multiplied by ${ratePct}%`, amountOf(p.creditsBase) * (p.creditRate || 0)),
+    line('34900', 'Donations and gifts (Schedule 9)', some(p.donationCredit)),
+    line('35000', 'Total federal non-refundable tax credits', r.federalCredits, { total: true }),
+  ];
+
+  const federal = [
+    line('', 'Federal tax on taxable income (line 26000) from the tax rate table', p.federalTaxOnIncome),
+    line('40400', 'Federal tax', p.federalTaxOnIncome),
+    line('35000', 'Total federal non-refundable tax credits (from line 35000)', r.federalCredits),
+    line('40425', 'Federal dividend tax credit'),
+    line('42900', 'Basic federal tax', p.basicFederalTax),
+    line('40500', 'Federal foreign tax credit'),
+    line('42000', 'Net federal tax', p.basicFederalTax, { total: true }),
+  ];
+
+  // Quebec's abatement is a credit on line 44000, so the federal tax above is before it.
+  const netFederal = amountOf(p.basicFederalTax);
+  const provincialTax = amountOf(r.provincialTax);
+  const totalPayable = netFederal + provincialTax;
+  const abatement = quebec ? amountOf(p.quebecAbatement) : 0;
+  const totalCredits = amountOf(r.taxDeducted) + abatement + amountOf(r.cppOverpayment) + amountOf(r.eiOverpayment);
+  const difference = totalCredits - totalPayable;
+  const refund = [
+    line('42000', 'Net federal tax (from line 42000)', netFederal),
+    line('42100', 'CPP contributions payable on self-employment and other earnings'),
+    line('42120', 'Employment insurance premiums payable on self-employment and other eligible earnings'),
+    line('42200', 'Social benefits repayment'),
+    line('42800', quebec ? 'Provincial tax (Quebec: filed on the TP-1 with Revenu Québec)' : `Provincial or territorial tax (Form 428, ${provinceName})`, provincialTax, {
+      note:
+        amountOf(r.healthPremium) > 0
+          ? `Includes the Ontario health premium of ${cents(r.healthPremium).toFixed(2)}.`
+          : quebec
+            ? 'Estimate only: Quebec tax is not on the federal T1.'
+            : undefined,
+    }),
+    line('43500', 'Total payable', totalPayable, { total: true }),
+    line('43700', 'Total income tax deducted (box 22 of T4 slips)', r.taxDeducted),
+    line('44000', 'Refundable Quebec abatement', quebec ? abatement : null),
+    line('44800', 'CPP or QPP overpayment', some(r.cppOverpayment)),
+    line('45000', 'Employment insurance overpayment', some(r.eiOverpayment)),
+    line('45300', 'Canada workers benefit (Schedule 6)'),
+    line('47555', 'Tax paid by instalments'),
+    line('48200', 'Total credits', totalCredits, { total: true }),
+    difference >= 0
+      ? line('48400', 'Refund', difference, { total: true })
+      : line('48500', 'Balance owing', -difference, { total: true }),
+  ];
+
+  return {
+    form: 'T1',
+    title: `T1 Income Tax and Benefit Return ${taxYear}`,
+    taxYear,
+    province,
+    notice: T1_NOTICE,
+    identification: [
+      { label: 'First name and initial', value: personal.firstName || null },
+      { label: 'Last name', value: personal.lastName || null },
+      { label: 'Social insurance number (SIN)', value: formatSin(personal.sin) || null },
+      { label: 'Date of birth (YYYY-MM-DD)', value: personal.birthDate || null },
+      { label: 'Mailing address: street', value: personal.street || null },
+      { label: 'City', value: personal.city || null },
+      {
+        label: 'Province or territory (mailing address)',
+        value: PROVINCES.find((item) => item.code === personal.provinceCode)?.name || null,
+      },
+      { label: 'Postal code', value: personal.postalCode || null },
+      { label: `Province or territory of residence on December 31, ${taxYear}`, value: provinceName },
+      {
+        label: `Marital status on December 31, ${taxYear}`,
+        value: personal.maritalStatus || (v.claimSpouse ? 'Married or living common-law' : null),
+      },
+      ...(v.claimSpouse
+        ? [{ label: 'Spouse or common-law partner’s net income (their line 23600)', value: cents(v.spouseNetIncome).toFixed(2) }]
+        : []),
+    ],
+    steps: [
+      { id: 'step2', step: 2, title: 'Step 2 – Total income', lines: income },
+      { id: 'step3', step: 3, title: 'Step 3 – Net income', lines: net },
+      { id: 'step4', step: 4, title: 'Step 4 – Taxable income', lines: taxable },
+      { id: 'schedule1', step: 5, title: 'Step 5 – Part A: Federal non-refundable tax credits (Schedule 1)', lines: credits },
+      { id: 'step5', step: 5, title: 'Step 5 – Parts B and C: Net federal tax', lines: federal },
+      { id: 'step6', step: 6, title: 'Step 6 – Refund or balance owing', lines: refund },
+    ],
+  };
+}
+
+/** The T1 as JSON, for software or a spreadsheet: line numbers as text, amounts as numbers. */
+export function t1Json(t1, now = new Date()) {
+  return JSON.stringify(
+    {
+      form: t1.form,
+      taxYear: t1.taxYear,
+      province: t1.province,
+      generatedAt: now.toISOString(),
+      notice: t1.notice,
+      identification: Object.fromEntries(t1.identification.map((item) => [item.label, item.value])),
+      steps: t1.steps.map((step) => ({
+        step: step.step,
+        title: step.title,
+        lines: step.lines.map((row) => ({
+          line: row.line || null,
+          description: row.label,
+          amount: row.amount,
+          ...(row.total ? { total: true } : {}),
+          ...(row.note ? { note: row.note } : {}),
+        })),
+      })),
+    },
+    null,
+    2
+  );
+}
+
+/** Saves a file the browser made, without sending it anywhere. */
+export function saveFile(name, data, type) {
+  const blob = data instanceof Blob ? data : new Blob([data], { type });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}

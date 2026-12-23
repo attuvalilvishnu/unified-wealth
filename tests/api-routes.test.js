@@ -45,7 +45,7 @@ import { POST as snaptradeSyncPost } from '@/app/api/snaptrade/sync/route';
 // A database with no brokerage links for the member
 const noLinks = {
   from: () => {
-    const q = { select: () => q, eq: () => q, then: (ok) => ok({ count: 0, error: null }) };
+    const q = { select: () => q, eq: () => q, neq: () => q, then: (ok) => ok({ count: 0, error: null }) };
     return q;
   },
 };
