@@ -19,6 +19,8 @@ export function PlanSheet({
   live,
   footer,
   closeLabel = 'Close plan',
+  // Wider on a large screen, for a form with many fields side by side
+  wide = false,
   children,
 }) {
   const [shown, setShown] = useState(open);
@@ -68,7 +70,7 @@ export function PlanSheet({
       <div className={styles.backdrop} onClick={onClose} aria-hidden="true" />
       <div
         ref={panelRef}
-        className={styles.panel}
+        className={`${styles.panel} ${wide ? styles.wide : ''}`}
         role="dialog"
         aria-modal="true"
         aria-label={title}

@@ -1719,6 +1719,7 @@ function TaxCalculator({
         onClose={closeSheet}
         title="Your numbers"
         closeLabel="Close numbers"
+        wide
         action={
           <span className={styles.sheetHeadActions}>
             {needsSave ? (
