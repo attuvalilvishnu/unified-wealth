@@ -95,7 +95,7 @@ describe('the Family tab', () => {
     fireEvent.click(screen.getByRole('tab', { name: 'Family' }));
     const panel = within(screen.getByRole('tabpanel', { name: 'Family' }));
     fireEvent.click(panel.getByRole('switch', { name: /spouse or common-law partner/ }));
-    fireEvent.change(within(panel.getByText('Their net income').closest('label')).getByRole('textbox'), {
+    fireEvent.change(within(panel.getByText("Spouse's net income").closest('label')).getByRole('textbox'), {
       target: { value: '15000' },
     });
     fireEvent.click(panel.getByRole('button', { name: 'My spouse' }));
@@ -108,7 +108,70 @@ describe('the Family tab', () => {
     // Base year 2025: 2 × 6,883 − (45,000 − 38,237) × 13.5% = 12,852.99 a year
     if (year === '2025') expect(card.getAllByText(/1,071\.08/).length).toBeGreaterThan(1);
     expect(card.getByText(/family net income of \$45,000/)).toBeInTheDocument();
+    // Total income is unknown with the spouse's income typed in; net is both line 23600s
+    const familyRow = within(panel.getByRole('table', { name: 'Family income' })).getByRole('row', { name: /^Family/ });
+    expect(familyRow).toHaveTextContent('Family–$45,000.00');
     expect(card.getByText(/Paid to your spouse/)).toBeInTheDocument();
     expect(screen.getByText(/Canada Child Benefit from Jul/)).toHaveTextContent(/paid to your spouse/);
+  });
+});
+
+describe('copying the family from an earlier year', () => {
+  it('offers the nearest earlier year with children, and copies them', async () => {
+    const { render, screen, fireEvent, within } = await import('@testing-library/react');
+    const { TaxCalculatorClient } = await import('@/components/tax/TaxCalculatorClient');
+    const { createElement } = await import('react');
+    window.localStorage.clear();
+    const y = new Date().getFullYear();
+    render(
+      createElement(TaxCalculatorClient, {
+        accounts: [],
+        transactions: [],
+        contributionEntries: [],
+        fxRate: { rate: 1.4 },
+        initialSavedDrafts: {
+          [y - 2]: { province: 'ON', family: { partner: true, recipient: 'spouse', children: [{ id: 'k', name: 'Keyan', birth: '2015-01' }] }, updatedAt: 1 },
+          [y]: { province: 'ON', updatedAt: 1 },
+        },
+      })
+    );
+    fireEvent.click(screen.getByRole('button', { name: /Edit numbers/ }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Family' }));
+    const panel = within(screen.getByRole('tabpanel', { name: 'Family' }));
+    fireEvent.click(panel.getByRole('button', { name: new RegExp(`Copy family from ${y - 2}`) }));
+    expect(panel.getByRole('textbox', { name: 'Child 1: name' })).toHaveValue('Keyan');
+    expect(panel.getByRole('switch', { name: /spouse or common-law partner/ })).toBeChecked();
+    expect(panel.queryByRole('button', { name: /Copy family from/ })).toBeNull();
+  });
+});
+
+describe('undoing changes in the Family tab', () => {
+  it('puts the family back as the account has it', async () => {
+    const { render, screen, fireEvent, within } = await import('@testing-library/react');
+    const { TaxCalculatorClient } = await import('@/components/tax/TaxCalculatorClient');
+    const { createElement } = await import('react');
+    window.localStorage.clear();
+    const y = String(new Date().getFullYear());
+    render(
+      createElement(TaxCalculatorClient, {
+        accounts: [],
+        transactions: [],
+        contributionEntries: [],
+        fxRate: { rate: 1.4 },
+        initialSavedDrafts: {
+          [y]: { province: 'ON', spouseNetIncome: '40000', family: { partner: true, children: [{ id: 'k', name: 'Keyan', birth: '2015-01' }] }, updatedAt: 1 },
+        },
+      })
+    );
+    fireEvent.click(screen.getByRole('button', { name: /Edit numbers/ }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Family' }));
+    const panel = within(screen.getByRole('tabpanel', { name: 'Family' }));
+    expect(panel.queryByRole('button', { name: 'Undo changes' })).toBeNull();
+    fireEvent.click(panel.getByRole('button', { name: 'Remove Keyan' }));
+    fireEvent.change(within(panel.getByText("Spouse's net income").closest('label')).getByRole('textbox'), { target: { value: '1' } });
+    fireEvent.click(panel.getByRole('button', { name: 'Undo changes' }));
+    expect(panel.getByRole('textbox', { name: 'Child 1: name' })).toHaveValue('Keyan');
+    expect(within(panel.getByText("Spouse's net income").closest('label')).getByRole('textbox')).toHaveValue('40,000');
+    expect(panel.queryByRole('button', { name: 'Undo changes' })).toBeNull();
   });
 });

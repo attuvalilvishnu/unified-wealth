@@ -32,7 +32,7 @@ import { FilingHelperModal } from './FilingHelperModal';
 import { BrokerageGains } from './BrokerageGains';
 import { FamilyBenefit, familyBenefit } from './FamilyBenefit';
 import { familyFromSpouse, readFamily } from '@/lib/tax/childBenefit';
-import { taxResultFromDraft } from '@/lib/tax/draftInputs';
+import { taxInputsFromDraft, taxResultFromDraft } from '@/lib/tax/draftInputs';
 import { useSpouseLink } from './useSpouseLink';
 import {
   INVESTMENT_FIELDS,
@@ -83,6 +83,19 @@ const tabPanel = (value, current) => ({
   'aria-labelledby': `tax-tab-${value}-button`,
   hidden: value !== current,
 });
+
+/** The family of the nearest year before `year` that has children, to copy from: { year, family } or null. */
+function earlierFamilyIn(drafts, year) {
+  const years = Object.keys(drafts || {})
+    .map(Number)
+    .filter((y) => y < Number(year))
+    .sort((a, b) => b - a);
+  for (const y of years) {
+    const family = readFamily(drafts[String(y)]?.family);
+    if (family.children.some((c) => c.birth)) return { year: y, family };
+  }
+  return null;
+}
 
 /**
  * A spousal RRSP in this member's accounts. Both spouses may see it, and only the one who pays in
@@ -332,6 +345,7 @@ const photoReadEnough = (text) => {
 };
 
 // Whole dollars for everything but the refund itself
+const formatSignedCurrency = (v) => `${v >= 0 ? '+' : '-'}${formatCurrency(Math.abs(v), 'CAD')}`;
 const dollars = (v) => formatCurrency(Math.round(Number(v) || 0), 'CAD', { decimals: 0 });
 const minusDollars = (v) => (Math.round(Number(v) || 0) > 0 ? `-${dollars(v)}` : dollars(0));
 
@@ -519,10 +533,11 @@ function TaxCalculator({
   // Filing together: with the spouse's account linked, their net income comes from what they saved
   const spouseLink = useSpouseLink();
   const linkedSpouse = spouseLink.link?.status === 'accepted' ? spouseLink.spouse : null;
-  const linkedSpouseIncome = useMemo(() => {
+  const linkedSpouseResult = useMemo(() => {
     const draft = linkedSpouse?.drafts?.[String(taxYear)];
-    return draft ? taxResultFromDraft(draft, taxYear).netIncome : null;
+    return draft ? taxResultFromDraft(draft, taxYear) : null;
   }, [linkedSpouse, taxYear]);
+  const linkedSpouseIncome = linkedSpouseResult ? linkedSpouseResult.netIncome : null;
   const spouseIncomeUsed = linkedSpouseIncome ?? spouseNetIncome;
   // What the linked spouse's spousal RRSP received: contributions this member may have made
   const spouseSpousalRrsp = Number(linkedSpouse?.drafts?.[String(taxYear)]?.spousalRrsp) || 0;
@@ -720,7 +735,7 @@ function TaxCalculator({
     setOtherIncome('0');
     setInvestments(readInvestments());
     // The children are the same from one year to the next; the spouse's income is not.
-    setFamily(readFamily(draftsMap?.[String(Number(yr) - 1)]?.family));
+    setFamily(earlierFamilyIn(draftsMap, yr)?.family || readFamily());
     setWhatIfExtraRrsp(0);
     setRrspContribution('0');
     setFhsaContribution('0');
@@ -1184,6 +1199,22 @@ function TaxCalculator({
   const spouseFamily = linkedSpouse ? familyFromSpouse(linkedSpouse.drafts, taxYear) : null;
   const usingSpouseChildren = Boolean(spouseFamily) && !family.children.some((c) => c.birth);
   const familyNow = linkedSpouse ? { ...(usingSpouseChildren ? spouseFamily : family), partner: true } : family;
+  // The linked spouse's return as their own page works it out: with this member's net income as theirs
+  const spouseReturn = useMemo(() => {
+    const draft = linkedSpouse?.drafts?.[String(taxYear)];
+    if (!draft) return null;
+    return calculateCanadianTax({ ...taxInputsFromDraft(draft, taxYear), spouseNetIncome: taxResult.netIncome });
+  }, [linkedSpouse, taxYear, taxResult.netIncome]);
+  // The Family tab as the account has it, for Undo changes
+  const accountYear = accountDrafts[String(taxYear)] || null;
+  const familyChanged =
+    Boolean(accountYear) &&
+    (draftValue(readFamily(accountYear.family)) !== draftValue(family) ||
+      (Number(accountYear.spouseNetIncome) || 0) !== (Number(spouseNetIncome) || 0));
+  const revertFamily = () => {
+    setFamily(readFamily(accountYear?.family));
+    setSpouseNetIncome(accountYear?.spouseNetIncome ?? '0');
+  };
   const childBenefit = familyBenefit({ family: familyNow, netIncome: taxResult.netIncome, spouseNetIncome: spouseIncomeUsed, taxYear });
   const isRefund = taxResult.refundOrOwing >= 0;
   const refundText = `${isRefund ? '+' : '-'}${formatCurrency(Math.abs(taxResult.refundOrOwing), 'CAD')}`;
@@ -1309,6 +1340,15 @@ function TaxCalculator({
                   {dollars(taxResult.rrspFhsaTaxSavings)}
                 </strong>{' '}
                 in tax.
+              </div>
+            )}
+            {spouseReturn && (
+              <div style={{ fontSize: 13, color: 'var(--text-secondary)' }}>
+                {linkedSpouse.name}&apos;s estimated {spouseReturn.refundOrOwing >= 0 ? 'refund' : 'amount owing'}:{' '}
+                <strong className={spouseReturn.refundOrOwing >= 0 ? styles.positive : styles.negative}>
+                  {formatSignedCurrency(spouseReturn.refundOrOwing)}
+                </strong>
+                , from their Tax page.
               </div>
             )}
             {childBenefit && (
@@ -2093,16 +2133,33 @@ function TaxCalculator({
                 <Users size={15} aria-hidden="true" />
                 Family &amp; child benefit
               </h3>
+              {familyChanged && (
+                <span className={styles.headActions}>
+                  <button
+                    type="button"
+                    className={styles.pasteLink}
+                    onClick={revertFamily}
+                    title="Put the family back as it is saved in your account"
+                  >
+                    Undo changes
+                  </button>
+                </span>
+              )}
             </div>
             <FamilyBenefit
               family={family}
               sharedFamily={usingSpouseChildren ? spouseFamily : null}
+              earlierFamily={earlierFamilyIn(deviceDrafts, taxYear)}
               setFamily={setFamily}
               spouseNetIncome={spouseNetIncome}
               spouseLink={spouseLink}
               linkedSpouseIncome={linkedSpouseIncome}
               setSpouseNetIncome={setSpouseNetIncome}
               netIncome={taxResult.netIncome}
+              grossIncome={taxResult.grossIncome}
+              spouseGrossIncome={linkedSpouseResult ? linkedSpouseResult.grossIncome : null}
+              refund={taxResult.refundOrOwing}
+              spouseRefund={spouseReturn ? spouseReturn.refundOrOwing : null}
               taxYear={taxYear}
             />
           </section>

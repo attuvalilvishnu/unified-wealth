@@ -194,6 +194,11 @@ describe('on the pages', () => {
     expect(await panel.findByText(/Filing together with Arunima/)).toBeInTheDocument();
     expect(panel.getByText(/From Arunima's Tax page/)).toBeInTheDocument();
     expect(panel.getByText(/family net income of \$45,000/)).toBeInTheDocument();
+    // Linked: her total income is known too
+    const familyRow = within(panel.getByRole('table', { name: 'Family income' })).getByRole('row', { name: /^Family/ });
+    expect(familyRow).toHaveTextContent(/^Family\$45,000\.00\$45,000\.00[+-]\$/);
+    // Her refund, also on the main page
+    expect(screen.getByText(/Arunima's estimated (refund|amount owing)/)).toHaveTextContent(/[+-]\$[\d,]+\.\d\d, from their Tax page/);
   });
 });
 

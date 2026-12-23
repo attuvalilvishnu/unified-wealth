@@ -11,6 +11,8 @@ import styles from './TaxCalculatorClient.module.css';
 import own from './FamilyBenefit.module.css';
 
 const money = (n) => formatCurrency(n, 'CAD');
+// A refund with a plus, an amount owing with a minus
+const signed = (n) => `${n >= 0 ? '+' : '-'}${formatCurrency(Math.abs(n), 'CAD')}`;
 
 // The child's age when the payments start, in July of the year after the return
 function ageNote(birth, payYear) {
@@ -51,6 +53,11 @@ export function FamilyBenefit({
   spouseLink = null,
   linkedSpouseIncome = null,
   sharedFamily = null,
+  earlierFamily = null,
+  grossIncome = 0,
+  spouseGrossIncome = null,
+  refund = 0,
+  spouseRefund = null,
 }) {
   const link = spouseLink?.available ? spouseLink.link : null;
   const linked = link?.status === 'accepted';
@@ -111,7 +118,7 @@ export function FamilyBenefit({
           <>
             <label className={styles.field}>
               <span className={styles.fieldLabel}>
-                <span>Their net income</span>
+                <span>Spouse&apos;s net income</span>
                 <span className={styles.boxTag}>Line 23600 of their return</span>
               </span>
               {linkedSpouseIncome !== null ? (
@@ -160,6 +167,53 @@ export function FamilyBenefit({
         )}
       </div>
 
+      <table className={own.incomeTable} aria-label="Family income">
+        <thead>
+          <tr>
+            <th scope="col" />
+            <th scope="col">
+              Total income<span>Line 15000</span>
+            </th>
+            <th scope="col">
+              Net income<span>Line 23600</span>
+            </th>
+            <th scope="col">
+              Refund<span>Estimate</span>
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <th scope="row">You</th>
+            <td>{money(grossIncome)}</td>
+            <td>{money(netIncome)}</td>
+            <td className={refund < 0 ? own.owing : undefined}>{signed(refund)}</td>
+          </tr>
+          {family.partner && (
+            <tr>
+              <th scope="row">{linked ? spouseName : 'Spouse'}</th>
+              <td>{spouseGrossIncome !== null ? money(spouseGrossIncome) : '–'}</td>
+              <td>{money(Number(spouseNetIncome) || 0)}</td>
+              <td className={spouseRefund < 0 ? own.owing : undefined}>{spouseRefund !== null ? signed(spouseRefund) : '–'}</td>
+            </tr>
+          )}
+          <tr className={own.incomeTotal}>
+            <th scope="row">Family</th>
+            <td>
+              {!family.partner
+                ? money(grossIncome)
+                : spouseGrossIncome !== null
+                  ? money(grossIncome + spouseGrossIncome)
+                  : '–'}
+            </td>
+            <td>{money(familyNetIncome({ family, netIncome, spouseNetIncome }))}</td>
+            <td>
+              {!family.partner ? signed(refund) : spouseRefund !== null ? signed(refund + spouseRefund) : '–'}
+            </td>
+          </tr>
+        </tbody>
+      </table>
+
       {sharedFamily ? (
         <div className={styles.fieldGroup} role="group" aria-label="Children">
           <h4 className={styles.fieldGroupTitle}>Children under 18</h4>
@@ -200,6 +254,25 @@ export function FamilyBenefit({
         <h4 className={styles.fieldGroupTitle}>Children under 18</h4>
         {family.children.length === 0 && (
           <p className={own.empty}>Add each child to see the Canada Child Benefit these returns set.</p>
+        )}
+        {family.children.length === 0 && earlierFamily && (
+          <button
+            type="button"
+            className={own.copyEarlier}
+            onClick={() =>
+              setFamily((before) => ({
+                ...before,
+                partner: earlierFamily.family.partner,
+                recipient: earlierFamily.family.recipient,
+                children: earlierFamily.family.children.map((c) => ({ ...c })),
+              }))
+            }
+          >
+            Copy family from {earlierFamily.year}
+            <span>
+              {earlierFamily.family.children.map((c, i) => c.name || `Child ${i + 1}`).join(', ')}
+            </span>
+          </button>
         )}
         {family.children.map((child, i) => {
           const who = child.name || `Child ${i + 1}`;
