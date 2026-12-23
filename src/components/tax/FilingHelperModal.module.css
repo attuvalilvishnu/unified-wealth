@@ -255,3 +255,48 @@
   font-size: 13px;
   line-height: 1.45;
 }
+
+/* The PDF drawn page by page, on phones */
+.pdfPages {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-height: 70vh;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+.pdfPage {
+  display: block;
+  width: 100%;
+  height: auto;
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+  background: #fff;
+}
+
+.pdfLoading,
+.pdfFallback {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 24px 0;
+  color: var(--text-muted);
+  font-size: 13px;
+}
+
+.pdfFallback a {
+  color: var(--accent-emerald-bright, var(--accent-emerald));
+  font-weight: 600;
+}
+
+.spin {
+  animation: pdfSpin 0.9s linear infinite;
+}
+
+@keyframes pdfSpin {
+  to {
+    transform: rotate(360deg);
+  }
+}

@@ -47,7 +47,7 @@ import { Badge } from '@/components/common/Badge';
 import { Button } from '@/components/common/Button';
 import { PlanSheet } from '@/components/calculator/PlanSheet';
 import { FilterPillDropdown } from '@/components/common/FilterPillDropdown';
-import { buildRegisteredContributions } from '@/lib/portfolio/contributions';
+import { buildRegisteredContributions, isSpousalRrsp } from '@/lib/portfolio/contributions';
 import {
   buildContributionRoom,
   getRoomOverridesServerSnapshot,
@@ -200,7 +200,7 @@ const draftValue = (v) => (v !== null && typeof v === 'object' ? stableJson(v) :
 // A year marked as filed keeps its numbers as they were then. The what-if slider and the slips
 // list are left out: only the amounts the return was worked out from count.
 // The family is for the child benefit, which is not on the return.
-const NOT_FILED_AMOUNTS = new Set(['whatIfExtraRrsp', 't4Slips', 'updatedAt', 'filed', 'family']);
+const NOT_FILED_AMOUNTS = new Set(['whatIfExtraRrsp', 't4Slips', 'updatedAt', 'filed', 'family', 'spousalRrsp']);
 const filedAmountsOf = (payload) =>
   Object.fromEntries(Object.entries(payload).filter(([key]) => !NOT_FILED_AMOUNTS.has(key)));
 // The fields whose amounts differ from those filed, by name
@@ -355,12 +355,24 @@ function TaxCalculator({
   const currentYear = new Date().getFullYear();
   const fileInputRef = useRef(null);
 
+  // A spousal RRSP in this member's name is paid into by their spouse, who deducts it: left out
+  // of this return's RRSP, and counted on its own so the spouse's return can be told.
   const syncedSummary = useMemo(
     () =>
       buildRegisteredContributions({
-        accounts,
+        accounts: accounts.filter((a) => !isSpousalRrsp(a)),
         transactions,
-        manualEntries: contributionEntries,
+        manualEntries: contributionEntries.filter((e) => !isSpousalRrsp(e)),
+        fxRate,
+      }),
+    [accounts, transactions, contributionEntries, fxRate]
+  );
+  const spousalSummary = useMemo(
+    () =>
+      buildRegisteredContributions({
+        accounts: accounts.filter(isSpousalRrsp).map((a) => ({ ...a, accountType: 'RRSP' })),
+        transactions,
+        manualEntries: contributionEntries.filter(isSpousalRrsp).map((e) => ({ ...e, accountType: 'RRSP' })),
         fxRate,
       }),
     [accounts, transactions, contributionEntries, fxRate]
@@ -414,6 +426,12 @@ function TaxCalculator({
     return map;
   }, [syncedSummary, taxYear]);
 
+  const spousalRrsp = useMemo(() => {
+    const group = (spousalSummary.byType || []).find((g) => g.accountType === 'RRSP');
+    return Number(group?.byYearMap?.[String(taxYear)]?.contributions || 0);
+  }, [spousalSummary, taxYear]);
+  const [addedSpouseRrsp, setAddedSpouseRrsp] = useState({});
+
   const [province, setProvince] = useState(initialDraft?.province || 'ON');
 
   // T4 Slip Fields
@@ -442,6 +460,8 @@ function TaxCalculator({
     return draft ? taxResultFromDraft(draft, taxYear).netIncome : null;
   }, [linkedSpouse, taxYear]);
   const spouseIncomeUsed = linkedSpouseIncome ?? spouseNetIncome;
+  // What the linked spouse's spousal RRSP received: contributions this member may have made
+  const spouseSpousalRrsp = Number(linkedSpouse?.drafts?.[String(taxYear)]?.spousalRrsp) || 0;
   // The T4 slips of this year, added up into the boxes above: one per employer
   const [t4Slips, setT4Slips] = useState(() =>
     Array.isArray(initialDraft?.t4Slips) ? initialDraft.t4Slips : []
@@ -520,6 +540,7 @@ function TaxCalculator({
       whatIfExtraRrsp,
       t4Slips,
       noT4,
+      spousalRrsp: toInputStr(spousalRrsp),
       claimSpouse,
       spouseNetIncome,
       filed,
@@ -547,6 +568,7 @@ function TaxCalculator({
       whatIfExtraRrsp,
       t4Slips,
       noT4,
+      spousalRrsp,
       claimSpouse,
       spouseNetIncome,
       filed,
@@ -673,7 +695,8 @@ function TaxCalculator({
       const fields = [...keys].filter((key) => {
         const val = mine[key];
         if (!theirs) {
-          if (key === 'province') return false;
+          // Carried over or worked out, not typed: a year is not unsaved for these alone
+          if (key === 'province' || key === 'family' || key === 'spousalRrsp') return false;
           if (key === 'rrspContribution' && Number(yr) === taxYear) return String(val ?? '') !== syncedRrsp;
           if (key === 'fhsaContribution' && Number(yr) === taxYear) return String(val ?? '') !== syncedFhsa;
           return !isBlankDraftValue(val);
@@ -1234,7 +1257,11 @@ function TaxCalculator({
               </span>
             ))}
             {!hasIncome ? null : needsSave ? (
-              <span className={styles.stateTemp}>Not saved</span>
+              <span className={styles.stateTemp} title={unsavedText}>
+                {unsavedChanges.some(({ year }) => year === String(taxYear))
+                  ? 'Not saved'
+                  : `${unsavedChanges.map(({ year }) => year).join(', ')} not saved`}
+              </span>
             ) : (
               <span className={styles.stateSaved}>Saved</span>
             )}
@@ -1774,6 +1801,49 @@ function TaxCalculator({
                   {rrspOverLimit > 0 && <Badge tone="red">Over limit</Badge>}
                 </span>
                 <MoneyInput value={rrspContribution} onChange={setRrspContribution} error={rrspOverLimit > 0} />
+                {spousalRrsp > 0 &&
+                  (Math.abs((Number(rrspContribution) || 0) - (Number(syncedByType.RRSP) + spousalRrsp)) < 0.01 ? (
+                    <small className={styles.fieldHint}>
+                      {dollars(spousalRrsp)} of this went into your spousal RRSP, which your spouse deducts on their
+                      return.{' '}
+                      <button
+                        type="button"
+                        className={styles.pasteLink}
+                        onClick={(e) => {
+                          e.preventDefault();
+                          setRrspContribution(toInputStr(syncedByType.RRSP));
+                        }}
+                      >
+                        Take it out
+                      </button>
+                    </small>
+                  ) : (
+                    <small className={styles.fieldHint}>
+                      Not counted here: {dollars(spousalRrsp)} into your spousal RRSP, which your spouse deducts on their
+                      return.
+                    </small>
+                  ))}
+                {spouseSpousalRrsp > 0 && (
+                  <small className={styles.fieldHint}>
+                    {linkedSpouse.name}&apos;s spousal RRSP received {dollars(spouseSpousalRrsp)} for {taxYear}. If you
+                    paid it in, it&apos;s your deduction.{' '}
+                    {addedSpouseRrsp[taxYear] ? (
+                      'Added.'
+                    ) : (
+                      <button
+                        type="button"
+                        className={styles.pasteLink}
+                        onClick={(e) => {
+                          e.preventDefault();
+                          setRrspContribution(toInputStr((Number(rrspContribution) || 0) + spouseSpousalRrsp));
+                          setAddedSpouseRrsp((before) => ({ ...before, [taxYear]: true }));
+                        }}
+                      >
+                        Add it to mine
+                      </button>
+                    )}
+                  </small>
+                )}
               </label>
 
               <label className={styles.field}>

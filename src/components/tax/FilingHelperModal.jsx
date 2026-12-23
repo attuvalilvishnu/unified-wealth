@@ -7,6 +7,7 @@ import { Modal, ModalHeaderAction } from '@/components/common/Modal';
 import { copyText, filingGroups } from '@/lib/tax/filingLines';
 import { buildT1, saveFile, t1Json } from '@/lib/tax/t1Return';
 import { T1DetailsForm } from './T1DetailsForm';
+import { PdfPreview } from './PdfPreview';
 import { formatCurrency } from '@/utils/format';
 import styles from './FilingHelperModal.module.css';
 
@@ -223,9 +224,9 @@ export function FilingHelperModal({ taxYear, province = 'ON', values, result, su
           </Button>
         </div>
         {isSummary ? (
-          <iframe className={styles.pdf} src={preview.url} title={`Summary ${taxYear} PDF preview`} />
+          <PdfPreview url={preview.url} title={`Summary ${taxYear} PDF preview`} />
         ) : preview.kind === 'pdf' ? (
-          <iframe className={styles.pdf} src={preview.url} title={`T1 worksheet ${taxYear} PDF preview`} />
+          <PdfPreview url={preview.url} title={`T1 worksheet ${taxYear} PDF preview`} />
         ) : preview.kind === 'json' ? (
           <pre className={styles.json} aria-label="JSON preview">
             {preview.text}

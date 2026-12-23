@@ -262,3 +262,59 @@ describe('the linked spouse’s page', () => {
     expect(screen.getByText(/Canada Child Benefit from Jul/)).not.toHaveTextContent(/paid to your spouse/);
   });
 });
+
+describe('a spousal RRSP', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('is told apart by type or name', async () => {
+    const { isSpousalRrsp } = await import('@/lib/portfolio/contributions');
+    expect(isSpousalRrsp({ accountType: 'SRRSP' })).toBe(true);
+    expect(isSpousalRrsp({ accountType: 'RRSP', accountName: 'Spousal RRSP' })).toBe(true);
+    expect(isSpousalRrsp({ accountType: 'RRSP', accountName: 'RRSP' })).toBe(false);
+  });
+
+  const year = String(new Date().getFullYear());
+  const accounts = [{ id: 'sp', accountType: 'RRSP', accountName: 'Spousal RRSP', brokerageName: 'Wealthsimple' }];
+  const transactions = [
+    { id: 't', accountId: 'sp', transactionType: 'CONTRIBUTION', totalAmount: 8010, currency: 'CAD', transactionDate: `${year}-06-02` },
+  ];
+
+  it('her return leaves its deposits out, and says why', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, json: async () => ({}) })));
+    window.localStorage.clear();
+    const { TaxCalculatorClient } = await import('@/components/tax/TaxCalculatorClient');
+    render(<TaxCalculatorClient accounts={accounts} transactions={transactions} contributionEntries={[]} fxRate={{ rate: 1.4 }} />);
+    fireEvent.click(screen.getByRole('button', { name: /Edit numbers/ }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Deductions' }));
+    const field = screen.getByText('RRSP contributions').closest('label');
+    expect(within(field).getByRole('textbox')).toHaveValue('0');
+    expect(within(field).getByText(/Not counted here: \$8,010 into your spousal RRSP/)).toBeInTheDocument();
+  });
+
+  it('his return offers what her spousal RRSP received, once she saved', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url) =>
+        url === '/api/tax/spouse'
+          ? {
+              ok: true,
+              json: async () => ({
+                available: true,
+                link: { status: 'accepted', role: 'asked', spouseId: B },
+                spouse: { name: 'Arunima', drafts: { [year]: { province: 'ON', spousalRrsp: '8010' } } },
+              }),
+            }
+          : { ok: true, json: async () => ({}) }
+      )
+    );
+    window.localStorage.clear();
+    const { TaxCalculatorClient } = await import('@/components/tax/TaxCalculatorClient');
+    render(<TaxCalculatorClient accounts={[]} transactions={[]} contributionEntries={[]} fxRate={{ rate: 1.4 }} />);
+    fireEvent.click(screen.getByRole('button', { name: /Edit numbers/ }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Deductions' }));
+    const field = screen.getByText('RRSP contributions').closest('label');
+    fireEvent.click(await within(field).findByRole('button', { name: 'Add it to mine' }));
+    expect(within(field).getByRole('textbox')).toHaveValue('8,010');
+    expect(within(field).getByText(/Added\./)).toBeInTheDocument();
+  });
+});

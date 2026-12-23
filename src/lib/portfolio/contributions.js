@@ -59,6 +59,15 @@ export function toggleExcludedTransferId(txId) {
 const INSTITUTIONAL_TRANSFER_RE =
   /\b(146\.?16|t2033|t2151|rc721|aton|acats|in[- ]kind|account\s+transfer|institution(al)?\s+transfer|brokerage\s+transfer|direct\s+transfer)\b/i;
 
+/**
+ * A spousal RRSP: in this member's name, but paid into by their spouse, who deducts the
+ * contributions on their own return. By account type (SnapTrade's SRRSP), name or description.
+ */
+export function isSpousalRrsp(item) {
+  const text = `${item?.accountType || ''} ${item?.accountName || ''} ${item?.description || ''}`.toUpperCase();
+  return /SPOUS|\bSRRSP\b|\bSRSP\b/.test(text);
+}
+
 export function normalizeRegisteredType(accountType) {
   const upper = String(accountType || '').trim().toUpperCase();
   if (!upper) return null;
