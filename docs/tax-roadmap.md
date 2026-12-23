@@ -36,6 +36,20 @@ Tests: `tax-calculator`, `tax-rules`, `tax-investments`, `tax-acb`, `tax-filed-p
 
 ## Still to do
 
+### Suggested order (agreed 2026-12-23)
+
+Work through these in order. The times are rough estimates of session time, including the CRA figures, tests and a phone check. For scale, the pensions and benefits batch took about an hour.
+
+1. Age amount (line 30100) and pension income amount (line 31400), federal and provincial: Phase 4, done first so pensioners stop getting too much tax. About 1 hour.
+2. TFSA over-contribution warning. 20–30 minutes.
+3. Home Buyers' Plan and Lifelong Learning Plan repayments (Schedule 7). 45–60 minutes.
+4. Rental income (T776, line 12600). 1–1.5 hours.
+5. Spousal RRSP withdrawals within 3 years of a contribution, taxed to the contributor (uses the spouse link). 1–1.5 hours.
+6. Self-employment (T2125), with T4A box 020 commissions and CPP on self-employment (Schedule 8). 2–3 hours.
+7. Pension income splitting between linked spouses (T1032). 2–3 hours.
+
+That finishes Phase 3: about 8–10 hours in all. Then the rest of Phase 4, Phase 5 and the smaller items below.
+
 ### 1. Filing together
 
 - ~~Export both spouses' T1 and summary PDFs in one action.~~ Dropped (2026-12-23): CRA takes two separate returns, and each spouse downloads their own T1 from their own login, with their own Step 1 details.
