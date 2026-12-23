@@ -81,6 +81,7 @@ Done so far (2026-12-23): the slips in `src/lib/tax/incomeSlips.js`, kept in the
 ### 5. Smaller items
 
 - [x] Desktop PDF preview was too small to read (the browser's viewer opened with a thumbnail sidebar): now drawn by the app, with its own thumbnails and zoom.
+- [x] "Your numbers" sheet up to 640px wide on desktop (`PlanSheet` `wide`), so the fields sit two to a row.
 - [x] T1 Step 1 came out blank when "Skip details" (an icon beside Continue) was pressed by mistake: Skip is now a labelled button, and lasts one export only.
 
 - [ ] Schedule 3: list each sale on its own line; today the PDF shows totals only.
