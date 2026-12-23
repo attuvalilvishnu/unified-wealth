@@ -128,6 +128,7 @@ export function onlyWhatIsNeeded(drafts) {
           family: draft?.family,
           spousalRrsp: draft?.spousalRrsp,
           spousalPays: draft?.spousalPays,
+          spousalPaid: draft?.spousalPaid,
         },
       ];
     })

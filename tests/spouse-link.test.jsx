@@ -306,6 +306,75 @@ describe('a spousal RRSP', () => {
     expect(within(field).getByText(/It counts here, as your deduction/)).toBeInTheDocument();
   });
 
+  it('does not add it again to an RRSP figure from CRA, which already counts it', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, json: async () => ({}) })));
+    window.localStorage.clear();
+    const cra = [{ id: 'n', accountType: 'RRSP', taxYear: Number(year), amount: 16000, mode: 'override', source: 'cra_pdf' }];
+    const { TaxCalculatorClient } = await import('@/components/tax/TaxCalculatorClient');
+    render(<TaxCalculatorClient accounts={accounts} transactions={transactions} contributionEntries={cra} fxRate={{ rate: 1.4 }} />);
+    fireEvent.click(screen.getByRole('button', { name: /Edit numbers/ }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Deductions' }));
+    const field = screen.getByText('RRSP contributions').closest('label');
+    expect(within(field).getByRole('textbox')).toHaveValue('16,000');
+    fireEvent.click(within(within(field).getByRole('group', { name: 'Who pays into the spousal RRSP' })).getByRole('button', { name: 'Me' }));
+    expect(within(field).getByText(/your \$16,000 from your CRA notice already counts it/)).toBeInTheDocument();
+    expect(within(field).queryByRole('button', { name: 'Add it' })).toBeNull();
+    expect(within(field).getByRole('textbox')).toHaveValue('16,000');
+  });
+
+  it('is found and taken out of her RRSP once he says he paid it in', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url) =>
+        url === '/api/tax/spouse'
+          ? {
+              ok: true,
+              json: async () => ({
+                available: true,
+                link: { status: 'accepted', role: 'asked', spouseId: B },
+                spouse: { name: 'Vishnu', drafts: { [year]: { province: 'ON', spousalPays: 'me', spousalPaid: '8010' } } },
+              }),
+            }
+          : { ok: true, json: async () => ({}) }
+      )
+    );
+    window.localStorage.clear();
+    const plain = [{ ...accounts[0], accountName: 'RRSP' }];
+    const { TaxCalculatorClient } = await import('@/components/tax/TaxCalculatorClient');
+    render(<TaxCalculatorClient accounts={plain} transactions={transactions} contributionEntries={[]} fxRate={{ rate: 1.4 }} />);
+    fireEvent.click(screen.getByRole('button', { name: /Edit numbers/ }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Deductions' }));
+    const field = () => screen.getByText('RRSP contributions').closest('label');
+    await waitFor(() => expect(within(field()).getByRole('textbox')).toHaveValue('0'));
+    expect(within(field()).getByText(/Not counted here: your spouse deducts it/)).toBeInTheDocument();
+    const box = screen.getByRole('checkbox', { name: /Wealthsimple RRSP · \$8,010/ });
+    expect(box).toBeChecked();
+    expect(screen.getByText(/your spouse said they paid this in/)).toBeInTheDocument();
+    // Unticked by her: it counts as hers again, and stays so.
+    fireEvent.click(box);
+    expect(screen.getByRole('checkbox', { name: /Wealthsimple RRSP · \$8,010/ })).not.toBeChecked();
+  });
+
+  it('can be marked when its name does not say so, then asks who pays in', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, json: async () => ({}) })));
+    window.localStorage.clear();
+    const plain = [{ ...accounts[0], accountName: 'RRSP' }];
+    const { TaxCalculatorClient } = await import('@/components/tax/TaxCalculatorClient');
+    render(<TaxCalculatorClient accounts={plain} transactions={transactions} contributionEntries={[]} fxRate={{ rate: 1.4 }} />);
+    fireEvent.click(screen.getByRole('button', { name: /Edit numbers/ }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Deductions' }));
+    const field = () => screen.getByText('RRSP contributions').closest('label');
+    // Counted as her own until marked, and nothing asked.
+    expect(within(field()).getByRole('textbox')).toHaveValue('8,010');
+    expect(within(field()).queryByRole('group', { name: 'Who pays into the spousal RRSP' })).toBeNull();
+    fireEvent.click(screen.getByText('Is any of this a spousal RRSP?'));
+    fireEvent.click(screen.getByRole('checkbox', { name: /Wealthsimple RRSP · \$8,010/ }));
+    const who = within(within(field()).getByRole('group', { name: 'Who pays into the spousal RRSP' }));
+    fireEvent.click(who.getByRole('button', { name: 'My spouse' }));
+    fireEvent.click(within(field()).getByRole('button', { name: 'Take it out' }));
+    expect(within(field()).getByRole('textbox')).toHaveValue('0');
+  });
+
   it('his return offers what her spousal RRSP received, once she saved', async () => {
     vi.stubGlobal(
       'fetch',
@@ -350,7 +419,7 @@ describe('a spouse who keeps their figures private', () => {
     const { link } = await acceptLink(admin, B);
     const data = await spouseData(admin, link, A);
     expect(data.hidden).toBe(true);
-    expect(Object.keys(data.drafts[2025]).sort()).toEqual(['family', 'netIncome', 'spousalPays', 'spousalRrsp']);
+    expect(Object.keys(data.drafts[2025]).sort()).toEqual(['family', 'netIncome', 'spousalPaid', 'spousalPays', 'spousalRrsp']);
     expect(data.drafts[2025].netIncome).toBeGreaterThan(30000);
     expect(JSON.stringify(data)).not.toContain('taxDeducted');
     // Shown by default

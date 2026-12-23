@@ -1193,6 +1193,28 @@
   margin: 12px 0 0;
 }
 
+.spousalMarks {
+  display: flex;
+  flex-direction: column;
+  grid-column: 1 / -1;
+  gap: 6px;
+  font-size: 13px;
+}
+
+.spousalMarks summary {
+  color: var(--text-secondary);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.spousalMark {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  color: var(--text-primary);
+}
+
 .fieldHint {
   color: var(--text-muted);
   font-size: 11px;
