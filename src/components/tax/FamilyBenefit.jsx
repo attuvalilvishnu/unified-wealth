@@ -50,12 +50,17 @@ export function FamilyBenefit({
   taxYear,
   spouseLink = null,
   linkedSpouseIncome = null,
+  sharedFamily = null,
 }) {
   const link = spouseLink?.available ? spouseLink.link : null;
   const linked = link?.status === 'accepted';
   const spouseName = spouseLink?.spouse?.name || 'Your spouse';
   // Linked as spouses: married or common-law, with their income from their own Tax page
-  const family = useMemo(() => (linked ? { ...savedFamily, partner: true } : savedFamily), [linked, savedFamily]);
+  // Linked with no children here: the spouse's children, as they saved them
+  const family = useMemo(
+    () => (sharedFamily ? sharedFamily : linked ? { ...savedFamily, partner: true } : savedFamily),
+    [sharedFamily, linked, savedFamily]
+  );
   const spouseNetIncome = linkedSpouseIncome ?? typedSpouseIncome;
   const result = useMemo(
     () => familyBenefit({ family, netIncome, spouseNetIncome, taxYear }),
@@ -135,7 +140,13 @@ export function FamilyBenefit({
                   ['me', 'Me'],
                   ['spouse', 'My spouse'],
                 ].map(([value, label]) => (
-                  <button key={value} type="button" aria-pressed={family.recipient === value} onClick={() => set({ recipient: value })}>
+                  <button
+                  key={value}
+                  type="button"
+                  aria-pressed={family.recipient === value}
+                  disabled={Boolean(sharedFamily)}
+                  onClick={() => set({ recipient: value })}
+                >
                     {label}
                   </button>
                 ))}
@@ -149,6 +160,42 @@ export function FamilyBenefit({
         )}
       </div>
 
+      {sharedFamily ? (
+        <div className={styles.fieldGroup} role="group" aria-label="Children">
+          <h4 className={styles.fieldGroupTitle}>Children under 18</h4>
+          <p className={own.linkHint}>
+            <HeartHandshake size={14} aria-hidden="true" />
+            <span>
+              From {spouseName}&apos;s Tax page ({sharedFamily.fromYear}). Changes made there show here once they save.
+            </span>
+          </p>
+          {sharedFamily.children.map((child, i) => (
+            <div key={child.id} className={own.sharedChild}>
+              <span className={own.avatar} aria-hidden="true">
+                {(child.name || String(i + 1)).slice(0, 1).toUpperCase()}
+              </span>
+              <span>
+                <strong>{child.name || `Child ${i + 1}`}</strong>
+                <span className={own.age}>{ageNote(child.birth, nextYear)}</span>
+              </span>
+            </div>
+          ))}
+          <button
+            type="button"
+            className={own.add}
+            onClick={() =>
+              setFamily((before) => ({
+                ...before,
+                partner: true,
+                recipient: sharedFamily.recipient,
+                children: sharedFamily.children.map((c) => ({ ...c })),
+              }))
+            }
+          >
+            Copy them here to change them
+          </button>
+        </div>
+      ) : (
       <div className={styles.fieldGroup} role="group" aria-label="Children">
         <h4 className={styles.fieldGroupTitle}>Children under 18</h4>
         {family.children.length === 0 && (
@@ -213,6 +260,7 @@ export function FamilyBenefit({
           <Plus size={15} aria-hidden="true" /> Add a child
         </button>
       </div>
+      )}
 
       {result && (
         <div className={own.card} role="region" aria-label="Estimated Canada Child Benefit">

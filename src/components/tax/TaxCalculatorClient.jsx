@@ -31,7 +31,7 @@ import { CarryOverModal } from './CarryOverModal';
 import { FilingHelperModal } from './FilingHelperModal';
 import { BrokerageGains } from './BrokerageGains';
 import { FamilyBenefit, familyBenefit } from './FamilyBenefit';
-import { readFamily } from '@/lib/tax/childBenefit';
+import { familyFromSpouse, readFamily } from '@/lib/tax/childBenefit';
 import { taxResultFromDraft } from '@/lib/tax/draftInputs';
 import { useSpouseLink } from './useSpouseLink';
 import {
@@ -1077,7 +1077,10 @@ function TaxCalculator({
     ...INVESTMENT_FIELDS.filter(([key]) => Number(investments[key]) > 0).map(([key, label]) => [label, investments[key]]),
   ];
 
-  const familyNow = linkedSpouse ? { ...family, partner: true } : family;
+  // Linked, with no children here: the ones the spouse saved on their Tax page
+  const spouseFamily = linkedSpouse ? familyFromSpouse(linkedSpouse.drafts, taxYear) : null;
+  const usingSpouseChildren = Boolean(spouseFamily) && !family.children.some((c) => c.birth);
+  const familyNow = linkedSpouse ? { ...(usingSpouseChildren ? spouseFamily : family), partner: true } : family;
   const childBenefit = familyBenefit({ family: familyNow, netIncome: taxResult.netIncome, spouseNetIncome: spouseIncomeUsed, taxYear });
   const isRefund = taxResult.refundOrOwing >= 0;
   const refundText = `${isRefund ? '+' : '-'}${formatCurrency(Math.abs(taxResult.refundOrOwing), 'CAD')}`;
@@ -1209,7 +1212,7 @@ function TaxCalculator({
               <div style={{ fontSize: 13, color: 'var(--text-secondary)' }}>
                 Canada Child Benefit from {childBenefit.from}: about{' '}
                 <strong className={styles.positive}>{formatCurrency(childBenefit.firstMonth, 'CAD')}</strong> a month
-                {family.partner && family.recipient === 'spouse' ? ', paid to your spouse' : ''}.
+                {familyNow.partner && familyNow.recipient === 'spouse' ? ', paid to your spouse' : ''}.
               </div>
             )}
 
@@ -1955,6 +1958,7 @@ function TaxCalculator({
             </div>
             <FamilyBenefit
               family={family}
+              sharedFamily={usingSpouseChildren ? spouseFamily : null}
               setFamily={setFamily}
               spouseNetIncome={spouseNetIncome}
               spouseLink={spouseLink}

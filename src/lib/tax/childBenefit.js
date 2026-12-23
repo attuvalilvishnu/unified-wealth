@@ -139,3 +139,20 @@ export function readFamily(saved) {
       : [],
   };
 }
+
+/**
+ * The children a linked spouse saved, seen from this member's side: from the same tax year, else the
+ * nearest year before it, else the latest one (children stay the same from year to year). Who gets
+ * the benefit is turned round: their "my spouse" is this member. Null when they saved no children.
+ */
+export function familyFromSpouse(drafts, taxYear) {
+  if (!drafts || typeof drafts !== 'object') return null;
+  const withChildren = Object.keys(drafts)
+    .filter((year) => readFamily(drafts[year]?.family).children.some((c) => c.birth))
+    .map(Number)
+    .sort((a, b) => a - b);
+  if (withChildren.length === 0) return null;
+  const year = [...withChildren].reverse().find((y) => y <= Number(taxYear)) ?? withChildren[withChildren.length - 1];
+  const theirs = readFamily(drafts[String(year)].family);
+  return { ...theirs, partner: true, recipient: theirs.recipient === 'spouse' ? 'me' : 'spouse', fromYear: year };
+}

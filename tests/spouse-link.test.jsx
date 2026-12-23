@@ -196,3 +196,69 @@ describe('on the pages', () => {
     expect(panel.getByText(/family net income of \$45,000/)).toBeInTheDocument();
   });
 });
+
+describe('the linked spouse’s page', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('uses the children the other saved, the nearest year back, with who gets it turned round', async () => {
+    const { familyFromSpouse } = await import('@/lib/tax/childBenefit');
+    const drafts = {
+      2024: { family: { children: [{ id: 'a', birth: '2015-01' }], recipient: 'me' } },
+      2025: { family: { children: [{ id: 'a', birth: '2015-01' }, { id: 'b', birth: '2019-06' }], recipient: 'spouse' } },
+    };
+    expect(familyFromSpouse(drafts, 2026)).toMatchObject({ fromYear: 2025, recipient: 'me', partner: true });
+    expect(familyFromSpouse(drafts, 2024)).toMatchObject({ fromYear: 2024, recipient: 'spouse' });
+    expect(familyFromSpouse({ 2025: {} }, 2025)).toBeNull();
+  });
+
+  it('shows the benefit on her page, paid to her, from his children and both incomes', async () => {
+    const year = String(new Date().getFullYear() - 1);
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url) =>
+        url === '/api/tax/spouse'
+          ? {
+              ok: true,
+              json: async () => ({
+                available: true,
+                link: { status: 'accepted', role: 'asked', spouseId: B },
+                spouse: {
+                  name: 'Vishnu',
+                  drafts: {
+                    [year]: {
+                      province: 'ON',
+                      otherIncome: '30000',
+                      family: { partner: true, recipient: 'spouse', children: [{ id: 'k', name: 'Keyan', birth: '2015-01' }] },
+                    },
+                  },
+                },
+              }),
+            }
+          : { ok: true, json: async () => ({}) }
+      )
+    );
+    window.localStorage.clear();
+    const { TaxCalculatorClient } = await import('@/components/tax/TaxCalculatorClient');
+    render(
+      <TaxCalculatorClient
+        accounts={[]}
+        transactions={[]}
+        contributionEntries={[]}
+        fxRate={{ rate: 1.4 }}
+        initialSavedDrafts={{
+          [year]: { province: 'ON', otherIncome: '15000', rrspContribution: '0', fhsaContribution: '0', updatedAt: 1 },
+        }}
+      />
+    );
+    fireEvent.click(screen.getAllByRole('button', { name: /Tax year/ })[0]);
+    fireEvent.click(screen.getByRole('option', { name: year }));
+    fireEvent.click(screen.getByRole('button', { name: /Edit numbers/ }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Family' }));
+    const panel = within(screen.getByRole('tabpanel', { name: 'Family' }));
+    expect(await panel.findByText(/From Vishnu's Tax page \(\d{4}\)/)).toBeInTheDocument();
+    expect(panel.getByText('Keyan')).toBeInTheDocument();
+    expect(panel.getByText(/family net income of \$45,000/)).toBeInTheDocument();
+    expect(panel.getByText(/Paid to you\./)).toBeInTheDocument();
+    expect(screen.getByText(/Canada Child Benefit from Jul/)).not.toHaveTextContent(/paid to your spouse/);
+  });
+});
