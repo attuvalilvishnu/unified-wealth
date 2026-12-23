@@ -5,7 +5,7 @@ import { ArrowLeft, Check, Copy, Download } from 'lucide-react';
 import { Button } from '@/components/common/Button';
 import { Modal, ModalHeaderAction } from '@/components/common/Modal';
 import { copyText, filingGroups } from '@/lib/tax/filingLines';
-import { buildT1, saveFile, t1Json } from '@/lib/tax/t1Return';
+import { buildT1, saveFile, t1Csv, t1Json } from '@/lib/tax/t1Return';
 import { T1DetailsForm } from './T1DetailsForm';
 import { PdfPreview } from './PdfPreview';
 import { formatCurrency } from '@/utils/format';
@@ -44,6 +44,7 @@ const EXPORTS = [
   ['summary', 'Summary PDF'],
   ['pdf', 'PDF'],
   ['xlsx', 'Excel'],
+  ['csv', 'CSV'],
   ['json', 'JSON'],
 ];
 
@@ -66,6 +67,11 @@ async function makeT1(kind, t1) {
   if (kind === 'json') {
     const text = t1Json(t1);
     return { kind, text, save: () => saveFile(`${name}.json`, text, 'application/json') };
+  }
+  if (kind === 'csv') {
+    const text = t1Csv(t1);
+    // The preview leaves out the byte-order mark the file starts with.
+    return { kind, text: text.replace(/^\uFEFF/, ''), save: () => saveFile(`${name}.csv`, text, 'text/csv;charset=utf-8') };
   }
   if (kind === 'xlsx') {
     const { buildT1Xlsx } = await import('@/lib/tax/t1Files');
@@ -156,7 +162,8 @@ export function FilingHelperModal({ taxYear, province = 'ON', values, result, su
     setSummaryNote('');
     // The summary needs no Step 1 details.
     if (kind === 'summary') return make('summary');
-    return personal ? make(kind, personal) : setAskingFor(kind);
+    // Asked again until there is something to put in Step 1.
+    return personal && Object.keys(personal).length ? make(kind, personal) : setAskingFor(kind);
   };
   // The PDF's address in memory goes when its preview closes.
   useEffect(() => () => preview?.url && URL.revokeObjectURL(preview.url), [preview]);
@@ -181,7 +188,8 @@ export function FilingHelperModal({ taxYear, province = 'ON', values, result, su
           spouseName={spouseName}
           onBack={() => setAskingFor(null)}
           onSkip={() => {
-            setPersonal({});
+            // Blank for this export only: the next one asks again, starting from the saved details.
+            setPersonal(null);
             const kind = askingFor;
             setAskingFor(null);
             make(kind, {});
@@ -201,7 +209,12 @@ export function FilingHelperModal({ taxYear, province = 'ON', values, result, su
     const label = EXPORTS.find(([kind]) => kind === preview.kind)[1];
     const isSummary = preview.kind === 'summary';
     return (
-      <Modal open onClose={onClose} title={isSummary ? `Summary ${taxYear} · PDF` : `T1 worksheet ${taxYear} · ${label}`}>
+      <Modal
+        open
+        onClose={onClose}
+        page={Boolean(preview.url)}
+        title={isSummary ? `Summary ${taxYear} · PDF` : `T1 worksheet ${taxYear} · ${label}`}
+      >
         <div className={styles.previewBar}>
           <Button variant="secondary" size="sm" onClick={() => setPreview(null)}>
             <ArrowLeft size={14} aria-hidden="true" />
@@ -228,8 +241,8 @@ export function FilingHelperModal({ taxYear, province = 'ON', values, result, su
           <PdfPreview url={preview.url} title={`Summary ${taxYear} PDF preview`} />
         ) : preview.kind === 'pdf' ? (
           <PdfPreview url={preview.url} title={`T1 worksheet ${taxYear} PDF preview`} />
-        ) : preview.kind === 'json' ? (
-          <pre className={styles.json} aria-label="JSON preview">
+        ) : preview.kind === 'json' || preview.kind === 'csv' ? (
+          <pre className={styles.json} aria-label={`${label} preview`}>
             {preview.text}
           </pre>
         ) : (

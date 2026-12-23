@@ -133,7 +133,7 @@ describe('filed years', () => {
     URL.revokeObjectURL = vi.fn();
     renderYear({ cppPaid: '4000', eiPaid: '1000' });
     fireEvent.click(openExport());
-    expect(await screen.findByTitle(`Summary ${year} PDF preview`)).toHaveAttribute('src', 'blob:summary');
+    expect(await screen.findByRole('document', { name: `Summary ${year} PDF preview` })).toBeInTheDocument();
     expect(buildTaxSummaryPdf).toHaveBeenCalledTimes(1);
     const [options] = buildTaxSummaryPdf.mock.calls[0];
     expect(options.taxYear).toBe(year);

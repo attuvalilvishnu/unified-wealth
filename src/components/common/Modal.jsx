@@ -31,7 +31,7 @@ export function ModalHeaderButton({ label, children, className = '', ...props })
 }
 
 /** `hideTitle`: the title names the window for screen readers only, leaving the header to its actions. */
-export function Modal({ open, onClose, title, wide = false, hideTitle = false, children }) {
+export function Modal({ open, onClose, title, wide = false, page = false, hideTitle = false, children }) {
   const [headerSlot, setHeaderSlot] = useState(null);
 
   useEffect(() => {
@@ -55,7 +55,7 @@ export function Modal({ open, onClose, title, wide = false, hideTitle = false, c
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className={`${styles.dialog} ${wide ? styles.wide : ''}`}>
+      <div className={`${styles.dialog} ${wide ? styles.wide : ''} ${page ? styles.page : ''}`}>
         <div className={styles.header}>
           <h3 className={hideTitle ? 'sr-only' : styles.title}>{title}</h3>
           <div className={`${styles.headerActions} ${hideTitle ? styles.headerActionsFull : ''}`}>

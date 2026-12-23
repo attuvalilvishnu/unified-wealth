@@ -37,7 +37,7 @@ Tests: `tax-calculator`, `tax-rules`, `tax-investments`, `tax-acb`, `tax-filed-p
 
 ### 1. Filing together
 
-- [ ] Export both spouses' T1 and summary PDFs in one action.
+- ~~Export both spouses' T1 and summary PDFs in one action.~~ Dropped (2026-12-23): CRA takes two separate returns, and each spouse downloads their own T1 from their own login, with their own Step 1 details.
 - [x] Fill the T1 Step 1 spouse section in CRA's 2025 order and wording: first name (from the linked spouse), SIN (typed, kept like the member's own), self-employed, net income (line 23600, from the linked spouse), and UCCB lines 11700/21300 as nil. Checked against CRA's 2025 T1 e-text (5006-r-25e.txt).
 
 ### 2. Phase 3: other kinds of income
@@ -53,7 +53,7 @@ Nothing here has been started.
 - [ ] Self-employment (T2125, lines 13500–14300), with CPP on self-employment (Schedule 8) and its deduction (lines 22200 and 31000).
 - [ ] Rental income (T776, line 12600).
 - [ ] Other income (line 13000) and the TFSA over-contribution warning.
-- [ ] Add CSV to the T1 export options, next to PDF, XLSX, JSON and the summary PDF. Use the same rows as the XLSX (`t1SheetRows` in `t1Files.js`) and add a matching test in `t1-export.test.jsx`.
+- [x] Add CSV to the T1 export options, next to PDF, XLSX, JSON and the summary PDF. Use the same rows as the XLSX (`t1SheetRows` in `t1Files.js`) and add a matching test in `t1-export.test.jsx`.
 
 ### 3. Phase 4: credits and benefits
 

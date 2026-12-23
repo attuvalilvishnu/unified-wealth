@@ -185,3 +185,22 @@
   font-size: 13px;
   font-weight: 700;
 }
+
+/* Skip and Continue at the foot of the form, in words */
+.actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.actionsHint {
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.actionsGo {
+  margin-left: auto;
+}

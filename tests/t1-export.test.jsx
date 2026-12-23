@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { strFromU8, unzipSync } from 'fflate';
 import { calculateCanadianTax } from '@/lib/tax/canadianTax';
-import { buildT1, t1Json } from '@/lib/tax/t1Return';
+import { buildT1, t1Csv, t1Json } from '@/lib/tax/t1Return';
 import { buildT1Xlsx } from '@/lib/tax/t1Files';
 
 // Made-up numbers
@@ -29,6 +29,24 @@ const lineOf = (t1, number, stepId) =>
   t1.steps.filter((step) => !stepId || step.id === stepId).flatMap((step) => step.lines).find((row) => row.line === number);
 
 describe('the T1 worksheet', () => {
+  it('exports as CSV: Step 1, then every line, amounts plain, text quoted where needed', () => {
+    const result = taxOf('ON');
+    const t1 = buildT1({ taxYear: 2025, province: 'ON', values, result, personal: { firstName: 'Sam, Jr.', maritalStatus: 'Single' } });
+    const csv = t1Csv(t1);
+    expect(csv.startsWith('\uFEFF')).toBe(true);
+    const lines = csv.slice(1).trim().split('\r\n');
+    expect(lines[0]).toBe('Section,Line,Description,Amount or entry,Note');
+    expect(lines[1]).toBe('Step 1 – Identification and other information,,First name,"Sam, Jr.",');
+    expect(lines).toContain('Step 1 – Identification and other information,,"Marital status on December 31, 2025",6 Single,');
+    expect(lines).toContain('Step 2 – Total income,15000,Total income (total),70500.00,');
+    expect(lines.find((line) => line.startsWith('Step 2 – Total income,10100,'))).toBe(
+      'Step 2 – Total income,10100,Employment income (box 14 of all T4 slips),70000.00,'
+    );
+    // One row per Step 1 item and per line, besides the header
+    const count = t1.identification.length + t1.steps.reduce((sum, step) => sum + step.lines.length, 0);
+    expect(lines).toHaveLength(count + 1);
+  });
+
   it('follows the T1 steps, and its totals agree with the estimate', () => {
     const result = taxOf('ON');
     const t1 = buildT1({ taxYear: 2025, province: 'ON', values, result });
@@ -87,9 +105,9 @@ describe('the T1 worksheet', () => {
     const form = await screen.findByRole('form', { name: 'Your details for 2025' });
     expect(screen.queryByRole('button', { name: 'Save and continue' })).toBeNull();
     fireEvent.change(within(form).getByLabelText('City'), { target: { value: 'Elsewhere' } });
-    expect(screen.getByRole('button', { name: 'Save and continue' })).toBeEnabled();
+    expect(screen.getAllByRole('button', { name: 'Save and continue' })[0]).toBeEnabled();
     fireEvent.change(within(form).getByLabelText('City'), { target: { value: 'Testville' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    fireEvent.click(screen.getAllByRole('button', { name: 'Continue' })[0]);
     await screen.findByLabelText('JSON preview');
     expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'PUT')).toBe(false);
     vi.unstubAllGlobals();
@@ -106,6 +124,25 @@ describe('the T1 worksheet', () => {
     const json = JSON.parse((await screen.findByLabelText('JSON preview')).textContent);
     expect(json.identification['First name']).toBeNull();
     expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'PUT')).toBe(false);
+    vi.unstubAllGlobals();
+  });
+
+  it('skips for one export only: the next asks again and uses the saved details', async () => {
+    const { FilingHelperModal } = await import('@/components/tax/FilingHelperModal');
+    const fetchMock = vi.fn(async () => Response.json({ details: { firstName: 'Sam', city: 'Toronto' } }));
+    vi.stubGlobal('fetch', fetchMock);
+    render(<FilingHelperModal taxYear={2025} province="ON" values={values} result={taxOf('ON')} onClose={() => {}} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Preview T1 worksheet as JSON' }));
+    await screen.findByRole('form', { name: 'Your details for 2025' });
+    fireEvent.click(screen.getByRole('button', { name: 'Skip details' }));
+    expect(JSON.parse((await screen.findByLabelText('JSON preview')).textContent).identification['First name']).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Preview T1 worksheet as JSON' }));
+    await screen.findByRole('form', { name: 'Your details for 2025' });
+    fireEvent.click(screen.getAllByRole('button', { name: 'Continue' })[0]);
+    const json = JSON.parse((await screen.findByLabelText('JSON preview')).textContent);
+    expect(json.identification['First name']).toBe('Sam');
+    expect(json.identification.City).toBe('Toronto');
     vi.unstubAllGlobals();
   });
 
@@ -128,11 +165,11 @@ describe('the T1 worksheet', () => {
     fireEvent.click(screen.getByRole('option', { name: 'Married' }));
     expect(within(form).getByLabelText('Their first name')).toHaveValue('Arunima');
     fireEvent.change(within(form).getByLabelText('Their social insurance number'), { target: { value: '046 454 287' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Save and continue' }));
+    fireEvent.click(screen.getAllByRole('button', { name: 'Save and continue' })[0]);
     // A SIN that fails CRA's check is caught before anything is saved
     expect(await within(form).findByRole('alert')).toHaveTextContent('Your spouse’s SIN doesn’t look right');
     fireEvent.change(within(form).getByLabelText('Their social insurance number'), { target: { value: '046 454 286' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Save and continue' }));
+    fireEvent.click(screen.getAllByRole('button', { name: 'Save and continue' })[0]);
     const json = await screen.findByLabelText('JSON preview');
     expect(json.textContent).toContain('"Your spouse’s or common-law partner’s information: their first name": "Arunima"');
     // Saved without the SIN, which stays on this device for the session
@@ -169,7 +206,7 @@ describe('the T1 worksheet', () => {
     choose('Year of birth', '1988');
     choose('Month of birth', 'February');
     expect(within(form).getByRole('button', { name: 'Day of birth' })).toHaveTextContent('29');
-    fireEvent.click(screen.getByRole('button', { name: 'Save and continue' }));
+    fireEvent.click(screen.getAllByRole('button', { name: 'Save and continue' })[0]);
     const json = await screen.findByLabelText('JSON preview');
     expect(json.textContent).toContain('"First name": "Sam"');
     expect(json.textContent).toContain('046 454 286');

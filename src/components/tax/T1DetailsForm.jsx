@@ -3,7 +3,8 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { FilterPillDropdown } from '@/components/common/FilterPillDropdown';
-import { ArrowLeft, ArrowRight, Check, Loader2, SkipForward } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Check, Loader2 } from 'lucide-react';
+import { Button } from '@/components/common/Button';
 import { ModalHeaderButton } from '@/components/common/Modal';
 import { usePreferences } from '@/components/layout/PreferencesContext';
 import { PROVINCES } from '@/lib/tax/canadianTax';
@@ -308,10 +309,6 @@ export function T1DetailsForm({ taxYear, onDone, onBack, onSkip, spouseName = ''
       <ModalHeaderButton label="Back" onClick={onBack} disabled={busy}>
         <ArrowLeft size={18} aria-hidden="true" />
       </ModalHeaderButton>
-      {/* Without details: Step 1 stays blank, to fill in by hand. Nothing is saved. */}
-      <ModalHeaderButton label="Skip details" onClick={onSkip} disabled={busy}>
-        <SkipForward size={18} aria-hidden="true" />
-      </ModalHeaderButton>
       {/* Green tick only when there is something to save; else a plain arrow on to the preview. */}
       <ModalHeaderButton
         label={saving ? 'Save and continue' : 'Continue'}
@@ -459,6 +456,18 @@ export function T1DetailsForm({ taxYear, onDone, onBack, onSkip, spouseName = ''
           {error}
         </p>
       )}
+
+      {/* Without details: Step 1 stays blank, to fill in by hand. Nothing is saved. Kept out of
+          the header, where an icon for it read as "next" beside Continue. */}
+      <div className={styles.actions}>
+        <Button variant="ghost" size="sm" onClick={onSkip} disabled={busy}>
+          Skip details
+        </Button>
+        <span className={styles.actionsHint}>Makes it with Step 1 blank</span>
+        <Button type="submit" variant="primary" size="sm" disabled={busy} className={styles.actionsGo}>
+          {saving ? 'Save and continue' : 'Continue'}
+        </Button>
+      </div>
     </form>
   );
 }

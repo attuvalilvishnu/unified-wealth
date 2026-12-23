@@ -286,6 +286,30 @@ export function t1Json(t1, now = new Date()) {
   );
 }
 
+const csvCell = (value) => {
+  const text = value === null || value === undefined ? '' : String(value);
+  return /[",\n\r]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
+};
+
+/**
+ * The T1 as CSV, one row per item: Step 1 first, then each step's lines, with the section, line
+ * number, description, amount (plain, two decimals) and any note. Starts with a byte-order mark
+ * so that Excel reads the dashes and apostrophes right.
+ */
+export function t1Csv(t1) {
+  const rows = [['Section', 'Line', 'Description', 'Amount or entry', 'Note']];
+  for (const item of t1.identification) {
+    rows.push(['Step 1 – Identification and other information', '', item.label, item.value ?? '', '']);
+  }
+  for (const step of t1.steps) {
+    for (const row of step.lines) {
+      const amount = row.amount === null || row.amount === undefined ? '' : Number(row.amount).toFixed(2);
+      rows.push([step.title, row.line || '', row.total ? `${row.label} (total)` : row.label, amount, row.note || '']);
+    }
+  }
+  return `\uFEFF${rows.map((row) => row.map(csvCell).join(',')).join('\r\n')}\r\n`;
+}
+
 /** Saves a file the browser made, without sending it anywhere. */
 export function saveFile(name, data, type) {
   const blob = data instanceof Blob ? data : new Blob([data], { type });

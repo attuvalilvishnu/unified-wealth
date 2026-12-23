@@ -27,6 +27,11 @@
   max-width: 820px;
 }
 
+/* A page to read, such as a PDF preview: as wide as the screen allows. */
+.page {
+  max-width: 1200px;
+}
+
 .header {
   display: flex;
   align-items: center;
