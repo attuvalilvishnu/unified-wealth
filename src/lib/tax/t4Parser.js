@@ -112,6 +112,25 @@ export function parseT4SlipText(rawText = '') {
   };
 }
 
+const PROVINCE_CODES = /\b(AB|BC|MB|NB|NL|NS|NT|NU|ON|PE|QC|SK|YT|ZZ|US)\b/;
+
+/**
+ * Box 10, the province of employment: the code after its label ("Province of employment",
+ * "Province d'emploi" or "Box 10"), or null when it isn't clear. Codes are capitals on the slip,
+ * so "on" in a sentence is never taken for Ontario.
+ */
+export function readProvinceOfEmployment(rawText = '') {
+  const text = String(rawText || '');
+  const label = /province\s+of\s+employment|province\s+d['’]emploi|\bbox\s*10\b/gi;
+  let match;
+  while ((match = label.exec(text)) !== null) {
+    const after = text.slice(match.index + match[0].length, match.index + match[0].length + 40);
+    const code = after.match(PROVINCE_CODES);
+    if (code) return code[1];
+  }
+  return null;
+}
+
 /**
  * Auto-detects and parses Canadian tax slips and receipts:
  * - T4 (Employment income & deductions)
@@ -259,6 +278,7 @@ export function parseTaxDocumentText(rawText = '') {
   return {
     docType,
     taxYear: t4Result.taxYear || taxYear,
+    provinceOfEmployment: isT4 ? readProvinceOfEmployment(text) : null,
     boxes: t4Result.boxes,
     receipts,
     detectedCount,

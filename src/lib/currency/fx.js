@@ -184,3 +184,40 @@ export async function getLatestUsdToCadRate({
     unavailable: true,
   };
 }
+
+const historyCache = new Map();
+const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
+
+/**
+ * Bank of Canada daily USD/CAD rates from `start` to `end` (YYYY-MM-DD), as `{ day: rate }`.
+ * The CRA asks for this rate on the day of each trade. Past years never change, so they are kept
+ * in memory; the current year is kept for 6 hours. Never throws: `{}` when the bank can't be reached.
+ */
+export async function fetchUsdCadHistory(start, end, { fetchImpl = fetch, timeoutMs = 8000, now = Date.now() } = {}) {
+  if (!ISO_DAY.test(start || '') || !ISO_DAY.test(end || '') || start > end) return {};
+  const key = `${start}:${end}`;
+  const cached = historyCache.get(key);
+  if (cached && (cached.final || now - cached.at < 6 * 3600_000)) return cached.rates;
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const url = `https://www.bankofcanada.ca/valet/observations/FXUSDCAD/json?start_date=${start}&end_date=${end}`;
+    const res = await fetchImpl(url, { signal: controller.signal, headers: { Accept: 'application/json' } });
+    if (!res?.ok) return {};
+    const json = await res.json();
+    const rates = {};
+    for (const obs of Array.isArray(json?.observations) ? json.observations : []) {
+      const rate = Number(obs?.FXUSDCAD?.v);
+      if (typeof obs?.d === 'string' && rate > 0) rates[obs.d] = rate;
+    }
+    const final = end < new Date(now).toISOString().slice(0, 4);
+    if (historyCache.size > 200) historyCache.clear();
+    historyCache.set(key, { rates, at: now, final });
+    return rates;
+  } catch {
+    return {};
+  } finally {
+    clearTimeout(timer);
+  }
+}

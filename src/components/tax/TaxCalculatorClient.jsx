@@ -12,6 +12,7 @@ import {
   LockOpen,
   Save,
   ShieldCheck,
+  Info,
   TrendingUp,
   SlidersHorizontal,
   Sparkles,
@@ -27,6 +28,7 @@ import { carryOverItems, carryOverYear, itemsStillToCopy } from '@/lib/tax/carry
 import { stableJson } from '@/lib/tax/stableJson';
 import { CarryOverModal } from './CarryOverModal';
 import { FilingHelperModal } from './FilingHelperModal';
+import { BrokerageGains } from './BrokerageGains';
 import {
   INVESTMENT_FIELDS,
   INVESTMENT_GROUPS,
@@ -162,7 +164,12 @@ export function mergeDraftStores(serverDrafts, localDrafts) {
 }
 
 const YEAR_OPTIONS = TAX_YEARS.map((y) => ({ value: y, label: String(y) }));
-const PROVINCE_OPTIONS = PROVINCES.map((p) => ({ value: p.code, label: `${p.name} (${p.code})`, shortLabel: p.code }));
+const provinceName = (code) => PROVINCES.find((p) => p.code === code)?.name || code;
+const provinceOption = (p) => ({ value: p.code, label: `${p.name} (${p.code})`, shortLabel: p.code });
+// Quebec's own tax is a separate return (the TP-1, with Revenu Québec), which this page doesn't do.
+// It only stays in the list for a draft saved with it before, so that one can still be changed.
+const PROVINCE_OPTIONS = PROVINCES.filter((p) => p.code !== 'QC').map(provinceOption);
+const PROVINCE_OPTIONS_WITH_QC = PROVINCES.map(provinceOption);
 
 // Saves the drafts of every year to the account, out of the sign-in cookie
 const saveDraftsToAccount = (drafts) =>
@@ -681,7 +688,10 @@ function TaxCalculator({
       return slips;
     }
     const boxes = Object.fromEntries(T4_BOXES.map((k) => [k, parsed.boxes?.[k] ?? null]));
-    return [...slips, { id: `t4-${Date.now()}-${slips.length}`, name, boxes, fromPhoto }];
+    return [
+      ...slips,
+      { id: `t4-${Date.now()}-${slips.length}`, name, boxes, fromPhoto, provinceOfEmployment: parsed.provinceOfEmployment || null },
+    ];
   };
 
   const removeSlip = (id) => {
@@ -999,6 +1009,10 @@ function TaxCalculator({
 
   const [sheetOpen, setSheetOpen] = useState(false);
   const hasIncome = Number(employmentIncome) > 0 || Number(otherIncome) > 0;
+  // Provinces of employment on the slips (box 10) other than the year's province of residence
+  const workedElsewhere = [
+    ...new Set(t4Slips.map((slip) => slip.provinceOfEmployment).filter((code) => code && !['ZZ', 'US', province].includes(code))),
+  ];
   const closeSheet = useCallback(() => setSheetOpen(false), []);
 
   // A tooltip near the screen's edge moves sideways to stay fully on screen (phones especially).
@@ -1026,7 +1040,7 @@ function TaxCalculator({
           phoneShort
           ariaLabel="Province or territory"
           value={province}
-          options={PROVINCE_OPTIONS}
+          options={province === 'QC' ? PROVINCE_OPTIONS_WITH_QC : PROVINCE_OPTIONS}
           onChange={setProvince}
           isActive={false}
           disabled={locked}
@@ -1085,6 +1099,13 @@ function TaxCalculator({
       </PageHeader>
 
       {filedBanner}
+      {province === 'QC' && (
+        <p className={styles.bannerWarn} role="alert">
+          Quebec residents file their provincial tax on a separate return (the TP-1) with Revenu Québec, and this page
+          doesn&apos;t do that one. The federal part here is right; the Quebec part is only a rough estimate. If you
+          lived somewhere else on December 31, pick that province.
+        </p>
+      )}
       <section
         className={`${styles.heroCard} ${!isRefund ? styles.heroCardOwing : ''}`}
         aria-label="Estimated refund or balance owing"
@@ -1251,7 +1272,9 @@ function TaxCalculator({
 
         <p className={styles.disclaimer}>
           An estimate using the {taxYear} federal rules
-          {province === 'ON' ? `, Ontario's ${taxYear} rules (with the health premium and surtax)` : ` and ${province}'s 2025 brackets`},
+          {province === 'QC'
+            ? ', with Quebec only roughly estimated'
+            : ` and ${provinceName(province)}'s ${taxYear} rules${province === 'ON' ? ' (with the health premium and surtax)' : ''}`},
           the basic personal, spouse and Canada employment amounts, CPP and EI. It does not include
           medical expenses, other credits or benefits like the Ontario Trillium Benefit. Check with
           CRA or a tax professional before you file.
@@ -1347,7 +1370,7 @@ function TaxCalculator({
               <FilterPillDropdown
                 ariaLabel={`Province or territory for ${taxYear}`}
                 value={province}
-                options={PROVINCE_OPTIONS}
+                options={province === 'QC' ? PROVINCE_OPTIONS_WITH_QC : PROVINCE_OPTIONS}
                 onChange={setProvince}
                 isActive={false}
                 disabled={locked}
@@ -1421,6 +1444,7 @@ function TaxCalculator({
             {showPaste && (
               <div className={styles.pasteBox}>
                 <textarea
+                  aria-label="Text to paste from your slip"
                   className={styles.textarea}
                   placeholder="Paste text copied from your T4 PDF (e.g. Box 14 Employment income 95,000.00, Box 22 Income tax deducted 21,500.00)..."
                   value={pasteText}
@@ -1456,6 +1480,7 @@ function TaxCalculator({
                     </span>
                     <span className={`${styles.slipAmounts} tabular-nums`}>
                       Box 14 {dollars(slip.boxes?.box14)} · Box 22 {dollars(slip.boxes?.box22)}
+                      {slip.provinceOfEmployment && ` · Box 10 ${slip.provinceOfEmployment}`}
                     </span>
                     <button
                       type="button"
@@ -1471,6 +1496,19 @@ function TaxCalculator({
                   <li className={styles.slipNote}>The boxes below are the total of these {t4Slips.length} slips.</li>
                 )}
               </ul>
+            )}
+            {workedElsewhere.length > 0 && (
+              <p className={styles.provinceNote} role="note">
+                <Info size={15} aria-hidden="true" />
+                <span>
+                  {workedElsewhere.length === 1 ? 'A T4 shows' : 'Your T4s show'} work in{' '}
+                  {workedElsewhere.map(provinceName).join(' and ')} (box 10), and {taxYear} is set to{' '}
+                  {provinceName(province)}. Your provincial tax goes by where you lived on December 31, {taxYear}, for all
+                  your income: keep {provinceName(province)} if you lived there then, or change the province above.
+                  {workedElsewhere.includes('QC') &&
+                    ' Work in Quebec also comes with an RL-1 and Quebec tax withheld, which this page doesn’t handle yet.'}
+                </span>
+              </p>
             )}
 
             <div className={styles.fieldsGrid}>
@@ -1741,6 +1779,21 @@ function TaxCalculator({
               From your T5, T3 and T5008 slips and your broker&apos;s realized gains report. Leave out TFSA, RRSP and
               FHSA accounts.
             </p>
+            <BrokerageGains
+              transactions={transactions}
+              accounts={accounts}
+              year={Number(taxYear)}
+              fallbackRate={fxRate?.rate}
+              gainsInUse={investments.capitalGains}
+              lossesInUse={investments.capitalLosses}
+              onUse={(gains, losses) =>
+                setInvestments((current) => ({
+                  ...current,
+                  capitalGains: gains ? String(gains) : '',
+                  capitalLosses: losses ? String(losses) : '',
+                }))
+              }
+            />
             {INVESTMENT_GROUPS.map(([title, keys]) => (
               <div key={title} className={styles.fieldGroup} role="group" aria-label={title}>
                 <h4 className={styles.fieldGroupTitle}>{title}</h4>

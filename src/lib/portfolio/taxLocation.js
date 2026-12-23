@@ -4,7 +4,7 @@ import { formatSymbol } from '@/utils/format';
 
 const WITHHOLDING_RATE = 0.15; // 15% US-Canada treaty withholding rate
 
-function classifyAccountBucket({ accountType, accountName }) {
+export function classifyAccountBucket({ accountType, accountName }) {
   // The name can be anything the user likes, so it only counts without a registered type.
   const byType = bucketOf(accountType);
   return byType === 'TAXABLE' ? bucketOf(accountName) : byType;
