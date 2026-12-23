@@ -1,0 +1,120 @@
+import { convertCurrency } from './calculator';
+// Cash has no quote symbol, so it is left out with it.
+import { quoteSymbolOf } from './dayChange';
+import { formatSymbol } from '@/utils/format';
+
+/**
+ * What moved the portfolio over a period, holding by holding: what each is worth at the end, less
+ * what it was worth at the start and what was put into it in between; and the dividends paid.
+ * The chart keeps only the total value each day, so this is worked out from daily closes.
+ */
+
+const BUYS = new Set(['BUY', 'PURCHASE', 'REI']);
+const SELLS = new Set(['SELL']);
+const INCOME = new Set(['DIVIDEND', 'DISTRIBUTION', 'INTEREST']);
+
+const dayOf = (value) => String(value || '').slice(0, 10);
+const typeOf = (tx) => String(tx?.transactionType || '').trim().toUpperCase();
+const keyOf = (ticker) => formatSymbol(String(ticker || '').trim().toUpperCase());
+
+/** The last close on or before the day, from closes `{ date, close }` oldest first; null without one. */
+export function closeOn(history = [], day) {
+  let close = null;
+  for (const point of history) {
+    if (dayOf(point.date) > day) break;
+    if (Number(point.close) > 0) close = Number(point.close);
+  }
+  return close;
+}
+
+/** The holdings to look up, one per stock: `{ key, symbol }`, cash left out. */
+export function symbolsToLoad(holdings = []) {
+  const seen = new Map();
+  for (const holding of holdings) {
+    const symbol = quoteSymbolOf(holding);
+    if (!symbol) continue;
+    const key = keyOf(holding.ticker);
+    if (!seen.has(key)) seen.set(key, { key, symbol });
+  }
+  return [...seen.values()];
+}
+
+/**
+ * @param {object} options
+ * @param {object[]} options.holdings today's holdings
+ * @param {object[]} options.transactions every transaction on record
+ * @param {Record<string, object[]>} options.histories daily closes by quote symbol
+ * @param {string} options.start first day of the period (YYYY-MM-DD)
+ * @param {string} options.end last day of the period
+ * @param {string} options.currency the display currency
+ * @param {number|null} options.usdToCad
+ * @returns {{ rows: object[], dividends: number, total: number, unknown: string[] }}
+ *   rows `{ key, name, gain, estimated }`, biggest move first.
+ */
+export function periodMoves({ holdings = [], transactions = [], histories = {}, start, end, currency, usdToCad }) {
+  const toShown = (amount, from) => convertCurrency(amount, from, currency, usdToCad);
+  const within = transactions.filter((tx) => {
+    const day = dayOf(tx.transactionDate);
+    return day > start && day <= end;
+  });
+
+  const byStock = new Map();
+  for (const holding of holdings) {
+    const symbol = quoteSymbolOf(holding);
+    if (!symbol) continue;
+    const key = keyOf(holding.ticker);
+    const stock = byStock.get(key) || {
+      key,
+      symbol,
+      name: holding.securityName || '',
+      currency: holding.currency || 'CAD',
+      quantity: 0,
+      price: Number(holding.currentPrice) || null,
+    };
+    stock.quantity += Number(holding.quantity) || 0;
+    byStock.set(key, stock);
+  }
+
+  const rows = [];
+  const unknown = [];
+  for (const stock of byStock.values()) {
+    const history = histories[stock.symbol] || [];
+    const startPrice = closeOn(history, start);
+    const endPrice = closeOn(history, end) || stock.price;
+    if (!startPrice || !endPrice) {
+      unknown.push(stock.key);
+      continue;
+    }
+    let bought = 0;
+    let boughtCost = 0;
+    let traded = false;
+    for (const tx of within) {
+      if (keyOf(tx.ticker) !== stock.key) continue;
+      const type = typeOf(tx);
+      if (!BUYS.has(type) && !SELLS.has(type)) continue;
+      traded = true;
+      const quantity = Math.abs(Number(tx.quantity) || 0);
+      const cost = Math.abs(Number(tx.totalAmount) || 0) || quantity * (Number(tx.price) || 0);
+      const sign = BUYS.has(type) ? 1 : -1;
+      bought += sign * quantity;
+      boughtCost += sign * cost;
+    }
+    const startQuantity = Math.max(0, stock.quantity - bought);
+    const gain = stock.quantity * endPrice - startQuantity * startPrice - boughtCost;
+    const shown = toShown(gain, stock.currency);
+    if (shown === null) {
+      unknown.push(stock.key);
+      continue;
+    }
+    rows.push({ key: stock.key, name: stock.name, gain: shown, estimated: traded });
+  }
+  rows.sort((a, b) => Math.abs(b.gain) - Math.abs(a.gain));
+
+  let dividends = 0;
+  for (const tx of within) {
+    if (!INCOME.has(typeOf(tx))) continue;
+    dividends += toShown(Math.abs(Number(tx.totalAmount) || 0), tx.currency || 'CAD') || 0;
+  }
+  const total = rows.reduce((sum, row) => sum + row.gain, 0) + dividends;
+  return { rows, dividends, total, unknown };
+}

@@ -1,6 +1,8 @@
 import { NextResponse } from 'next/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { deletionBellItems } from '@/lib/account/deletionNotices';
+import { brokerBellItems } from '@/lib/admin/brokerNotices';
+import { brokerRequestsOf } from '@/lib/admin/brokerageChoices';
 import { getAuthenticatedContext } from '@/lib/supabase/server';
 import { readUserSetting, saveUserSetting } from '@/lib/supabase/userSettings';
 import { SAMPLE_CONNECTIONS, SAMPLE_TRANSACTIONS } from '@/lib/sample/portfolioSample';
@@ -170,9 +172,11 @@ export async function GET() {
       }
     }
 
-    // The admin approved linking a brokerage, and none is linked yet
+    // The admin approved a brokerage, and none is linked yet
     const approvedAt = user.app_metadata?.broker_access_at;
-    if (user.app_metadata?.broker_access === 'approved' && approvedAt && !(connections || []).length) {
+    const brokerAnswer = brokerRequestsOf(user.app_metadata);
+    const anyApproved = brokerAnswer.any || Object.values(brokerAnswer.requests).includes('approved');
+    if (anyApproved && approvedAt && !(connections || []).length) {
       items.push({
         id: `broker-ok-${String(approvedAt).slice(0, 19)}`,
         category: 'sync',
@@ -222,6 +226,7 @@ export async function GET() {
     }
 
     items.push(...(await deletionBellItems({ admin: createAdminClient(), user })));
+    items.push(...(await brokerBellItems({ admin: createAdminClient(), user })));
 
     for (const imp of csvImports || []) {
       items.push({

@@ -158,7 +158,10 @@ describe('Dashboard', () => {
       expect(card()).toHaveTextContent('Change since Dec 14, 2026+$1,800.00');
       expect(card()).toHaveTextContent('Net deposits+$1,500.00');
       expect(card()).toHaveTextContent('Market and dividends+$300.00');
-      expect(within(card()).queryByRole('button')).not.toBeInTheDocument();
+      // No range or benchmark controls for a few days; only the amount, which opens what moved it.
+      expect(within(card()).getAllByRole('button').map((b) => b.getAttribute('aria-label'))).toEqual([
+        '+$300.00, see what moved it',
+      ]);
     });
 
     it('draws the line in red only when market and dividends are negative', () => {

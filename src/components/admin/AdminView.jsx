@@ -13,6 +13,7 @@ import { RelativeTime } from '@/components/common/RelativeTime';
 import { AdminSchedule } from './AdminSchedule';
 import { ProfilePicture } from '@/components/layout/ProfilePicture';
 import { DELETION_REQUEST_EVENT } from '@/lib/account/deleteAccount';
+import { brokerageNameOf, idsByStatus } from '@/lib/admin/brokerageChoices';
 import { formatShortDate } from '@/utils/format';
 import styles from './AdminView.module.css';
 
@@ -57,28 +58,39 @@ const MATCHES = {
   brokerage: (member) => member.brokerages.length > 0,
   unconfirmed: (member) => !member.isConfirmed,
   deletion: (member) => Boolean(member.deletionRequestedAt),
-  broker: (member) => member.brokerAccess === 'requested',
+  broker: (member) => asksForBroker(member),
 };
 
-/** Approves or declines a member's request to link a brokerage. */
+/** True when the member has brokerages waiting for an answer. */
+function asksForBroker(member) {
+  return idsByStatus(member.brokerRequests).requested.length > 0;
+}
+
+/**
+ * The member's brokerage requests, one line each with Approve or Decline, and Approve all /
+ * Decline all when two or more wait. A declined one can still be approved.
+ */
 function BrokerAccess({ member, onAnswered }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const [access, setAccess] = useState(member.brokerAccess);
+  const [requests, setRequests] = useState(member.brokerRequests || {});
+  // Declined ones leave the list; if the member asks again they come back as waiting.
+  const { requested, approved } = idsByStatus(requests);
+  const approvedText = approved.length > 0 ? `Approved: ${approved.map(brokerageNameOf).join(', ')}` : '';
 
-  const answer = async (approve) => {
+  const answer = async (approve, brokerages) => {
     setBusy(true);
     setError('');
     try {
       const res = await fetch(`/api/admin/members/${member.id}/broker-access`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ approve }),
+        body: JSON.stringify(brokerages ? { approve, brokerages } : { approve }),
       });
       const body = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(body.error || 'Could not save that.');
-      setAccess(body.access);
-      onAnswered?.(member, body.access);
+      setRequests(body.requests || {});
+      onAnswered?.(member, body.requests);
     } catch (err) {
       setError(err.message);
     } finally {
@@ -86,22 +98,63 @@ function BrokerAccess({ member, onAnswered }) {
     }
   };
 
-  if (access === 'approved') return <Badge tone="emerald">Broker approved</Badge>;
+  if (requested.length === 0 && approved.length === 0) {
+    return member.brokerAnyApproved ? <Badge tone="emerald">Broker approved</Badge> : null;
+  }
   return (
-    <div className={styles.deletion}>
-      <Badge tone={access === 'declined' ? 'neutral' : 'amber'} dot>
-        {access === 'declined'
-          ? 'Broker declined'
-          : `Asks to link a broker · ${formatShortDate(member.brokerAccessAt)}`}
-      </Badge>
-      <Button variant="primary" size="sm" disabled={busy} onClick={() => answer(true)}>
-        Approve
-      </Button>
-      {access !== 'declined' && (
-        <Button variant="secondary" size="sm" disabled={busy} onClick={() => answer(false)}>
-          Decline
-        </Button>
+    <div className={styles.broker}>
+      <div className={styles.brokerHead}>
+        <span>
+          {requested.length > 0 ? 'Broker requests' : 'Brokers'}
+          {member.brokerAccessAt && ` · ${formatShortDate(member.brokerAccessAt)}`}
+        </span>
+        {requested.length > 1 && (
+          <span className={styles.brokerButtons}>
+            <Button variant="primary" size="sm" disabled={busy} onClick={() => answer(true)}>
+              Approve all
+            </Button>
+            <Button variant="secondary" size="sm" disabled={busy} onClick={() => answer(false)}>
+              Decline all
+            </Button>
+          </span>
+        )}
+      </div>
+      {requested.length > 0 && (
+        <ul className={styles.brokerList}>
+          {requested.map((id) => {
+            const name = brokerageNameOf(id);
+            return (
+              <li key={id} className={styles.brokerRow}>
+                <span className={styles.brokerName}>{name}</span>
+                <Badge tone="amber" dot>
+                  Waiting
+                </Badge>
+                <span className={styles.brokerButtons}>
+                  <Button
+                    variant="primary"
+                    size="sm"
+                    disabled={busy}
+                    aria-label={`Approve ${name}`}
+                    onClick={() => answer(true, [id])}
+                  >
+                    Approve
+                  </Button>
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    disabled={busy}
+                    aria-label={`Decline ${name}`}
+                    onClick={() => answer(false, [id])}
+                  >
+                    Decline
+                  </Button>
+                </span>
+              </li>
+            );
+          })}
+        </ul>
       )}
+      {approvedText && <p className={styles.brokerAnswered}>{approvedText}</p>}
       {error && (
         <span className={styles.deleteError} role="alert">
           {error}
@@ -200,7 +253,7 @@ function MemberRow({ member, now, isSelf, onDeleted, onAnswered }) {
             <span className={styles.sep} aria-hidden="true">
               ·
             </span>
-            Last sign-in{' '}
+            Last seen{' '}
             {member.lastSignInAt ? <RelativeTime date={member.lastSignInAt} /> : 'never'}
           </span>
         </div>
@@ -209,7 +262,8 @@ function MemberRow({ member, now, isSelf, onDeleted, onAnswered }) {
         {member.deletionRequestedAt && (
           <DeleteMember member={member} isSelf={isSelf} onDeleted={onDeleted} />
         )}
-        {member.brokerAccess && member.brokerages.length === 0 && (
+        {(Object.values(member.brokerRequests || {}).some((status) => status !== 'declined') ||
+          (member.brokerAnyApproved && member.brokerages.length === 0)) && (
           <BrokerAccess member={member} onAnswered={onAnswered} />
         )}
         {!member.isConfirmed && <Badge tone="amber">Email not confirmed</Badge>}

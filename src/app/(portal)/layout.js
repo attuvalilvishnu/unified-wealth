@@ -19,7 +19,7 @@ import { readWatchlist } from '@/lib/portfolio/watchlist';
 import { isAdmin } from '@/lib/admin/access';
 import { deletionRequestOf } from '@/lib/account/deleteAccount';
 import { readUserSetting } from '@/lib/supabase/userSettings';
-import { brokerAccessOf } from '@/lib/admin/brokerAccess';
+import { brokerAccessOf, brokerRequestsOf, connectableOf } from '@/lib/admin/brokerAccess';
 
 async function PortalSessionShell({ children }) {
   const ctx = await getAuthenticatedContext();
@@ -107,6 +107,9 @@ async function PortalSessionShell({ children }) {
 
     const hasConnection = (connRows || []).some((row) => row.provider === 'snaptrade');
     initialUser.brokerAccess = brokerAccessOf(ctx.user, { hasConnection });
+    // Each brokerage asked for, and which may be linked (null: any)
+    initialUser.brokerRequests = brokerRequestsOf(ctx.user.app_metadata).requests;
+    initialUser.connectable = connectableOf(ctx.user, { hasConnection });
     initialUser.hasPortfolio = hasConnection || (accountCount || 0) > 0 || (manualCount || 0) > 0;
   }
 

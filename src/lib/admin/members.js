@@ -1,5 +1,7 @@
 import { googlePictureOf } from '@/lib/auth/googlePicture';
 import { deletionRequestOf } from '@/lib/account/deleteAccount';
+import { brokerRequestsOf } from './brokerageChoices';
+import { lastActiveOf } from './lastSeen';
 import { aiQuestionsThisMonth } from './aiUsage';
 
 const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
@@ -40,14 +42,17 @@ export function buildAdminOverview({
       name: names.get(user.id) || user.user_metadata?.full_name || '',
       pictureUrl: googlePictureOf(user),
       createdAt: user.created_at,
-      lastSignInAt: user.last_sign_in_at || null,
+      // The later of the last login and the last time the app was open.
+      lastSignInAt: lastActiveOf(user),
       isConfirmed: Boolean(user.email_confirmed_at),
       signInWith: user.app_metadata?.providers || [user.app_metadata?.provider].filter(Boolean),
       brokerages: brokeragesOf.get(user.id) || [],
       aiQuestions: aiQuestionsThisMonth(user.app_metadata, now),
       deletionRequestedAt: deletionRequestOf(user),
-      // 'requested', 'approved', 'declined' or null: the admin's OK to link a brokerage
-      brokerAccess: user.app_metadata?.broker_access || null,
+      // Each brokerage asked for, with 'requested', 'approved' or 'declined'; `brokerAnyApproved`
+      // is an approval from before, covering them all
+      brokerRequests: brokerRequestsOf(user.app_metadata).requests,
+      brokerAnyApproved: brokerRequestsOf(user.app_metadata).any,
       brokerAccessAt: user.app_metadata?.broker_access_at || null,
     }))
     .sort((a, b) => String(b.lastSignInAt || b.createdAt).localeCompare(String(a.lastSignInAt || a.createdAt)));

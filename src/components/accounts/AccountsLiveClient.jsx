@@ -5,7 +5,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { useRefreshPages } from '@/lib/hooks/useRefreshPages';
 import { useArrived } from '@/lib/hooks/useArrived';
 import { CsvImportModal } from '@/components/brokerage/CsvImportModal';
-import { usePreferences } from '@/components/layout/PreferencesContext';
+import { useBrokerAccess } from '@/components/brokerage/useBrokerAccess';
 import { AccountsView } from './AccountsView';
 
 export function AccountsLiveClient({
@@ -21,8 +21,9 @@ export function AccountsLiveClient({
 }) {
   const router = useRouter();
   // Linking a brokerage is by the admin's OK: without it, the connect buttons stay hidden.
-  const { user } = usePreferences();
-  const canConnect = !user?.brokerAccess || user.brokerAccess === 'allowed';
+  // Brokerage by brokerage: a new link opens straight to an approved one.
+  const broker = useBrokerAccess({ defaultAccess: 'allowed' });
+  const canConnect = broker.anyBrokerage || broker.approved.length > 0;
   const refreshPages = useRefreshPages();
   const streamedTransactions = useArrived(transactionsPromise);
   const searchParams = useSearchParams();
@@ -62,6 +63,10 @@ export function AccountsLiveClient({
   }, [isSample, searchParams]);
 
   const handleConnectBrokerage = async (reconnectConnectionId = null) => {
+    if (!reconnectConnectionId) {
+      broker.connect();
+      return;
+    }
     const res = await fetch('/api/snaptrade/connect', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -114,6 +119,12 @@ export function AccountsLiveClient({
         onOpenCsvModal={isSample ? undefined : () => setCsvOpen(true)}
       />
 
+      {broker.error && (
+        <p role="alert" style={{ color: 'var(--accent-red-text)', fontSize: 13 }}>
+          {broker.error}
+        </p>
+      )}
+      {broker.modals}
       {!isSample && (
         <CsvImportModal
           open={csvOpen}

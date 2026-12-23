@@ -48,12 +48,16 @@ describe('the Dashboard without a portfolio', () => {
   });
 
   it('takes back a request from the card', async () => {
-    fetch.mockImplementation(async () => Response.json({ access: 'none' }));
-    show({ hasPortfolio: false, brokerAccess: 'requested' });
+    fetch.mockImplementation(async () => Response.json({ access: 'none', requests: {}, connectable: [] }));
+    show({ hasPortfolio: false, brokerAccess: 'requested', brokerRequests: { td: 'requested' }, connectable: [] });
     expect(screen.getByText(/Waiting for the admin/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Withdraw request' }));
     expect(await screen.findByRole('button', { name: 'Ask for broker access' })).toBeInTheDocument();
-    expect(fetch).toHaveBeenCalledWith('/api/broker-access', { method: 'DELETE' });
+    expect(fetch).toHaveBeenCalledWith('/api/broker-access', {
+      method: 'DELETE',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ brokerages: ['td'] }),
+    });
   });
 
   it('opens the statement import from the card', () => {

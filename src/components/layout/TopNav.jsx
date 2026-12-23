@@ -46,6 +46,8 @@ import { PLAN_ALERT_ID, WEALTHSIMPLE_PLANS } from '@/lib/portfolio/wealthsimpleP
 import { usePreferences } from './PreferencesContext';
 import { ProfilePicture } from './ProfilePicture';
 import { SymbolSearchModal } from './SymbolSearchModal';
+import { useBrokerAccess } from '@/components/brokerage/useBrokerAccess';
+import { wantedNamesText } from '@/lib/admin/brokerageChoices';
 import styles from './TopNav.module.css';
 
 const NAV_ITEMS = [
@@ -165,7 +167,8 @@ export function TopNav({ unreadMessageCount: initialUnreadMessages = 0, onQuickS
   const primaryHrefs = generic ? GENERIC_PRIMARY_HREFS : PRIMARY_DESKTOP_HREFS;
   const bottomHrefs = generic ? GENERIC_BOTTOM_HREFS : MOBILE_BOTTOM_HREFS;
   // Linking a brokerage is by the admin's OK; without a signed-in member it works as before.
-  const [brokerAccess, setBrokerAccess] = useState(user?.brokerAccess || 'allowed');
+  // Broker access, brokerage by brokerage; without a signed-in member it works as before.
+  const broker = useBrokerAccess({ defaultAccess: 'allowed' });
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [moreMenuOpen, setMoreMenuOpen] = useState(false);
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
@@ -181,8 +184,6 @@ export function TopNav({ unreadMessageCount: initialUnreadMessages = 0, onQuickS
   const moreWrapRef = useRef(null);
   const notifWrapRef = useRef(null);
   const profileWrapRef = useRef(null);
-  const [connecting, setConnecting] = useState(false);
-  const [connectError, setConnectError] = useState('');
 
   useEffect(() => {
     const onKey = (e) => {
@@ -228,59 +229,10 @@ export function TopNav({ unreadMessageCount: initialUnreadMessages = 0, onQuickS
     return () => document.removeEventListener('pointerdown', onDocDown);
   }, [profileMenuOpen]);
 
-  // Asks the admin to allow linking a brokerage
-  const askForBrokerAccess = async () => {
-    setConnectError('');
-    setConnecting(true);
-    try {
-      const res = await fetch('/api/broker-access', { method: 'POST' });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.error || 'Could not send your request.');
-      setBrokerAccess(data.access || 'requested');
-    } catch (err) {
-      setConnectError(err.message || 'Could not send your request.');
-    } finally {
-      setConnecting(false);
-    }
-  };
-
-  // Takes back a request the admin has not answered
-  const withdrawBrokerRequest = async () => {
-    setConnectError('');
-    setConnecting(true);
-    try {
-      const res = await fetch('/api/broker-access', { method: 'DELETE' });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.error || 'Could not take the request back.');
-      setBrokerAccess(data.access || 'none');
-    } catch (err) {
-      setConnectError(err.message || 'Could not take the request back.');
-    } finally {
-      setConnecting(false);
-    }
-  };
-
-  // Opens SnapTrade to link a brokerage, read-only
-  const handleConnectBrokerage = async () => {
-    if (brokerAccess !== 'allowed') {
-      await askForBrokerAccess();
-      return;
-    }
-    setConnectError('');
-    setConnecting(true);
-    try {
-      const res = await fetch('/api/snaptrade/connect', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: '{}',
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok || !data.redirectURI) throw new Error(data.error || 'Could not open the connection.');
-      window.location.assign(data.redirectURI);
-    } catch (err) {
-      setConnectError(err.message || 'Could not open the connection.');
-      setConnecting(false);
-    }
+  // Each opens its window from the menu, so the menu closes first.
+  const fromMenu = (action) => () => {
+    setProfileMenuOpen(false);
+    action();
   };
 
   useEffect(() => {
@@ -722,26 +674,33 @@ export function TopNav({ unreadMessageCount: initialUnreadMessages = 0, onQuickS
                       <strong>{planLabel}</strong>
                     </Link>
                   )}
-                  <button
-                    type="button"
-                    role="menuitem"
-                    className={styles.dropdownItem}
-                    onClick={handleConnectBrokerage}
-                    disabled={connecting || brokerAccess === 'requested'}
-                  >
-                    <span>
-                      {brokerAccess === 'allowed'
-                        ? connecting
-                          ? 'Opening…'
-                          : 'Connect a brokerage'
-                        : brokerAccess === 'requested'
-                          ? 'Broker access asked for'
-                          : connecting
-                            ? 'Asking…'
-                            : 'Ask for broker access'}
-                    </span>
-                    <Link2 size={14} aria-hidden="true" />
-                  </button>
+                  {(broker.anyBrokerage || broker.approved.length > 0) && (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className={styles.dropdownItem}
+                      onClick={broker.approved.length > 1 ? fromMenu(broker.connect) : broker.connect}
+                      disabled={broker.busy}
+                    >
+                      <span>{broker.busy ? 'Opening…' : 'Connect a brokerage'}</span>
+                      <Link2 size={14} aria-hidden="true" />
+                    </button>
+                  )}
+                  {broker.canAskMore && (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className={styles.dropdownItem}
+                      onClick={fromMenu(broker.ask)}
+                    >
+                      <span>
+                        {broker.requested.length > 0 || broker.approved.length > 0
+                          ? 'Ask for another brokerage'
+                          : 'Ask for broker access'}
+                      </span>
+                      <Link2 size={14} aria-hidden="true" />
+                    </button>
+                  )}
                   {generic && (
                     <Link
                       href="/accounts?action=csv"
@@ -753,27 +712,31 @@ export function TopNav({ unreadMessageCount: initialUnreadMessages = 0, onQuickS
                       <Upload size={14} aria-hidden="true" />
                     </Link>
                   )}
-                  {brokerAccess === 'requested' && (
+                  {broker.requested.length > 0 && (
                     <>
-                      <p className={styles.dropdownNote}>Waiting for the admin. Once approved, you can connect here.</p>
+                      <p className={styles.dropdownNote}>
+                        Waiting for the admin: {wantedNamesText(broker.requested)}. Once approved, you can connect here.
+                      </p>
                       <button
                         type="button"
                         role="menuitem"
                         className={styles.dropdownItem}
-                        onClick={withdrawBrokerRequest}
-                        disabled={connecting}
+                        onClick={broker.requested.length > 1 ? fromMenu(broker.withdraw) : broker.withdraw}
+                        disabled={broker.busy}
                       >
-                        <span>{connecting ? 'Withdrawing…' : 'Withdraw request'}</span>
+                        <span>{broker.requested.length > 1 ? 'Withdraw requests' : 'Withdraw request'}</span>
                         <X size={14} aria-hidden="true" />
                       </button>
                     </>
                   )}
-                  {brokerAccess === 'declined' && (
-                    <p className={styles.dropdownNote}>Not approved yet. You can ask again.</p>
+                  {broker.declined.length > 0 && (
+                    <p className={styles.dropdownNote}>
+                      Not approved yet: {wantedNamesText(broker.declined)}. You can ask again.
+                    </p>
                   )}
-                  {connectError && (
+                  {broker.error && (
                     <p className={styles.dropdownError} role="alert">
-                      {connectError}
+                      {broker.error}
                     </p>
                   )}
                   <Link
@@ -877,6 +840,7 @@ export function TopNav({ unreadMessageCount: initialUnreadMessages = 0, onQuickS
         </div>
       )}
       <SymbolSearchModal open={searchOpen} onClose={() => setSearchOpen(false)} />
+      {broker.modals}
 
       <nav className={styles.mobileBottomNav} aria-label="Mobile quick navigation">
         {bottomHrefs.map((href) => {

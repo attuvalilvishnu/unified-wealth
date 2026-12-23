@@ -142,3 +142,20 @@
   background: var(--bg-surface-elevated);
   color: var(--text-primary);
 }
+
+/* "Market and dividends", tapped to see what moved it. */
+.movesBtn {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-decoration: underline dotted;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 4px;
+  cursor: pointer;
+}
+
+.movesBtn:hover {
+  text-decoration-style: solid;
+}

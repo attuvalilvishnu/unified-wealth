@@ -1,0 +1,89 @@
+.intro,
+.note,
+.loading {
+  margin: 0 0 12px;
+  color: var(--text-secondary);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.note {
+  margin: 10px 0 0;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.loading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.spin {
+  animation: periodSpin 0.9s linear infinite;
+}
+
+@keyframes periodSpin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.filter {
+  margin-bottom: 8px;
+}
+
+.list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 44px;
+  padding: 6px 0;
+  border-top: 1px solid var(--border-subtle);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.name {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.name strong {
+  color: var(--text-primary);
+}
+
+.name small {
+  overflow: hidden;
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 400;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mark {
+  margin-left: 2px;
+  color: var(--text-muted);
+}
+
+.total {
+  border-top: 1px solid var(--border-default);
+}
+
+.up {
+  color: var(--accent-emerald-bright, var(--accent-emerald));
+}
+
+.down {
+  color: var(--accent-red-text);
+}

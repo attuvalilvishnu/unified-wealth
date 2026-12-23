@@ -2,11 +2,11 @@ import { isAdmin } from '@/lib/admin/access';
 import { sendPushToUser } from '@/lib/push/sendPush';
 import { deletionRequestOf } from './deleteAccount';
 
-const nameOf = (user) =>
+export const nameOf = (user) =>
   user?.user_metadata?.full_name || user?.email?.split('@')[0] || 'A member';
 
 /** Every member, page by page (the list is small; this runs only on a request or for the admin). */
-async function allUsers(admin) {
+export async function allUsers(admin) {
   const users = [];
   for (let page = 1; page <= 10; page += 1) {
     const { data, error } = await admin.auth.admin.listUsers({ page, perPage: 1000 });

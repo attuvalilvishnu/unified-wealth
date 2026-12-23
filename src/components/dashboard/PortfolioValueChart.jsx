@@ -7,9 +7,19 @@ import { usePreferences } from '@/components/layout/PreferencesContext';
 import { getAvailableChartRanges } from '@/lib/market/analyseMetrics';
 import { createFlowBetween, dayOf, pointsWithin, recordedPoints } from '@/lib/portfolio/valuePoints';
 import { formatCurrency, formatShortDate, formatSignedCurrency, HIDDEN_AMOUNT } from '@/utils/format';
+import { PeriodMovesModal } from './PeriodMovesModal';
 import styles from './PortfolioValueChart.module.css';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+// The window that splits "Market and dividends" by holding is titled by the period.
+const RANGE_LABELS = {
+  '1W': 'last week',
+  '1M': 'last month',
+  '3M': 'last 3 months',
+  '6M': 'last 6 months',
+  '1Y': 'last year',
+  ALL: 'all time',
+};
 const RANGES = [
   { value: '1W', days: 7 },
   { value: '1M', days: 30 },
@@ -54,6 +64,8 @@ function benchmarkValues(points, history, flowBetween) {
 export function PortfolioValueChart({
   snapshots = [],
   transactions = [],
+  // Today's holdings, to split "Market and dividends" by holding.
+  holdings = [],
   fxRate = null,
   currency = 'CAD',
   isSample = false,
@@ -66,6 +78,7 @@ export function PortfolioValueChart({
   const [benchmark, setBenchmark] = useState('NONE');
   const [histories, setHistories] = useState({});
   const [hoverIndex, setHoverIndex] = useState(null);
+  const [movesOpen, setMovesOpen] = useState(false);
 
   useEffect(() => {
     if (benchmark === 'NONE' || histories[benchmark]) return undefined;
@@ -203,7 +216,21 @@ export function PortfolioValueChart({
             </div>
             <div>
               <dt>Market and dividends</dt>
-              <dd className={toneOf(marketGain)}>{signed(marketGain)}</dd>
+              <dd className={toneOf(marketGain)}>
+                {holdings.length > 0 && !isSample && !hideBalances ? (
+                  <button
+                    type="button"
+                    className={styles.movesBtn}
+                    aria-label={`${signed(marketGain)}, see what moved it`}
+                    title="See what moved it"
+                    onClick={() => setMovesOpen(true)}
+                  >
+                    {signed(marketGain)}
+                  </button>
+                ) : (
+                  signed(marketGain)
+                )}
+              </dd>
             </div>
           </>
         )}
@@ -263,6 +290,19 @@ export function PortfolioValueChart({
       )}
       {history?.length === 0 && (
         <p className={styles.note}>No price history available for {benchmark}.</p>
+      )}
+      {movesOpen && (
+        <PeriodMovesModal
+          start={first.date}
+          end={last.date}
+          rangeLabel={RANGE_LABELS[activeRange?.value] || 'this period'}
+          marketGain={marketGain}
+          holdings={holdings}
+          transactions={transactions}
+          currency={currency}
+          usdToCad={fxRate?.rate || null}
+          onClose={() => setMovesOpen(false)}
+        />
       )}
     </Card>
   );

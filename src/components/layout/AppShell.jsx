@@ -11,6 +11,7 @@ import { useRememberPreviousPage } from '@/lib/hooks/usePreviousPage';
 import { TopNav } from './TopNav';
 import { NavProgress } from './NavProgress';
 import { PushKeeper } from './PushKeeper';
+import { PresencePing } from './PresencePing';
 import { PushPromptBanner } from './PushPromptBanner';
 import styles from './AppShell.module.css';
 
@@ -50,6 +51,7 @@ export function AppShell({
       <main className={styles.main}>
         <PushPromptBanner />
         <PushKeeper />
+        <PresencePing />
         <Suspense fallback={children}>
           <PageTransition>{children}</PageTransition>
         </Suspense>

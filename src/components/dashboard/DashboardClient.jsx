@@ -446,6 +446,7 @@ export function DashboardClient({
         defaultRange={optionsFor(id).range}
         snapshots={snapshots}
         transactions={transactions}
+        holdings={summary.holdings}
         fxRate={fxRate}
         currency={displayCurrency}
         isSample={isSample}

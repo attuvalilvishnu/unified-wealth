@@ -172,6 +172,8 @@ export async function createBrokeragePortalUrl({
   userId = null,
   reconnectConnectionId = null,
   customRedirect = null,
+  // SnapTrade's code for one brokerage, to open its connect screen straight to it
+  broker = null,
 } = {}) {
   const authParams = await resolveSnapTradeAuthParams({ userId, snaptrade });
   const params = {
@@ -183,6 +185,9 @@ export async function createBrokeragePortalUrl({
   }
   if (customRedirect) {
     params.customRedirect = customRedirect;
+  }
+  if (broker) {
+    params.broker = broker;
   }
 
   const response = await snaptrade.authentication.loginSnapTradeUser(params);
