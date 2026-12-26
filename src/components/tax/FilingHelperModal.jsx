@@ -148,7 +148,7 @@ function SheetPreview({ t1 }) {
  * `summary`: the one-page summary PDF's amounts as [label, amount] (`inputs`), and the T4 amounts
  * still missing (`missing`). Neither the summary nor the T1 worksheet is made without them.
  */
-export function FilingHelperModal({ taxYear, province = 'ON', values, result, summary, onClose, spouseName = '' }) {
+export function FilingHelperModal({ taxYear, province = 'ON', values, result, summary, onClose, spouseName = '', unproven = [] }) {
   const { groups, check } = filingGroups(values, result);
   const [exporting, setExporting] = useState(null);
   const [exportFailed, setExportFailed] = useState(false);
@@ -353,6 +353,12 @@ export function FilingHelperModal({ taxYear, province = 'ON', values, result, su
       {summaryNote && (
         <p className={styles.needs} role="status">
           {summaryNote}
+        </p>
+      )}
+      {unproven.length > 0 && (
+        <p className={styles.needs} role="status">
+          Not backed by checked documents (Include proof is off): {unproven.join(' and ')}. These count as you entered
+          them, at your own risk if CRA asks for the receipts.
         </p>
       )}
       <p className={styles.intro}>

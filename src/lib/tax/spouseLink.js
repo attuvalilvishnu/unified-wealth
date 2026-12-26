@@ -10,6 +10,8 @@
  */
 
 import { taxResultFromDraft } from '@/lib/tax/draftInputs';
+import { readCredits } from '@/lib/tax/credits';
+import { tuitionTransferable } from '@/lib/tax/proofs';
 
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 export const isUserId = (value) => UUID.test(String(value || ''));
@@ -121,6 +123,7 @@ export function onlyWhatIsNeeded(drafts) {
   return Object.fromEntries(
     Object.entries(drafts || {}).map(([year, draft]) => {
       const result = taxResultFromDraft(draft, year);
+      const transferable = spouseTuitionTransferable(draft, result);
       return [
         year,
         {
@@ -129,8 +132,20 @@ export function onlyWhatIsNeeded(drafts) {
           spousalRrsp: draft?.spousalRrsp,
           spousalPays: draft?.spousalPays,
           spousalPaid: draft?.spousalPaid,
+          // The tuition they can transfer to this member (line 32600), only when they have any
+          ...(transferable === undefined ? {} : { tuitionTransferable: transferable }),
         },
       ];
     })
   );
+}
+
+/**
+ * The tuition a spouse's saved year leaves to transfer (see proofs.tuitionTransferable), or
+ * undefined when they entered no tuition for it.
+ */
+export function spouseTuitionTransferable(draft, result) {
+  const credits = readCredits(draft?.credits);
+  if (!(Number(credits.tuition) > 0)) return undefined;
+  return tuitionTransferable(credits, result?.parts?.tuitionUsed);
 }

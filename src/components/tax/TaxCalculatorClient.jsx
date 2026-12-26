@@ -54,7 +54,10 @@ import { BrokerageGains } from './BrokerageGains';
 import { FamilyBenefit, familyBenefit } from './FamilyBenefit';
 import { familyFromSpouse, readFamily } from '@/lib/tax/childBenefit';
 import { childrenUnder19, groceriesBenefit } from '@/lib/tax/groceriesBenefit';
-import { taxInputsFromDraft, taxResultFromDraft } from '@/lib/tax/draftInputs';
+import { earnedIncomeOf, provenInputsFromDraft, taxResultFromDraft } from '@/lib/tax/draftInputs';
+import { namesOnDocument, partCWeeks, readProof, readProofs, studyPeriodIn, tuitionTransferable, WEEKS_PER_MONTH } from '@/lib/tax/proofs';
+import { provenClaims } from '@/lib/tax/provenClaims';
+import { ProofList } from './ProofList';
 import { useSpouseLink } from './useSpouseLink';
 import {
   INVESTMENT_FIELDS,
@@ -395,7 +398,7 @@ const draftValue = (v) => (v !== null && typeof v === 'object' ? stableJson(v) :
 // A year marked as filed keeps its numbers as they were then. The what-if slider and the slips
 // list are left out: only the amounts the return was worked out from count.
 // The family is for the child benefit, which is not on the return.
-const NOT_FILED_AMOUNTS = new Set(['whatIfExtraRrsp', 't4Slips', 'updatedAt', 'filed', 'family', 'spousalRrsp', 'spousalPaid', 'spousalPays', 'spousalAccounts']);
+const NOT_FILED_AMOUNTS = new Set(['proofs', 'whatIfExtraRrsp', 't4Slips', 'updatedAt', 'filed', 'family', 'spousalRrsp', 'spousalPaid', 'spousalPays', 'spousalAccounts']);
 const filedAmountsOf = (payload) =>
   Object.fromEntries(Object.entries(payload).filter(([key]) => !NOT_FILED_AMOUNTS.has(key)));
 // The fields whose amounts differ from those filed, by name
@@ -441,6 +444,7 @@ const FIELD_NAMES = {
   incomeSlips: 'pensions and benefits',
   business: 'rental and self-employment',
   credits: 'credits',
+  proofs: 'documents',
   claimSpouse: 'spouse amount',
   spouseNetIncome: "spouse's net income",
   noT4: 'No T4',
@@ -459,6 +463,7 @@ const BLANK_INCOME_SLIPS = draftValue(readIncomeSlips());
 const BLANK_BUSINESS = draftValue(readBusiness());
 const BLANK_CREDITS = draftValue(readCredits());
 const BLANK_FAMILY = draftValue(readFamily());
+const BLANK_PROOFS = draftValue(readProofs());
 const isBlankDraftValue = (v) =>
   v === undefined ||
   v === null ||
@@ -471,7 +476,8 @@ const isBlankDraftValue = (v) =>
   draftValue(v) === BLANK_INCOME_SLIPS ||
   draftValue(v) === BLANK_BUSINESS ||
   draftValue(v) === BLANK_CREDITS ||
-  draftValue(v) === BLANK_FAMILY;
+  draftValue(v) === BLANK_FAMILY ||
+  draftValue(v) === BLANK_PROOFS;
 
 const T4_BOXES = ['box14', 'box16', 'box16a', 'box18', 'box20', 'box22', 'box44', 'box52'];
 const hasT4 = (boxes) => boxes?.box14 !== null && boxes?.box14 !== undefined;
@@ -816,7 +822,7 @@ function TaxCalculator({
   // most half of their eligible pension), and how much of it counts for this member's pension
   // amount: all of it at 65 or older, else only the registered pension part (T1032, Step 4).
   const spouseInputs = useMemo(
-    () => (spouseDrafts?.[String(taxYear)] ? taxInputsFromDraft(spouseDrafts[String(taxYear)], taxYear) : null),
+    () => (spouseDrafts?.[String(taxYear)] ? provenInputsFromDraft(spouseDrafts[String(taxYear)], taxYear) : null),
     [spouseDrafts, taxYear]
   );
   const spouseEligible = spouseInputs ? spouseInputs.pensionIncome + (spouseInputs.age65 ? spouseInputs.rrifIncome : 0) : 0;
@@ -848,6 +854,8 @@ function TaxCalculator({
   const [credits, setCredits] = useState(() => readCredits(initialDraft?.credits));
   const setCredit = (key) => (value) => setCredits((before) => ({ ...before, [key]: value }));
   const [family, setFamily] = useState(() => readFamily(initialDraft?.family));
+  // Documents behind child care and the tuition transfer, read on this device (only what was read is kept)
+  const [proofs, setProofs] = useState(() => readProofs(initialDraft?.proofs));
   // No T4 for the year: didn't work, or only other income. The return is still made, from the rest.
   const [noT4, setNoT4] = useState(Boolean(initialDraft?.noT4));
   const setInvestment = (key) => (value) => setInvestments((before) => ({ ...before, [key]: value }));
@@ -891,6 +899,7 @@ function TaxCalculator({
       incomeSlips: slipsNow,
       business,
       credits,
+      proofs,
       family,
       whatIfExtraRrsp,
       t4Slips,
@@ -927,6 +936,7 @@ function TaxCalculator({
       slipsNow,
       business,
       credits,
+      proofs,
       family,
       whatIfExtraRrsp,
       t4Slips,
@@ -982,6 +992,7 @@ function TaxCalculator({
       setIncomeSlips(readIncomeSlips(saved.incomeSlips));
       setBusiness(readBusiness(saved.business));
       setCredits(readCredits(saved.credits));
+      setProofs(readProofs(saved.proofs));
       setFamily(readFamily(saved.family));
       if (saved.whatIfExtraRrsp !== undefined) setWhatIfExtraRrsp(Number(saved.whatIfExtraRrsp) || 0);
       setT4Slips(Array.isArray(saved.t4Slips) ? saved.t4Slips : []);
@@ -1022,6 +1033,7 @@ function TaxCalculator({
     setIncomeSlips(readIncomeSlips());
     setBusiness(readBusiness());
     setCredits(readCredits());
+    setProofs(readProofs());
     // The children are the same from one year to the next; the spouse's income is not.
     setFamily(earlierFamilyIn(draftsMap, yr)?.family || readFamily());
     setWhatIfExtraRrsp(0);
@@ -1139,6 +1151,7 @@ function TaxCalculator({
     setIncomeSlips(readIncomeSlips());
     setBusiness(readBusiness());
     setCredits(readCredits());
+    setProofs(readProofs());
     setFamily(readFamily());
     setWhatIfExtraRrsp(0);
     setRrspContribution(toInputStr(syncedByType.RRSP));
@@ -1332,7 +1345,8 @@ function TaxCalculator({
   const extraFhsa = Math.min(extra, fhsaRoomLeft);
   const extraRrsp = extra - extraFhsa;
 
-  const taxInputs = useMemo(
+  // What was entered; child care and the tuition transfer count only as far as documents back them (below)
+  const enteredInputs = useMemo(
     () => ({
         taxYear,
         province,
@@ -1389,7 +1403,122 @@ function TaxCalculator({
       donations,
     ]
   );
+  // Linked, with no children here: the ones the spouse saved on their Tax page
+  const spouseFamily = useMemo(() => (linkedSpouse ? familyFromSpouse(linkedSpouse.drafts, taxYear) : null), [linkedSpouse, taxYear]);
+  const usingSpouseChildren = Boolean(spouseFamily) && !family.children.some((c) => c.birth);
+  const familyNow = useMemo(
+    () => (linkedSpouse ? { ...(usingSpouseChildren ? spouseFamily : family), partner: true } : family),
+    [linkedSpouse, usingSpouseChildren, spouseFamily, family]
+  );
+
+  // Child care (Form T778) and the spouse's tuition transfer, as far as checked documents back them
+  const withoutChildCare = useMemo(() => calculateCanadianTax({ ...enteredInputs, childCareExpenses: 0 }), [enteredInputs]);
+  const spouseDraftNow = linkedSpouse?.drafts?.[String(taxYear)];
+  const spouseTransferable = !linkedSpouse
+    ? null
+    : spouseHidden
+      ? (spouseDraftNow?.tuitionTransferable ?? null)
+      : Number(readCredits(spouseDraftNow?.credits).tuition) > 0
+        ? tuitionTransferable(readCredits(spouseDraftNow?.credits), linkedSpouseResult?.parts?.tuitionUsed)
+        : null;
+  const livesWithPartner = Boolean(linkedSpouse) || claimSpouse || Boolean(family.partner);
+  const proven = useMemo(
+    () =>
+      provenClaims({
+        year: taxYear,
+        proofs,
+        childCareEntered: childCareExpenses,
+        tuitionEntered: spouseTuitionTransfer,
+        children: familyNow.children,
+        earnedIncome: earnedIncomeOf(enteredInputs, withoutChildCare),
+        netIncome: withoutChildCare.netIncomeBeforeAdjustments,
+        // The spouse's net income without their own child care claim, as T778 compares them
+        otherNetIncome: livesWithPartner ? (Number(spouseIncomeUsed) || 0) + (Number(spouseInputs?.childCareExpenses) || 0) : null,
+        transferable: spouseTransferable,
+        spouseName: linkedSpouse?.name || '',
+        wfhEntered: wfhClaim,
+      }),
+    [taxYear, proofs, childCareExpenses, spouseTuitionTransfer, familyNow, enteredInputs, withoutChildCare, livesWithPartner, spouseIncomeUsed, spouseInputs, spouseTransferable, linkedSpouse, wfhClaim]
+  );
+  const taxInputs = useMemo(
+    () => ({
+      ...enteredInputs,
+      childCareExpenses: proven.childCare.deduction,
+      spouseTuitionTransfer: proven.tuition.transfer,
+      wfhExpenses: proven.wfh.deduction,
+    }),
+    [enteredInputs, proven]
+  );
   const taxResult = useMemo(() => calculateCanadianTax(taxInputs), [taxInputs]);
+
+  // Adding a document: read on this device, checked, and only what was read kept
+  const [proofBusy, setProofBusy] = useState('');
+  const [proofError, setProofError] = useState({ claim: '', text: '' });
+  const addProof = (claim) => async (kind, file) => {
+    setProofBusy(`${claim}:${kind}`);
+    setProofError({ claim: '', text: '' });
+    try {
+      const { readDocumentFile } = await import('@/lib/tax/readDocument');
+      const { text, fingerprint } = await readDocumentFile(file);
+      const read = {
+        ...readProof(kind, text),
+        ...namesOnDocument(text, {
+          childNames: familyNow.children.map((child) => child.name).filter(Boolean),
+          spouseName: linkedSpouse?.name || '',
+        }),
+      };
+      const doc = {
+        id: `${kind}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`,
+        kind,
+        fileName: file.name,
+        fingerprint,
+        addedAt: Date.now(),
+        amount: Number(read.amount) > 0 ? String(read.amount) : '',
+        typed: false,
+        read,
+      };
+      setProofs((before) => {
+        const next = { ...before, [claim]: [...before[claim], doc] };
+        // The spouse's T2202 shows the months they studied: fill T778 Part C with them, if empty
+        if (kind === 't2202' && !before.otherWeeks && Number(read.fullTimeMonths) > 0) {
+          Object.assign(next, { otherWeeksIn: 'months', otherWeeks: String(read.fullTimeMonths) });
+        }
+        if (kind === 't2202' && !before.otherMonths && Number(read.partTimeMonths) > 0) {
+          next.otherMonths = String(read.partTimeMonths);
+        }
+        // An enrolment letter: its weeks at school full time, or its months part time
+        if (kind === 'enrolment') {
+          const period = studyPeriodIn(read.start, read.end, taxYear);
+          if (read.status === 'full' && !before.otherWeeks && period.weeks > 0) Object.assign(next, { otherWeeksIn: 'weeks', otherWeeks: String(period.weeks) });
+          if (read.status !== 'full' && !before.otherMonths && period.months > 0) next.otherMonths = String(period.months);
+        }
+        return next;
+      });
+    } catch (error) {
+      setProofError({
+        claim,
+        text:
+          error?.message === 'unreadable-photo'
+            ? 'This browser can’t read that photo (HEIC from an iPhone usually can’t be): save it as JPEG or PDF.'
+            : 'Could not read that file. Try a PDF, a photo (JPEG or PNG) or a text file.',
+      });
+    } finally {
+      setProofBusy('');
+    }
+  };
+  const setProofAmount = (claim) => (id, value) =>
+    setProofs((before) => ({ ...before, [claim]: before[claim].map((doc) => (doc.id === id ? { ...doc, amount: value, typed: true } : doc)) }));
+  const removeProof = (claim) => (id) => setProofs((before) => ({ ...before, [claim]: before[claim].filter((doc) => doc.id !== id) }));
+  const proofProps = (claim) => ({
+    claim,
+    docs: proven[claim].docs,
+    held: proven[claim].held,
+    busy: proofBusy.startsWith(`${claim}:`) ? proofBusy.split(':')[1] : '',
+    error: proofError.claim === claim ? proofError.text : '',
+    onAdd: addProof(claim),
+    onAmount: setProofAmount(claim),
+    onRemove: removeProof(claim),
+  });
 
   // Pension splitting with a linked spouse: the split of this member's pension that leaves the
   // least tax for the two of them, by whole percent up to half (Form T1032).
@@ -1500,9 +1629,9 @@ function TaxCalculator({
     otherIncome,
     rrspContribution: (Number(rrspContribution) || 0) + extraRrsp,
     fhsaContribution: (Number(fhsaContribution) || 0) + extraFhsa,
-    childCareExpenses,
-    wfhClaim,
-    spouseTuitionTransfer,
+    childCareExpenses: proven.childCare.deduction,
+    wfhClaim: proven.wfh.deduction,
+    spouseTuitionTransfer: proven.tuition.transfer,
     otherDeductions,
     donations,
     claimSpouse,
@@ -1523,9 +1652,9 @@ function TaxCalculator({
     ['Other income', otherIncome],
     ['RRSP contributions', (Number(rrspContribution) || 0) + extraRrsp],
     ['FHSA contributions', (Number(fhsaContribution) || 0) + extraFhsa],
-    ['Child care expenses', childCareExpenses],
-    ['Work from home', wfhClaim],
-    ['Spouse tuition transfer', spouseTuitionTransfer],
+    ['Child care expenses (Form T778, as documents back them)', proven.childCare.deduction],
+    ['Work from home (with the T2200)', proven.wfh.deduction],
+    ['Spouse tuition transfer (T2202)', proven.tuition.transfer],
     ['Other deductions', otherDeductions],
     ['Donations', donations],
     ...(claimSpouse ? [["Spouse's net income (spouse amount claimed)", spouseIncomeUsed]] : []),
@@ -1541,15 +1670,11 @@ function TaxCalculator({
     ...CREDIT_FIELDS.filter(([key]) => Number(credits[key]) > 0).map(([key, label, where]) => [`${label} (${where})`, credits[key]]),
   ];
 
-  // Linked, with no children here: the ones the spouse saved on their Tax page
-  const spouseFamily = linkedSpouse ? familyFromSpouse(linkedSpouse.drafts, taxYear) : null;
-  const usingSpouseChildren = Boolean(spouseFamily) && !family.children.some((c) => c.birth);
-  const familyNow = linkedSpouse ? { ...(usingSpouseChildren ? spouseFamily : family), partner: true } : family;
   // The linked spouse's return as their own page works it out: with this member's net income as theirs
   const spouseReturn = useMemo(() => {
     const draft = linkedSpouse?.drafts?.[String(taxYear)];
     if (!draft || spouseHidden) return null;
-    return calculateCanadianTax({ ...taxInputsFromDraft(draft, taxYear), spouseNetIncome: taxResult.netIncome });
+    return calculateCanadianTax({ ...provenInputsFromDraft(draft, taxYear), spouseNetIncome: taxResult.netIncome });
   }, [linkedSpouse, taxYear, taxResult.netIncome, spouseHidden]);
   // The Family tab as the account has it, for Undo changes
   const accountYear = accountDrafts[String(taxYear)] || null;
@@ -1889,6 +2014,7 @@ function TaxCalculator({
           values={filingValues}
           summary={{ inputs: summaryInputs, missing: missingForPdf }}
           spouseName={linkedSpouse?.name || ''}
+          unproven={proven.unproven}
           onClose={() => setFilingOpen(false)}
         />
       )}
@@ -2432,6 +2558,27 @@ function TaxCalculator({
                 {carryNotice}
               </p>
             )}
+            <label className={styles.checkRow}>
+              <input
+                type="checkbox"
+                checked={proofs.required}
+                onChange={(e) => setProofs((before) => ({ ...before, required: e.target.checked }))}
+              />
+              <span>
+                Include proof: claims CRA needs a receipt or certificate for (child care, a spouse’s tuition transfer,
+                work from home) count only once the document is added and checked
+              </span>
+            </label>
+            {!proofs.required && (
+              <p className={styles.minimumTaxWarning} role="alert">
+                <AlertTriangle size={16} aria-hidden="true" />
+                <span>
+                  Proof isn’t checked: child care, the tuition transfer and work from home count as you enter them. If
+                  CRA asks and the receipts, the signed T2202 or the T2200 don’t back the amounts, the claim can be
+                  denied, with interest and possibly penalties. That risk is yours.
+                </span>
+              </p>
+            )}
             <div className={styles.syncedNote}>
               Filled in from your {taxYear} accounts and CRA entries:{' '}
               <strong>RRSP {dollars(syncedByType.RRSP)}</strong> ·{' '}
@@ -2554,49 +2701,6 @@ function TaxCalculator({
                 <MoneyInput value={fhsaContribution} onChange={setFhsaContribution} error={fhsaOverLimit > 0} />
               </label>
 
-              <label className={styles.field}>
-                <span className={styles.fieldLabel}>
-                  <span>Child care expenses</span>
-                </span>
-                <MoneyInput value={childCareExpenses} onChange={setChildCareExpenses} />
-              </label>
-
-              <div className={styles.field}>
-                <span className={styles.fieldLabel}>
-                  <span id="wfh-label">Work from home (T2200)</span>
-                  <span className={styles.modeToggle} role="group" aria-label="Work from home amount">
-                    {[
-                      ['amount', 'Enter'],
-                      ['calculate', 'Calculate'],
-                    ].map(([mode, label]) => (
-                      <button
-                        key={mode}
-                        type="button"
-                        aria-pressed={wfhMode === mode}
-                        onClick={() => setWfhMode(mode)}
-                      >
-                        {label}
-                      </button>
-                    ))}
-                  </span>
-                </span>
-                {wfhMode === 'calculate' ? (
-                  <span className={`${styles.wfhFigure} tabular-nums`} aria-labelledby="wfh-label">
-                    {formatCurrency(wfhClaim, 'CAD')}
-                  </span>
-                ) : (
-                  <MoneyInput value={wfhExpenses} onChange={setWfhExpenses} />
-                )}
-              </div>
-              {wfhMode === 'calculate' && <WorkFromHomeCalculator value={wfhCalc} onChange={setWfhCalc} />}
-
-              <label className={styles.field}>
-                <span className={styles.fieldLabel}>
-                  <span>Spouse tuition transfer</span>
-                  <span className={styles.boxTag}>Up to $5,000</span>
-                </span>
-                <MoneyInput value={spouseTuitionTransfer} onChange={setSpouseTuitionTransfer} />
-              </label>
 
               <label className={styles.field}>
                 <span className={styles.fieldLabel}>
@@ -2619,6 +2723,242 @@ function TaxCalculator({
                 </span>
                 <MoneyInput value={donations} onChange={setDonations} />
               </label>
+            </div>
+
+            <div className={styles.fieldGroup} role="group" aria-label="Work from home">
+              <div className={styles.claimHead}>
+                <h4 className={styles.fieldGroupTitle}>Work from home</h4>
+                <span className={styles.boxTag}>Line 22900 · T2200 · T777</span>
+              </div>
+              <div className={styles.fieldsGrid}>
+                <div className={styles.field}>
+                  <span className={styles.fieldLabel}>
+                    <span id="wfh-label">Expenses for the year</span>
+                    <span className={styles.modeToggle} role="group" aria-label="Work from home amount">
+                      {[
+                        ['amount', 'Enter'],
+                        ['calculate', 'Calculate'],
+                      ].map(([mode, label]) => (
+                        <button key={mode} type="button" aria-pressed={wfhMode === mode} onClick={() => setWfhMode(mode)}>
+                          {label}
+                        </button>
+                      ))}
+                    </span>
+                  </span>
+                  {wfhMode === 'calculate' ? (
+                    <span className={`${styles.wfhFigure} tabular-nums`} aria-labelledby="wfh-label">
+                      {formatCurrency(wfhClaim, 'CAD')}
+                    </span>
+                  ) : (
+                    <MoneyInput value={wfhExpenses} onChange={setWfhExpenses} />
+                  )}
+                  {(wfhClaim > 0 || proofs.wfh.length > 0) && (
+                    <span>
+                      <Badge tone={proven.wfh.deduction > 0 ? 'emerald' : 'amber'}>Counts {formatCurrency(proven.wfh.deduction, 'CAD')}</Badge>
+                    </span>
+                  )}
+                  {wfhClaim > 0 && proven.wfh.deduction < wfhClaim && proven.wfh.held.length > 0 ? (
+                    <small className={styles.heldReason} role="status">
+                      {proven.wfh.held[0]}
+                    </small>
+                  ) : (
+                    <small className={styles.fieldHint}>
+                      Detailed method only: your employer must fill in and sign Form T2200 for the year.
+                    </small>
+                  )}
+                </div>
+              </div>
+              {wfhMode === 'calculate' && <WorkFromHomeCalculator value={wfhCalc} onChange={setWfhCalc} />}
+              {(wfhClaim > 0 || proofs.wfh.length > 0) && <ProofList {...proofProps('wfh')} label="Work from home documents" />}
+            </div>
+
+            <div className={styles.fieldGroup} role="group" aria-label="Spouse’s tuition transfer">
+              <div className={styles.claimHead}>
+                <h4 className={styles.fieldGroupTitle}>Spouse’s tuition transfer</h4>
+                <span className={styles.boxTag}>Line 32600 · T2202</span>
+              </div>
+              <div className={styles.fieldsGrid}>
+                <label className={styles.field}>
+                  <span className={styles.fieldLabel}>
+                    <span>Amount transferred to you</span>
+                    <span className={styles.boxTag}>
+                      {proven.tuition.transferable !== null
+                        ? `Up to ${formatCurrency(Math.min(5000, proven.tuition.transferable), 'CAD')}`
+                        : 'Up to $5,000'}
+                    </span>
+                    {(Number(spouseTuitionTransfer) > 0 || proofs.tuition.length > 0) && (
+                      <Badge tone={proven.tuition.transfer > 0 ? 'emerald' : 'amber'}>
+                        Counts {formatCurrency(proven.tuition.transfer, 'CAD')}
+                      </Badge>
+                    )}
+                  </span>
+                  <MoneyInput value={spouseTuitionTransfer} onChange={setSpouseTuitionTransfer} />
+                  {Number(spouseTuitionTransfer) > 0 && proven.tuition.transfer < Number(spouseTuitionTransfer) && proven.tuition.held.length > 0 && (
+                    <small className={styles.heldReason} role="status">
+                      {proven.tuition.held[0]}
+                    </small>
+                  )}
+                  <small className={styles.fieldHint}>
+                    {proven.tuition.transferable !== null
+                      ? `From ${linkedSpouse?.name || 'your spouse'}’s return: ${formatCurrency(proven.tuition.transferable, 'CAD')} left after the tuition they need for their own tax.`
+                      : 'At most $5,000, less the tuition your spouse needs to bring their own tax to zero. Line 32600 counts it once their T2202 is added.'}
+                  </small>
+                </label>
+              </div>
+              {Number(spouseTuitionTransfer) > 0 ? (
+                <ProofList {...proofProps('tuition')} />
+              ) : (
+                <ProofList
+                  {...proofProps('tuition')}
+                  held={[]}
+                  amounts={false}
+                  badges={{ t2202: 'For child care too' }}
+                  notes={{
+                    t2202:
+                      'Their Tuition and Enrolment Certificate. Without a transfer, it still shows the months they studied (boxes 24 and 25): child care reads them.',
+                  }}
+                />
+              )}
+
+            </div>
+
+            <div className={styles.fieldGroup} role="group" aria-label="Child care">
+              <div className={styles.claimHead}>
+                <h4 className={styles.fieldGroupTitle}>Child care</h4>
+                <span className={styles.boxTag}>Line 21400 · Form T778</span>
+              </div>
+              <div className={styles.fieldsGrid}>
+                <label className={styles.field}>
+                  <span className={styles.fieldLabel}>
+                    <span>What you paid for the year</span>
+                    {(Number(childCareExpenses) > 0 || proofs.childCare.length > 0) && (
+                      <Badge tone={proven.childCare.deduction > 0 ? 'emerald' : 'amber'}>
+                        Counts {formatCurrency(proven.childCare.deduction, 'CAD')}
+                      </Badge>
+                    )}
+                  </span>
+                  <MoneyInput value={childCareExpenses} onChange={setChildCareExpenses} />
+                  {Number(childCareExpenses) > 0 && proven.childCare.deduction < Number(childCareExpenses) && proven.childCare.held.length > 0 ? (
+                    <small className={styles.heldReason} role="status">
+                      {proven.childCare.held[0]}
+                    </small>
+                  ) : (
+                    <small className={styles.fieldHint}>
+                      Counts as far as receipts back it, within Form T778’s limits.
+                    </small>
+                  )}
+                </label>
+              </div>
+              {(Number(childCareExpenses) > 0 || proofs.childCare.length > 0) && (
+                <>
+                  <ProofList {...proofProps('childCare')} />
+                  {proven.childCare.rule.role === 'higher' && (
+                    <div className={styles.partC} role="group" aria-labelledby="part-c-title">
+                      <div>
+                        <h4 id="part-c-title" className={styles.fieldGroupTitle}>
+                          When your spouse couldn’t care for the children
+                        </h4>
+                        <small className={styles.fieldHint}>
+                          T778 Part C: as the higher income spouse, you can claim for the time your spouse was at school,
+                          unable to care for them (with a doctor’s note), in prison, or living apart.
+                        </small>
+                        <small className={proven.studyMonths ? styles.fieldHint : styles.heldReason}>
+                          {proven.studyMonths
+                            ? `From ${linkedSpouse?.name ? `${linkedSpouse.name}’s` : 'your spouse’s'} ${proven.studyMonths.from.join(' and ')}${
+                                proven.studyMonths.from.includes('T2202') ? ' (added under Spouse’s tuition transfer)' : ''
+                              }: ${proven.studyMonths.full} full-time months (up to ${proven.studyMonths.fullWeeks} weeks), ${proven.studyMonths.part} part-time months.`
+                            : 'Add your spouse’s T2202 under Spouse’s tuition transfer above (no transfer needed), or the school’s enrolment confirmation letter here.'}
+                        </small>
+                      </div>
+                      {(proofs.tuition.length === 0 || proofs.partC.length > 0) && (
+                        <ProofList
+                          {...proofProps('partC')}
+                          held={[]}
+                          label="Enrolment letter for child care"
+                          amounts={false}
+                          badges={{ enrolment: proofs.tuition.length ? 'Optional' : 'If no T2202' }}
+                        />
+                      )}
+                      <div className={styles.partCFields}>
+                        <label className={styles.field}>
+                          <span className={styles.fieldLabel}>
+                            <span id="part-c-full-label">Full time at school, or couldn’t care</span>
+                            <span className={styles.modeToggle} role="group" aria-label="Count full time school in">
+                              {[
+                                ['weeks', 'Weeks'],
+                                ['months', 'Months'],
+                              ].map(([unit, label]) => (
+                                <button
+                                  key={unit}
+                                  type="button"
+                                  aria-pressed={proofs.otherWeeksIn === unit}
+                                  onClick={(e) => {
+                                    e.preventDefault();
+                                    setProofs((before) => ({
+                                      ...before,
+                                      otherWeeksIn: unit,
+                                      otherWeeks: String(Math.min(unit === 'months' ? 12 : 52, Number(before.otherWeeks) || 0) || ''),
+                                    }));
+                                  }}
+                                >
+                                  {label}
+                                </button>
+                              ))}
+                            </span>
+                          </span>
+                          <div className={styles.inputWrap}>
+                            <input
+                              type="text"
+                              inputMode="numeric"
+                              aria-labelledby="part-c-full-label"
+                              className={`${styles.numberInput} tabular-nums`}
+                              value={proofs.otherWeeks}
+                              placeholder="0"
+                              onChange={(e) =>
+                                setProofs((before) => ({
+                                  ...before,
+                                  otherWeeks: String(
+                                    Math.min(before.otherWeeksIn === 'months' ? 12 : 52, Number(e.target.value.replace(/\D/g, '')) || 0) || ''
+                                  ),
+                                }))
+                              }
+                            />
+                            <span className={styles.inputUnit}>{proofs.otherWeeksIn === 'months' ? 'months' : 'weeks'}</span>
+                          </div>
+                          <small className={styles.fieldHint}>
+                            {proofs.otherWeeksIn === 'months'
+                              ? `From the T2202, box 25. Each month counts as ${WEEKS_PER_MONTH} weeks${
+                                  Number(proofs.otherWeeks) > 0 ? ` (${partCWeeks(proofs)} weeks)` : ''
+                                }; switch to weeks for the exact number.`
+                              : 'The weeks of full-time study, or of the other reasons above.'}
+                          </small>
+                        </label>
+                        <label className={styles.field}>
+                          <span className={styles.fieldLabel}>
+                            <span id="part-c-part-label">Part time at school</span>
+                          </span>
+                          <div className={styles.inputWrap}>
+                            <input
+                              type="text"
+                              inputMode="numeric"
+                              aria-labelledby="part-c-part-label"
+                              className={`${styles.numberInput} tabular-nums`}
+                              value={proofs.otherMonths}
+                              placeholder="0"
+                              onChange={(e) =>
+                                setProofs((before) => ({ ...before, otherMonths: String(Math.min(12, Number(e.target.value.replace(/\D/g, '')) || 0) || '') }))
+                              }
+                            />
+                            <span className={styles.inputUnit}>months</span>
+                          </div>
+                          <small className={styles.fieldHint}>From the T2202, box 24. Don’t count a month twice.</small>
+                        </label>
+                      </div>
+                    </div>
+                  )}
+                </>
+              )}
+
             </div>
 
             <label className={styles.checkRow}>

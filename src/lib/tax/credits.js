@@ -11,7 +11,7 @@
 export const CREDIT_FIELDS = [
   ['medicalExpenses', 'Medical expenses', 'Line 33099'],
   ['disabilityTransfer', 'Disability amount from a dependant', 'Line 31800'],
-  ['tuition', 'Tuition this year', 'T2202, box 23'],
+  ['tuition', 'Tuition this year', 'T2202, box 26'],
   ['tuitionCarryForward', 'Unused tuition from earlier years', 'Notice of assessment'],
   ['studentLoanInterest', 'Interest on student loans', 'Line 31900'],
   ['dependantNetIncome', 'Your dependant’s net income', 'Line 30400'],

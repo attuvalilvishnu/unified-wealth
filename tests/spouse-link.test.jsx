@@ -426,6 +426,22 @@ describe('a spouse who keeps their figures private', () => {
     expect((await spouseData(fakeAdmin(db), link, A)).hidden).toBe(false);
   });
 
+  it('sends the tuition they can transfer, when they have tuition', async () => {
+    const db = {
+      profiles: [{ id: B, display_name: 'Arunima' }],
+      user_settings: [
+        { user_id: B, key: 'tax_drafts', value: { 2025: { province: 'ON', employmentIncome: '9000', credits: { tuition: '8000' } } } },
+      ],
+    };
+    const admin = fakeAdmin(db, { [B]: { share_finances_with_spouse: false } });
+    await askToLink(admin, A, B);
+    const { link } = await acceptLink(admin, B);
+    const data = await spouseData(admin, link, A);
+    // Little income: she uses no tuition, so $5,000 can come over
+    expect(data.drafts[2025].tuitionTransferable).toBe(5000);
+    expect(JSON.stringify(data)).not.toContain('"tuition"');
+  });
+
   it('their page hides the figures but still counts the income for the child benefit', async () => {
     const year = String(new Date().getFullYear() - 1);
     vi.stubGlobal(
