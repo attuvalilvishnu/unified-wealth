@@ -296,6 +296,11 @@
   color: var(--text-primary);
 }
 
+.viewerZoom button[aria-pressed='true'] {
+  background: var(--bg-elevated, rgba(255, 255, 255, 0.08));
+  color: var(--accent-emerald-bright, var(--accent-emerald));
+}
+
 .viewerZoom button:disabled {
   opacity: 0.35;
   cursor: default;
@@ -429,4 +434,20 @@
   color: var(--accent-emerald-bright, var(--accent-emerald));
   font-size: 13px;
   font-weight: 600;
+}
+
+/* Full screen: the viewer alone, its pages filling the screen */
+.viewer:fullscreen {
+  padding: 16px;
+  background: var(--bg-base, #0b0b0c);
+}
+
+.viewer:fullscreen .viewerBody {
+  height: calc(100dvh - 72px);
+}
+
+/* A window with a note above the viewer (a blank CRA form): the note's room comes off the pages */
+.withNote .viewerBody {
+  height: calc(100dvh - 330px);
+  min-height: 320px;
 }

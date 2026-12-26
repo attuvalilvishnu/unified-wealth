@@ -1557,6 +1557,33 @@ function TaxCalculator({
         {proven[claim].held[0]}
       </small>
     );
+  // "Include proof", one setting for the whole return, shown on the Deductions and Investments tabs
+  const proofToggle = (tab) => (
+    <>
+      <label className={styles.checkRow}>
+        <input
+          type="checkbox"
+          checked={proofs.required}
+          onChange={(e) => setProofs((before) => ({ ...before, required: e.target.checked }))}
+        />
+        <span>
+          {tab === 'investments'
+            ? 'Include proof: capital losses count only once a T5008 or your broker’s realized gain/loss report is added and checked (or your linked brokerage’s trades show them), and losses of earlier years once your notice of assessment is. Gains need no document.'
+            : 'Include proof: deductions and credits CRA can ask a receipt or certificate for (child care, tuition, work from home, medical, donations, FHSA…) count only once the document is added and checked'}
+        </span>
+      </label>
+      {!proofs.required && (
+        <p className={styles.minimumTaxWarning} role="alert">
+          <AlertTriangle size={16} aria-hidden="true" />
+          <span>
+            Proof isn’t checked: {tab === 'investments' ? 'capital losses count' : 'deductions and credits count'} as you
+            enter them. If CRA asks and your receipts, slips or certificates don’t back the amounts, the claims can be
+            denied, with interest and possibly penalties. That risk is yours.
+          </span>
+        </p>
+      )}
+    </>
+  );
   const docList = (claim) => docShown(claim) && <ProofList {...proofProps(claim)} held={[]} label={`Documents for ${DOCUMENTED[claim][1].replace(/^[A-Z](?=[a-z])/, (c) => c.toLowerCase())}`} />;
 
   // Pension splitting with a linked spouse: the split of this member's pension that leaves the
@@ -2605,27 +2632,7 @@ function TaxCalculator({
                 {carryNotice}
               </p>
             )}
-            <label className={styles.checkRow}>
-              <input
-                type="checkbox"
-                checked={proofs.required}
-                onChange={(e) => setProofs((before) => ({ ...before, required: e.target.checked }))}
-              />
-              <span>
-                Include proof: deductions and credits CRA can ask a receipt or certificate for (child care, tuition,
-                work from home, medical, donations, FHSA…) count only once the document is added and checked
-              </span>
-            </label>
-            {!proofs.required && (
-              <p className={styles.minimumTaxWarning} role="alert">
-                <AlertTriangle size={16} aria-hidden="true" />
-                <span>
-                  Proof isn’t checked: deductions and credits count as you enter them. If CRA asks and your receipts,
-                  slips or certificates don’t back the amounts, the claims can be denied, with interest and possibly
-                  penalties. That risk is yours.
-                </span>
-              </p>
-            )}
+            {proofToggle('deductions')}
             <div className={styles.syncedNote}>
               Filled in from your {taxYear} accounts and CRA entries:{' '}
               <strong>RRSP {dollars(syncedByType.RRSP)}</strong> ·{' '}
@@ -3110,6 +3117,7 @@ function TaxCalculator({
               From your T5, T3 and T5008 slips and your broker&apos;s realized gains report. Leave out TFSA, RRSP and
               FHSA accounts.
             </p>
+            {proofToggle('investments')}
             <BrokerageGains
               transactions={transactions}
               accounts={accounts}

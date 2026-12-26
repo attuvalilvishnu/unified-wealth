@@ -98,7 +98,8 @@
   position: absolute;
   inset: 0;
   opacity: 0;
-  cursor: inherit;
+  /* Browsers ignore the cursor on a file input: the label takes the clicks (and opens the picker) */
+  pointer-events: none;
 }
 
 .docs {

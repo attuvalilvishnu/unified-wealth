@@ -23,7 +23,18 @@ export async function GET(request) {
   const year = yearOf(new URL(request.url).searchParams.get('year'));
   if (!year) return NextResponse.json({ error: 'Say which year.' }, { status: 400 });
   const saved = (await readUserSetting(ctx, 'tax_personal')) || {};
-  return NextResponse.json({ details: cleanPersonal(saved[year]) }, noStore);
+  // The latest earlier year with details, so a new year can start from them
+  const earlier = Object.keys(saved)
+    .filter((key) => yearOf(key) && key < year && Object.keys(cleanPersonal(saved[key])).length > 0)
+    .sort()
+    .at(-1);
+  return NextResponse.json(
+    {
+      details: cleanPersonal(saved[year]),
+      previous: earlier ? { year: Number(earlier), details: cleanPersonal(saved[earlier]) } : null,
+    },
+    noStore
+  );
 }
 
 /** Saves the year's details: `{ year, details, saveSin }`. Without saveSin, a saved SIN is taken out. */

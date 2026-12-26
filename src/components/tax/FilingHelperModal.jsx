@@ -188,7 +188,9 @@ export function FilingHelperModal({ taxYear, province = 'ON', values, result, su
       setSummaryNote(
         province === 'QC'
           ? 'CRA’s form for Quebec residents isn’t supported: Quebec is out of scope.'
-          : `CRA’s fillable T1 works for ${CRA_FORM_YEARS.join(', ')} so far. CRA publishes each year’s forms in January.`
+          : Number(taxYear) < Math.min(...CRA_FORM_YEARS)
+            ? `CRA’s ${taxYear} T1 can’t be filled in here: only ${CRA_FORM_YEARS.join(', ')} so far. Use Summary PDF, PDF, Excel, CSV or JSON, or the lines below.`
+            : `CRA’s ${taxYear} T1 isn’t out yet. CRA publishes it in January ${Number(taxYear) + 1}, and it can be filled in here after that. For now, use Summary PDF, PDF, Excel, CSV or JSON, or the lines below.`
       );
       return undefined;
     }
@@ -300,7 +302,9 @@ export function FilingHelperModal({ taxYear, province = 'ON', values, result, su
         {isSummary ? (
           <PdfPreview url={preview.url} title={`Summary ${taxYear} PDF preview`} />
         ) : isCra ? (
-          <PdfPreview url={preview.url} title={`CRA T1 ${taxYear} preview`} />
+          <div className={styles.withNote}>
+            <PdfPreview url={preview.url} title={`CRA T1 ${taxYear} preview`} />
+          </div>
         ) : preview.kind === 'pdf' ? (
           <PdfPreview url={preview.url} title={`T1 worksheet ${taxYear} PDF preview`} />
         ) : preview.kind === 'json' || preview.kind === 'csv' ? (

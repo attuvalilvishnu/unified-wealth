@@ -61,6 +61,17 @@ describe('Include proof', () => {
     expect(screen.getByText(/^Counts \$6,000(\.00)?$/)).toBeInTheDocument();
   });
 
+  it('is on the Investments tab too, the same setting', () => {
+    open(draft());
+    fireEvent.click(screen.getByRole('tab', { name: 'Investments' }));
+    const box = screen.getByRole('checkbox', { name: /Include proof: capital losses/ });
+    expect(box).toBeChecked();
+    fireEvent.click(box);
+    expect(screen.getByRole('alert')).toHaveTextContent('capital losses count as you enter them');
+    fireEvent.click(screen.getByRole('tab', { name: 'Deductions' }));
+    expect(screen.getByRole('checkbox', { name: /Include proof: deductions/ })).not.toBeChecked();
+  });
+
   it('doesn’t count a receipt for another year', async () => {
     open(draft());
     const docs = screen.getByRole('group', { name: 'Child care documents' });

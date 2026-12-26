@@ -91,7 +91,11 @@ function BlankFormPreview({ form, taxYear, onClose }) {
           <Loader2 size={16} className={previewStyles.spin} aria-hidden="true" />
         </p>
       )}
-      {state.url && <PdfPreview url={state.url} title={`${form} preview`} />}
+      {state.url && (
+        <div className={previewStyles.withNote}>
+          <PdfPreview url={state.url} title={`${form} preview`} />
+        </div>
+      )}
     </Modal>
   );
 }

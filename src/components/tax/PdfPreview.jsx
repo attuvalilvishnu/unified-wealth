@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { Loader2, Maximize2, ZoomIn, ZoomOut } from 'lucide-react';
+import { Loader2, Maximize2, Minimize2, MoveHorizontal, RectangleVertical, ZoomIn, ZoomOut } from 'lucide-react';
 import styles from './FilingHelperModal.module.css';
 
 /**
@@ -65,7 +65,11 @@ const ZOOMS = [0.5, 0.75, 1, 1.25, 1.5, 2, 3];
 
 function PdfViewer({ pages, title }) {
   const scroller = useRef(null);
+  const viewer = useRef(null);
   const [zoom, setZoom] = useState(1);
+  // 'width' fits a page to the window's width, 'page' shows a whole page; null after zooming by hand
+  const [fit, setFit] = useState('width');
+  const [full, setFull] = useState(false);
   const [current, setCurrent] = useState(0);
   // Where the reader was, as a share of the whole, so zooming keeps the same place in view.
   const place = useRef(null);
@@ -73,6 +77,47 @@ function PdfViewer({ pages, title }) {
     const box = scroller.current;
     if (box) place.current = { top: box.scrollTop / (box.scrollHeight || 1), left: box.scrollLeft / (box.scrollWidth || 1) };
     setZoom(next);
+  };
+  // The zoom at which a whole page fits in view: the page's height to the window's
+  const pageZoom = () => {
+    const box = scroller.current;
+    const img = box?.querySelector('[data-page]');
+    if (!box || !img?.naturalWidth) return 1;
+    const aspect = img.naturalWidth / img.naturalHeight;
+    return Math.min(1, ((box.clientHeight - 4) * aspect) / box.clientWidth);
+  };
+  const fitPage = () => {
+    setFit('page');
+    zoomTo(pageZoom());
+    const el = pageEls()[current];
+    if (el && scroller.current) scroller.current.scrollTop = el.offsetTop - scroller.current.offsetTop;
+  };
+  const fitWidth = () => {
+    setFit('width');
+    zoomTo(1);
+  };
+  const zoomBy = (direction) => {
+    setFit(null);
+    const next = direction > 0 ? ZOOMS.find((z) => z > zoom + 0.001) : [...ZOOMS].reverse().find((z) => z < zoom - 0.001);
+    if (next) zoomTo(next);
+  };
+  // A whole page stays whole when the window changes size, or goes full screen
+  useEffect(() => {
+    const box = scroller.current;
+    if (fit !== 'page' || !box || typeof ResizeObserver === 'undefined') return undefined;
+    const observer = new ResizeObserver(() => setZoom(pageZoom()));
+    observer.observe(box);
+    return () => observer.disconnect();
+  }, [fit, pages]);
+  useEffect(() => {
+    const onChange = () => setFull(document.fullscreenElement === viewer.current);
+    document.addEventListener('fullscreenchange', onChange);
+    return () => document.removeEventListener('fullscreenchange', onChange);
+  }, []);
+  const canFullScreen = typeof document !== 'undefined' && Boolean(document.documentElement?.requestFullscreen);
+  const toggleFull = () => {
+    if (document.fullscreenElement) document.exitFullscreen?.();
+    else viewer.current?.requestFullscreen?.().catch(() => {});
   };
   useLayoutEffect(() => {
     const box = scroller.current;
@@ -98,25 +143,32 @@ function PdfViewer({ pages, title }) {
     setCurrent(index);
   };
 
-  const step = ZOOMS.indexOf(zoom);
   const count = pages?.length || 0;
   return (
-    <div className={styles.viewer} role="document" aria-label={title} aria-busy={!pages}>
+    <div ref={viewer} className={styles.viewer} role="document" aria-label={title} aria-busy={!pages}>
       <div className={styles.viewerBar}>
         <span className={styles.viewerPage} aria-live="polite">
           {count ? `Page ${current + 1} of ${count}` : ''}
         </span>
         <div className={styles.viewerZoom} role="group" aria-label="Zoom">
-          <button type="button" onClick={() => zoomTo(ZOOMS[step - 1])} disabled={step <= 0} aria-label="Zoom out">
+          <button type="button" onClick={() => zoomBy(-1)} disabled={zoom <= ZOOMS[0] + 0.001} aria-label="Zoom out">
             <ZoomOut size={16} aria-hidden="true" />
           </button>
           <span className={styles.viewerPercent}>{Math.round(zoom * 100)}%</span>
-          <button type="button" onClick={() => zoomTo(ZOOMS[step + 1])} disabled={step >= ZOOMS.length - 1} aria-label="Zoom in">
+          <button type="button" onClick={() => zoomBy(1)} disabled={zoom >= ZOOMS[ZOOMS.length - 1] - 0.001} aria-label="Zoom in">
             <ZoomIn size={16} aria-hidden="true" />
           </button>
-          <button type="button" onClick={() => zoomTo(1)} disabled={zoom === 1} aria-label="Fit to width">
-            <Maximize2 size={15} aria-hidden="true" />
+          <button type="button" onClick={fitPage} aria-pressed={fit === 'page'} disabled={!count} aria-label="Whole page" title="Whole page">
+            <RectangleVertical size={15} aria-hidden="true" />
           </button>
+          <button type="button" onClick={fitWidth} aria-pressed={fit === 'width'} aria-label="Fit to width" title="Fit to width">
+            <MoveHorizontal size={15} aria-hidden="true" />
+          </button>
+          {canFullScreen && (
+            <button type="button" onClick={toggleFull} aria-pressed={full} aria-label={full ? 'Leave full screen' : 'Full screen'} title={full ? 'Leave full screen' : 'Full screen'}>
+              {full ? <Minimize2 size={15} aria-hidden="true" /> : <Maximize2 size={15} aria-hidden="true" />}
+            </button>
+          )}
         </div>
       </div>
       <div className={styles.viewerBody}>

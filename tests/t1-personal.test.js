@@ -94,13 +94,19 @@ describe('the T1 details route', () => {
 
   it('reads one year, never cached, and forgets a year', async () => {
     const res = await GET(new Request('http://localhost/x?year=2024'));
-    expect(await res.json()).toEqual({ details: { firstName: 'Old' } });
+    expect(await res.json()).toEqual({ details: { firstName: 'Old' }, previous: null });
     expect(res.headers.get('Cache-Control')).toBe('no-store');
     await DELETE(new Request('http://localhost/x?year=2024', { method: 'DELETE' }));
     expect(saveUserSetting).toHaveBeenLastCalledWith(expect.anything(), 'tax_personal', {});
   });
 
-  it('needs a sign-in and a year', async () => {
+  it('gives a new year the latest earlier year’s details to start from', async () => {
+    readUserSetting.mockResolvedValue({ 2023: { firstName: 'Older' }, 2024: { firstName: 'Old', city: 'Ottawa' }, 2027: { firstName: 'Later' } });
+    const body = await (await GET(new Request('http://localhost/x?year=2026'))).json();
+    expect(body).toEqual({ details: {}, previous: { year: 2024, details: { firstName: 'Old', city: 'Ottawa' } } });
+  });
+
+    it('needs a sign-in and a year', async () => {
     expect((await put({ details: {} })).status).toBe(400);
     getAuthenticatedContext.mockResolvedValue({ configured: true, user: null });
     expect((await GET(new Request('http://localhost/x?year=2025'))).status).toBe(401);

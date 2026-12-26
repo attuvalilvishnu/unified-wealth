@@ -273,7 +273,7 @@ describe('the T1 worksheet', () => {
     return import('@/components/tax/FilingHelperModal').then(({ FilingHelperModal }) => {
       render(<FilingHelperModal taxYear={2026} province="ON" values={values} result={taxOf('ON')} onClose={() => {}} />);
       fireEvent.click(screen.getByRole('button', { name: 'Preview CRA’s T1 for 2026, filled in' }));
-      expect(screen.getByRole('status')).toHaveTextContent('CRA’s fillable T1 works for 2025 so far');
+      expect(screen.getByRole('status')).toHaveTextContent('CRA’s 2026 T1 isn’t out yet. CRA publishes it in January 2027');
       expect(screen.queryByRole('form')).toBeNull();
     });
   });

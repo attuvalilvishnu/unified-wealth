@@ -218,18 +218,31 @@ export function T1DetailsForm({ taxYear, onDone, onBack, onSkip, spouseName = ''
   const [saveSin, setSaveSin] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  // The latest earlier year's saved details ({ year, details }), and whether the form was filled from them
+  const [previous, setPrevious] = useState(null);
+  const [filledFrom, setFilledFrom] = useState(null);
 
   useEffect(() => {
     let stopped = false;
     const load = async () => {
       let saved = {};
+      let before = null;
       try {
         const res = await fetch(`/api/tax/personal?year=${taxYear}`);
-        if (res.ok) saved = (await res.json()).details || {};
+        if (res.ok) {
+          const body = await res.json();
+          saved = body.details || {};
+          before = body.previous?.details && Object.keys(body.previous.details).length ? body.previous : null;
+        }
       } catch {
         // Start empty
       }
       if (stopped) return;
+      setPrevious(before);
+      // Nothing saved for this year yet: start from the latest earlier year's details
+      const fromBefore = Object.keys(saved).length === 0 && before;
+      setFilledFrom(fromBefore ? before.year : null);
+      if (fromBefore) saved = { ...before.details };
       const sin = saved.sin || sessionSin(taxYear);
       const spouseSin = saved.spouseSin || sessionSin(taxYear, 'spouse');
       setSaveSin(Boolean(saved.sin || saved.spouseSin));
@@ -246,7 +259,8 @@ export function T1DetailsForm({ taxYear, onDone, onBack, onSkip, spouseName = ''
       setStart({
         details: JSON.stringify(cleanPersonal(first)),
         saveSin: Boolean(saved.sin || saved.spouseSin),
-        saved: Object.keys(saved).length > 0,
+        // Filled from an earlier year: not saved for this one yet
+        saved: !fromBefore && Object.keys(saved).length > 0,
       });
     };
     load();
@@ -256,6 +270,20 @@ export function T1DetailsForm({ taxYear, onDone, onBack, onSkip, spouseName = ''
   }, [taxYear, user?.displayName, spouseName]);
 
   if (!form) return <p className={styles.loading}>Loading your details…</p>;
+
+  // Fills the form with the earlier year's details (SINs only when they were saved with them)
+  const fillFromPrevious = () => {
+    if (!previous) return;
+    const d = previous.details;
+    setForm((before) => ({
+      ...before,
+      ...d,
+      sin: formatSin(d.sin) || before.sin || '',
+      spouseSin: formatSin(d.spouseSin) || before.spouseSin || '',
+    }));
+    if (d.sin || d.spouseSin) setSaveSin(true);
+    setFilledFrom(previous.year);
+  };
 
   const set = (key) => (event) => setForm((before) => ({ ...before, [key]: event.target.value }));
   const sinTyped = String(form.sin || '').replace(/\D/g, '');
@@ -326,6 +354,21 @@ export function T1DetailsForm({ taxYear, onDone, onBack, onSkip, spouseName = ''
         )}
       </ModalHeaderButton>
       <p className={styles.intro}>Step 1 of the T1. Leave anything blank to write it in yourself, or skip it.</p>
+      {filledFrom ? (
+        <p className={styles.fromYear} role="status">
+          Filled in from your {filledFrom} details. Check that they’re still right for {taxYear}, above all the address and
+          marital status on December 31, {taxYear}.
+        </p>
+      ) : (
+        previous && (
+          <p className={styles.fromYear}>
+            <span>Your {previous.year} details are saved.</span>
+            <Button variant="secondary" size="sm" onClick={fillFromPrevious} disabled={busy}>
+              Fill from {previous.year}
+            </Button>
+          </p>
+        )
+      )}
       <div className={styles.grid}>
         <label>
           <span>First name</span>
@@ -348,6 +391,8 @@ export function T1DetailsForm({ taxYear, onDone, onBack, onSkip, spouseName = ''
           />
         </label>
         <BirthDate
+          // Its lists keep their own state: a fill from an earlier year starts them again
+          key={`birth-${filledFrom || 'own'}`}
           value={form.birthDate || ''}
           taxYear={taxYear}
           onChange={(birthDate) => setForm((before) => ({ ...before, birthDate }))}
