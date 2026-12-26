@@ -24,6 +24,18 @@ import {
 import { PageHeader } from '@/components/common/PageHeader';
 import { PageSkeleton } from '@/components/common/PageSkeleton';
 import { MoneyInput } from './MoneyInput';
+import { PillSwitch } from '@/components/common/PillSwitch';
+import {
+  BUSINESS_FIELDS,
+  BUSINESS_GROUPS,
+  BUSINESS_HINTS,
+  BUSINESS_KINDS,
+  businessNumbers,
+  hasBusinessIncome,
+  readBusiness,
+  rentalIncomeOf,
+  selfEmploymentOf,
+} from '@/lib/tax/businessIncome';
 import { WorkFromHomeCalculator } from './WorkFromHomeCalculator';
 import { calculateWorkFromHome, readWorkFromHome } from '@/lib/tax/workFromHome';
 import { carryOverItems, carryOverYear, itemsStillToCopy } from '@/lib/tax/carryOver';
@@ -385,6 +397,7 @@ const changedSinceFiled = (filed, payload) => {
     // A year filed before investments were asked for has none: blank is the same as none.
     if (key === 'investments') return draftValue(readInvestments(filed.amounts[key])) !== draftValue(readInvestments(now[key]));
     if (key === 'incomeSlips') return draftValue(readIncomeSlips(filed.amounts[key])) !== draftValue(readIncomeSlips(now[key]));
+    if (key === 'business') return draftValue(readBusiness(filed.amounts[key])) !== draftValue(readBusiness(now[key]));
     // The spouse's income is on the return only with the spouse amount claimed (it is also typed
     // for the child benefit, which is not on the return).
     if (key === 'spouseNetIncome' && !filed.amounts.claimSpouse && !now.claimSpouse) return false;
@@ -416,6 +429,7 @@ const FIELD_NAMES = {
   otherIncome: 'other income',
   investments: 'investments',
   incomeSlips: 'pensions and benefits',
+  business: 'rental and self-employment',
   claimSpouse: 'spouse amount',
   spouseNetIncome: "spouse's net income",
   noT4: 'No T4',
@@ -431,6 +445,7 @@ const changedNames = (keys) => [...new Set(keys.map((key) => FIELD_NAMES[key] ||
 const BLANK_WFH = draftValue(readWorkFromHome());
 const BLANK_INVESTMENTS = draftValue(readInvestments());
 const BLANK_INCOME_SLIPS = draftValue(readIncomeSlips());
+const BLANK_BUSINESS = draftValue(readBusiness());
 const BLANK_FAMILY = draftValue(readFamily());
 const isBlankDraftValue = (v) =>
   v === undefined ||
@@ -442,6 +457,7 @@ const isBlankDraftValue = (v) =>
   draftValue(v) === BLANK_WFH ||
   draftValue(v) === BLANK_INVESTMENTS ||
   draftValue(v) === BLANK_INCOME_SLIPS ||
+  draftValue(v) === BLANK_BUSINESS ||
   draftValue(v) === BLANK_FAMILY;
 
 const T4_BOXES = ['box14', 'box16', 'box16a', 'box18', 'box20', 'box22', 'box44', 'box52'];
@@ -755,6 +771,9 @@ function TaxCalculator({
   // Pensions, benefits and other slips: T4A(OAS), T4A(P), T4A, T4RIF, T4E and T4RSP
   const [incomeSlips, setIncomeSlips] = useState(() => readIncomeSlips(initialDraft?.incomeSlips));
   const setIncomeSlip = (key) => (value) => setIncomeSlips((before) => ({ ...before, [key]: value }));
+  // Rental (T776) and self-employment (T2125)
+  const [business, setBusiness] = useState(() => readBusiness(initialDraft?.business));
+  const setBusinessField = (key) => (value) => setBusiness((before) => ({ ...before, [key]: value }));
   const [family, setFamily] = useState(() => readFamily(initialDraft?.family));
   // No T4 for the year: didn't work, or only other income. The return is still made, from the rest.
   const [noT4, setNoT4] = useState(Boolean(initialDraft?.noT4));
@@ -797,6 +816,7 @@ function TaxCalculator({
       otherIncome,
       investments,
       incomeSlips,
+      business,
       family,
       whatIfExtraRrsp,
       t4Slips,
@@ -831,6 +851,7 @@ function TaxCalculator({
       otherIncome,
       investments,
       incomeSlips,
+      business,
       family,
       whatIfExtraRrsp,
       t4Slips,
@@ -884,6 +905,7 @@ function TaxCalculator({
       if (saved.otherIncome !== undefined) setOtherIncome(saved.otherIncome);
       setInvestments(readInvestments(saved.investments));
       setIncomeSlips(readIncomeSlips(saved.incomeSlips));
+      setBusiness(readBusiness(saved.business));
       setFamily(readFamily(saved.family));
       if (saved.whatIfExtraRrsp !== undefined) setWhatIfExtraRrsp(Number(saved.whatIfExtraRrsp) || 0);
       setT4Slips(Array.isArray(saved.t4Slips) ? saved.t4Slips : []);
@@ -922,6 +944,7 @@ function TaxCalculator({
     setOtherIncome('0');
     setInvestments(readInvestments());
     setIncomeSlips(readIncomeSlips());
+    setBusiness(readBusiness());
     // The children are the same from one year to the next; the spouse's income is not.
     setFamily(earlierFamilyIn(draftsMap, yr)?.family || readFamily());
     setWhatIfExtraRrsp(0);
@@ -1037,6 +1060,7 @@ function TaxCalculator({
     setOtherIncome('0');
     setInvestments(readInvestments());
     setIncomeSlips(readIncomeSlips());
+    setBusiness(readBusiness());
     setFamily(readFamily());
     setWhatIfExtraRrsp(0);
     setRrspContribution(toInputStr(syncedByType.RRSP));
@@ -1253,10 +1277,12 @@ function TaxCalculator({
         donations: Number(donations) || 0,
         ...investmentNumbers(investments),
         ...incomeSlipNumbers(incomeSlips),
+        ...businessNumbers(business),
       }),
     [
       investments,
       incomeSlips,
+      business,
       taxYear,
       claimSpouse,
       spouseIncomeUsed,
@@ -1316,6 +1342,7 @@ function TaxCalculator({
     setOtherIncome(text(a.otherIncome));
     setInvestments(readInvestments(a.investments));
     setIncomeSlips(readIncomeSlips(a.incomeSlips));
+    setBusiness(readBusiness(a.business));
     setClaimSpouse(Boolean(a.claimSpouse));
     setSpouseNetIncome(text(a.spouseNetIncome));
   };
@@ -1371,6 +1398,7 @@ function TaxCalculator({
     spouseNetIncome: spouseIncomeUsed,
     ...investmentNumbers(investments),
     ...incomeSlipNumbers(incomeSlips),
+    ...businessNumbers(business),
   };
   // What the summary PDF lists as entered
   const summaryInputs = [
@@ -1393,6 +1421,10 @@ function TaxCalculator({
     ...INCOME_SLIP_FIELDS.filter(([key]) => Number(incomeSlips[key]) > 0).map(([key, label, where]) => [
       `${label} (${where})`,
       incomeSlips[key],
+    ]),
+    ...BUSINESS_FIELDS.filter(([key]) => key !== 'rentSharePct' && Number(business[key]) > 0).map(([key, label, where]) => [
+      `${label} (${where})`,
+      business[key],
     ]),
   ];
 
@@ -1424,7 +1456,8 @@ function TaxCalculator({
   const [sheetOpen, setSheetOpen] = useState(false);
   // Asking before Reset clears the year shown.
   const [confirmReset, setConfirmReset] = useState(false);
-  const hasIncome = Number(employmentIncome) > 0 || Number(otherIncome) > 0 || hasIncomeSlips(incomeSlips);
+  const hasIncome =
+    Number(employmentIncome) > 0 || Number(otherIncome) > 0 || hasIncomeSlips(incomeSlips) || hasBusinessIncome(business);
   // Provinces of employment on the slips (box 10) other than the year's province of residence
   const workedElsewhere = [
     ...new Set(t4Slips.map((slip) => slip.provinceOfEmployment).filter((code) => code && !['ZZ', 'US', province].includes(code))),
@@ -1843,7 +1876,8 @@ function TaxCalculator({
             value={sheetTab}
             onChange={setSheetTab}
             filled={{
-              income: Number(employmentIncome) > 0 || t4Slips.length > 0 || hasIncomeSlips(incomeSlips),
+              income:
+                Number(employmentIncome) > 0 || t4Slips.length > 0 || hasIncomeSlips(incomeSlips) || hasBusinessIncome(business),
               deductions: [rrspContribution, fhsaContribution, childCareExpenses, wfhClaim, otherDeductions, donations, otherIncome, spouseTuitionTransfer].some(
                 (value) => Number(value) > 0
               ),
@@ -2106,6 +2140,88 @@ function TaxCalculator({
                 what you owe (line 42200).
               </p>
             )}
+          </section>
+
+          <section
+            className={styles.sheetSection}
+            aria-label="Rental and self-employment income"
+            hidden={sheetTab !== 'income'}
+          >
+            <h3 className={styles.sheetHeading}>
+              <FileText size={15} aria-hidden="true" />
+              Rental &amp; self-employment
+            </h3>
+            <p className={styles.sectionNote}>
+              Rental properties (Form T776) and a business of your own (Form T2125), all together. Keep your receipts:
+              the CRA may ask for them.
+            </p>
+            {BUSINESS_GROUPS.map(([title, keys]) => {
+              const rental = title === 'Rental income' ? rentalIncomeOf(business) : null;
+              const se = rental ? null : selfEmploymentOf(business);
+              return (
+                <div key={title} className={styles.fieldGroup} role="group" aria-label={title}>
+                  <h4 className={styles.fieldGroupTitle}>{title}</h4>
+                  {se && (
+                    <PillSwitch
+                      label="Kind of self-employment"
+                      value={business.seKind}
+                      onChange={(kind) => setBusiness((before) => ({ ...before, seKind: kind }))}
+                      options={BUSINESS_KINDS.map(([kind, name]) => [kind, name])}
+                    />
+                  )}
+                  <div className={styles.fieldsGrid}>
+                    {keys.map((key) => {
+                      const [, label, where] = BUSINESS_FIELDS.find(([k]) => k === key);
+                      return (
+                        <label key={key} className={styles.field}>
+                          <span className={styles.fieldLabel}>
+                            <span>{label}</span>
+                            <span className={styles.boxTag}>{where}</span>
+                          </span>
+                          {key === 'rentSharePct' ? (
+                            <div className={styles.inputWrap}>
+                              <input
+                                type="text"
+                                inputMode="decimal"
+                                className={`${styles.numberInput} tabular-nums`}
+                                value={business[key]}
+                                placeholder="100"
+                                onChange={(e) => setBusinessField(key)(e.target.value.replace(/[^0-9.]/g, ''))}
+                              />
+                              <span className={styles.prefix}>%</span>
+                            </div>
+                          ) : (
+                            <MoneyInput value={business[key]} onChange={setBusinessField(key)} />
+                          )}
+                          {BUSINESS_HINTS[key] && <small className={styles.fieldHint}>{BUSINESS_HINTS[key]}</small>}
+                        </label>
+                      );
+                    })}
+                  </div>
+                  {rental && (rental.gross > 0 || rental.expenses > 0) && (
+                    <p className={styles.sectionNote} role="status">
+                      Net rental {rental.net < 0 ? 'loss' : 'income'} (line 12600):{' '}
+                      <strong>{formatCurrency(rental.net, 'CAD')}</strong>
+                      {rental.cca < Number(business.rentCca || 0)
+                        ? `. CCA of ${formatCurrency(Number(business.rentCca) - rental.cca, 'CAD')} is left out: it cannot make a rental loss.`
+                        : '.'}
+                      {rental.net < 0 ? ' A rental loss comes off your other income.' : ''}
+                    </p>
+                  )}
+                  {se && se.gross > 0 && (
+                    <p className={styles.sectionNote} role="status">
+                      Net {se.kind} income (line {se.netLine}): <strong>{formatCurrency(se.net, 'CAD')}</strong>.
+                      {se.homeOfficeCarried > 0
+                        ? ` ${formatCurrency(se.homeOfficeCarried, 'CAD')} of business use of home carries to next year: it cannot make a loss.`
+                        : ''}
+                      {taxResult.selfEmployedCppPayable > 0
+                        ? ` CPP on it: ${formatCurrency(taxResult.selfEmployedCppPayable, 'CAD')}, both shares (Schedule 8), paid with your tax; half the base part is a credit and the rest a deduction.`
+                        : ''}
+                    </p>
+                  )}
+                </div>
+              );
+            })}
           </section>
 
           <section

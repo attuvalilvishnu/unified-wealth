@@ -76,7 +76,7 @@ describe('work from home on the tax page', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Calculate' }));
     fireEvent.change(screen.getByLabelText('Home size'), { target: { value: '1000' } });
     fireEvent.change(screen.getByLabelText('Work space size'), { target: { value: '100' } });
-    fireEvent.change(screen.getByLabelText(/^Rent/), { target: { value: '24000' } });
+    fireEvent.change(screen.getByLabelText(/^Rent(?!al)/), { target: { value: '24000' } });
     expect(screen.getAllByText('$2,400.00').length).toBeGreaterThan(0);
 
     fireEvent.click(screen.getByRole('button', { name: 'Enter' }));

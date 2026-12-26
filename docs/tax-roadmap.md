@@ -43,9 +43,9 @@ Work through these in order. The times are rough estimates of session time, incl
 1. ~~Age amount (line 30100) and pension income amount (line 31400), federal and provincial~~ (done 2026-12-26).
 2. ~~TFSA over-contribution warning~~ (done 2026-12-26).
 3. ~~Home Buyers' Plan and Lifelong Learning Plan repayments (Schedule 7)~~ (done 2026-12-26).
-4. Rental income (T776, line 12600). 1–1.5 hours.
+4. ~~Rental income (T776, line 12600)~~ (done 2026-12-26).
 5. Spousal RRSP withdrawals within 3 years of a contribution, taxed to the contributor (uses the spouse link). 1–1.5 hours.
-6. Self-employment (T2125), with T4A box 020 commissions and CPP on self-employment (Schedule 8). 2–3 hours.
+6. ~~Self-employment (T2125), with T4A box 020 commissions and CPP on self-employment (Schedule 8)~~ (done 2026-12-26).
 7. Pension income splitting between linked spouses (T1032). 2–3 hours.
 
 That finishes Phase 3: about 8–10 hours in all. Then the rest of Phase 4, Phase 5 and the smaller items below.
@@ -68,9 +68,9 @@ Done so far (2026-12-23): the slips in `src/lib/tax/incomeSlips.js`, kept in the
 - [ ] Spousal RRSP withdrawals within 3 years of the spouse's last contribution: taxed to the contributor, not the annuitant.
 - [x] Home Buyers' Plan and Lifelong Learning Plan repayments (Schedule 7): the minimum due (from the notice of assessment) and what was marked as repaid, at the end of the pensions and slips section. Repayments are not deducted (line 20800 is the rest) and use no RRSP room; a shortfall is income on line 12900.
 - [x] T4A slips: pension (box 016), lump sums and other income (boxes 018 and 028, line 13000), taxable scholarships (box 105, line 13010; the member leaves out the exempt part), and the tax deducted on all these slips (line 43700).
-- [ ] T4A box 020 self-employed commissions: with self-employment below.
-- [ ] Self-employment (T2125, lines 13500–14300), with CPP on self-employment (Schedule 8) and its deduction (lines 22200 and 31000).
-- [ ] Rental income (T776, line 12600).
+- [x] T4A box 020 self-employed commissions: entered as gross commission income under Self-employment (kind: Commission, lines 13899 and 13900).
+- [x] Self-employment (T2125, lines 13499–13900 by kind: business, professional or commission), with CPP on self-employment (Schedule 8: 9.9% base and 2% first additional to the YMPE over $3,500, 8% second additional to the YAMPE, less what was paid through employment) on lines 22200, 31000 and 42100. Business use of home can't make a loss. All of one kind together; T4 box 14 stands for box 26. Not yet: EI on self-employment, more than one business, the CCA schedule (CCA is typed in), GST/HST.
+- [x] Rental income (T776, lines 12599 and 12600): all properties together, the main expense lines, your share as a co-owner, and CCA typed in (it can't make a rental loss). A loss comes off other income. Not yet: one T776 per property, the CCA schedule, the personal-use part (enter the rental part only).
 - [x] Other income (line 13000) and the TFSA over-contribution warning (src/lib/tax/tfsaExcess.js): with the TFSA room from CRA, 1% a month on the highest excess in each month, and RC243 by June 30; with only the year's limit, a softer note, since unused room of earlier years is unknown.
 - [x] CSV in the T1 export options, next to PDF, XLSX, JSON and the summary PDF (`t1Csv` in `t1Return.js`: columns Section, Line, Description, Amount or entry, Note; UTF-8 with a byte-order mark so Excel reads it; tested in `t1-export.test.jsx`).
 

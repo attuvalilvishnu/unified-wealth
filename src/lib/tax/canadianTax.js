@@ -288,6 +288,38 @@ function socialBenefitsRepayment({ year, netBeforeAdjustments, oasPension, eiRep
   return { ei, oas, total: ei + oas };
 }
 
+/**
+ * CPP on self-employment (Schedule 8, Parts 4 and 5): both the employee's and the employer's
+ * share, on net self-employment earnings together with employment earnings, less what was paid
+ * through employment. Rates 9.9% base and 2% first additional up to the year's maximum
+ * pensionable earnings, over the $3,500 exemption; 8% second additional up to the additional
+ * maximum. Half the base is a credit (line 31000); the other half and all the additional
+ * contributions are a deduction (line 22200); all of it is payable (line 42100). The maximum
+ * pensionable earnings come from the payroll maximums (cppMax = 5.95% of YMPE − 3,500).
+ * Schedule 8 (2025): https://www.canada.ca/content/dam/cra-arc/formspubs/pbg/5000-s8/5000-s8-25e.txt
+ * T4 box 14 stands for the pensionable earnings in box 26.
+ */
+const CPP_EXEMPTION = 3500;
+function selfEmployedCpp({ payroll, employmentEarnings, selfEmploymentIncome, cpp1, cpp2 }) {
+  if (!(selfEmploymentIncome > 0)) return { credit: 0, deduction: 0, payable: 0 };
+  const ympe = payroll.cppMax / 0.0595 + CPP_EXEMPTION;
+  const yampe = ympe + payroll.cpp2Max / 0.04;
+  const earnings = employmentEarnings + selfEmploymentIncome;
+  const firstTier = Math.max(0, Math.min(ympe, earnings) - CPP_EXEMPTION);
+  const secondTier = Math.max(0, Math.min(yampe, earnings) - ympe);
+  // What is still owed, as the employee's share: then doubled for the employer's.
+  const owedFirst = Math.max(0, firstTier * 0.0595 - cpp1);
+  const owedSecond = Math.max(0, secondTier * 0.04 - cpp2);
+  const base = 2 * owedFirst * (4.95 / 5.95);
+  const firstAdditional = 2 * owedFirst * (1 / 5.95);
+  const secondAdditional = 2 * owedSecond;
+  return {
+    credit: base / 2,
+    deduction: base / 2 + firstAdditional + secondAdditional,
+    payable: base + firstAdditional + secondAdditional,
+  };
+}
+
 function minimumTaxCheck({ year, taxableIncome, taxableCapitalGains, dividendGrossUp, federalCredits, basicFederalTax }) {
   const fed = FEDERAL[year];
   const base = taxableIncome + taxableCapitalGains / CAPITAL_GAINS_INCLUSION - taxableCapitalGains - dividendGrossUp;
@@ -347,6 +379,11 @@ export function calculateCanadianTax({
   hbpRepaid = 0,
   llpRepaymentDue = 0,
   llpRepaid = 0,
+  // Rental (T776) and self-employment (T2125), net: a loss is negative (./businessIncome.js)
+  rentalGross = 0, // line 12599
+  rentalIncome = 0, // line 12600
+  selfEmploymentGross = 0, // line 13499, 13699 or 13899
+  selfEmploymentIncome = 0, // line 13500, 13700 or 13900
 }) {
   const year = yearOf(Number(taxYear));
   const payroll = PAYROLL[year];
@@ -375,8 +412,10 @@ export function calculateCanadianTax({
   const lossesAvailable = amount(netCapitalLossesCarryforward);
   const netCapitalLossesUsed = Math.min(lossesAvailable, taxableCapitalGains);
 
+  const rental = Number(rentalIncome) || 0;
+  const business = Number(selfEmploymentIncome) || 0;
   const grossIncome =
-    emp + otherLine + benefitIncome + interest + eligibleTaxable + otherTaxable + taxableCapitalGains;
+    emp + otherLine + benefitIncome + interest + eligibleTaxable + otherTaxable + taxableCapitalGains + rental + business;
 
   const deducted = amount(taxDeducted) + amount(slipTaxDeducted);
   const cpp = amount(cppPaid);
@@ -396,6 +435,7 @@ export function calculateCanadianTax({
   const cppOverpayment = Math.max(0, cpp - payroll.cppMax - payroll.cpp2Max);
   const cppCredit = cpp1 * CPP_BASE_SHARE;
   const cppDeduction = cpp1 - cppCredit + cpp2;
+  const selfCpp = selfEmployedCpp({ payroll, employmentEarnings: emp, selfEmploymentIncome: business, cpp1, cpp2 });
   const eiCredit = Math.min(ei, payroll.eiMax);
   const eiOverpayment = ei - payroll.eiMax > 1 ? ei - payroll.eiMax : 0;
 
@@ -407,7 +447,8 @@ export function calculateCanadianTax({
     amount(wfhExpenses) +
     amount(otherDeductions) +
     amount(carryingCharges) +
-    cppDeduction;
+    cppDeduction +
+    selfCpp.deduction;
   const totalDeductions = registeredDeductions + otherDeductionsTotal;
   const repaymentOn = (netBeforeAdjustments) =>
     socialBenefitsRepayment({ year, netBeforeAdjustments, oasPension: oas, eiRepayable: amount(eiRepayable) });
@@ -423,7 +464,7 @@ export function calculateCanadianTax({
     taxYear: year,
     employmentIncome: emp,
     province,
-    cppCredit,
+    cppCredit: cppCredit + selfCpp.credit,
     eiCredit,
     donations: don,
     spouseTuitionTransfer: spouseTuition,
@@ -446,8 +487,9 @@ export function calculateCanadianTax({
   });
 
   // Total payable (line 43500) includes the social benefits repayment (line 42200).
-  const totalTax = withReg.totalTax + repayment.total;
-  const rrspFhsaTaxSavings = Math.max(0, withoutReg.totalTax + repaymentWithoutReg.total - totalTax);
+  // Line 42100: CPP on self-employment is paid with the tax.
+  const totalTax = withReg.totalTax + repayment.total + selfCpp.payable;
+  const rrspFhsaTaxSavings = Math.max(0, withoutReg.totalTax + repaymentWithoutReg.total + selfCpp.payable - totalTax);
   // Quebec's abatement is paid back as a credit (line 44000): it is in federalTax already.
   const totalCredits = deducted + cppOverpayment + eiOverpayment;
   const refundOrOwing = totalCredits - totalTax; // positive = refund, negative = owing
@@ -479,6 +521,14 @@ export function calculateCanadianTax({
     repaymentShortfall: money(repaymentShortfall),
     planRepayments: money(repaid),
     rrspDeduction: money(rrsp),
+    rentalGross: money(amount(rentalGross)),
+    rentalIncome: money(rental),
+    selfEmploymentGross: money(amount(selfEmploymentGross)),
+    selfEmploymentIncome: money(business),
+    // Schedule 8: lines 22200, 31000 and 42100
+    selfEmployedCppDeduction: money(selfCpp.deduction),
+    selfEmployedCppCredit: money(selfCpp.credit),
+    selfEmployedCppPayable: money(selfCpp.payable),
     otherIncome: money(otherLine),
     scholarships: money(amount(scholarships)),
     netIncomeBeforeAdjustments: money(netBeforeAdjustments),

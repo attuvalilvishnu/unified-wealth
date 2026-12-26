@@ -1,5 +1,6 @@
 import { PROVINCES } from './canadianTax';
 import { formatSin, hasPartner, MARITAL_STATUSES } from './t1Personal';
+import { BUSINESS_KINDS } from './businessIncome';
 
 /**
  * The year's return laid out like the CRA's T1 Income Tax and Benefit Return: Step 1 to Step 6,
@@ -11,13 +12,23 @@ import { formatSin, hasPartner, MARITAL_STATUSES } from './t1Personal';
 const amountOf = (value) => Math.max(0, Number(value) || 0);
 const cents = (value) => Math.round(amountOf(value) * 100) / 100;
 
-/** A line: `amount` null for a blank line. `total` marks a line that adds up the ones above. */
+/**
+ * A line: `amount` null for a blank line. `total` marks a line that adds up the ones above.
+ * `signed` keeps a loss negative (rental and business income).
+ */
 const line = (number, label, amount = null, extra = {}) => ({
   line: number,
   label,
-  amount: amount === null || amount === undefined ? null : cents(amount),
+  amount:
+    amount === null || amount === undefined
+      ? null
+      : extra.signed
+        ? Math.round((Number(amount) || 0) * 100) / 100
+        : cents(amount),
   ...extra,
 });
+/** A net income or loss: blank when there is none. */
+const netOrBlank = (value) => (Number(value) ? Number(value) : null);
 
 /** Only shows the amount when there is one; 0 stays blank, as on the paper form. */
 const some = (value) => (amountOf(value) > 0 ? value : null);
@@ -32,6 +43,17 @@ function otherIncomeNote(v) {
   if (parts.length === 0) return undefined;
   const text = parts.join('; ');
   return `${text[0].toUpperCase()}${text.slice(1)}.`;
+}
+
+/** Lines 13499 to 13900: gross and net for the kind of self-employment, else the blank net line. */
+function businessLines(r, v) {
+  const [, , grossLine, netLine] = BUSINESS_KINDS.find(([kind]) => kind === v.selfEmploymentKind) || BUSINESS_KINDS[0];
+  if (!Number(r.selfEmploymentIncome) && !amountOf(r.selfEmploymentGross)) return [line('13500', 'Net business income')];
+  const name = { 13500: 'business', 13700: 'professional', 13900: 'commission' }[netLine];
+  return [
+    line(grossLine, `Gross ${name} income (Form T2125)`, some(r.selfEmploymentGross)),
+    line(netLine, `Net ${name} income (Form T2125)`, netOrBlank(r.selfEmploymentIncome), { signed: true }),
+  ];
 }
 
 export const T1_NOTICE =
@@ -70,7 +92,8 @@ export function buildT1({ taxYear, province, values, result, personal = {} }) {
     ),
     line('12010', 'Taxable amount of other than eligible dividends (included in line 12000)', some(r.taxableOtherDividends)),
     line('12100', 'Interest and other investment income', some(r.interestIncome)),
-    line('12600', 'Net rental income'),
+    line('12599', 'Gross rental income (Form T776)', some(r.rentalGross)),
+    line('12600', 'Net rental income (Form T776)', netOrBlank(r.rentalIncome), { signed: true }),
     line('12700', 'Taxable capital gains (Schedule 3)', some(r.taxableCapitalGains)),
     line('12900', 'RRSP income (from all T4RSP slips)', some(r.rrspIncome), {
       note:
@@ -82,7 +105,7 @@ export function buildT1({ taxYear, province, values, result, personal = {} }) {
       note: otherIncomeNote(v),
     }),
     line('13010', 'Taxable scholarships, fellowships, bursaries, and artists’ project grants', some(r.scholarships)),
-    line('13500', 'Net business income'),
+    ...businessLines(r, v),
     line('15000', 'Total income', r.grossIncome, { total: true }),
   ];
 
@@ -101,6 +124,7 @@ export function buildT1({ taxYear, province, values, result, personal = {} }) {
     line('21900', 'Moving expenses'),
     line('22000', 'Support payments allowed'),
     line('22100', 'Carrying charges, interest expenses, and other expenses', some(r.carryingCharges)),
+    line('22200', 'Deduction for CPP or QPP contributions on self-employment and other earnings (Schedule 8)', some(r.selfEmployedCppDeduction)),
     line('22215', 'Deduction for CPP or QPP enhanced contributions on employment income', some(r.cppDeduction)),
     line('22900', 'Other employment expenses (Form T777S or T777)', some(v.wfhClaim), {
       note:
@@ -171,7 +195,8 @@ export function buildT1({ taxYear, province, values, result, personal = {} }) {
     line('30100', 'Age amount', some(p.ageAmount)),
     line('30300', 'Spouse or common-law partner amount', some(p.spouseAmount)),
     line('30400', 'Amount for an eligible dependant'),
-    line('30800', 'Base CPP or QPP contributions through employment', some(p.cppCredit)),
+    line('30800', 'Base CPP or QPP contributions through employment', some(amountOf(p.cppCredit) - amountOf(r.selfEmployedCppCredit))),
+    line('31000', 'Base CPP or QPP contributions on self-employment and other earnings (Schedule 8)', some(r.selfEmployedCppCredit)),
     line('31200', 'Employment insurance premiums through employment', some(p.eiCredit)),
     line('31260', 'Canada employment amount', some(p.employmentAmount)),
     line('31270', 'Home buyers’ amount'),
@@ -199,13 +224,13 @@ export function buildT1({ taxYear, province, values, result, personal = {} }) {
   // Quebec's abatement is a credit on line 44000, so the federal tax above is before it.
   const netFederal = amountOf(p.netFederalTax ?? p.basicFederalTax);
   const provincialTax = amountOf(r.provincialTax);
-  const totalPayable = netFederal + repayment + provincialTax;
+  const totalPayable = netFederal + amountOf(r.selfEmployedCppPayable) + repayment + provincialTax;
   const abatement = quebec ? amountOf(p.quebecAbatement) : 0;
   const totalCredits = amountOf(r.taxDeducted) + abatement + amountOf(r.cppOverpayment) + amountOf(r.eiOverpayment);
   const difference = totalCredits - totalPayable;
   const refund = [
     line('42000', 'Net federal tax (from line 42000)', netFederal),
-    line('42100', 'CPP contributions payable on self-employment and other earnings'),
+    line('42100', 'CPP contributions payable on self-employment and other earnings (Schedule 8)', some(r.selfEmployedCppPayable)),
     line('42120', 'Employment insurance premiums payable on self-employment and other eligible earnings'),
     line('42200', 'Social benefits repayment (from line 23500)', some(repayment)),
     line('42800', quebec ? 'Provincial tax (Quebec: filed on the TP-1 with Revenu Québec)' : `Provincial or territorial tax (Form 428, ${provinceName})`, provincialTax, {
