@@ -45,6 +45,7 @@ export const DASHBOARD_SECTIONS = [
     size: 'full',
     options: [
       choice('dayChange', 'Change today', [[true, 'Show'], [false, 'Hide']], true),
+      choice('allTimeReturn', 'All-time return', [[true, 'Show'], [false, 'Hide']], true),
       choice('otherCurrency', 'Other currency and rate', [[true, 'Show'], [false, 'Hide']], true),
     ],
   },
@@ -61,6 +62,19 @@ export const DASHBOARD_SECTIONS = [
         ['1M', '3M', '6M', '1Y', 'ALL'].map((value) => [value, value === 'ALL' ? 'All' : value]),
         'ALL'
       ),
+      {
+        key: 'figures',
+        label: 'Figures',
+        hint: 'Tap in the order you want them',
+        type: 'multi',
+        ordered: true,
+        choices: [
+          ['deposits', 'Net deposits'],
+          ['market', 'Market and dividends'],
+          ['gain', 'Gain after deposits'],
+        ],
+        fallback: ['deposits', 'market', 'gain'],
+      },
     ],
   },
   {

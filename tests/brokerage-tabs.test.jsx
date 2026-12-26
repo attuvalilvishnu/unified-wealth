@@ -268,3 +268,35 @@ describe('brokerage tabs', () => {
     ]);
   });
 });
+
+describe('the accounts page total', () => {
+  it('shows the total value of the accounts shown, and of the chosen brokerage', () => {
+    open(AccountsView);
+    const total = () => screen.getByText('Total value').closest('p');
+    expect(total()).toHaveTextContent('Total value$330.00');
+    pick('Questrade');
+    expect(total()).toHaveTextContent('Total value$110.00');
+  });
+
+  it('converts US-dollar accounts to the display currency', () => {
+    open(AccountsView, { accounts: [accounts[0], { ...accounts[1], currency: 'USD', totalBalance: 100 }] });
+    // 110 + 100 × 1.4
+    expect(screen.getByText('Total value').closest('p')).toHaveTextContent('Total value$250.00');
+  });
+
+  it('lists each brokerage’s total on All, leaves out one worth nothing, and opens its tab', () => {
+    open(AccountsView, {
+      accounts: [...accounts, { ...account('i', 'IB', 'TFSA'), cashBalance: 0, totalBalance: 0 }],
+    });
+    fireEvent.click(screen.getByRole('button', { name: /^Hide \$0\.00/ }));
+    const list = within(screen.getByRole('list', { name: 'Total value by brokerage' }));
+    expect(list.getAllByRole('button').map((b) => b.textContent)).toEqual([
+      'Wealthsimple$110.00',
+      'Questrade$110.00',
+      'Manual$110.00',
+    ]);
+    fireEvent.click(list.getByRole('button', { name: /^Questrade/ }));
+    expect(within(tabs()).getByRole('tab', { name: 'Questrade' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.queryByRole('list', { name: 'Total value by brokerage' })).toBeNull();
+  });
+});

@@ -46,7 +46,7 @@ import {
   sortByBrokerage,
   WAITING_FOR_ACCOUNTS_NOTE,
 } from '@/lib/portfolio/brokerages';
-import { computeEstimatedAccountReturns } from '@/lib/portfolio/calculator';
+import { computeEstimatedAccountReturns, convertCurrency } from '@/lib/portfolio/calculator';
 import {
   cleanAccountLabel,
   formatAccountBrokerLabel,
@@ -362,6 +362,28 @@ export function AccountsView({
       items: groups.get(cat),
     }));
   }, [filteredAccounts]);
+
+  // The value of the accounts shown, in the display currency, and on All each brokerage's share,
+  // in the tabs' order; null if a rate is missing
+  const shownValues = useMemo(() => {
+    let total = 0;
+    const byBrokerage = new Map();
+    for (const acct of filteredAccounts) {
+      const value = convertCurrency(Number(acct.totalBalance) || 0, acct.currency || 'CAD', displayCurrency, fxRate?.rate || null);
+      if (value === null) return null;
+      total += value;
+      const name = acct.brokerageName || 'Other';
+      byBrokerage.set(name, (byBrokerage.get(name) || 0) + value);
+    }
+    if (filteredAccounts.length === 0) return null;
+    // A brokerage worth nothing (an empty account) isn't listed
+    const brokerages = [...byBrokerage.entries()]
+      .filter(([, value]) => Math.abs(value) >= 0.005)
+      .sort(([a], [b]) => compareBrokerages(a, b))
+      .map(([name, value]) => ({ name, value }));
+    return { total, brokerages };
+  }, [filteredAccounts, displayCurrency, fxRate]);
+  const shownTotalValue = shownValues?.total ?? null;
 
   // The RESP grant with carry-forward, as on the RESP page: when there is one RESP account and its
   // child's year of birth is saved
@@ -1127,6 +1149,28 @@ export function AccountsView({
         <div className={styles.sectionToolbar}>
           <div>
             <h2 className={styles.sectionHeading}>Investment accounts</h2>
+            {shownTotalValue !== null && (
+              <p className={styles.totalValue}>
+                <span>Total value</span>
+                <strong className="tabular-nums">{maskCurrency(shownTotalValue, displayCurrency)}</strong>
+              </p>
+            )}
+            {brokerageFilter === 'ALL' && shownValues?.brokerages.length > 1 && (
+              <ul className={styles.brokerageTotals} aria-label="Total value by brokerage">
+                {shownValues.brokerages.map(({ name, value }) => (
+                  <li key={name}>
+                    <button
+                      type="button"
+                      onClick={() => handleBrokerageChange(name)}
+                      aria-label={`${brokerageLabel(name)}: ${maskCurrency(value, displayCurrency)}, show its accounts`}
+                    >
+                      <span>{brokerageLabel(name)}</span>
+                      <strong className="tabular-nums">{maskCurrency(value, displayCurrency)}</strong>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
             <p className={styles.subtitle}>
               {filteredAccounts.length} shown
               {hideZeroBalance && zeroBalanceCount > 0

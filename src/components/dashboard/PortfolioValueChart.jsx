@@ -1,18 +1,21 @@
 'use client';
 
-import { useEffect, useId, useMemo, useState } from 'react';
+import { Fragment, useEffect, useId, useMemo, useState } from 'react';
 import { Card } from '@/components/common/Card';
 import { FilterPillDropdown } from '@/components/common/FilterPillDropdown';
 import { usePreferences } from '@/components/layout/PreferencesContext';
 import { getAvailableChartRanges } from '@/lib/market/analyseMetrics';
 import { createFlowBetween, dayOf, pointsWithin, recordedPoints } from '@/lib/portfolio/valuePoints';
-import { formatCurrency, formatShortDate, formatSignedCurrency, HIDDEN_AMOUNT } from '@/utils/format';
-import { PeriodMovesModal } from './PeriodMovesModal';
+import { formatCurrency, formatPercent, formatShortDate, formatSignedCurrency, HIDDEN_AMOUNT } from '@/utils/format';
+import { PeriodMovesModal, useHistories } from './PeriodMovesModal';
+import { periodMoves, symbolsToLoad } from '@/lib/portfolio/periodMoves';
+import { SESSION_CLOSE, SESSION_OPEN, intradayValuePoints, isSessionOver, timeLabel } from '@/lib/portfolio/intradayValue';
 import styles from './PortfolioValueChart.module.css';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 // The window that splits "Market and dividends" by holding is titled by the period.
 const RANGE_LABELS = {
+  '1D': 'today',
   '1W': 'last week',
   '1M': 'last month',
   '3M': 'last 3 months',
@@ -21,6 +24,8 @@ const RANGE_LABELS = {
   ALL: 'all time',
 };
 const RANGES = [
+  // The last market day, 9:30 AM to 4 PM Toronto time, from 5-minute prices
+  { value: '1D', days: 1 },
   { value: '1W', days: 7 },
   { value: '1M', days: 30 },
   { value: '3M', days: 90 },
@@ -71,6 +76,9 @@ export function PortfolioValueChart({
   isSample = false,
   // The period shown first, when there is enough history for it.
   defaultRange = null,
+  // Which figures show under the change, and in what order: net deposits, market and dividends,
+  // gain after deposits
+  figures = ['deposits', 'market', 'gain'],
 }) {
   const { hideBalances } = usePreferences();
   const gradientId = useId();
@@ -79,6 +87,36 @@ export function PortfolioValueChart({
   const [histories, setHistories] = useState({});
   const [hoverIndex, setHoverIndex] = useState(null);
   const [movesOpen, setMovesOpen] = useState(false);
+  // Deposits marked here as moves between the user's own accounts (or unmarked), before the page reloads
+  const [transferMarks, setTransferMarks] = useState({});
+  const [markError, setMarkError] = useState('');
+  const shownTransactions = useMemo(
+    () =>
+      Object.keys(transferMarks).length === 0
+        ? transactions
+        : transactions.map((tx) => (tx.id in transferMarks ? { ...tx, isTransferExcluded: transferMarks[tx.id] } : tx)),
+    [transactions, transferMarks]
+  );
+  const markTransfer = async (tx, excluded) => {
+    setMarkError('');
+    setTransferMarks((prev) => ({ ...prev, [tx.id]: excluded }));
+    if (isSample) return;
+    try {
+      const res = await fetch('/api/transactions/transfer', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ transactionId: tx.id, isTransferExcluded: excluded }),
+      });
+      if (!res.ok) throw new Error();
+    } catch {
+      setTransferMarks((prev) => {
+        const next = { ...prev };
+        delete next[tx.id];
+        return next;
+      });
+      setMarkError('Could not save. Try again.');
+    }
+  };
 
   useEffect(() => {
     if (benchmark === 'NONE' || histories[benchmark]) return undefined;
@@ -95,11 +133,40 @@ export function PortfolioValueChart({
     };
   }, [benchmark, histories]);
 
+  // Market and dividends: what the holdings gained or lost from their prices, plus dividends,
+  // so deposits, withdrawals and moves between accounts don't move it
+  const usesHoldings = holdings.length > 0 && !isSample;
+  const holdingSymbols = useMemo(
+    () => (usesHoldings ? symbolsToLoad(holdings).map((item) => item.symbol) : []),
+    [usesHoldings, holdings]
+  );
+  const { histories: priceHistories, intraday: priceIntraday, ready: pricesReady } = useHistories(holdingSymbols);
+  const usdToCad = fxRate?.rate || null;
+  const intradayData = useMemo(
+    () =>
+      usesHoldings && pricesReady
+        ? intradayValuePoints({ holdings, intraday: priceIntraday, currency, usdToCad })
+        : null,
+    [usesHoldings, pricesReady, holdings, priceIntraday, currency, usdToCad]
+  );
+
   const recorded = useMemo(() => recordedPoints(snapshots, currency), [snapshots, currency]);
-  const ranges = getAvailableChartRanges(RANGES, recorded, { hasIntraday: false });
+  const dailyRanges = getAvailableChartRanges(
+    RANGES.filter((r) => r.value !== '1D'),
+    recorded,
+    { hasIntraday: false }
+  );
+  const ranges = intradayData ? [RANGES[0], ...dailyRanges] : dailyRanges;
   const activeRange = ranges.find((r) => r.value === range) || ranges[ranges.length - 1];
-  const last = recorded[recorded.length - 1];
-  const points = pointsWithin(recorded, activeRange?.days);
+  const is1D = activeRange?.value === '1D';
+  const points = is1D
+    ? intradayData.points.map((p) => ({
+        time: p.minutes * 60 * 1000,
+        value: p.value,
+        date: intradayData.day,
+        label: timeLabel(p.minutes),
+      }))
+    : pointsWithin(recorded, activeRange?.days);
 
   const recordedSince = recorded.length > 0 ? formatShortDate(recorded[0].date) : null;
   const firstRecorded = recorded.find((p) => !p.isEstimate);
@@ -113,6 +180,13 @@ export function PortfolioValueChart({
   } else if (recordedSince) {
     subtitle = `${isSample ? 'Sample values' : 'Recorded'} since ${recordedSince}`;
   }
+  if (is1D) {
+    // A finished day ends at its last price (1 PM on an early close); one under way, at 4 PM
+    const endsAt = isSessionOver(intradayData.day)
+      ? intradayData.points[intradayData.points.length - 1].minutes
+      : SESSION_CLOSE;
+    subtitle = `${formatShortDate(intradayData.day)}, ${timeLabel(SESSION_OPEN)} to ${timeLabel(endsAt)} Toronto time, from live prices`;
+  }
 
   if (points.length < 2) {
     return (
@@ -125,17 +199,65 @@ export function PortfolioValueChart({
   }
 
   const first = points[0];
-  const span = last.time - first.time;
+  const lastPoint = points[points.length - 1];
+  // 1D during the market day spans to 4 PM, so the line fills in as the day goes; a finished day
+  // (an early close included) spans what was traded
+  const dayInProgress = is1D && !isSessionOver(intradayData.day);
+  const span = dayInProgress ? (SESSION_CLOSE - SESSION_OPEN) * 60 * 1000 : lastPoint.time - first.time;
   const flowBetween = createFlowBetween({
     points,
-    transactions,
+    transactions: shownTransactions,
     currency,
     usdToCadRate: fxRate?.rate || null,
   });
 
-  const change = last.value - first.value;
-  const deposits = transactions.length > 0 ? flowBetween(first, last) : null;
-  const marketGain = deposits === null ? null : change - deposits;
+  // ALL from the first brokerage record: that day's value is the first deposit (nothing was there
+  // before), so it starts from $0 and the first deposit counts in net deposits
+  const fromFirstDeposit =
+    !is1D &&
+    activeRange?.days == null &&
+    first === recorded[0] &&
+    first.isRebuilt &&
+    Number.isFinite(first.netDeposits) &&
+    first.netDeposits > 0;
+  const change = lastPoint.value - (fromFirstDeposit ? 0 : first.value);
+  // In a day, only the prices move the value: no deposits to take out
+  const laterDeposits = !is1D && transactions.length > 0 ? flowBetween(first, lastPoint) : null;
+  const deposits =
+    laterDeposits === null ? null : laterDeposits + (fromFirstDeposit ? first.netDeposits : 0);
+  const flowGain = deposits === null ? null : change - deposits;
+  const moves =
+    usesHoldings && pricesReady && !is1D
+      ? periodMoves({
+          holdings,
+          transactions: shownTransactions,
+          histories: priceHistories,
+          start: first.date,
+          end: lastPoint.date,
+          currency,
+          usdToCad: fxRate?.rate || null,
+        })
+      : null;
+  const holdingsGain =
+    moves && (moves.rows.length > 0 || moves.dividends > 0)
+      ? moves.rows.reduce((sum, row) => sum + row.gain, 0) + moves.dividends
+      : null;
+  // Prices still loading: shown as such. No prices at all: the change less deposits
+  const pricesLoading = usesHoldings && !pricesReady;
+  const marketGain = is1D ? change : holdingsGain ?? (pricesLoading ? null : flowGain);
+  const shownMoves = is1D ? intradayData.moves : moves;
+  // As a percentage of the money invested: the starting value, and each deposit for the share of
+  // the period it was in (a deposit near the end hardly counts). 1D: of yesterday's closing value.
+  let invested = first.value;
+  if (!is1D && deposits !== null) {
+    for (let i = 1; i < points.length; i += 1) {
+      const flow = flowBetween(points[i - 1], points[i]);
+      if (flow === null) continue;
+      invested += flow * ((lastPoint.time - points[i].time) / (lastPoint.time - first.time || 1));
+    }
+  }
+  const pctOf = (value) =>
+    value === null || !(invested > 0) || hideBalances ? '' : ` (${formatPercent((value / invested) * 100, { signed: true })})`;
   const signed = (value) => (hideBalances ? HIDDEN_AMOUNT : formatSignedCurrency(value, currency));
   const toneOf = (value) => (value >= 0 ? styles.positive : styles.negative);
 
@@ -201,39 +323,88 @@ export function PortfolioValueChart({
     </div>
   );
 
+  // The figures under the change, in the order chosen in Customize dashboard
+  const figureTiles = {
+    deposits: deposits !== null && (
+          <div>
+            <dt>Net deposits</dt>
+            <dd>{signed(deposits)}</dd>
+          </div>
+        ),
+    market: !is1D && (pricesLoading || marketGain !== null) && (
+          <div>
+            <dt title="What your holdings gained or lost from their prices, plus dividends. Deposits, withdrawals and moves between accounts don't count.">
+              Market and dividends
+            </dt>
+            <dd className={marketGain === null ? undefined : toneOf(marketGain)}>
+              {marketGain === null ? (
+                <span className={styles.loadingValue} aria-label="Looking up prices">
+                  …
+                </span>
+              ) : holdings.length > 0 && !isSample && !hideBalances ? (
+                <button
+                  type="button"
+                  className={styles.movesBtn}
+                  aria-label={`${signed(marketGain)}${pctOf(marketGain)}, see what moved it`}
+                  title="See what moved it"
+                  onClick={() => setMovesOpen(true)}
+                >
+                  {signed(marketGain)}
+                  <span className={styles.pct}>{pctOf(marketGain)}</span>
+                </button>
+              ) : (
+                <>
+                  {signed(marketGain)}
+                  <span className={styles.pct}>{pctOf(marketGain)}</span>
+                </>
+              )}
+            </dd>
+          </div>
+        ),
+    gain: !is1D && flowGain !== null && (!figures.includes('market') || holdingsGain !== null) && (
+          <div>
+            <dt title="The change in value less net deposits: everything the money earned, holdings sold and fees included.">
+              Gain after deposits
+            </dt>
+            <dd className={toneOf(flowGain)}>
+              {signed(flowGain)}
+              <span className={styles.pct}>{pctOf(flowGain)}</span>
+            </dd>
+          </div>
+        ),
+  };
+
   return (
     <Card title="Portfolio value" subtitle={subtitle} actions={controls || undefined}>
       <dl className={`${styles.stats} tabular-nums`}>
         <div>
-          <dt>Change since {formatShortDate(first.date)}</dt>
-          <dd className={styles.total}>{signed(change)}</dd>
+          <dt>
+            {is1D
+              ? "Change since yesterday's close"
+              : fromFirstDeposit
+                ? `Change since your first deposit (${formatShortDate(first.date)})`
+                : `Change since ${formatShortDate(first.date)}`}
+          </dt>
+          <dd className={`${styles.total} ${is1D ? toneOf(change) : ''}`}>
+            {is1D && !hideBalances ? (
+              <button
+                type="button"
+                className={styles.movesBtn}
+                aria-label={`${signed(change)}${pctOf(change)}, see what moved it`}
+                title="See what moved it"
+                onClick={() => setMovesOpen(true)}
+              >
+                {signed(change)}
+                <span className={styles.pct}>{pctOf(change)}</span>
+              </button>
+            ) : (
+              signed(change)
+            )}
+          </dd>
         </div>
-        {deposits !== null && (
-          <>
-            <div>
-              <dt>Net deposits</dt>
-              <dd>{signed(deposits)}</dd>
-            </div>
-            <div>
-              <dt>Market and dividends</dt>
-              <dd className={toneOf(marketGain)}>
-                {holdings.length > 0 && !isSample && !hideBalances ? (
-                  <button
-                    type="button"
-                    className={styles.movesBtn}
-                    aria-label={`${signed(marketGain)}, see what moved it`}
-                    title="See what moved it"
-                    onClick={() => setMovesOpen(true)}
-                  >
-                    {signed(marketGain)}
-                  </button>
-                ) : (
-                  signed(marketGain)
-                )}
-              </dd>
-            </div>
-          </>
-        )}
+        {figures.map((key) => (
+          <Fragment key={key}>{figureTiles[key]}</Fragment>
+        ))}
       </dl>
 
       <div
@@ -247,7 +418,11 @@ export function PortfolioValueChart({
           viewBox="0 0 100 100"
           preserveAspectRatio="none"
           role="img"
-          aria-label={`Portfolio value from ${formatShortDate(first.date)} to ${formatShortDate(last.date)}`}
+          aria-label={
+            is1D
+              ? `Portfolio value on ${formatShortDate(first.date)}, ${first.label} to ${lastPoint.label}`
+              : `Portfolio value from ${formatShortDate(first.date)} to ${formatShortDate(lastPoint.date)}`
+          }
         >
           <defs>
             <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
@@ -268,7 +443,7 @@ export function PortfolioValueChart({
           <div
             className={`${styles.tooltip} ${xOf(active) > 50 ? styles.tooltipLeft : ''} tabular-nums`}
           >
-            <span>{formatShortDate(active.date)}</span>
+            <span>{active.label || formatShortDate(active.date)}</span>
             <strong>{hideBalances ? HIDDEN_AMOUNT : formatCurrency(active.value, currency)}</strong>
             {compared && (
               <span>
@@ -280,8 +455,10 @@ export function PortfolioValueChart({
         )}
       </div>
       <div className={styles.axis}>
-        <span>{formatShortDate(first.date)}</span>
-        <span>{formatShortDate(last.date)}</span>
+        <span>{is1D ? timeLabel(SESSION_OPEN) : formatShortDate(first.date)}</span>
+        <span>
+          {dayInProgress ? timeLabel(SESSION_CLOSE) : is1D ? lastPoint.label : formatShortDate(lastPoint.date)}
+        </span>
       </div>
       {compared && (
         <p className={styles.note}>
@@ -294,11 +471,14 @@ export function PortfolioValueChart({
       {movesOpen && (
         <PeriodMovesModal
           start={first.date}
-          end={last.date}
-          rangeLabel={RANGE_LABELS[activeRange?.value] || 'this period'}
+          end={lastPoint.date}
+          rangeLabel={is1D && !dayInProgress ? 'last market day' : RANGE_LABELS[activeRange?.value] || 'this period'}
           marketGain={marketGain}
           holdings={holdings}
-          transactions={transactions}
+          transactions={shownTransactions}
+          moves={shownMoves}
+          onMarkTransfer={markTransfer}
+          markError={markError}
           currency={currency}
           usdToCad={fxRate?.rate || null}
           onClose={() => setMovesOpen(false)}

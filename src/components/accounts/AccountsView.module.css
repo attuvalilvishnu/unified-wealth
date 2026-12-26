@@ -862,3 +862,49 @@ a.acctNameLink[href]:active {
 .roomValue[data-status='over'] {
   color: var(--accent-red-text);
 }
+
+.totalValue {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin: 4px 0 0;
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+
+.totalValue strong {
+  font-size: 20px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.brokerageTotals {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 8px 0 4px;
+  padding: 0;
+  list-style: none;
+}
+
+.brokerageTotals button {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  padding: 5px 10px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.brokerageTotals button:hover {
+  border-color: var(--text-muted);
+}
+
+.brokerageTotals strong {
+  font-weight: 600;
+  color: var(--text-primary);
+}

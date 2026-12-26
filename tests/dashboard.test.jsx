@@ -1,5 +1,5 @@
-import { fireEvent, render, screen, within } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: vi.fn(), replace: vi.fn(), refresh: vi.fn(), back: vi.fn() }),
@@ -77,6 +77,13 @@ describe('Dashboard', () => {
     expect(hero).toHaveTextContent('$107,454.86 USD · 1 USD = 1.4320 CAD');
   });
 
+  it('leaves out the all-time return under net worth when the total return is unavailable', () => {
+    renderDashboard();
+    expect(screen.getByText('Total return unavailable')).toBeInTheDocument();
+    const hero = screen.getByRole('region', { name: 'Net worth summary' });
+    expect(hero).not.toHaveTextContent('all time');
+  });
+
   it('shows each metric once, linked to its page', () => {
     renderDashboard();
     const metrics = screen.getByRole('region', { name: 'Portfolio metrics' });
@@ -128,6 +135,8 @@ describe('Dashboard', () => {
   });
 
   describe('portfolio value chart', () => {
+    // An earlier test hides balances, and the choice is kept
+    beforeEach(() => localStorage.clear());
     const day = (snapshotDate, totalValueCad, snapshotSource = 'snaptrade_sync') => ({
       snapshotDate, totalValueCad, totalValueUsd: totalValueCad / 1.4, fxRateUsed: 1.4, snapshotSource,
     });
@@ -137,7 +146,8 @@ describe('Dashboard', () => {
     });
     const card = () => screen.getByRole('heading', { name: 'Portfolio value' }).closest('section');
 
-    it('uses only recorded days and separates deposits from market gains', () => {
+    // Without price history for the holdings (none here), market and dividends is the change less deposits
+    it('uses only recorded days and separates deposits from market gains', async () => {
       renderDashboard({
         isSample: false,
         snapshots: [
@@ -157,20 +167,21 @@ describe('Dashboard', () => {
       expect(card()).toHaveTextContent('Recorded since Dec 14, 2026');
       expect(card()).toHaveTextContent('Change since Dec 14, 2026+$1,800.00');
       expect(card()).toHaveTextContent('Net deposits+$1,500.00');
-      expect(card()).toHaveTextContent('Market and dividends+$300.00');
+      await waitFor(() => expect(card()).toHaveTextContent('Market and dividends+$300.00'));
       // No range or benchmark controls for a few days; only the amount, which opens what moved it.
       expect(within(card()).getAllByRole('button').map((b) => b.getAttribute('aria-label'))).toEqual([
-        '+$300.00, see what moved it',
+        '+$300.00 (+2.90%), see what moved it',
       ]);
     });
 
-    it('draws the line in red only when market and dividends are negative', () => {
-      const chartOf = (endValue) => {
+    it('draws the line in red only when market and dividends are negative', async () => {
+      const chartOf = async (endValue) => {
         const { unmount } = renderDashboard({
           isSample: false,
           snapshots: [day('2026-12-14', 10000), day('2026-12-20', endValue)],
           transactions: [flow('CONTRIBUTION', 700, '2026-12-16')],
         });
+        await waitFor(() => expect(card()).toHaveTextContent(/Market and dividends[+-]\$/));
         const isRed = within(card())
           .getByRole('img', { name: /^Portfolio value from/ })
           .parentElement.className.includes('chartLoss');
@@ -179,10 +190,10 @@ describe('Dashboard', () => {
         return { isRed, text };
       };
       // The value went up, but only because of the deposit.
-      const loss = chartOf(10500);
+      const loss = await chartOf(10500);
       expect(loss.text).toContain('Market and dividends-$200.00');
       expect(loss.isRed).toBe(true);
-      expect(chartOf(10900).isRed).toBe(false);
+      expect((await chartOf(10900)).isRed).toBe(false);
     });
 
     it('offers ranges and a benchmark once there is enough history', () => {
@@ -193,7 +204,7 @@ describe('Dashboard', () => {
       expect(card()).toHaveTextContent('Change since Sep 15, 2026');
     });
 
-    it('starts at the first brokerage record when past values were rebuilt', () => {
+    it('starts at the first brokerage record when past values were rebuilt', async () => {
       const rebuilt = (date, value, netDepositsCad) => ({ ...day(date, value, 'rebuilt'), netDepositsCad });
       renderDashboard({
         isSample: false,
@@ -210,9 +221,10 @@ describe('Dashboard', () => {
       });
       expect(card()).toHaveTextContent('Since Feb 5, 2025, from your brokerage records');
       fireEvent.click(within(card()).getByRole('button', { name: 'ALL' }));
-      expect(card()).toHaveTextContent('Change since Feb 5, 2025+$7,000.00');
-      expect(card()).toHaveTextContent('Net deposits+$5,700.00');
-      expect(card()).toHaveTextContent('Market and dividends+$1,300.00');
+      // Nothing before the first record: it starts from $0, with the first deposit in net deposits
+      expect(card()).toHaveTextContent('Change since your first deposit (Feb 5, 2025)+$10,000.00');
+      expect(card()).toHaveTextContent('Net deposits+$8,700.00');
+      await waitFor(() => expect(card()).toHaveTextContent('Market and dividends+$1,300.00'));
     });
 
     it('labels past values from SnapTrade as estimates', () => {

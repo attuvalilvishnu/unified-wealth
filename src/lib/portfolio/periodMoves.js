@@ -1,4 +1,4 @@
-import { convertCurrency } from './calculator';
+import { convertCurrency, normalizeAssetClass } from './calculator';
 // Cash has no quote symbol, so it is left out with it.
 import { quoteSymbolOf } from './dayChange';
 import { formatSymbol } from '@/utils/format';
@@ -67,6 +67,7 @@ export function periodMoves({ holdings = [], transactions = [], histories = {}, 
       key,
       symbol,
       name: holding.securityName || '',
+      assetClass: normalizeAssetClass(holding.assetType),
       currency: holding.currency || 'CAD',
       quantity: 0,
       price: Number(holding.currentPrice) || null,
@@ -99,14 +100,29 @@ export function periodMoves({ holdings = [], transactions = [], histories = {}, 
       bought += sign * quantity;
       boughtCost += sign * cost;
     }
+    // More bought than is held now, with no sale to explain it: the shares moved out another way, and
+    // only the cost of the shares still held counts.
+    //
+    // The case this is for: changing CAD to USD inside an account (often called Norbert's gambit). The
+    // user buys DLR.TO (CAD), the brokerage moves the shares to DLR.U.TO (USD) as a JOURNAL, not a
+    // SELL, and the USD from selling DLR.U.TO buys US stocks. No money leaves the account. Counted
+    // as bought, the DLR.TO cost would look like a loss of the whole amount, while the US stocks'
+    // gains are already measured from their own cost: the same money counted twice. The same goes
+    // for any other journal or transfer of shares out of a holding (DLR.U.TO back to DLR.TO too).
+    // Shares that arrive without a buy, like DLR.U.TO here, are taken as held from the start.
+    let cost = boughtCost;
+    if (bought > stock.quantity + 1e-9 && bought > 0) {
+      cost = boughtCost * (Math.max(0, stock.quantity) / bought);
+      bought = stock.quantity;
+    }
     const startQuantity = Math.max(0, stock.quantity - bought);
-    const gain = stock.quantity * endPrice - startQuantity * startPrice - boughtCost;
+    const gain = stock.quantity * endPrice - startQuantity * startPrice - cost;
     const shown = toShown(gain, stock.currency);
     if (shown === null) {
       unknown.push(stock.key);
       continue;
     }
-    rows.push({ key: stock.key, name: stock.name, gain: shown, estimated: traded });
+    rows.push({ key: stock.key, symbol: stock.symbol, name: stock.name, assetClass: stock.assetClass, gain: shown, estimated: traded });
   }
   rows.sort((a, b) => Math.abs(b.gain) - Math.abs(a.gain));
 

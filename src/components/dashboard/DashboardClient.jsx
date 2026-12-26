@@ -463,6 +463,7 @@ export function DashboardClient({
       <PortfolioValueChart
         key={`${id}-${optionsFor(id).range}`}
         defaultRange={optionsFor(id).range}
+        figures={optionsFor(id).figures}
         snapshots={snapshots}
         transactions={transactions}
         holdings={summary.holdings}
@@ -646,6 +647,20 @@ export function DashboardClient({
               {formatPercent(dayChange.pct, { signed: true, decimals: 2 })})
             </span>{' '}
             {isMarketToday(dayChange.day) ? 'today' : `on ${marketDayName(dayChange.day)}`}
+          </p>
+        )}
+        {netWorthOptions.allTimeReturn && investmentReturn.estimate && !hideBalances && (
+          <p className={`${styles.dayChange} tabular-nums`}>
+            <span
+              className={
+                investmentReturn.estimate.totalReturnValue >= 0 ? styles.positive : styles.negative
+              }
+            >
+              {formatSignedCurrency(investmentReturn.estimate.totalReturnValue, displayCurrency)} (
+              {formatPercent(investmentReturn.estimate.totalReturnPct, { signed: true, decimals: 2 })})
+            </span>{' '}
+            all time
+            {investmentReturn.since ? ` since ${formatShortDate(investmentReturn.since)}` : ''}
           </p>
         )}
         {netWorthOptions.otherCurrency && (

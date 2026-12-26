@@ -159,3 +159,12 @@
 .movesBtn:hover {
   text-decoration-style: solid;
 }
+
+.loadingValue {
+  color: var(--text-muted);
+}
+
+.pct {
+  font-size: 0.75em;
+  font-weight: 500;
+}
