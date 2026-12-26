@@ -799,13 +799,34 @@ function TaxCalculator({
         myDepositsForSpouse
       )
     : null;
-  // The slips as worked out: the two spousal RRSP amounts come from the link when there is one.
+  // The spouse's return as they saved it, for pension splitting: what they give this member (at
+  // most half of their eligible pension), and how much of it counts for this member's pension
+  // amount: all of it at 65 or older, else only the registered pension part (T1032, Step 4).
+  const spouseInputs = useMemo(
+    () => (spouseDrafts?.[String(taxYear)] ? taxInputsFromDraft(spouseDrafts[String(taxYear)], taxYear) : null),
+    [spouseDrafts, taxYear]
+  );
+  const spouseEligible = spouseInputs ? spouseInputs.pensionIncome + (spouseInputs.age65 ? spouseInputs.rrifIncome : 0) : 0;
+  const splitToMe = spouseInputs ? Math.min(spouseInputs.pensionSplitOut, spouseEligible / 2) : null;
+  const splitToMeEligible =
+    splitToMe === null
+      ? null
+      : incomeSlips.age65 || !(spouseEligible > 0)
+        ? splitToMe
+        : (splitToMe * spouseInputs.pensionIncome) / spouseEligible;
+  // The slips as worked out: the spousal RRSP amounts and the pension split to this member come
+  // from the link when there is one.
   const slipsNow = useMemo(
     () =>
       spouseDrafts === null
         ? incomeSlips
-        : { ...incomeSlips, spouseSpousalContributions: String(spouseDepositsForMe), attributedRrspIncome: String(taxedToMe) },
-    [incomeSlips, spouseDrafts, spouseDepositsForMe, taxedToMe]
+        : {
+            ...incomeSlips,
+            spouseSpousalContributions: String(spouseDepositsForMe),
+            attributedRrspIncome: String(taxedToMe),
+            pensionSplitIn: String(splitToMe ?? 0),
+          },
+    [incomeSlips, spouseDrafts, spouseDepositsForMe, taxedToMe, splitToMe]
   );
   // Rental (T776) and self-employment (T2125)
   const [business, setBusiness] = useState(() => readBusiness(initialDraft?.business));
@@ -1290,9 +1311,8 @@ function TaxCalculator({
   const extraFhsa = Math.min(extra, fhsaRoomLeft);
   const extraRrsp = extra - extraFhsa;
 
-  const taxResult = useMemo(
-    () =>
-      calculateCanadianTax({
+  const taxInputs = useMemo(
+    () => ({
         taxYear,
         province,
         claimSpouse,
@@ -1314,10 +1334,12 @@ function TaxCalculator({
         ...investmentNumbers(investments),
         ...incomeSlipNumbers(slipsNow),
         ...businessNumbers(business),
+        pensionSplitInEligible: splitToMeEligible,
       }),
     [
       investments,
       slipsNow,
+      splitToMeEligible,
       business,
       taxYear,
       claimSpouse,
@@ -1341,6 +1363,32 @@ function TaxCalculator({
       donations,
     ]
   );
+  const taxResult = useMemo(() => calculateCanadianTax(taxInputs), [taxInputs]);
+
+  // Pension splitting with a linked spouse: the split of this member's pension that leaves the
+  // least tax for the two of them, by whole percent up to half (Form T1032).
+  const bestSplit = useMemo(() => {
+    if (!spouseInputs) return null;
+    const mine = Number(taxInputs.pensionIncome) + (taxInputs.age65 ? Number(taxInputs.rrifIncome) : 0);
+    if (!(mine > 0)) return null;
+    const registeredShare = mine > 0 ? Number(taxInputs.pensionIncome) / mine : 0;
+    const together = (out) =>
+      calculateCanadianTax({ ...taxInputs, pensionSplitOut: out }).totalTax +
+      calculateCanadianTax({
+        ...spouseInputs,
+        pensionSplitIn: out,
+        pensionSplitInEligible: spouseInputs.age65 ? out : out * registeredShare,
+        spouseNetIncome: spouseInputs.spouseNetIncome,
+      }).totalTax;
+    const now = together(Math.min(Number(taxInputs.pensionSplitOut) || 0, mine / 2));
+    let best = { amount: 0, total: together(0) };
+    for (let pct = 1; pct <= 50; pct += 1) {
+      const out = Math.round(mine * pct) / 100;
+      const total = together(out);
+      if (total < best.total - 0.005) best = { amount: out, total };
+    }
+    return { ...best, saves: now - best.total };
+  }, [taxInputs, spouseInputs]);
 
   const effectiveRrspTotal = (Number(rrspContribution) || 0) + extraRrsp;
   const effectiveFhsaTotal = (Number(fhsaContribution) || 0) + extraFhsa;
@@ -2141,7 +2189,8 @@ function TaxCalculator({
                           <span>{label}</span>
                           <span className={styles.boxTag}>{where}</span>
                         </span>
-                        {spouseDrafts !== null && (key === 'spouseSpousalContributions' || key === 'attributedRrspIncome') ? (
+                        {spouseDrafts !== null &&
+                        (key === 'spouseSpousalContributions' || key === 'attributedRrspIncome' || key === 'pensionSplitIn') ? (
                           <span className={`${styles.numberInput} tabular-nums`} aria-label={label}>
                             {formatCurrency(Number(slipsNow[key]) || 0, 'CAD')}
                           </span>
@@ -2153,6 +2202,20 @@ function TaxCalculator({
                     );
                   })}
                 </div>
+                {title === 'Pension splitting' && bestSplit && Math.abs(bestSplit.saves) >= 1 && (
+                  <p className={styles.sectionNote} role="status">
+                    Giving {linkedSpouse?.name || 'your spouse'} {formatCurrency(bestSplit.amount, 'CAD')} of your pension
+                    would leave the two of you about {formatCurrency(bestSplit.saves, 'CAD')} less tax, from what you both
+                    saved.{' '}
+                    <button
+                      type="button"
+                      className={styles.pasteLink}
+                      onClick={() => setIncomeSlip('pensionSplitOut')(String(bestSplit.amount))}
+                    >
+                      Use {formatCurrency(bestSplit.amount, 'CAD')}
+                    </button>
+                  </p>
+                )}
                 {title === 'Pensions & RRIF' && (
                   <label className={styles.checkRow}>
                     <input

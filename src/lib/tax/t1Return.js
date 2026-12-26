@@ -84,6 +84,7 @@ export function buildT1({ taxYear, province, values, result, personal = {} }) {
     line('11500', 'Other pensions and superannuation', some(r.pensionIncome), {
       note: amountOf(v.rrifIncome) > 0 && v.age65 ? 'Includes RRIF payments (T4RIF box 16): you are 65 or older.' : undefined,
     }),
+    line('11600', 'Elected split-pension amount (Form T1032)', some(r.pensionSplitIn)),
     line('11900', 'Employment insurance and other benefits (box 14 of the T4E slip)', some(r.eiBenefits)),
     line(
       '12000',
@@ -125,7 +126,7 @@ export function buildT1({ taxYear, province, values, result, personal = {} }) {
           : undefined,
     }),
     line('20805', 'FHSA deduction (Schedule 15)', some(v.fhsaContribution)),
-    line('21000', 'Deduction for elected split-pension amount'),
+    line('21000', 'Deduction for elected split-pension amount (Form T1032)', some(r.pensionSplitOut)),
     line('21200', 'Annual union, professional, or like dues (box 44 of T4 slips)', some(v.unionDues)),
     line('21400', 'Child care expenses (Form T778)', some(v.childCareExpenses)),
     line('21900', 'Moving expenses'),

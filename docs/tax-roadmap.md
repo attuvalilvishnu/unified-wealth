@@ -46,7 +46,7 @@ Work through these in order. The times are rough estimates of session time, incl
 4. ~~Rental income (T776, line 12600)~~ (done 2026-12-26).
 5. ~~Spousal RRSP withdrawals within 3 years of a contribution, taxed to the contributor~~ (done 2026-12-26).
 6. ~~Self-employment (T2125), with T4A box 020 commissions and CPP on self-employment (Schedule 8)~~ (done 2026-12-26).
-7. Pension income splitting between linked spouses (T1032). 2–3 hours.
+7. ~~Pension income splitting between linked spouses (T1032)~~ (done 2026-12-26).
 
 That finishes Phase 3: about 8–10 hours in all. Then the rest of Phase 4, Phase 5 and the smaller items below.
 
@@ -62,7 +62,7 @@ Done so far (2026-12-23): the slips in `src/lib/tax/incomeSlips.js`, kept in the
 - [x] OAS (line 11300, T4A(OAS) box 18), with the OAS recovery tax (lines 23500 and 42200): 15% of net income over the threshold, at most the OAS received.
 - [x] CPP and QPP benefits (line 11400, T4A(P) box 20).
 - [x] Pensions (line 11500, T4A box 016) and RRIF payments (T4RIF box 16: line 11500 at 65 or older, else line 13000; the page asks "65 or older on December 31").
-- [ ] Pension income splitting (T1032, lines 21000 and 11600), between linked spouses.
+- [x] Pension income splitting (T1032, lines 21000 and 11600): up to half the eligible pension (box 016; RRIF at 65 or older), each side's pension amount on what counts (under 65, only the registered pension part of a split received). Linked spouses get the split received from the other's saved numbers, and a suggestion of the split (by whole percent) that leaves the two of them the least tax. Not yet: moving the tax deducted on the split pension (T1032 Step 3) — the receiver should claim that share on line 43700.
 - [x] EI benefits (line 11900, T4E box 14), and EI benefit repayment (lines 23500 and 42200): 30% of the lesser of T4E box 15 and net income over 1.25 times the maximum insurable earnings, worked out before the OAS recovery. CRA's page states only the 2025 threshold (82,125); 2024 and 2026 come from the same rule. Exemptions are left to the slip: the member enters box 15 only when box 7 shows 30%.
 - [x] RRSP withdrawals (line 12900, T4RSP boxes 16, 18, 20, 22, 26, 28 and 34 together).
 - [x] Spousal RRSP withdrawals within 3 years of the spouse's last contribution (Form T2205): taxed to the contributor, up to what they paid into spousal RRSPs in the year and the 2 before; the tax deducted stays with the annuitant. Linked spouses get both amounts from each other's saved numbers (spousalPaid, incomeSlips.spousalRrspWithdrawal); otherwise typed in. Not yet: spousal RRIF amounts over the minimum.

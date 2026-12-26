@@ -381,6 +381,12 @@ export function calculateCanadianTax({
   spousalRrspWithdrawal = 0, // the annuitant's: part of rrspIncome
   spouseSpousalContributions = 0, // the annuitant's spouse's deposits, this year and the 2 before
   attributedRrspIncome = 0, // the contributor's: the spouse's withdrawal taxed to them
+  // Pension income splitting (Form T1032): up to half of the eligible pension income (line 31400's)
+  // can be given to the spouse, deducted on line 21000 and added to their line 11600.
+  // https://www.canada.ca/en/revenue-agency/services/tax/individuals/topics/pension-income-splitting.html
+  pensionSplitOut = 0,
+  pensionSplitIn = 0,
+  pensionSplitInEligible = null, // the part of pensionSplitIn that counts for line 31400; all of it when null
   hbpRepaymentDue = 0,
   hbpRepaid = 0,
   llpRepaymentDue = 0,
@@ -405,8 +411,11 @@ export function calculateCanadianTax({
     Math.max(0, amount(hbpRepaymentDue) - amount(hbpRepaid)) + Math.max(0, amount(llpRepaymentDue) - amount(llpRepaid));
   const attributedAway = Math.min(amount(rrspIncome), amount(spousalRrspWithdrawal), amount(spouseSpousalContributions));
   const rrspLine = amount(rrspIncome) - attributedAway + amount(attributedRrspIncome) + repaymentShortfall;
+  const splitOut = Math.min(amount(pensionSplitOut), pensions / 2);
+  const splitIn = amount(pensionSplitIn);
+  const splitInEligible = pensionSplitInEligible === null ? splitIn : Math.min(splitIn, amount(pensionSplitInEligible));
   const benefitIncome =
-    oas + amount(cppBenefits) + pensions + amount(eiBenefits) + rrspLine + amount(scholarships);
+    oas + amount(cppBenefits) + pensions + splitIn + amount(eiBenefits) + rrspLine + amount(scholarships);
   const eligibleTaxable = amount(eligibleDividends) * (1 + FEDERAL_DIVIDENDS.eligible.grossUp);
   const otherTaxable = amount(otherDividends) * (1 + FEDERAL_DIVIDENDS.other.grossUp);
   const dividendGrossUp = eligibleTaxable + otherTaxable - amount(eligibleDividends) - amount(otherDividends);
@@ -455,7 +464,8 @@ export function calculateCanadianTax({
     amount(otherDeductions) +
     amount(carryingCharges) +
     cppDeduction +
-    selfCpp.deduction;
+    selfCpp.deduction +
+    splitOut;
   const totalDeductions = registeredDeductions + otherDeductionsTotal;
   const repaymentOn = (netBeforeAdjustments) =>
     socialBenefitsRepayment({ year, netBeforeAdjustments, oasPension: oas, eiRepayable: amount(eiRepayable) });
@@ -484,7 +494,7 @@ export function calculateCanadianTax({
     age65: Boolean(age65),
     // Line 31400: pension income that qualifies. A registered pension (T4A box 016) at any age;
     // RRIF payments at 65 or older.
-    eligiblePensionIncome: pensions,
+    eligiblePensionIncome: pensions - splitOut + splitInEligible,
   };
   const withReg = computeTaxForIncome({ ...common, netIncome, taxableIncome });
   const withoutReg = computeTaxForIncome({
@@ -527,6 +537,8 @@ export function calculateCanadianTax({
     rrspIncome: money(rrspLine),
     repaymentShortfall: money(repaymentShortfall),
     spousalRrspAttributedAway: money(attributedAway),
+    pensionSplitOut: money(splitOut), // line 21000
+    pensionSplitIn: money(splitIn), // line 11600
     spousalRrspAttributedIn: money(amount(attributedRrspIncome)),
     planRepayments: money(repaid),
     rrspDeduction: money(rrsp),
