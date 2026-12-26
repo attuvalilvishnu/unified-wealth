@@ -184,10 +184,14 @@ export function buildT1({ taxYear, province, values, result, personal = {} }) {
           line('', 'Capital gains on what was sold, and distributions (T3 box 21, T5 box 18)', some(gains)),
           line('', 'Capital losses on what was sold', some(losses)),
           line('19700', 'Total capital gains (or losses)', r.netCapitalGain, {
+            signed: true,
             note: amountOf(-r.netCapitalGain) > 0 ? `A net loss of ${cents(-r.netCapitalGain).toFixed(2)}.` : undefined,
           }),
-          line('19900', 'Total capital gains (or losses), less any reserve', r.netCapitalGain),
-          line('12700', 'Taxable capital gains: line 19900 multiplied by 50%', some(r.taxableCapitalGains), { total: true }),
+          // 2025's Schedule 3: line 19900 is the taxable part, which goes on line 12700 when positive.
+          line('19900', 'Total taxable capital gains (or net capital losses): line 19700 multiplied by 50%', r.netCapitalGain * 0.5, {
+            signed: true,
+          }),
+          line('12700', 'Taxable capital gains (line 19900 when positive)', some(r.taxableCapitalGains), { total: true }),
           ...(amountOf(r.newNetCapitalLoss) > 0
             ? [line('', 'Net capital loss of the year, to carry to other years (50% of the loss)', r.newNetCapitalLoss)]
             : []),
@@ -219,7 +223,8 @@ export function buildT1({ taxYear, province, values, result, personal = {} }) {
           : undefined,
     }),
     line('32600', 'Amounts transferred from your spouse or common-law partner', some(p.tuitionTransfer)),
-    line('33099', 'Medical expenses less 3% of net income or the threshold, whichever is less', some(p.medicalExpenses)),
+    line('33099', 'Medical expenses for self, spouse or common-law partner and your dependent children under 18', some(v.medicalExpenses)),
+    line('33200', 'Allowable medical expenses: line 33099 less 3% of net income or the threshold, whichever is less', some(p.medicalExpenses)),
     line('33500', 'Total of lines 30000 to 33400', p.creditsBase, { total: true }),
     line('33800', `Line 33500 multiplied by ${ratePct}%`, amountOf(p.creditsBase) * (p.creditRate || 0)),
     line('34900', 'Donations and gifts (Schedule 9)', some(p.donationCredit)),

@@ -33,7 +33,8 @@ function PdfPages({ url, title }) {
           const canvas = document.createElement('canvas');
           canvas.width = viewport.width;
           canvas.height = viewport.height;
-          await page.render({ canvasContext: canvas.getContext('2d'), viewport }).promise;
+          // annotationMode 1 (ENABLE) draws filled form fields too, as CRA's forms have them
+          await page.render({ canvasContext: canvas.getContext('2d'), viewport, annotationMode: 1 }).promise;
           drawn.push(canvas.toDataURL('image/png'));
           if (live) setPages([...drawn]);
         }

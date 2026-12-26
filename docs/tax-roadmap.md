@@ -90,7 +90,8 @@ Done 2026-12-26: the credits are in `src/lib/tax/credits.js`, kept in the draft 
 
 ### 4. Phase 5: a return that can be filed
 
-- [ ] Fill CRA's official fillable T1, Schedule 3 and provincial 428 PDFs, not only our own layout.
+- [x] Fill CRA's official fillable T1 and Schedule 3 (done 2026-12-26, `src/lib/tax/craForms.js`, "CRA form" in the Lines window). The browser downloads the PDFs from canada.ca (it allows cross-origin reads) and fills them with pdf.js (unpdf, already used for previews); the numbers never leave the browser. CRA's PDFs are encrypted to allow form filling only, and pdf.js saves the fields as an incremental update, so CRA's form stays as it is. Every province's 2025 T1 package (5000-R, and 5001, 5006, 5009, 5010, 5011, 5012, 5014) has the same field names apart from Step 6's second page (Ontario calls it `Step6-Continued`, Yukon numbers two rows higher), handled in the map. Amounts go in as `52,345.   67` so the point sits at the box's cents divider, as on CRA's own printed figures. Checked by rendering every page in macOS PDFKit. Field names are from the 2025 forms: when CRA publishes the 2026 forms (January 2027), download them, run `CRA_PDF_DIR=<folder> npx vitest run tests/cra-forms.test.js`, and add 2026 to `CRA_FORM_YEARS`. Schedule 3 shows the net gain on line 13200 (shares and funds, with the T3 and T5 distributions): each sale on its own line, and lines 17400 and 17600 for the slips, are still to come. 2024 is not supported: its T1 packages have other numbers.
+- [ ] Fill each province's Form 428 (needed to mail a paper return): its fields differ by province.
 - [ ] Check the engine against CRA worked examples and real notices of assessment.
 - [ ] Part-year residents (immigrants and emigrants); business income in more than one province (T2203); instalments.
 

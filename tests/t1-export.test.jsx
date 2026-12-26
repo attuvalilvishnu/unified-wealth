@@ -5,6 +5,10 @@ import { calculateCanadianTax } from '@/lib/tax/canadianTax';
 import { buildT1, t1Csv, t1Json } from '@/lib/tax/t1Return';
 import { buildT1Xlsx } from '@/lib/tax/t1Files';
 
+// CRA's PDFs come from canada.ca: here the filling is stood in for (tests/cra-forms.test.js covers it).
+const buildCraForms = vi.hoisted(() => vi.fn());
+vi.mock('@/lib/tax/craForms', async (original) => ({ ...(await original()), buildCraForms }));
+
 // Made-up numbers
 const values = {
   employmentIncome: 70000,
@@ -223,5 +227,54 @@ describe('the T1 worksheet', () => {
     expect(saved).toEqual(['T1-2025-worksheet.json', 'T1-2025-worksheet.xlsx']);
     vi.unstubAllGlobals();
     click.mockRestore();
+  });
+
+  it('fills CRA’s own T1 and Schedule 3, each with its download', async () => {
+    const { FilingHelperModal } = await import('@/components/tax/FilingHelperModal');
+    const saved = [];
+    URL.createObjectURL = vi.fn(() => 'blob:x');
+    URL.revokeObjectURL = vi.fn();
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function () {
+      saved.push(this.download);
+    });
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ details: { firstName: 'Sam' } })));
+    buildCraForms.mockResolvedValueOnce([
+      { form: 't1', title: 'T1 2025', fileName: 'T1-2025-CRA.pdf', bytes: new Uint8Array([1]), missing: [] },
+      { form: 's3', title: 'Schedule 3 2025', fileName: 'Schedule-3-2025-CRA.pdf', bytes: new Uint8Array([2]), missing: [] },
+    ]);
+    render(<FilingHelperModal taxYear={2025} province="ON" values={values} result={taxOf('ON')} onClose={() => {}} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Preview CRA’s T1 for 2025, filled in' }));
+    await screen.findByRole('form', { name: 'Your details for 2025' });
+    fireEvent.click(screen.getAllByRole('button', { name: 'Continue' })[0]);
+    expect(await screen.findByText(/CRA’s own form, filled in with your numbers/)).toHaveTextContent('Schedule 3');
+    expect(buildCraForms).toHaveBeenCalledWith(
+      expect.objectContaining({ taxYear: 2025, province: 'ON', personal: expect.objectContaining({ firstName: 'Sam' }) })
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Download T1 2025' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Download Schedule 3 2025' }));
+    expect(saved).toEqual(['T1-2025-CRA.pdf', 'Schedule-3-2025-CRA.pdf']);
+    vi.unstubAllGlobals();
+    click.mockRestore();
+  });
+
+  it('says when canada.ca can’t be reached', async () => {
+    const { FilingHelperModal } = await import('@/components/tax/FilingHelperModal');
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ details: { firstName: 'Sam' } })));
+    buildCraForms.mockRejectedValueOnce(new Error('offline'));
+    render(<FilingHelperModal taxYear={2025} province="ON" values={values} result={taxOf('ON')} onClose={() => {}} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Preview CRA’s T1 for 2025, filled in' }));
+    await screen.findByRole('form', { name: 'Your details for 2025' });
+    fireEvent.click(screen.getAllByRole('button', { name: 'Continue' })[0]);
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not get CRA’s form from canada.ca');
+    vi.unstubAllGlobals();
+  });
+
+  it('says which years CRA’s form works for, without asking for details', () => {
+    return import('@/components/tax/FilingHelperModal').then(({ FilingHelperModal }) => {
+      render(<FilingHelperModal taxYear={2026} province="ON" values={values} result={taxOf('ON')} onClose={() => {}} />);
+      fireEvent.click(screen.getByRole('button', { name: 'Preview CRA’s T1 for 2026, filled in' }));
+      expect(screen.getByRole('status')).toHaveTextContent('CRA’s fillable T1 works for 2025 so far');
+      expect(screen.queryByRole('form')).toBeNull();
+    });
   });
 });

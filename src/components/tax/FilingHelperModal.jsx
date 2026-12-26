@@ -6,6 +6,7 @@ import { Button } from '@/components/common/Button';
 import { Modal, ModalHeaderAction } from '@/components/common/Modal';
 import { copyText, filingGroups } from '@/lib/tax/filingLines';
 import { buildT1, saveFile, t1Csv, t1Json } from '@/lib/tax/t1Return';
+import { CRA_FORM_YEARS } from '@/lib/tax/craForms';
 import { T1DetailsForm } from './T1DetailsForm';
 import { PdfPreview } from './PdfPreview';
 import { formatCurrency } from '@/utils/format';
@@ -42,6 +43,7 @@ function Row({ row, copied, onCopy }) {
  */
 const EXPORTS = [
   ['summary', 'Summary PDF'],
+  ['cra', 'CRA form'],
   ['pdf', 'PDF'],
   ['xlsx', 'Excel'],
   ['csv', 'CSV'],
@@ -84,6 +86,25 @@ async function makeT1(kind, t1) {
   const { buildT1Pdf } = await import('@/lib/tax/t1Files');
   const doc = await buildT1Pdf(t1);
   return { kind, url: URL.createObjectURL(doc.output('blob')), save: () => doc.save(`${name}.pdf`) };
+}
+
+/**
+ * CRA's own fillable T1 (and Schedule 3), downloaded from canada.ca and filled in here: only the
+ * form's address goes to canada.ca, never the numbers.
+ */
+async function makeCra({ t1, taxYear, province, values, result, personal }) {
+  const { buildCraForms } = await import('@/lib/tax/craForms');
+  const forms = await buildCraForms({ t1, taxYear, province, values, result, personal });
+  return {
+    kind: 'cra',
+    url: URL.createObjectURL(new Blob([forms[0].bytes], { type: 'application/pdf' })),
+    forms: forms.map((form) => ({
+      title: form.title,
+      missing: form.missing.length,
+      save: () => saveFile(form.fileName, form.bytes, 'application/pdf'),
+    })),
+    save: () => saveFile(forms[0].fileName, forms[0].bytes, 'application/pdf'),
+  };
 }
 
 const money = (value) =>
@@ -141,13 +162,16 @@ export function FilingHelperModal({ taxYear, province = 'ON', values, result, su
     setExporting(kind);
     setExportFailed(false);
     try {
+      const worksheet = () => buildT1({ taxYear, province, values, result, personal: details || {} });
       setPreview(
         kind === 'summary'
           ? await makeSummary({ result, province, taxYear, inputs: summary?.inputs })
-          : await makeT1(kind, buildT1({ taxYear, province, values, result, personal: details || {} }))
+          : kind === 'cra'
+            ? await makeCra({ t1: worksheet(), taxYear, province, values, result, personal: details || {} })
+            : await makeT1(kind, worksheet())
       );
     } catch {
-      setExportFailed(true);
+      setExportFailed(kind === 'cra' ? 'cra' : true);
     } finally {
       setExporting(null);
     }
@@ -160,6 +184,14 @@ export function FilingHelperModal({ taxYear, province = 'ON', values, result, su
       return undefined;
     }
     setSummaryNote('');
+    if (kind === 'cra' && (province === 'QC' || !CRA_FORM_YEARS.includes(taxYear))) {
+      setSummaryNote(
+        province === 'QC'
+          ? 'CRA’s form for Quebec residents isn’t supported: Quebec is out of scope.'
+          : `CRA’s fillable T1 works for ${CRA_FORM_YEARS.join(', ')} so far. CRA publishes each year’s forms in January.`
+      );
+      return undefined;
+    }
     // The summary needs no Step 1 details.
     if (kind === 'summary') return make('summary');
     // Asked again until there is something to put in Step 1.
@@ -208,12 +240,15 @@ export function FilingHelperModal({ taxYear, province = 'ON', values, result, su
   if (preview) {
     const label = EXPORTS.find(([kind]) => kind === preview.kind)[1];
     const isSummary = preview.kind === 'summary';
+    const isCra = preview.kind === 'cra';
     return (
       <Modal
         open
         onClose={onClose}
         page={Boolean(preview.url)}
-        title={isSummary ? `Summary ${taxYear} · PDF` : `T1 worksheet ${taxYear} · ${label}`}
+        title={
+          isSummary ? `Summary ${taxYear} · PDF` : isCra ? `CRA T1 ${taxYear}` : `T1 worksheet ${taxYear} · ${label}`
+        }
       >
         <div className={styles.previewBar}>
           <Button variant="secondary" size="sm" onClick={() => setPreview(null)}>
@@ -232,13 +267,35 @@ export function FilingHelperModal({ taxYear, province = 'ON', values, result, su
               Your details
             </Button>
           )}
-          <Button variant="primary" size="sm" onClick={preview.save}>
-            <Download size={14} aria-hidden="true" />
-            Download {label}
-          </Button>
+          {isCra ? (
+            preview.forms.map((form) => (
+              <Button key={form.title} variant="primary" size="sm" onClick={form.save}>
+                <Download size={14} aria-hidden="true" />
+                Download {form.title}
+              </Button>
+            ))
+          ) : (
+            <Button variant="primary" size="sm" onClick={preview.save}>
+              <Download size={14} aria-hidden="true" />
+              Download {label}
+            </Button>
+          )}
         </div>
+        {isCra && (
+          <p className={styles.needs} role="status">
+            CRA’s own form, filled in with your numbers in this browser. Check every line against your slips, then sign
+            and date page 8. To mail it, include
+            {preview.forms.length > 1 ? ' Schedule 3 (download it here) and' : ''} your province’s Form 428, which isn’t
+            filled in here yet.
+            {preview.forms.some((form) => form.missing)
+              ? ' Some lines could not be placed on this year’s form: copy them from the Lines list.'
+              : ''}
+          </p>
+        )}
         {isSummary ? (
           <PdfPreview url={preview.url} title={`Summary ${taxYear} PDF preview`} />
+        ) : isCra ? (
+          <PdfPreview url={preview.url} title={`CRA T1 ${taxYear} preview`} />
         ) : preview.kind === 'pdf' ? (
           <PdfPreview url={preview.url} title={`T1 worksheet ${taxYear} PDF preview`} />
         ) : preview.kind === 'json' || preview.kind === 'csv' ? (
@@ -264,8 +321,20 @@ export function FilingHelperModal({ taxYear, province = 'ON', values, result, su
                 className={styles.exportBtn}
                 disabled={Boolean(exporting)}
                 aria-disabled={missing.length > 0}
-                aria-label={kind === 'summary' ? `Preview the ${taxYear} summary PDF` : `Preview T1 worksheet as ${label}`}
-                title={kind === 'summary' ? 'The estimate on one page' : 'T1 worksheet in the CRA layout'}
+                aria-label={
+                  kind === 'summary'
+                    ? `Preview the ${taxYear} summary PDF`
+                    : kind === 'cra'
+                      ? `Preview CRA’s T1 for ${taxYear}, filled in`
+                      : `Preview T1 worksheet as ${label}`
+                }
+                title={
+                  kind === 'summary'
+                    ? 'The estimate on one page'
+                    : kind === 'cra'
+                      ? 'CRA’s own fillable T1 from canada.ca, filled in with your numbers'
+                      : 'T1 worksheet in the CRA layout'
+                }
                 onClick={() => open(kind)}
               >
                 {exporting === kind ? '…' : label}
@@ -276,7 +345,9 @@ export function FilingHelperModal({ taxYear, province = 'ON', values, result, su
       )}
       {exportFailed && (
         <p className={styles.error} role="alert">
-          Could not make the file. Try again.
+          {exportFailed === 'cra'
+            ? 'Could not get CRA’s form from canada.ca. Check your connection and try again.'
+            : 'Could not make the file. Try again.'}
         </p>
       )}
       {summaryNote && (
