@@ -97,9 +97,16 @@ export function buildT1({ taxYear, province, values, result, personal = {} }) {
     line('12700', 'Taxable capital gains (Schedule 3)', some(r.taxableCapitalGains)),
     line('12900', 'RRSP income (from all T4RSP slips)', some(r.rrspIncome), {
       note:
-        amountOf(r.repaymentShortfall) > 0
-          ? `Includes ${cents(r.repaymentShortfall).toFixed(2)} of Home Buyers’ Plan or Lifelong Learning Plan repayment not made (Schedule 7).`
-          : undefined,
+        [
+          amountOf(r.repaymentShortfall) > 0 &&
+            `Includes ${cents(r.repaymentShortfall).toFixed(2)} of Home Buyers’ Plan or Lifelong Learning Plan repayment not made (Schedule 7).`,
+          amountOf(r.spousalRrspAttributedAway) > 0 &&
+            `Leaves out ${cents(r.spousalRrspAttributedAway).toFixed(2)} of spousal RRSP withdrawals taxed to your spouse (Form T2205); the tax deducted on the slip stays yours.`,
+          amountOf(r.spousalRrspAttributedIn) > 0 &&
+            `Includes ${cents(r.spousalRrspAttributedIn).toFixed(2)} your spouse took out of a spousal RRSP you paid into within 3 years (Form T2205).`,
+        ]
+          .filter(Boolean)
+          .join(' ') || undefined,
     }),
     line('13000', 'Other income', some(r.otherIncome ?? v.otherIncome), {
       note: otherIncomeNote(v),

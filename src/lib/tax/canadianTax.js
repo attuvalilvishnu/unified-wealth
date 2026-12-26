@@ -375,6 +375,12 @@ export function calculateCanadianTax({
   // part of the RRSP contributions but not deducted; what falls short of the year's minimum is
   // income on line 12900.
   // https://www.canada.ca/en/revenue-agency/services/tax/individuals/topics/rrsps-related-plans/what-home-buyers-plan/repay-funds-withdrawn-rrsp-s-under-home-buyers-plan.html
+  // Spousal RRSP withdrawals (Form T2205): what the annuitant takes out is taxed to the spouse
+  // who paid in, up to what they paid into any spousal RRSP in the year and the 2 before.
+  // https://www.canada.ca/en/revenue-agency/services/tax/individuals/topics/rrsps-related-plans/making-withdrawals/withdrawing-spousal-common-law-partner-rrsps.html
+  spousalRrspWithdrawal = 0, // the annuitant's: part of rrspIncome
+  spouseSpousalContributions = 0, // the annuitant's spouse's deposits, this year and the 2 before
+  attributedRrspIncome = 0, // the contributor's: the spouse's withdrawal taxed to them
   hbpRepaymentDue = 0,
   hbpRepaid = 0,
   llpRepaymentDue = 0,
@@ -397,7 +403,8 @@ export function calculateCanadianTax({
   const otherLine = other + amount(t4aOtherIncome) + (age65 ? 0 : rrif);
   const repaymentShortfall =
     Math.max(0, amount(hbpRepaymentDue) - amount(hbpRepaid)) + Math.max(0, amount(llpRepaymentDue) - amount(llpRepaid));
-  const rrspLine = amount(rrspIncome) + repaymentShortfall;
+  const attributedAway = Math.min(amount(rrspIncome), amount(spousalRrspWithdrawal), amount(spouseSpousalContributions));
+  const rrspLine = amount(rrspIncome) - attributedAway + amount(attributedRrspIncome) + repaymentShortfall;
   const benefitIncome =
     oas + amount(cppBenefits) + pensions + amount(eiBenefits) + rrspLine + amount(scholarships);
   const eligibleTaxable = amount(eligibleDividends) * (1 + FEDERAL_DIVIDENDS.eligible.grossUp);
@@ -519,6 +526,8 @@ export function calculateCanadianTax({
     eiBenefits: money(amount(eiBenefits)),
     rrspIncome: money(rrspLine),
     repaymentShortfall: money(repaymentShortfall),
+    spousalRrspAttributedAway: money(attributedAway),
+    spousalRrspAttributedIn: money(amount(attributedRrspIncome)),
     planRepayments: money(repaid),
     rrspDeduction: money(rrsp),
     rentalGross: money(amount(rentalGross)),

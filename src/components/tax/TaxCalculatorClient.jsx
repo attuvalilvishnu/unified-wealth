@@ -771,6 +771,42 @@ function TaxCalculator({
   // Pensions, benefits and other slips: T4A(OAS), T4A(P), T4A, T4RIF, T4E and T4RSP
   const [incomeSlips, setIncomeSlips] = useState(() => readIncomeSlips(initialDraft?.incomeSlips));
   const setIncomeSlip = (key) => (value) => setIncomeSlips((before) => ({ ...before, [key]: value }));
+  // Spousal RRSP withdrawals within 3 years of a deposit (Form T2205), from each other's saved
+  // numbers when linked: what the spouse paid into a spousal RRSP for this member, this year and
+  // the 2 before, and what the spouse took out of a spousal RRSP this member paid into.
+  const lastThreeYears = [taxYear, taxYear - 1, taxYear - 2].map(String);
+  const spouseDrafts = linkedSpouse?.drafts || null;
+  const spouseDepositsForMe = spouseDrafts
+    ? lastThreeYears.reduce((sum, yr) => sum + (Number(spouseDrafts[yr]?.spousalPaid) || 0), 0)
+    : null;
+  const myDepositsForSpouse = spouseDrafts
+    ? lastThreeYears.reduce(
+        (sum, yr, i) =>
+          sum +
+          (i === 0
+            ? spousalPaysNow === 'me'
+              ? Number(spousalRrsp) || 0
+              : 0
+            : Number(savedDrafts[yr]?.spousalPaid) || 0),
+        0
+      )
+    : null;
+  const spouseSlips = spouseDrafts?.[String(taxYear)]?.incomeSlips || {};
+  const taxedToMe = spouseDrafts
+    ? Math.min(
+        Number(spouseSlips.spousalRrspWithdrawal) || 0,
+        Number(spouseSlips.rrspIncome) || 0,
+        myDepositsForSpouse
+      )
+    : null;
+  // The slips as worked out: the two spousal RRSP amounts come from the link when there is one.
+  const slipsNow = useMemo(
+    () =>
+      spouseDrafts === null
+        ? incomeSlips
+        : { ...incomeSlips, spouseSpousalContributions: String(spouseDepositsForMe), attributedRrspIncome: String(taxedToMe) },
+    [incomeSlips, spouseDrafts, spouseDepositsForMe, taxedToMe]
+  );
   // Rental (T776) and self-employment (T2125)
   const [business, setBusiness] = useState(() => readBusiness(initialDraft?.business));
   const setBusinessField = (key) => (value) => setBusiness((before) => ({ ...before, [key]: value }));
@@ -815,7 +851,7 @@ function TaxCalculator({
       donations,
       otherIncome,
       investments,
-      incomeSlips,
+      incomeSlips: slipsNow,
       business,
       family,
       whatIfExtraRrsp,
@@ -850,7 +886,7 @@ function TaxCalculator({
       donations,
       otherIncome,
       investments,
-      incomeSlips,
+      slipsNow,
       business,
       family,
       whatIfExtraRrsp,
@@ -1276,12 +1312,12 @@ function TaxCalculator({
         otherDeductions: Number(otherDeductions) || 0,
         donations: Number(donations) || 0,
         ...investmentNumbers(investments),
-        ...incomeSlipNumbers(incomeSlips),
+        ...incomeSlipNumbers(slipsNow),
         ...businessNumbers(business),
       }),
     [
       investments,
-      incomeSlips,
+      slipsNow,
       business,
       taxYear,
       claimSpouse,
@@ -1397,7 +1433,7 @@ function TaxCalculator({
     claimSpouse,
     spouseNetIncome: spouseIncomeUsed,
     ...investmentNumbers(investments),
-    ...incomeSlipNumbers(incomeSlips),
+    ...incomeSlipNumbers(slipsNow),
     ...businessNumbers(business),
   };
   // What the summary PDF lists as entered
@@ -2105,7 +2141,13 @@ function TaxCalculator({
                           <span>{label}</span>
                           <span className={styles.boxTag}>{where}</span>
                         </span>
-                        <MoneyInput value={incomeSlips[key]} onChange={setIncomeSlip(key)} />
+                        {spouseDrafts !== null && (key === 'spouseSpousalContributions' || key === 'attributedRrspIncome') ? (
+                          <span className={`${styles.numberInput} tabular-nums`} aria-label={label}>
+                            {formatCurrency(Number(slipsNow[key]) || 0, 'CAD')}
+                          </span>
+                        ) : (
+                          <MoneyInput value={incomeSlips[key]} onChange={setIncomeSlip(key)} />
+                        )}
                         {INCOME_SLIP_HINTS[key] && <small className={styles.fieldHint}>{INCOME_SLIP_HINTS[key]}</small>}
                       </label>
                     );
