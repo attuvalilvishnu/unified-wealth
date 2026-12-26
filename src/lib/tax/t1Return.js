@@ -129,8 +129,8 @@ export function buildT1({ taxYear, province, values, result, personal = {} }) {
     line('21000', 'Deduction for elected split-pension amount (Form T1032)', some(r.pensionSplitOut)),
     line('21200', 'Annual union, professional, or like dues (box 44 of T4 slips)', some(v.unionDues)),
     line('21400', 'Child care expenses (Form T778)', some(v.childCareExpenses)),
-    line('21900', 'Moving expenses'),
-    line('22000', 'Support payments allowed'),
+    line('21900', 'Moving expenses (Form T1-M)', some(r.movingExpenses)),
+    line('22000', 'Support payments allowed', some(r.supportPaid)),
     line('22100', 'Carrying charges, interest expenses, and other expenses', some(r.carryingCharges)),
     line('22200', 'Deduction for CPP or QPP contributions on self-employment and other earnings (Schedule 8)', some(r.selfEmployedCppDeduction)),
     line('22215', 'Deduction for CPP or QPP enhanced contributions on employment income', some(r.cppDeduction)),
@@ -202,17 +202,24 @@ export function buildT1({ taxYear, province, values, result, personal = {} }) {
     line('30000', 'Basic personal amount', p.basicPersonal),
     line('30100', 'Age amount', some(p.ageAmount)),
     line('30300', 'Spouse or common-law partner amount', some(p.spouseAmount)),
-    line('30400', 'Amount for an eligible dependant'),
+    line('30400', 'Amount for an eligible dependant', some(p.dependantAmount)),
     line('30800', 'Base CPP or QPP contributions through employment', some(amountOf(p.cppCredit) - amountOf(r.selfEmployedCppCredit))),
     line('31000', 'Base CPP or QPP contributions on self-employment and other earnings (Schedule 8)', some(r.selfEmployedCppCredit)),
     line('31200', 'Employment insurance premiums through employment', some(p.eiCredit)),
     line('31260', 'Canada employment amount', some(p.employmentAmount)),
-    line('31270', 'Home buyers’ amount'),
+    line('31270', 'Home buyers’ amount', some(p.homeBuyersAmount)),
     line('31400', 'Pension income amount', some(p.pensionAmount)),
-    line('31900', 'Interest paid on your student loans'),
-    line('32300', 'Your tuition, education, and textbook amounts'),
+    line('31600', 'Disability amount for self (Form T2201)', some(p.disabilitySelfAmount)),
+    line('31800', 'Disability amount transferred from a dependant', some(p.disabilityTransferAmount)),
+    line('31900', 'Interest paid on your student loans', some(p.studentLoanInterest)),
+    line('32300', 'Your tuition, education, and textbook amounts (Schedule 11)', some(p.tuitionUsed), {
+      note:
+        amountOf(r.tuitionLeft) > 0
+          ? `${cents(r.tuitionLeft).toFixed(2)} of federal tuition is left to carry forward to later years.`
+          : undefined,
+    }),
     line('32600', 'Amounts transferred from your spouse or common-law partner', some(p.tuitionTransfer)),
-    line('33099', 'Medical expenses'),
+    line('33099', 'Medical expenses less 3% of net income or the threshold, whichever is less', some(p.medicalExpenses)),
     line('33500', 'Total of lines 30000 to 33400', p.creditsBase, { total: true }),
     line('33800', `Line 33500 multiplied by ${ratePct}%`, amountOf(p.creditsBase) * (p.creditRate || 0)),
     line('34900', 'Donations and gifts (Schedule 9)', some(p.donationCredit)),
@@ -234,7 +241,12 @@ export function buildT1({ taxYear, province, values, result, personal = {} }) {
   const provincialTax = amountOf(r.provincialTax);
   const totalPayable = netFederal + amountOf(r.selfEmployedCppPayable) + repayment + provincialTax;
   const abatement = quebec ? amountOf(p.quebecAbatement) : 0;
-  const totalCredits = amountOf(r.taxDeducted) + abatement + amountOf(r.cppOverpayment) + amountOf(r.eiOverpayment);
+  const totalCredits =
+    amountOf(r.taxDeducted) +
+    abatement +
+    amountOf(r.cppOverpayment) +
+    amountOf(r.eiOverpayment) +
+    amountOf(r.canadaWorkersBenefit);
   const difference = totalCredits - totalPayable;
   const refund = [
     line('42000', 'Net federal tax (from line 42000)', netFederal),
@@ -256,7 +268,12 @@ export function buildT1({ taxYear, province, values, result, personal = {} }) {
     line('44000', 'Refundable Quebec abatement', quebec ? abatement : null),
     line('44800', 'CPP or QPP overpayment', some(r.cppOverpayment)),
     line('45000', 'Employment insurance overpayment', some(r.eiOverpayment)),
-    line('45300', 'Canada workers benefit (Schedule 6)'),
+    line('45300', 'Canada workers benefit (Schedule 6)', some(r.canadaWorkersBenefit), {
+      note:
+        amountOf(r.canadaWorkersBenefit) > 0
+          ? 'An estimate: for 19 or older, not a full-time student for more than 13 weeks. Check Schedule 6.'
+          : undefined,
+    }),
     line('47555', 'Tax paid by instalments'),
     line('48200', 'Total credits', totalCredits, { total: true }),
     difference >= 0

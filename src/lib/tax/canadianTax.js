@@ -9,13 +9,17 @@
 import {
   AGE_AMOUNT,
   CAPITAL_GAINS_INCLUSION,
+  CWB_RATE,
   FEDERAL,
+  FEDERAL_CREDITS,
   FEDERAL_DIVIDENDS,
+  HOME_BUYERS_AMOUNT,
   MINIMUM_TAX,
   PAYROLL,
   PENSION_AMOUNT_MAX,
   PROVINCIAL,
   PROVINCIAL_AGE_PENSION,
+  PROVINCIAL_CREDITS,
   SOCIAL_BENEFITS_REPAYMENT,
   TAX_YEARS,
   provincialDividendRates,
@@ -128,6 +132,14 @@ function computeTaxForIncome({
   foreignTaxPaid = 0,
   age65 = false,
   eligiblePensionIncome = 0,
+  medicalExpenses = 0,
+  disabilitySelf = false,
+  disabilityTransfer = 0,
+  studentLoanInterest = 0,
+  tuitionAvailable = 0, // this year's tuition plus what was carried forward (Schedule 11)
+  homeBuyers = false,
+  claimDependant = false,
+  dependantNetIncome = 0,
 }) {
   const year = yearOf(taxYear);
   const fed = FEDERAL[year];
@@ -148,16 +160,30 @@ function computeTaxForIncome({
   const cappedFedTuition = Math.min(5000, amount(spouseTuitionTransfer));
   const bpa = federalBpa(fed, netIncome);
   const fedSpouse = claimSpouse ? Math.max(0, bpa - spouseNetIncome) : 0;
+  // Line 30400: the eligible dependant, as the spouse amount, never with it.
+  const fedDependant = claimDependant && !claimSpouse ? Math.max(0, bpa - amount(dependantNetIncome)) : 0;
   const employmentAmount = Math.min(employmentIncome, fed.cea);
-  const fedCreditsBase =
+  const fc = FEDERAL_CREDITS[year];
+  const fedDisability = (disabilitySelf ? fc.disability : 0) + Math.min(amount(disabilityTransfer), fc.disability);
+  const fedMedical = Math.max(0, amount(medicalExpenses) - Math.min(0.03 * netIncome, fc.medicalThreshold));
+  const homeBuyersAmount = homeBuyers ? HOME_BUYERS_AMOUNT : 0;
+  const creditsBeforeTuition =
     bpa +
     agePension.federalAge +
     fedSpouse +
+    fedDependant +
     employmentAmount +
     cppCredit +
     eiCredit +
+    homeBuyersAmount +
     agePension.federalPension +
-    cappedFedTuition;
+    fedDisability +
+    amount(studentLoanInterest) +
+    cappedFedTuition +
+    fedMedical;
+  // Schedule 11: only the tuition that brings federal tax to zero is used; the rest carries on.
+  const tuitionUsed = Math.min(amount(tuitionAvailable), Math.max(0, fedGross.tax / fedRate - creditsBeforeTuition));
+  const fedCreditsBase = creditsBeforeTuition + tuitionUsed;
   // Donations: 15% (the lowest rate) on the first $200, then 33% on what falls in the top bracket
   // and 29% on the rest.
   const overTwoHundred = Math.max(0, donations - 200);
@@ -183,15 +209,40 @@ function computeTaxForIncome({
   const provGross = computeBracketTax(taxableIncome, prov.brackets);
   const provLowestRate = prov.brackets[0][1];
   const provBpa = prov.federalBpa ? bpa : typeof prov.bpa === 'function' ? prov.bpa(netIncome) : prov.bpa;
-  const provSpouse =
-    claimSpouse && prov.spouse ? Math.max(0, Math.min(prov.spouse.max, prov.spouse.base - spouseNetIncome)) : 0;
+  // Spouse and eligible dependant: the base less their net income, at most the maximum (Form 428).
+  const pc = PROVINCIAL_CREDITS[year]?.[province];
+  const provSpouseRule = prov.spouse
+    ? [prov.spouse.base, prov.spouse.max]
+    : pc && pc !== 'federal'
+      ? pc.spouse
+      : null;
+  const provPartnerAmount = (income) => {
+    if (pc === 'federal') return Math.max(0, bpa - income);
+    if (!provSpouseRule) return 0;
+    const [base, max] = provSpouseRule;
+    const value = Math.max(0, base - income);
+    const capped = max === null ? value : Math.min(max, value);
+    // Nova Scotia 2024: plus $3,000 less 6% of taxable income over $25,000 (worksheet NS428).
+    return capped + (pc?.spouseSupplement ? Math.max(0, 3000 - 0.06 * Math.max(0, taxableIncome - 25000)) : 0);
+  };
+  const provSpouse = claimSpouse ? provPartnerAmount(spouseNetIncome) : 0;
+  const provDependant = fedDependant > 0 || (claimDependant && !claimSpouse) ? provPartnerAmount(amount(dependantNetIncome)) : 0;
+  const provRules = pc === 'federal' ? fc : pc;
+  const provDisability = provRules
+    ? (disabilitySelf ? provRules.disability : 0) + Math.min(amount(disabilityTransfer), provRules.disability)
+    : 0;
+  const provMedical = provRules
+    ? Math.max(0, amount(medicalExpenses) - Math.min(0.03 * netIncome, provRules.medicalThreshold))
+    : 0;
   const provCreditsBase =
     provBpa +
     agePension.provincialAge +
     provSpouse +
+    provDependant +
     cppCredit +
     eiCredit +
     agePension.provincialPension +
+    (provRules ? provDisability + amount(studentLoanInterest) + provMedical : 0) +
     (prov.cea ? employmentAmount : 0);
   const provDonationCredit =
     donations > 0
@@ -249,6 +300,14 @@ function computeTaxForIncome({
       provincialAgeAmount: agePension.provincialAge,
       provincialPensionAmount: agePension.provincialPension,
       spouseAmount: fedSpouse,
+      dependantAmount: fedDependant,
+      homeBuyersAmount,
+      disabilityAmount: fedDisability,
+      disabilitySelfAmount: disabilitySelf ? fc.disability : 0,
+      disabilityTransferAmount: Math.min(amount(disabilityTransfer), fc.disability),
+      studentLoanInterest: amount(studentLoanInterest),
+      medicalExpenses: fedMedical,
+      tuitionUsed,
       cppCredit,
       eiCredit,
       employmentAmount,
@@ -396,6 +455,19 @@ export function calculateCanadianTax({
   rentalIncome = 0, // line 12600
   selfEmploymentGross = 0, // line 13499, 13699 or 13899
   selfEmploymentIncome = 0, // line 13500, 13700 or 13900
+  // Phase 4 credits and deductions (./credits.js)
+  medicalExpenses = 0,
+  disabilitySelf = false,
+  disabilityTransfer = 0,
+  tuition = 0,
+  tuitionCarryForward = 0,
+  studentLoanInterest = 0,
+  homeBuyers = false,
+  claimDependant = false,
+  dependantNetIncome = 0,
+  movingExpenses = 0, // line 21900
+  supportPaid = 0, // line 22000
+  hasSpouse = null, // for the Canada workers benefit: family amounts; claimSpouse when null
 }) {
   const year = yearOf(Number(taxYear));
   const payroll = PAYROLL[year];
@@ -465,7 +537,9 @@ export function calculateCanadianTax({
     amount(carryingCharges) +
     cppDeduction +
     selfCpp.deduction +
-    splitOut;
+    splitOut +
+    amount(movingExpenses) +
+    amount(supportPaid);
   const totalDeductions = registeredDeductions + otherDeductionsTotal;
   const repaymentOn = (netBeforeAdjustments) =>
     socialBenefitsRepayment({ year, netBeforeAdjustments, oasPension: oas, eiRepayable: amount(eiRepayable) });
@@ -492,6 +566,14 @@ export function calculateCanadianTax({
     foreignIncome: amount(foreignIncome),
     foreignTaxPaid: amount(foreignTaxPaid),
     age65: Boolean(age65),
+    medicalExpenses: amount(medicalExpenses),
+    disabilitySelf: Boolean(disabilitySelf),
+    disabilityTransfer: amount(disabilityTransfer),
+    studentLoanInterest: amount(studentLoanInterest),
+    tuitionAvailable: amount(tuition) + amount(tuitionCarryForward),
+    homeBuyers: Boolean(homeBuyers),
+    claimDependant: Boolean(claimDependant),
+    dependantNetIncome: amount(dependantNetIncome),
     // Line 31400: pension income that qualifies. A registered pension (T4A box 016) at any age;
     // RRIF payments at 65 or older.
     eligiblePensionIncome: pensions - splitOut + splitInEligible,
@@ -507,8 +589,18 @@ export function calculateCanadianTax({
   // Line 42100: CPP on self-employment is paid with the tax.
   const totalTax = withReg.totalTax + repayment.total + selfCpp.payable;
   const rrspFhsaTaxSavings = Math.max(0, withoutReg.totalTax + repaymentWithoutReg.total + selfCpp.payable - totalTax);
+  // Line 45300: the Canada workers benefit (Schedule 6), refundable. An estimate: it takes the
+  // member to be 19 or older and not a full-time student for more than 13 weeks, and counts only
+  // their own working income.
+  const family = hasSpouse === null ? Boolean(claimSpouse) : Boolean(hasSpouse);
+  const [cwbMax, cwbFrom] = FEDERAL_CREDITS[year].cwb[family ? 'family' : 'single'];
+  const workingIncome = emp + Math.max(0, business);
+  const cwbPhaseIn = Math.min(cwbMax, CWB_RATE.phaseIn * Math.max(0, workingIncome - CWB_RATE.workingIncomeFrom));
+  const familyNet = netIncome + (family ? spouseIncome : 0);
+  const canadaWorkersBenefit =
+    province === 'QC' ? 0 : Math.max(0, cwbPhaseIn - CWB_RATE.phaseOut * Math.max(0, familyNet - cwbFrom));
   // Quebec's abatement is paid back as a credit (line 44000): it is in federalTax already.
-  const totalCredits = deducted + cppOverpayment + eiOverpayment;
+  const totalCredits = deducted + cppOverpayment + eiOverpayment + canadaWorkersBenefit;
   const refundOrOwing = totalCredits - totalTax; // positive = refund, negative = owing
   const effectiveTaxRatePct = grossIncome > 0 ? (totalTax / grossIncome) * 100 : 0;
   const netAfterTaxIncome = Math.max(
@@ -563,6 +655,11 @@ export function calculateCanadianTax({
     provincialCredits: money(withReg.provincialCredits),
     healthPremium: money(withReg.healthPremium),
     cppOverpayment: money(cppOverpayment),
+    canadaWorkersBenefit: money(canadaWorkersBenefit),
+    movingExpenses: money(amount(movingExpenses)),
+    supportPaid: money(amount(supportPaid)),
+    // Schedule 11: federal tuition left to carry forward
+    tuitionLeft: money(amount(tuition) + amount(tuitionCarryForward) - withReg.parts.tuitionUsed),
     eiOverpayment: money(eiOverpayment),
     totalCredits: money(totalCredits),
     totalDeductions: money(totalDeductions),

@@ -36,6 +36,14 @@ import {
   rentalIncomeOf,
   selfEmploymentOf,
 } from '@/lib/tax/businessIncome';
+import {
+  CREDIT_FIELDS,
+  CREDIT_FLAGS,
+  CREDIT_GROUPS,
+  CREDIT_HINTS,
+  creditNumbers,
+  readCredits,
+} from '@/lib/tax/credits';
 import { WorkFromHomeCalculator } from './WorkFromHomeCalculator';
 import { calculateWorkFromHome, readWorkFromHome } from '@/lib/tax/workFromHome';
 import { carryOverItems, carryOverYear, itemsStillToCopy } from '@/lib/tax/carryOver';
@@ -398,6 +406,7 @@ const changedSinceFiled = (filed, payload) => {
     if (key === 'investments') return draftValue(readInvestments(filed.amounts[key])) !== draftValue(readInvestments(now[key]));
     if (key === 'incomeSlips') return draftValue(readIncomeSlips(filed.amounts[key])) !== draftValue(readIncomeSlips(now[key]));
     if (key === 'business') return draftValue(readBusiness(filed.amounts[key])) !== draftValue(readBusiness(now[key]));
+    if (key === 'credits') return draftValue(readCredits(filed.amounts[key])) !== draftValue(readCredits(now[key]));
     // The spouse's income is on the return only with the spouse amount claimed (it is also typed
     // for the child benefit, which is not on the return).
     if (key === 'spouseNetIncome' && !filed.amounts.claimSpouse && !now.claimSpouse) return false;
@@ -430,6 +439,7 @@ const FIELD_NAMES = {
   investments: 'investments',
   incomeSlips: 'pensions and benefits',
   business: 'rental and self-employment',
+  credits: 'credits',
   claimSpouse: 'spouse amount',
   spouseNetIncome: "spouse's net income",
   noT4: 'No T4',
@@ -446,6 +456,7 @@ const BLANK_WFH = draftValue(readWorkFromHome());
 const BLANK_INVESTMENTS = draftValue(readInvestments());
 const BLANK_INCOME_SLIPS = draftValue(readIncomeSlips());
 const BLANK_BUSINESS = draftValue(readBusiness());
+const BLANK_CREDITS = draftValue(readCredits());
 const BLANK_FAMILY = draftValue(readFamily());
 const isBlankDraftValue = (v) =>
   v === undefined ||
@@ -458,6 +469,7 @@ const isBlankDraftValue = (v) =>
   draftValue(v) === BLANK_INVESTMENTS ||
   draftValue(v) === BLANK_INCOME_SLIPS ||
   draftValue(v) === BLANK_BUSINESS ||
+  draftValue(v) === BLANK_CREDITS ||
   draftValue(v) === BLANK_FAMILY;
 
 const T4_BOXES = ['box14', 'box16', 'box16a', 'box18', 'box20', 'box22', 'box44', 'box52'];
@@ -831,6 +843,9 @@ function TaxCalculator({
   // Rental (T776) and self-employment (T2125)
   const [business, setBusiness] = useState(() => readBusiness(initialDraft?.business));
   const setBusinessField = (key) => (value) => setBusiness((before) => ({ ...before, [key]: value }));
+  // Medical, disability, tuition, the eligible dependant and the like (Phase 4)
+  const [credits, setCredits] = useState(() => readCredits(initialDraft?.credits));
+  const setCredit = (key) => (value) => setCredits((before) => ({ ...before, [key]: value }));
   const [family, setFamily] = useState(() => readFamily(initialDraft?.family));
   // No T4 for the year: didn't work, or only other income. The return is still made, from the rest.
   const [noT4, setNoT4] = useState(Boolean(initialDraft?.noT4));
@@ -874,6 +889,7 @@ function TaxCalculator({
       investments,
       incomeSlips: slipsNow,
       business,
+      credits,
       family,
       whatIfExtraRrsp,
       t4Slips,
@@ -909,6 +925,7 @@ function TaxCalculator({
       investments,
       slipsNow,
       business,
+      credits,
       family,
       whatIfExtraRrsp,
       t4Slips,
@@ -963,6 +980,7 @@ function TaxCalculator({
       setInvestments(readInvestments(saved.investments));
       setIncomeSlips(readIncomeSlips(saved.incomeSlips));
       setBusiness(readBusiness(saved.business));
+      setCredits(readCredits(saved.credits));
       setFamily(readFamily(saved.family));
       if (saved.whatIfExtraRrsp !== undefined) setWhatIfExtraRrsp(Number(saved.whatIfExtraRrsp) || 0);
       setT4Slips(Array.isArray(saved.t4Slips) ? saved.t4Slips : []);
@@ -1002,6 +1020,7 @@ function TaxCalculator({
     setInvestments(readInvestments());
     setIncomeSlips(readIncomeSlips());
     setBusiness(readBusiness());
+    setCredits(readCredits());
     // The children are the same from one year to the next; the spouse's income is not.
     setFamily(earlierFamilyIn(draftsMap, yr)?.family || readFamily());
     setWhatIfExtraRrsp(0);
@@ -1118,6 +1137,7 @@ function TaxCalculator({
     setInvestments(readInvestments());
     setIncomeSlips(readIncomeSlips());
     setBusiness(readBusiness());
+    setCredits(readCredits());
     setFamily(readFamily());
     setWhatIfExtraRrsp(0);
     setRrspContribution(toInputStr(syncedByType.RRSP));
@@ -1334,13 +1354,18 @@ function TaxCalculator({
         ...investmentNumbers(investments),
         ...incomeSlipNumbers(slipsNow),
         ...businessNumbers(business),
+        ...creditNumbers(credits),
         pensionSplitInEligible: splitToMeEligible,
+        hasSpouse: Boolean(linkedSpouse) || claimSpouse || Boolean(family.partner),
       }),
     [
       investments,
       slipsNow,
       splitToMeEligible,
       business,
+      credits,
+      linkedSpouse,
+      family,
       taxYear,
       claimSpouse,
       spouseIncomeUsed,
@@ -1427,6 +1452,7 @@ function TaxCalculator({
     setInvestments(readInvestments(a.investments));
     setIncomeSlips(readIncomeSlips(a.incomeSlips));
     setBusiness(readBusiness(a.business));
+    setCredits(readCredits(a.credits));
     setClaimSpouse(Boolean(a.claimSpouse));
     setSpouseNetIncome(text(a.spouseNetIncome));
   };
@@ -1483,6 +1509,7 @@ function TaxCalculator({
     ...investmentNumbers(investments),
     ...incomeSlipNumbers(slipsNow),
     ...businessNumbers(business),
+    ...creditNumbers(credits),
   };
   // What the summary PDF lists as entered
   const summaryInputs = [
@@ -1510,6 +1537,7 @@ function TaxCalculator({
       `${label} (${where})`,
       business[key],
     ]),
+    ...CREDIT_FIELDS.filter(([key]) => Number(credits[key]) > 0).map(([key, label, where]) => [`${label} (${where})`, credits[key]]),
   ];
 
   // Linked, with no children here: the ones the spouse saved on their Tax page
@@ -2596,6 +2624,54 @@ function TaxCalculator({
                   <MoneyInput value={spouseNetIncome} onChange={setSpouseNetIncome} />
                 )}
               </label>
+            )}
+            {CREDIT_GROUPS.map(([title, keys, flagKeys]) => (
+              <div key={title} className={styles.fieldGroup} role="group" aria-label={title}>
+                <h4 className={styles.fieldGroupTitle}>{title}</h4>
+                {flagKeys.map((flag) => (
+                  <label key={flag} className={styles.checkRow}>
+                    <input
+                      type="checkbox"
+                      checked={credits[flag]}
+                      onChange={(e) => setCredits((before) => ({ ...before, [flag]: e.target.checked }))}
+                    />
+                    <span>{CREDIT_FLAGS.find(([k]) => k === flag)[1]}</span>
+                  </label>
+                ))}
+                <div className={styles.fieldsGrid}>
+                  {keys
+                    .filter((key) => key !== 'dependantNetIncome' || credits.claimDependant)
+                    .map((key) => {
+                      const [, label, where] = CREDIT_FIELDS.find(([k]) => k === key);
+                      return (
+                        <label key={key} className={styles.field}>
+                          <span className={styles.fieldLabel}>
+                            <span>{label}</span>
+                            <span className={styles.boxTag}>{where}</span>
+                          </span>
+                          <MoneyInput value={credits[key]} onChange={setCredit(key)} />
+                          {CREDIT_HINTS[key] && <small className={styles.fieldHint}>{CREDIT_HINTS[key]}</small>}
+                        </label>
+                      );
+                    })}
+                </div>
+                {title === 'Family & home' && credits.claimDependant && claimSpouse && (
+                  <p className={styles.sectionNote} role="status">
+                    The eligible dependant can&apos;t be claimed with the spouse amount: only the spouse amount counts.
+                  </p>
+                )}
+                {title === 'School' && taxResult.tuitionLeft > 0 && (
+                  <p className={styles.sectionNote} role="status">
+                    {formatCurrency(taxResult.tuitionLeft, 'CAD')} of federal tuition is left to carry forward.
+                  </p>
+                )}
+              </div>
+            ))}
+            {taxResult.canadaWorkersBenefit > 0 && (
+              <p className={styles.sectionNote} role="status">
+                Canada workers benefit (line 45300): about {formatCurrency(taxResult.canadaWorkersBenefit, 'CAD')}, added to
+                your refund. For 19 or older and not a full-time student for more than 13 weeks of the year.
+              </p>
             )}
           </section>
 

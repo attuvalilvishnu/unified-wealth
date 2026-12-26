@@ -76,13 +76,15 @@ Done so far (2026-12-23): the slips in `src/lib/tax/incomeSlips.js`, kept in the
 
 ### 3. Phase 4: credits and benefits
 
+Done 2026-12-26: the credits are in `src/lib/tax/credits.js`, kept in the draft as `credits`, on the Deductions tab. Provincial amounts are from the 2024 and 2025 Forms 428 (`PROVINCIAL_CREDITS` in rates.js); 2026 ones are indexed from 2025 until the 2026 forms come out. Tests: `tax-credits`.
+
 - [x] Age amount (line 30100) and pension income amount (line 31400), federal and provincial (`AGE_AMOUNT`, `PROVINCIAL_AGE_PENSION` in rates.js). 2024 and 2025 provincial figures are from CRA's Forms 428 and their worksheets; 2026 ones are 2025's indexed by the T4127 factors, to check against the 2026 forms in January 2027. Nova Scotia 2024 has its supplement (max $5,606, not the $4,141 TaxTips showed). The "65 or older" box drives the age amount; it is not yet taken from the date of birth in the T1 details.
-- [ ] Own tuition (Schedule 11, line 32300) and its carry-forward; student loan interest (line 31900).
-- [ ] Medical expenses (line 33099/33199): 3% of net income or the threshold, whichever is lower.
-- [ ] Disability amount (line 31600) and transfer from a dependant (line 31800); caregiver amounts (line 30450 and others).
-- [ ] Eligible dependant (line 30400); home buyers' amount (line 31270). Donations (Schedule 9, line 34900) are already in the engine.
-- [ ] Moving expenses (line 21900), support payments (line 22000), child care expenses (T778, line 21400).
-- [ ] Canada workers benefit (Schedule 6, line 45300).
+- [x] Own tuition (Schedule 11, line 32300) and its carry-forward, federal: only what brings federal tax to zero is used, the rest is shown to carry on. Student loan interest (line 31900), federal and provincial. Not yet: provincial tuition (several provinces ended theirs; ON(S11) and the like carry old amounts) and transfers to a parent.
+- [x] Medical expenses (line 33099), federal and provincial thresholds from the Forms 428. Not yet: line 33199 (other dependants) and the refundable medical expense supplement.
+- [x] Disability amount (line 31600) and transfer from a dependant (line 31800), federal and provincial. Not yet: the under-18 supplement and the caregiver amounts (line 30450 and others).
+- [x] Eligible dependant (line 30400) and the home buyers' amount (line 31270, federal). The provincial spouse and eligible dependant amounts now come from every province's Form 428 (before, only Ontario had a provincial spouse amount). Donations (Schedule 9, line 34900) were already in the engine.
+- [x] Moving expenses (line 21900) and support payments (line 22000), as typed. Child care (line 21400) was already a deduction; its T778 limits are not checked yet.
+- [x] Canada workers benefit (Schedule 6, line 45300): single and family amounts, 27% phase-in over $3,000 of working income, 15% phase-out; an estimate (age 19+, not a full-time student, own working income only, no disability supplement).
 - [ ] Provincial credits and benefits, such as the Ontario Trillium Benefit (ON-BEN) and the Ontario Child Benefit.
 - [ ] GST/HST credit estimate.
 

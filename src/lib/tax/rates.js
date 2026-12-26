@@ -183,6 +183,74 @@ export const PROVINCIAL_AGE_PENSION = {
   },
 };
 
+/**
+ * Federal credits of Phase 4, from CRA's indexation page (the same source as AGE_AMOUNT above):
+ * the disability amount (line 31600), the medical expense threshold (line 33099: expenses over
+ * 3% of net income or this amount, whichever is less), and the Canada workers benefit (Schedule
+ * 6: 27% of working income over $3,000 up to the maximum, less 15% of adjusted net income over
+ * the threshold). The home buyers' amount (line 31270) is $10,000.
+ * https://www.canada.ca/en/revenue-agency/services/tax/individuals/topics/about-your-tax-return/tax-return/completing-a-tax-return/deductions-credits-expenses/line-31270-home-buyers-amount.html
+ * https://www.canada.ca/en/revenue-agency/services/child-family-benefits/canada-workers-benefit.html
+ */
+export const FEDERAL_CREDITS = {
+  2024: { disability: 9872, medicalThreshold: 2759, cwb: { single: [1590, 26149], family: [2739, 29833] } },
+  2025: { disability: 10138, medicalThreshold: 2834, cwb: { single: [1633, 26855], family: [2813, 30639] } },
+  2026: { disability: 10341, medicalThreshold: 2890, cwb: { single: [1665, 27392], family: [2869, 31251] } },
+};
+export const HOME_BUYERS_AMOUNT = 10000;
+export const CWB_RATE = { phaseIn: 0.27, workingIncomeFrom: 3000, phaseOut: 0.15 };
+
+/**
+ * Provincial credits from each Form 428 (2024 and 2025, -24e and -25e, as for the age amounts):
+ * `spouse` [base, maximum] for the spouse and eligible dependant amounts (base less the other
+ * person's net income, at most the maximum; null maximum: the base), `disability` (line 58440)
+ * and `medicalThreshold` (line 58689). All provinces have the student loan interest credit (line
+ * 58520) at their lowest rate. Yukon follows the federal amounts. Nova Scotia 2024 adds a
+ * supplement to the spouse amount (worksheet NS428): $3,000 less 6% of taxable income over
+ * $25,000.
+ * 2026: the 2025 amounts indexed by each province's 2026 factor (the ratio of its first bracket in
+ * CRA's T4127, January 2026, to 2025's); Prince Edward Island and Manitoba do not index. Check
+ * against the 2026 forms in January 2027.
+ */
+const CREDITS_2024 = {
+  AB: { spouse: [21885, null], disability: 16882, medicalThreshold: 2828 },
+  BC: { spouse: [11850, 10772], disability: 9435, medicalThreshold: 2616 },
+  MB: { spouse: [9134, null], disability: 6180, medicalThreshold: 1728 },
+  NB: { spouse: [11246, 10223], disability: 9747, medicalThreshold: 2724 },
+  NL: { spouse: [9725, 8840], disability: 7299, medicalThreshold: 2356 },
+  NS: { spouse: [9329, 8481], spouseSupplement: true, disability: 7341, medicalThreshold: 1637 },
+  NT: { spouse: [17373, null], disability: 14088, medicalThreshold: 2759 },
+  NU: { spouse: [18767, null], disability: 15973, medicalThreshold: 2759 },
+  ON: { spouse: [11581, 10528], disability: 10017, medicalThreshold: 2806 },
+  PE: { spouse: [12613, 11466], disability: 6890, medicalThreshold: 1678 },
+  SK: { spouse: [20341, 18491], disability: 10894, medicalThreshold: 2610 },
+  YT: 'federal',
+};
+const CREDITS_2025 = {
+  AB: { spouse: [22323, null], disability: 17219, medicalThreshold: 2884 },
+  BC: { spouse: [12181, 11073], disability: 9699, medicalThreshold: 2689 },
+  MB: { spouse: [9134, null], disability: 6180, medicalThreshold: 1728 },
+  NB: { spouse: [11550, 10499], disability: 10010, medicalThreshold: 2798 },
+  NL: { spouse: [9948, 9043], disability: 7467, medicalThreshold: 2410 },
+  NS: { spouse: [12618, 11744], disability: 7341, medicalThreshold: 1637 },
+  NT: { spouse: [17842, null], disability: 14469, medicalThreshold: 2834 },
+  NU: { spouse: [19274, null], disability: 16405, medicalThreshold: 2834 },
+  ON: { spouse: [11905, 10823], disability: 10298, medicalThreshold: 2885 },
+  PE: { spouse: [13687, 12443], disability: 6890, medicalThreshold: 1678 },
+  SK: { spouse: [21440, 19491], disability: 13986, medicalThreshold: 2681 },
+  YT: 'federal',
+};
+const NOT_INDEXED = new Set(['PE', 'MB']);
+const indexed = (from, factorOf) =>
+  Object.fromEntries(
+    Object.entries(from).map(([prov, c]) => {
+      if (c === 'federal') return [prov, c];
+      const f = NOT_INDEXED.has(prov) ? 1 : factorOf(prov);
+      const up = (v) => (v === null ? null : Math.round(v * f));
+      return [prov, { spouse: c.spouse.map(up), disability: up(c.disability), medicalThreshold: up(c.medicalThreshold) }];
+    })
+  );
+
 // Dividend tax credit as [eligible, other] rates of the grossed-up dividend, by province.
 const DTC = {
   NL: [0.063, 0.032],
@@ -361,7 +429,7 @@ export const PROVINCIAL = {
   2025: {
     ON: {
       bpa: 12747,
-      spouse: { max: 10823, base: 11906 },
+      spouse: { max: 10823, base: 11905 },
       brackets: [
         [52886, 0.0505],
         [105775, 0.0915],
@@ -628,3 +696,9 @@ export function provincialDividendRates(year, province) {
   const [eligible, other] = DTC[province] || DTC.ON;
   return { eligible, other: PROVINCIAL[year]?.[province]?.dtcOther ?? other };
 }
+
+export const PROVINCIAL_CREDITS = {
+  2024: CREDITS_2024,
+  2025: CREDITS_2025,
+  2026: indexed(CREDITS_2025, (prov) => PROVINCIAL[2026][prov].brackets[0][0] / PROVINCIAL[2025][prov].brackets[0][0]),
+};
