@@ -1282,7 +1282,9 @@ function TaxCalculator({
 
   const effectiveRrspTotal = (Number(rrspContribution) || 0) + extraRrsp;
   const effectiveFhsaTotal = (Number(fhsaContribution) || 0) + extraFhsa;
-  const rrspOverLimit = Math.max(0, effectiveRrspTotal - rrspLimit);
+  // HBP and LLP repayments are RRSP contributions that use no RRSP room.
+  const planRepaid = (Number(incomeSlips.hbpRepaid) || 0) + (Number(incomeSlips.llpRepaid) || 0);
+  const rrspOverLimit = Math.max(0, effectiveRrspTotal - planRepaid - rrspLimit);
   const fhsaOverLimit = Math.max(0, effectiveFhsaTotal - fhsaLimit);
 
   // Filed and matching the notice of assessment: a change afterwards is pointed out
@@ -2054,7 +2056,8 @@ function TaxCalculator({
             </h3>
             <p className={styles.sectionNote}>
               OAS, CPP, pensions, RRIF, EI and RRSP withdrawals, from your T4A(OAS), T4A(P), T4A, T4RIF, T4E and T4RSP
-              slips. Add up the same box when you have more than one slip.
+              slips. Add up the same box when you have more than one slip. Home Buyers&apos; Plan and Lifelong
+              Learning Plan repayments are at the end.
             </p>
             {INCOME_SLIP_GROUPS.map(([title, keys]) => (
               <div key={title} className={styles.fieldGroup} role="group" aria-label={title}>

@@ -1,6 +1,7 @@
 /**
  * Pensions, benefits and other income slips of the year: T4A(OAS), T4A(P), T4A, T4RIF, T4E and
- * T4RSP. Kept as one object in the year's draft, as the investments are. The box numbers are
+ * T4RSP, and the Home Buyers' Plan and Lifelong Learning Plan repayments (Schedule 7). Kept as
+ * one object in the year's draft, as the investments are. The box numbers are
  * from CRA's slip pages, for example
  * https://www.canada.ca/en/revenue-agency/services/tax/individuals/topics/about-your-tax-return/tax-return/completing-a-tax-return/tax-slips/understand-your-tax-slips/t4-slips/t4a-slip.html
  */
@@ -17,6 +18,10 @@ export const INCOME_SLIP_FIELDS = [
   ['t4aOtherIncome', 'Lump sums and other income', 'T4A box 018, 028'],
   ['scholarships', 'Taxable scholarships', 'T4A box 105'],
   ['slipTaxDeducted', 'Income tax deducted', 'These slips'],
+  ['hbpRepaymentDue', 'HBP repayment due', 'Notice of assessment'],
+  ['hbpRepaid', 'Paid back to the HBP', 'Schedule 7, line 24600'],
+  ['llpRepaymentDue', 'LLP repayment due', 'Notice of assessment'],
+  ['llpRepaid', 'Paid back to the LLP', 'Schedule 7, line 24620'],
 ];
 
 /** The fields in small groups, for the page: [title, keys]. */
@@ -26,6 +31,7 @@ export const INCOME_SLIP_GROUPS = [
   ['Employment insurance', ['eiBenefits', 'eiRepayable']],
   ['RRSP & other slips', ['rrspIncome', 't4aOtherIncome', 'scholarships']],
   ['Tax deducted', ['slipTaxDeducted']],
+  ['Home Buyers’ Plan & Lifelong Learning Plan', ['hbpRepaymentDue', 'hbpRepaid', 'llpRepaymentDue', 'llpRepaid']],
 ];
 
 /** A short line under a field, where its label needs one. */
@@ -38,6 +44,10 @@ export const INCOME_SLIP_HINTS = {
   rrspIncome: 'Boxes 16, 18, 20, 22, 26, 28 and 34 together.',
   scholarships: 'Leave out what is exempt: a full-time student’s post-secondary award usually is.',
   slipTaxDeducted: 'Box 22 of T4A(OAS), T4A(P), T4A and T4E; box 30 of T4RSP; box 28 of T4RIF.',
+  hbpRepaymentDue: 'The minimum for the year, on your last notice of assessment or in CRA My Account.',
+  hbpRepaid: 'RRSP contributions you mark as a repayment: they are not deducted. What falls short of the minimum is income (line 12900).',
+  llpRepaymentDue: 'The minimum for the year, on your last notice of assessment.',
+  llpRepaid: 'RRSP contributions you mark as a repayment, as for the HBP.',
 };
 
 const keys = INCOME_SLIP_FIELDS.map(([key]) => key);

@@ -42,7 +42,7 @@ Work through these in order. The times are rough estimates of session time, incl
 
 1. ~~Age amount (line 30100) and pension income amount (line 31400), federal and provincial~~ (done 2026-12-26).
 2. ~~TFSA over-contribution warning~~ (done 2026-12-26).
-3. Home Buyers' Plan and Lifelong Learning Plan repayments (Schedule 7). 45–60 minutes.
+3. ~~Home Buyers' Plan and Lifelong Learning Plan repayments (Schedule 7)~~ (done 2026-12-26).
 4. Rental income (T776, line 12600). 1–1.5 hours.
 5. Spousal RRSP withdrawals within 3 years of a contribution, taxed to the contributor (uses the spouse link). 1–1.5 hours.
 6. Self-employment (T2125), with T4A box 020 commissions and CPP on self-employment (Schedule 8). 2–3 hours.
@@ -66,7 +66,7 @@ Done so far (2026-12-23): the slips in `src/lib/tax/incomeSlips.js`, kept in the
 - [x] EI benefits (line 11900, T4E box 14), and EI benefit repayment (lines 23500 and 42200): 30% of the lesser of T4E box 15 and net income over 1.25 times the maximum insurable earnings, worked out before the OAS recovery. CRA's page states only the 2025 threshold (82,125); 2024 and 2026 come from the same rule. Exemptions are left to the slip: the member enters box 15 only when box 7 shows 30%.
 - [x] RRSP withdrawals (line 12900, T4RSP boxes 16, 18, 20, 22, 26, 28 and 34 together).
 - [ ] Spousal RRSP withdrawals within 3 years of the spouse's last contribution: taxed to the contributor, not the annuitant.
-- [ ] Home Buyers' Plan and Lifelong Learning Plan repayments (Schedule 7).
+- [x] Home Buyers' Plan and Lifelong Learning Plan repayments (Schedule 7): the minimum due (from the notice of assessment) and what was marked as repaid, at the end of the pensions and slips section. Repayments are not deducted (line 20800 is the rest) and use no RRSP room; a shortfall is income on line 12900.
 - [x] T4A slips: pension (box 016), lump sums and other income (boxes 018 and 028, line 13000), taxable scholarships (box 105, line 13010; the member leaves out the exempt part), and the tax deducted on all these slips (line 43700).
 - [ ] T4A box 020 self-employed commissions: with self-employment below.
 - [ ] Self-employment (T2125, lines 13500–14300), with CPP on self-employment (Schedule 8) and its deduction (lines 22200 and 31000).

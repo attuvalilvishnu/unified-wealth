@@ -72,7 +72,12 @@ export function buildT1({ taxYear, province, values, result, personal = {} }) {
     line('12100', 'Interest and other investment income', some(r.interestIncome)),
     line('12600', 'Net rental income'),
     line('12700', 'Taxable capital gains (Schedule 3)', some(r.taxableCapitalGains)),
-    line('12900', 'RRSP income (from all T4RSP slips)', some(r.rrspIncome)),
+    line('12900', 'RRSP income (from all T4RSP slips)', some(r.rrspIncome), {
+      note:
+        amountOf(r.repaymentShortfall) > 0
+          ? `Includes ${cents(r.repaymentShortfall).toFixed(2)} of Home Buyers’ Plan or Lifelong Learning Plan repayment not made (Schedule 7).`
+          : undefined,
+    }),
     line('13000', 'Other income', some(r.otherIncome ?? v.otherIncome), {
       note: otherIncomeNote(v),
     }),
@@ -83,7 +88,12 @@ export function buildT1({ taxYear, province, values, result, personal = {} }) {
 
   const deductionLines = [
     line('20700', 'Registered pension plan (RPP) deduction (box 20 of T4 slips)', some(v.rppContributions)),
-    line('20800', 'RRSP deduction (Schedule 7)', some(v.rrspContribution)),
+    line('20800', 'RRSP deduction (Schedule 7)', some(r.rrspDeduction ?? v.rrspContribution), {
+      note:
+        amountOf(r.planRepayments) > 0
+          ? `Your contributions less ${cents(r.planRepayments).toFixed(2)} marked as Home Buyers’ Plan or Lifelong Learning Plan repayments (lines 24600 and 24620), which are not deducted.`
+          : undefined,
+    }),
     line('20805', 'FHSA deduction (Schedule 15)', some(v.fhsaContribution)),
     line('21000', 'Deduction for elected split-pension amount'),
     line('21200', 'Annual union, professional, or like dues (box 44 of T4 slips)', some(v.unionDues)),

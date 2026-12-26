@@ -128,7 +128,9 @@ export function filingGroups(values, result) {
       id: 'deductions',
       title: 'Deductions and credits',
       rows: rows([
-        { id: 'l20800', where: 'Line 20800', label: 'RRSP contributions (Schedule 7)', amount: v.rrspContribution },
+        { id: 'l20800', where: 'Line 20800', label: 'RRSP deduction (Schedule 7)', amount: result?.rrspDeduction ?? v.rrspContribution },
+        { id: 'l24600', where: 'Schedule 7', label: 'HBP repayment (line 24600)', amount: v.hbpRepaid },
+        { id: 'l24620', where: 'Schedule 7', label: 'LLP repayment (line 24620)', amount: v.llpRepaid },
         { id: 'l20805', where: 'Line 20805', label: 'FHSA contributions (Schedule 15)', amount: v.fhsaContribution },
         { id: 'l21400', where: 'Line 21400', label: 'Child care expenses (Form T778)', amount: v.childCareExpenses },
         {

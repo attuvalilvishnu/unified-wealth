@@ -339,6 +339,14 @@ export function calculateCanadianTax({
   t4aOtherIncome = 0, // line 13000: T4A box 018 and 028
   scholarships = 0, // line 13010: the taxable part of T4A box 105
   slipTaxDeducted = 0, // line 43700: tax deducted on the slips above
+  // Schedule 7: Home Buyers' Plan and Lifelong Learning Plan repayments. What is paid back is
+  // part of the RRSP contributions but not deducted; what falls short of the year's minimum is
+  // income on line 12900.
+  // https://www.canada.ca/en/revenue-agency/services/tax/individuals/topics/rrsps-related-plans/what-home-buyers-plan/repay-funds-withdrawn-rrsp-s-under-home-buyers-plan.html
+  hbpRepaymentDue = 0,
+  hbpRepaid = 0,
+  llpRepaymentDue = 0,
+  llpRepaid = 0,
 }) {
   const year = yearOf(Number(taxYear));
   const payroll = PAYROLL[year];
@@ -350,8 +358,11 @@ export function calculateCanadianTax({
   // Line 11500 and line 13000: RRIF payments are pension income at 65 or older.
   const pensions = amount(pensionIncome) + (age65 ? rrif : 0);
   const otherLine = other + amount(t4aOtherIncome) + (age65 ? 0 : rrif);
+  const repaymentShortfall =
+    Math.max(0, amount(hbpRepaymentDue) - amount(hbpRepaid)) + Math.max(0, amount(llpRepaymentDue) - amount(llpRepaid));
+  const rrspLine = amount(rrspIncome) + repaymentShortfall;
   const benefitIncome =
-    oas + amount(cppBenefits) + pensions + amount(eiBenefits) + amount(rrspIncome) + amount(scholarships);
+    oas + amount(cppBenefits) + pensions + amount(eiBenefits) + rrspLine + amount(scholarships);
   const eligibleTaxable = amount(eligibleDividends) * (1 + FEDERAL_DIVIDENDS.eligible.grossUp);
   const otherTaxable = amount(otherDividends) * (1 + FEDERAL_DIVIDENDS.other.grossUp);
   const dividendGrossUp = eligibleTaxable + otherTaxable - amount(eligibleDividends) - amount(otherDividends);
@@ -370,7 +381,9 @@ export function calculateCanadianTax({
   const deducted = amount(taxDeducted) + amount(slipTaxDeducted);
   const cpp = amount(cppPaid);
   const ei = amount(eiPaid);
-  const rrsp = amount(rrspContribution);
+  // Repayments come out of the year's RRSP contributions; the rest is the deduction (line 20800).
+  const repaid = Math.min(amount(rrspContribution), amount(hbpRepaid) + amount(llpRepaid));
+  const rrsp = amount(rrspContribution) - repaid;
   const fhsa = amount(fhsaContribution);
   const spouseTuition = Math.min(5000, amount(spouseTuitionTransfer));
   const don = amount(donations);
@@ -462,7 +475,10 @@ export function calculateCanadianTax({
     cppBenefits: money(amount(cppBenefits)),
     pensionIncome: money(pensions),
     eiBenefits: money(amount(eiBenefits)),
-    rrspIncome: money(amount(rrspIncome)),
+    rrspIncome: money(rrspLine),
+    repaymentShortfall: money(repaymentShortfall),
+    planRepayments: money(repaid),
+    rrspDeduction: money(rrsp),
     otherIncome: money(otherLine),
     scholarships: money(amount(scholarships)),
     netIncomeBeforeAdjustments: money(netBeforeAdjustments),
