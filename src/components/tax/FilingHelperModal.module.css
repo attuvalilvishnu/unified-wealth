@@ -420,3 +420,13 @@
     transform: rotate(360deg);
   }
 }
+
+/* A link to the form's own page on canada.ca, beside the preview's buttons */
+.craLink {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--accent-emerald-bright, var(--accent-emerald));
+  font-size: 13px;
+  font-weight: 600;
+}

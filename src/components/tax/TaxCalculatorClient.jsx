@@ -1539,6 +1539,7 @@ function TaxCalculator({
     onAdd: addProof(claim),
     onAmount: setProofAmount(claim),
     onRemove: removeProof(claim),
+    taxYear,
   });
 
   // A documented deduction or credit (DOCUMENTED): what counts, why some doesn't, and its documents

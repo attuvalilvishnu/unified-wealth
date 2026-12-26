@@ -3,8 +3,14 @@
 import { FileCheck2, Trash2, Upload } from 'lucide-react';
 import { Badge } from '@/components/common/Badge';
 import { hasAmount, PROOF_KINDS } from '@/lib/tax/proofs';
+import { BlankFormButton } from './BlankFormButton';
 import { MoneyInput } from './MoneyInput';
 import styles from './ProofList.module.css';
+
+// Documents that are a CRA form someone fills in: a blank one from canada.ca beside "Add"
+const FORM_OF_KIND = { t2200: 'T2200', dtcApproval: 'T2201', dtcDependant: 'T2201' };
+// The CRA form a claim itself is worked out on, for a paper return
+const FORM_OF_CLAIM = { childCare: 'T778', moving: 'T1-M' };
 
 /**
  * The documents behind a claim: what it needs (required or not), each document added with what
@@ -18,12 +24,22 @@ import styles from './ProofList.module.css';
  * @param {(kind: string, file: File) => void} p.onAdd
  * @param {(id: string, value: string) => void} p.onAmount
  * @param {(id: string) => void} p.onRemove
+ * @param {number} [p.taxYear] the year, for the blank CRA forms offered
  */
-export function ProofList({ claim, docs, held = [], busy = '', error = '', onAdd, onAmount, onRemove, label = '', notes = {}, amounts = true, either = false, badges = {} }) {
+export function ProofList({ claim, docs, held = [], busy = '', error = '', onAdd, onAmount, onRemove, label = '', notes = {}, amounts = true, either = false, badges = {}, taxYear = null }) {
   const kinds = PROOF_KINDS[claim].map(([kind, name, required, about]) => [kind, name, required, notes[kind] || about]);
   const nameOf = (kind) => kinds.find(([k]) => k === kind)?.[1] || kind;
   return (
     <div className={styles.proofs} aria-label={label || (claim === 'childCare' ? 'Child care documents' : 'Tuition transfer documents')} role="group">
+      {taxYear && FORM_OF_CLAIM[claim] && (
+        <div className={styles.kind}>
+          <span className={styles.kindText}>
+            <span className={styles.kindName}>Form {FORM_OF_CLAIM[claim]}</span>
+            <small>CRA’s form for this claim: fill it in from the receipts, and attach it to a paper return.</small>
+          </span>
+          <BlankFormButton form={FORM_OF_CLAIM[claim]} taxYear={taxYear} />
+        </div>
+      )}
       <ul className={styles.kinds}>
         {kinds.map(([kind, name, required, about]) => (
           <li key={kind} className={styles.kind}>
@@ -36,21 +52,24 @@ export function ProofList({ claim, docs, held = [], busy = '', error = '', onAdd
               </span>
               <small>{about}</small>
             </span>
-            <label className={styles.add} aria-disabled={Boolean(busy)}>
-              <Upload size={13} aria-hidden="true" />
-              {busy === kind ? 'Reading…' : 'Add'}
-              <input
-                type="file"
-                accept=".pdf,.txt,image/*"
-                aria-label={`Add ${name.toLowerCase()}`}
-                disabled={Boolean(busy)}
-                onChange={(e) => {
-                  const file = e.target.files?.[0];
-                  e.target.value = '';
-                  if (file) onAdd(kind, file);
-                }}
-              />
-            </label>
+            <span className={styles.actions}>
+              {taxYear && FORM_OF_KIND[kind] && <BlankFormButton form={FORM_OF_KIND[kind]} taxYear={taxYear} />}
+              <label className={styles.add} aria-disabled={Boolean(busy)}>
+                <Upload size={13} aria-hidden="true" />
+                {busy === kind ? 'Reading…' : 'Add'}
+                <input
+                  type="file"
+                  accept=".pdf,.txt,image/*"
+                  aria-label={`Add ${name.toLowerCase()}`}
+                  disabled={Boolean(busy)}
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    e.target.value = '';
+                    if (file) onAdd(kind, file);
+                  }}
+                />
+              </label>
+            </span>
           </li>
         ))}
       </ul>

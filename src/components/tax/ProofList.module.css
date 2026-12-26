@@ -57,8 +57,19 @@
   line-height: 1.4;
 }
 
+/* "Blank form" and "Add", side by side */
+.actions {
+  display: inline-flex;
+  flex-shrink: 0;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
 .add {
   position: relative;
+  background: none;
+  font-family: inherit;
   display: inline-flex;
   flex-shrink: 0;
   align-items: center;
