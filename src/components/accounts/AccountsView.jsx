@@ -380,6 +380,14 @@ export function AccountsView({
               {maskCurrency(row?.totalContributions || 0, displayCurrency)}
             </strong>
           </div>
+          {accountType === 'RESP' && (
+            <div>
+              <span className={styles.statLabel}>Grants received</span>
+              <strong className={`${styles.groupContributionValue} tabular-nums`}>
+                {maskCurrency(row?.totalGrants || 0, displayCurrency)}
+              </strong>
+            </div>
+          )}
           {room && (
             <>
               <div>
@@ -451,7 +459,8 @@ export function AccountsView({
             )}
             {accountType === 'RESP' && getRoomStatus(room) === 'full' && (
               <div className={styles.roomOverWarn}>
-                Full grant reached for {room.year}. Adding more earns no extra grant.
+                Enough put in for the {room.year} grant of $500. Grant left unused from earlier years can add up to
+                $500 more: see the RESP page.
               </div>
             )}
             {room.overContributed > 0 && (

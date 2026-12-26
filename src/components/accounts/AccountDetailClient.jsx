@@ -14,6 +14,7 @@ import {
   Eye,
   EyeOff,
   PieChart,
+  GraduationCap,
   Pencil,
   Settings,
 } from 'lucide-react';
@@ -92,6 +93,7 @@ import {
 import { marketDayName, marketDayOf } from '@/lib/portfolio/dayChange';
 import { useMarketRefresh } from '@/lib/hooks/useMarketRefresh';
 import { InterestCard } from './InterestCard';
+import { RespGrant, useRespBeneficiary } from './RespGrant';
 import styles from './AccountDetailClient.module.css';
 
 function cleanAccountTitle(acct) {
@@ -695,6 +697,36 @@ export function AccountDetailClient({
     getRoomOverridesServerSnapshot
   );
 
+  // An RESP account: its beneficiary's grant for the year, in Canadian dollars like the CESG rules
+  // On the combined RESP page, when there is only one RESP account: that one.
+  const onlyRespAccount =
+    registeredType === 'RESP' && isTypeView
+      ? (() => {
+          const list = (scopedAccounts || []).filter((a) => normalizeRegisteredType(a.accountType) === 'RESP');
+          return list.length === 1 ? list[0] : null;
+        })()
+      : null;
+  const respAccount = registeredType === 'RESP' ? (isTypeView ? onlyRespAccount : targetAccount) : null;
+  const respAccountId = respAccount?.id || null;
+  const respBeneficiary = useRespBeneficiary(respAccountId);
+  const [grantDetailsOpen, setGrantDetailsOpen] = useState(false);
+  const respByYearCad = useMemo(() => {
+    if (!respAccountId) return { byYear: [], grants: [] };
+    const res = buildRegisteredContributions({
+      accounts: [respAccount],
+      transactions: scopedTransactions,
+      fxRate,
+      targetCurrency: 'CAD',
+      excludedTransactionIds: excludedTransferIds,
+      excludedOverrides: transferOverrides,
+    });
+    const row = res.byType.find((t) => t.accountType === 'RESP');
+    return {
+      byYear: row?.byYear || [],
+      grants: (row?.transactions || []).filter((item) => item.kind === 'grant'),
+    };
+  }, [respAccountId, respAccount, scopedTransactions, fxRate, excludedTransferIds, transferOverrides]);
+
   const { accountContribution, accountCashflows, typeContribution, typeRoom } = useMemo(() => {
     if (!registeredType || (!targetAccount && !isTypeView)) {
       return {
@@ -1090,6 +1122,15 @@ export function AccountDetailClient({
               {maskOrFormat(shownContribution?.totalContributions || 0, displayCurrency)}
             </strong>
           </div>
+          {registeredType === 'RESP' && (
+            <div>
+              <span>Grants received</span>
+              <strong className={`${styles.gainPos} tabular-nums`}>
+                {maskOrFormat(shownContribution?.totalGrants || 0, displayCurrency)}
+              </strong>
+            </div>
+          )}
+          {!(registeredType === 'RESP' && respBeneficiary.beneficiary) && (
           <div>
             <span>
               {registeredType === 'RESP'
@@ -1113,7 +1154,19 @@ export function AccountDetailClient({
               </strong>
             )}
           </div>
+          )}
         </div>
+        {respAccountId && (
+          <RespGrant
+            year={contributionYear}
+            byYear={respByYearCad.byYear}
+            grants={respByYearCad.grants}
+            format={(value) => maskOrFormat(value, 'CAD')}
+            beneficiaryState={respBeneficiary}
+            detailsOpen={grantDetailsOpen}
+            onDetailsChange={setGrantDetailsOpen}
+          />
+        )}
         {contributedThisYear === 0 && (
           <p className={styles.noContribution}>
             No contributions made{' '}
@@ -1125,13 +1178,15 @@ export function AccountDetailClient({
             for {contributionYear}.
           </p>
         )}
-        {['over', 'full', 'low'].includes(roomStatus) && (
+        {['over', 'full', 'low'].includes(roomStatus) &&
+          // With the child's year of birth, the grant section says what is left, carry-forward included
+          !(registeredType === 'RESP' && respBeneficiary.beneficiary && roomStatus !== 'over') && (
           <p className={styles.roomWarning} data-status={roomStatus} role="status">
             {roomStatus === 'over'
               ? `You are ${maskOrFormat(typeRoom.overContributed, displayCurrency)} over your ${typeRoom.isEstimate ? 'estimated ' : ''}${typeRoom.year} room. Don't add more, and check with the CRA.`
               : registeredType === 'RESP'
                 ? roomStatus === 'full'
-                  ? `Full grant reached for ${typeRoom.year}. Adding more earns no extra grant.`
+                  ? `You have put in enough for the ${typeRoom.year} grant of $500. With grant left unused from earlier years you can get up to $500 more: choose the child's year of birth to see it.`
                   : `You are close to the full grant for ${typeRoom.year}.`
                 : roomStatus === 'full'
                 ? `Your ${typeRoom.year} room is full. Don't add more.`
@@ -1175,9 +1230,15 @@ export function AccountDetailClient({
                     <span className={styles.contribYearAmt}>
                       {maskOrFormat(yr.contributions, displayCurrency)}
                     </span>
+                    {yr.grants > 0 && <span className={styles.wsRowSub}>put in,</span>}
                     {yr.withdrawals > 0 && (
                       <span className={styles.wsRowSub}>
                         · Out {maskOrFormat(yr.withdrawals, displayCurrency)}
+                      </span>
+                    )}
+                    {yr.grants > 0 && (
+                      <span className={`${styles.wsRowSub} ${styles.gainPos}`}>
+                        +{maskOrFormat(yr.grants, displayCurrency)} grant
                       </span>
                     )}
                   </div>
@@ -1554,6 +1615,17 @@ export function AccountDetailClient({
                 <PieChart size={20} aria-hidden="true" />
               </button>
             )}
+            {respAccountId && (
+              <button
+                type="button"
+                className={styles.stockSettingsButton}
+                aria-label="RESP grant details"
+                title="RESP grant details"
+                onClick={() => setGrantDetailsOpen(true)}
+              >
+                <GraduationCap size={20} aria-hidden="true" />
+              </button>
+            )}
             {isTypeView ? (
               <button
                 type="button"
@@ -1760,6 +1832,17 @@ export function AccountDetailClient({
               >
                 {hideBalances ? <Eye size={20} /> : <EyeOff size={20} />}
               </button>
+              {respAccountId && (
+                <button
+                  type="button"
+                  className={styles.privacyBtn}
+                  onClick={() => setGrantDetailsOpen(true)}
+                  aria-label="RESP grant details"
+                  title="RESP grant details"
+                >
+                  <GraduationCap size={20} />
+                </button>
+              )}
             </div>
           </div>
         )}
@@ -2030,7 +2113,7 @@ export function AccountDetailClient({
                     );
                   })()}
 
-                  {typeRoom?.limit != null && (
+                  {typeRoom?.limit != null && !(registeredType === 'RESP' && respBeneficiary.beneficiary) && (
                     <>
                       <div className={styles.contribKpi}>
                         <span className={styles.contribKpiLabel}>
@@ -2077,9 +2160,10 @@ export function AccountDetailClient({
                     </div>
                   )}
 
-                  {accountContribution.totalGrants > 0 && (
+                  {/* An RESP always shows the grants received so far, $0 included. */}
+                  {(registeredType === 'RESP' || accountContribution.totalGrants > 0) && (
                     <div className={styles.contribKpi}>
-                      <span className={styles.contribKpiLabel}>RESP grants</span>
+                      <span className={styles.contribKpiLabel}>Grants received</span>
                       <span className={`${styles.contribKpiVal} ${styles.gainPos} tabular-nums`}>
                         +{maskOrFormat(accountContribution.totalGrants, displayCurrency)}
                       </span>
@@ -2087,7 +2171,19 @@ export function AccountDetailClient({
                   )}
                 </div>
 
-                {typeRoom?.note && (
+                {respAccountId && (
+                  <RespGrant
+                    year={typeRoom?.year || new Date().getFullYear()}
+                    byYear={respByYearCad.byYear}
+            grants={respByYearCad.grants}
+                    format={(value) => maskOrFormat(value, 'CAD')}
+                    beneficiaryState={respBeneficiary}
+                    detailsOpen={grantDetailsOpen}
+                    onDetailsChange={setGrantDetailsOpen}
+                  />
+                )}
+
+                {typeRoom?.note && !(respAccountId && respBeneficiary.beneficiary) && (
                   <p className={`${styles.wsRowSub} ${styles.stockContributionNote}`}>
                     {typeRoom.note}
                   </p>
@@ -2122,6 +2218,7 @@ export function AccountDetailClient({
                             <span className={styles.contribYearAmt}>
                               {maskOrFormat(yr.contributions, displayCurrency)}
                             </span>
+                            {yr.grants > 0 && <span className={styles.wsRowSub}>put in,</span>}
                             {yr.withdrawals > 0 && (
                               <span className={styles.wsRowSub}>
                                 · Out {maskOrFormat(yr.withdrawals, displayCurrency)}
@@ -2129,7 +2226,7 @@ export function AccountDetailClient({
                             )}
                             {yr.grants > 0 && (
                               <span className={styles.gainPos}>
-                                · +{maskOrFormat(yr.grants, displayCurrency)} grant
+                                +{maskOrFormat(yr.grants, displayCurrency)} grant
                               </span>
                             )}
                           </div>
@@ -2184,6 +2281,9 @@ export function AccountDetailClient({
                                   item.year !== item.transactionDate.slice(0, 4) && (
                                     <span className={styles.wsRowSub}> (Tax yr {item.year})</span>
                                   )}
+                                {item.kind === 'grant' && item.year !== item.transactionDate.slice(0, 4) && (
+                                  <span className={styles.wsRowSub}> (for {item.year})</span>
+                                )}
                               </td>
                               <td className={styles.reviewDesc} title={item.description}>
                                 {item.description}

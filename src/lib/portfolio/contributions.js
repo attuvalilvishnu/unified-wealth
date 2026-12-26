@@ -168,6 +168,13 @@ export function getContributionYear(dateStr, registeredType) {
   return String(calYear);
 }
 
+// Government money paid into an RESP: the Canada Education Savings Grant (basic and additional),
+// the Canada Learning Bond and the provincial grants (BC, Quebec), by type or as the broker
+// describes them.
+const RESP_GRANT_TYPES = new Set(['RESP_GRANT', 'GRANT', 'CESG', 'CLB', 'GOVERNMENT_GRANT']);
+const RESP_GRANT_TEXT =
+  /\b(cesg|a-?cesg|clb|bctesg|qesi|resp\s*grant|government\s*(grant|contribution)|education\s*savings\s*grant|canada\s*learning\s*bond)\b/i;
+
 export function classifyCashflowTransaction(tx) {
   if (!tx) return null;
   const type = String(tx.transactionType || '').trim().toUpperCase();
@@ -177,10 +184,8 @@ export function classifyCashflowTransaction(tx) {
   const hasQty = Math.abs(Number(tx.quantity || 0)) > 0;
 
   if (
-    type === 'RESP_GRANT' ||
-    type === 'GRANT' ||
-    type === 'CESG' ||
-    /\b(cesg|resp\s*grant|clb)\b/i.test(desc)
+    RESP_GRANT_TYPES.has(type) ||
+    RESP_GRANT_TEXT.test(desc)
   ) {
     return amount !== 0 ? 'grant' : null;
   }
@@ -243,6 +248,54 @@ export function classifyCashflowTransaction(tx) {
   }
 
   return null;
+}
+
+const CESG_RATE = 0.2;
+// A grant that arrives from January to April may be for the year before
+const LATE_GRANT_MONTHS = 4;
+
+/**
+ * Sets the year(s) each RESP grant counts for, keeping the year it arrived as `receivedYear`.
+ * The CESG is paid in the weeks after a contribution, so per account, in date order: a grant counts
+ * for the year it arrived up to 20% of that year's contributions made before its month, less what
+ * earlier grants already took; what is over, early in the year, counts for the year before (a
+ * December contribution's grant, or one the records here do not show). `parts` lists the split;
+ * `year` is the year that got the most of it.
+ */
+export function attributeGrantsToContributionYears(entries) {
+  const byAccount = new Map();
+  for (const entry of entries) {
+    if (entry.accountType !== 'RESP' || (entry.kind !== 'grant' && entry.kind !== 'contribution')) continue;
+    if (!byAccount.has(entry.accountId)) byAccount.set(entry.accountId, []);
+    byAccount.get(entry.accountId).push(entry);
+  }
+  for (const list of byAccount.values()) {
+    const contributions = list.filter((e) => e.kind === 'contribution');
+    const grants = list.filter((e) => e.kind === 'grant').sort((a, b) => a.dateStr.localeCompare(b.dateStr));
+    const grantedByYear = new Map();
+    for (const grant of grants) {
+      const year = grant.dateStr.slice(0, 4);
+      const monthStart = `${grant.dateStr.slice(0, 7)}-01`;
+      const earnedBefore =
+        contributions
+          .filter((c) => c.dateStr.slice(0, 4) === year && c.dateStr < monthStart)
+          .reduce((sum, c) => sum + c.amount, 0) * CESG_RATE;
+      const room = Math.max(0, earnedBefore - (grantedByYear.get(year) || 0));
+      const lastYearHad = contributions.some((c) => c.dateStr.slice(0, 4) === String(Number(year) - 1));
+      const early = lastYearHad && Number(grant.dateStr.slice(5, 7)) <= LATE_GRANT_MONTHS;
+      const thisYear = early ? Math.min(grant.amount, room) : grant.amount;
+      const lastYear = grant.amount - thisYear;
+      const parts = [
+        ...(thisYear > 0.005 ? [{ year, amount: thisYear }] : []),
+        ...(lastYear > 0.005 ? [{ year: String(Number(year) - 1), amount: lastYear }] : []),
+      ];
+      grantedByYear.set(year, (grantedByYear.get(year) || 0) + thisYear);
+      grant.parts = parts;
+      grant.receivedYear = year;
+      grant.year = parts.reduce((best, part) => (part.amount > best.amount ? part : best), parts[0]).year;
+    }
+  }
+  return entries;
 }
 
 function makeEmptyYearBucket(year) {
@@ -440,6 +493,11 @@ export function buildRegisteredContributions({
     }
   }
 
+  // Pass 2b: An RESP grant counts for the year of the contributions it was paid on, not the day it
+  // arrived: the CESG (20% of a contribution) comes some weeks later, so a December contribution's
+  // grant often lands in January or February.
+  attributeGrantsToContributionYears(entries);
+
   // Pass 3: Aggregate per account, per registered type, and overall totals
   const allYearsSet = new Set();
   const totalsYearMap = {};
@@ -482,11 +540,16 @@ export function buildRegisteredContributions({
       totalsYearMap[entry.year].withdrawals += entry.amount;
     } else if (entry.kind === 'grant') {
       acctEntry.totalGrants += entry.amount;
-      acctEntry.yearMap[entry.year].grants += entry.amount;
       typeGroup.totalGrants += entry.amount;
-      typeGroup.yearMap[entry.year].grants += entry.amount;
       grandGrants += entry.amount;
-      totalsYearMap[entry.year].grants += entry.amount;
+      // A grant may be split between the year it arrived and the year before
+      for (const part of entry.parts || [{ year: entry.year, amount: entry.amount }]) {
+        allYearsSet.add(part.year);
+        for (const map of [acctEntry.yearMap, typeGroup.yearMap, totalsYearMap]) {
+          if (!map[part.year]) map[part.year] = makeEmptyYearBucket(part.year);
+          map[part.year].grants += part.amount;
+        }
+      }
     } else if (entry.kind === 'transfer') {
       acctEntry.totalTransfers += entry.amount;
       acctEntry.yearMap[entry.year].transfers += entry.amount;
@@ -509,6 +572,8 @@ export function buildRegisteredContributions({
       description: entry.description,
       amount: entry.amount,
       kind: entry.kind,
+      // A grant split between the year it arrived and the year before
+      ...(entry.parts ? { parts: entry.parts } : {}),
       isManualTransfer: entry.isManualTransfer,
       isAutoTransfer: entry.isAutoTransfer,
     });

@@ -1,0 +1,244 @@
+.grant {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-bottom: var(--space-4);
+  margin-bottom: var(--space-4);
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 16px;
+  margin: 0;
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+
+.summary strong {
+  font-size: 18px;
+  color: var(--text-primary);
+}
+
+.ofTotal {
+  color: var(--text-muted);
+}
+
+.bar {
+  display: flex;
+  height: 8px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--bg-elevated, rgba(255, 255, 255, 0.08));
+}
+
+.barReceived {
+  background: var(--accent-emerald-bright, var(--accent-emerald));
+}
+
+.barPending {
+  background: repeating-linear-gradient(
+    45deg,
+    rgba(52, 211, 153, 0.55) 0 4px,
+    rgba(52, 211, 153, 0.25) 4px 8px
+  );
+}
+
+.more summary {
+  cursor: pointer;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.more[open] summary {
+  margin-bottom: 8px;
+}
+
+.good {
+  color: var(--accent-emerald-bright, var(--accent-emerald)) !important;
+}
+
+.note,
+.small {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--text-secondary);
+}
+
+.small {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.warn,
+.error {
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: rgba(245, 158, 11, 0.08);
+  color: var(--text-secondary);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.prior {
+  display: grid;
+  gap: 6px;
+  max-width: 360px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.saveLink {
+  justify-self: start;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent-emerald-bright, var(--accent-emerald));
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.listWrap {
+  overflow-x: auto;
+}
+
+.listTitle {
+  margin: 4px 0 6px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.list {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+
+.list th {
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--border-subtle);
+  text-align: left;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.list td {
+  padding: 8px;
+  border-bottom: 1px solid var(--border-subtle);
+  vertical-align: top;
+}
+
+.list .num {
+  text-align: right;
+  white-space: nowrap;
+}
+
+.pendingRow td {
+  color: var(--text-muted);
+  font-style: italic;
+}
+
+.kindCell {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* Looks like the plain text it replaces, with a small arrow to show it can be changed */
+.kindSelect {
+  appearance: none;
+  -webkit-appearance: none;
+  max-width: 100%;
+  margin: -2px 0;
+  padding: 2px 16px 2px 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%239ca3af' stroke-width='1.5'/%3E%3C/svg%3E")
+    no-repeat right 2px center;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.kindSelect:hover,
+.kindSelect:focus-visible {
+  color: var(--text-primary);
+  outline: none;
+  box-shadow: 0 0 0 1px var(--border-subtle);
+}
+
+.kindSelect option {
+  background: var(--bg-elevated, #1f1f1f);
+  color: var(--text-primary);
+}
+
+.checkTag {
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(245, 158, 11, 0.15);
+  color: rgb(245, 158, 11);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.assumedRow td {
+  background: rgba(245, 158, 11, 0.04);
+}
+
+.details {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.detailsLink {
+  align-self: flex-start;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent-emerald-bright, var(--accent-emerald));
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.detailsLink:hover {
+  text-decoration: underline;
+}
+
+.totalRow th,
+.totalRow td {
+  border-top: 1px solid var(--border-subtle);
+  font-weight: 600;
+  color: var(--text-primary);
+  text-align: left;
+}
+
+.totalRow td.num {
+  text-align: right;
+}
