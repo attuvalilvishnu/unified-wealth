@@ -121,6 +121,17 @@ export function childBenefitPayments({ baseYear, afni, children = [] }) {
 }
 
 /** A year's family details as saved, with anything missing filled in. */
+/**
+ * Dependent children for Ontario's tax reduction (ON428 line 75): born in the year less 18 or
+ * later (for 2025, in 2007 or later).
+ */
+export function ontarioReductionChildren(children = [], year) {
+  return children.filter((child) => {
+    const born = Number(String(child?.birth || '').slice(0, 4));
+    return born > 0 && born >= Number(year) - 18 && born <= Number(year);
+  }).length;
+}
+
 export function readFamily(saved) {
   const s = saved && typeof saved === 'object' ? saved : {};
   return {

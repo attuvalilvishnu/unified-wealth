@@ -48,6 +48,9 @@ const yearOf = (taxYear) => (FEDERAL[taxYear] ? taxYear : TAX_YEARS[TAX_YEARS.le
 const amount = (value) => Math.max(0, Number(value) || 0);
 
 // Ontario Health Premium, on taxable income
+/** Parts that are rates or counts, not money: kept as they are. */
+const UNROUNDED_PARTS = new Set(['creditRate', 'provincialCreditRate', 'provincialReductionDependants']);
+
 function ontarioHealthPremium(income) {
   const steps = [
     [20000, 36000, 0, 0.06, 300],
@@ -132,6 +135,7 @@ function computeTaxForIncome({
   foreignTaxPaid = 0,
   age65 = false,
   eligiblePensionIncome = 0,
+  reductionDependants = 0,
   medicalExpenses = 0,
   disabilitySelf = false,
   disabilityTransfer = 0,
@@ -261,8 +265,11 @@ function computeTaxForIncome({
   let provincialTax = Math.max(0, afterCredits + surtaxAmt - provincialDividendCredit);
 
   let provincialReduction = 0;
+  // Ontario: the basic amount plus one for each dependent child and impaired dependant (ON428
+  // lines 74 to 76), doubled, less the tax
+  const reductionAmount = prov.reduction?.kind === 'ON' ? prov.reduction.basic + (prov.reduction.perDependant || 0) * reductionDependants : 0;
   if (prov.reduction?.kind === 'ON' && provincialTax > 0) {
-    provincialReduction = Math.min(provincialTax, Math.max(0, prov.reduction.basic * 2 - provincialTax));
+    provincialReduction = Math.min(provincialTax, Math.max(0, reductionAmount * 2 - provincialTax));
   } else if (prov.reduction?.kind === 'BC') {
     const { basic, from, rate } = prov.reduction;
     provincialReduction = Math.min(provincialTax, Math.max(0, basic - Math.max(0, netIncome - from) * rate));
@@ -321,6 +328,20 @@ function computeTaxForIncome({
       netFederalTax,
       quebecAbatement,
       provincialTaxOnIncome: provGross.tax,
+      // Form 428, Part B and C
+      provincialBasicPersonal: provBpa,
+      provincialSpouseAmount: provSpouse,
+      provincialDependantAmount: provDependant,
+      provincialDisabilitySelf: provRules && disabilitySelf ? provRules.disability : 0,
+      provincialDisabilityTransfer: provRules ? Math.min(amount(disabilityTransfer), provRules.disability) : 0,
+      provincialMedicalExpenses: provMedical,
+      provincialMedicalThreshold: provRules?.medicalThreshold ?? 0,
+      provincialCreditsBase: provCreditsBase,
+      provincialCreditRate: provLowestRate,
+      provincialDonationCredit: provDonationCredit,
+      provincialAfterCredits: afterCredits,
+      provincialReductionAmount: reductionAmount,
+      provincialReductionDependants: reductionDependants,
       provincialSurtax: surtaxAmt,
       provincialDividendCredit,
       provincialReduction,
@@ -468,6 +489,8 @@ export function calculateCanadianTax({
   movingExpenses = 0, // line 21900
   supportPaid = 0, // line 22000
   hasSpouse = null, // for the Canada workers benefit: family amounts; claimSpouse when null
+  ontarioChildren = 0, // dependent children under 19 at the end of the year (Ontario tax reduction)
+  ontarioImpairedDependants = 0, // dependants with a mental or physical impairment (same)
 }) {
   const year = yearOf(Number(taxYear));
   const payroll = PAYROLL[year];
@@ -577,6 +600,11 @@ export function calculateCanadianTax({
     // Line 31400: pension income that qualifies. A registered pension (T4A box 016) at any age;
     // RRIF payments at 65 or older.
     eligiblePensionIncome: pensions - splitOut + splitInEligible,
+    // Ontario tax reduction (ON428 lines 75 and 76): with a spouse, only the higher net income claims
+    reductionDependants:
+      (hasSpouse === null ? Boolean(claimSpouse) : Boolean(hasSpouse)) && spouseIncome > netIncome
+        ? 0
+        : Math.max(0, Math.floor(Number(ontarioChildren) || 0)) + Math.max(0, Math.floor(Number(ontarioImpairedDependants) || 0)),
   };
   const withReg = computeTaxForIncome({ ...common, netIncome, taxableIncome });
   const withoutReg = computeTaxForIncome({
@@ -687,7 +715,7 @@ export function calculateCanadianTax({
     // Quebec's own tax is on the TP-1 with Revenu Québec: the provincial part here is an estimate.
     provincialEstimate: Boolean(PROVINCIAL[year][province]?.estimate),
     parts: Object.fromEntries(
-      Object.entries(withReg.parts).map(([key, value]) => [key, key === 'creditRate' ? value : money(value)])
+      Object.entries(withReg.parts).map(([key, value]) => [key, UNROUNDED_PARTS.has(key) ? value : money(value)])
     ),
     effectiveTaxRatePct: Number(effectiveTaxRatePct.toFixed(1)),
     netAfterTaxIncome: money(netAfterTaxIncome),

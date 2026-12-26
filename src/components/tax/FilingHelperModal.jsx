@@ -285,8 +285,12 @@ export function FilingHelperModal({ taxYear, province = 'ON', values, result, su
           <p className={styles.needs} role="status">
             CRA’s own form, filled in with your numbers in this browser. Check every line against your slips, then sign
             and date page 8. To mail it, include
-            {preview.forms.length > 1 ? ' Schedule 3 (download it here) and' : ''} your province’s Form 428, which isn’t
-            filled in here yet.
+            {(() => {
+              const others = preview.forms.slice(1).map((form) => form.title.replace(/ \d{4}$/, ''));
+              const has428 = others.some((title) => title.endsWith('428'));
+              const named = others.length ? ` ${others.join(' and ')} (download ${others.length > 1 ? 'them' : 'it'} here)` : '';
+              return has428 ? `${named}.` : `${named}${named ? ' and' : ''} your province’s Form 428, which isn’t filled in here yet.`;
+            })()}
             {preview.forms.some((form) => form.missing)
               ? ' Some lines could not be placed on this year’s form: copy them from the Lines list.'
               : ''}

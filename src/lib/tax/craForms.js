@@ -1,4 +1,4 @@
-import { FEDERAL, FEDERAL_CREDITS, CAPITAL_GAINS_INCLUSION } from './rates';
+import { FEDERAL, FEDERAL_CREDITS, CAPITAL_GAINS_INCLUSION, PROVINCIAL } from './rates';
 import { hasPartner, MARITAL_STATUSES } from './t1Personal';
 
 /**
@@ -7,7 +7,8 @@ import { hasPartner, MARITAL_STATUSES } from './t1Personal';
  * numbers never leave it. CRA's PDFs are encrypted to allow filling only; pdf.js saves the filled
  * fields as an incremental update and keeps CRA's form as it is.
  *
- * Field names below are from the 2025 forms (5000-R and its provincial versions, 5000-S3). Each
+ * Field names below are from the 2025 forms (5000-R and its provincial versions, 5000-S3, and
+ * Ontario's Form ON428, 5006-C). Each
  * year's forms must be checked when CRA publishes them; fields a year no longer has are reported
  * as `missing`, never silently dropped.
  */
@@ -21,10 +22,16 @@ const T1_PACKAGE = { NL: '5001', ON: '5006', AB: '5009', BC: '5010', YT: '5011',
 /** The years whose fillable forms have been checked against the field names here. */
 export const CRA_FORM_YEARS = [2025];
 
-/** The URL of a CRA fillable form: `t1` for the province's T1, `s3` for Schedule 3. */
+// The provincial tax form (Form 428) each province's fields are mapped for, so far
+const FORM_428 = { ON: '5006-c' };
+
+/** Whether the province's Form 428 can be filled. */
+export const hasForm428 = (province) => Boolean(FORM_428[province]);
+
+/** The URL of a CRA fillable form: `t1` for the province's T1, `s3` for Schedule 3, `428` for its Form 428. */
 export function craFormUrl(form, year, province) {
   const yy = String(year).slice(-2);
-  const number = form === 's3' ? '5000-s3' : `${T1_PACKAGE[province] || '5000'}-r`;
+  const number = form === 's3' ? '5000-s3' : form === '428' ? FORM_428[province] : `${T1_PACKAGE[province] || '5000'}-r`;
   return `${BASE}/${number}/${number}-fill-${yy}e.pdf`;
 }
 
@@ -70,7 +77,11 @@ const sum = (lines, numbers) => numbers.reduce((total, n) => total + (Number(lin
  * column adding up when CRA's rounding of line 74 would be a cent off.
  */
 function federalColumn(year, taxable, engineTax) {
-  const brackets = FEDERAL[year].brackets;
+  return bracketColumn(FEDERAL[year].brackets, taxable, engineTax);
+}
+
+/** The column of a tax-on-income chart for `taxable`, from the brackets (see federalColumn). */
+function bracketColumn(brackets, taxable, engineTax) {
   let floor = 0;
   let base = 0;
   for (let i = 0; i < brackets.length; i += 1) {
@@ -305,6 +316,206 @@ export function schedule3FormFields({ result = {} }) {
 }
 
 /**
+ * Ontario's Form ON428 (2025) from the year's return: Part A's column for line 26000, Part B's
+ * credits and Part C's tax, line by line as the form works it out, so that line 90 is the
+ * engine's Ontario tax (line 42800). Amounts the engine doesn't have (caregiver, adoption, tax on
+ * split income, minimum tax carryover, the LIFT credit) are left blank.
+ */
+export function on428FormFields({ t1, taxYear, values = {}, result = {} }) {
+  const lines = linesOf(t1);
+  const p = result.parts || {};
+  const prov = PROVINCIAL[taxYear].ON;
+  const L = (n) => cents(lines[n]);
+  const pos = (value) => positive(value);
+  const out = [];
+  const put = (field, value, line) => {
+    const entry = money(field, value, line);
+    if (entry) out.push(entry);
+  };
+
+  // Part A
+  const taxable = positive(result.taxableIncome);
+  put('Line1[0].Amount[0]', taxable);
+  const col = bracketColumn(prov.brackets, taxable, p.provincialTaxOnIncome);
+  if (col) {
+    const c = `Chart[0].Column${col.column}[0]`;
+    put(`${c}.Line2[0].Amount[0]`, taxable);
+    put(`${c}.Line4[0].Amount[0]`, col.over);
+    put(`${c}.Line6[0].Amount[0]`, col.onOver);
+    put(`${c}.Line8[0].Amount[0]`, col.tax);
+  }
+
+  // Part B
+  const bpa = pos(p.provincialBasicPersonal);
+  const age = pos(p.provincialAgeAmount);
+  const spouse = values.claimSpouse ? pos(p.provincialSpouseAmount) : 0;
+  const dependant = pos(p.provincialDependantAmount);
+  put('Part_B[0].Line9[0].Amount[0]', bpa, '58040');
+  put('Part_B[0].Line10[0].Amount[0]', age, '58080');
+  if (values.claimSpouse) {
+    put('Part_B[0].Spouse-Amount[0].Line12[0].Amount[0]', values.spouseNetIncome);
+    put('Part_B[0].Spouse-Amount[0].Line13[0].Amount1[0]', spouse);
+    put('Part_B[0].Spouse-Amount[0].Line13[0].Amount2[0]', spouse, '58120');
+  }
+  if (dependant > 0) {
+    put('Part_B[0].Eligible-Dependant[0].Line15[0].Amount[0]', values.dependantNetIncome);
+    put('Part_B[0].Eligible-Dependant[0].Line16[0].Amount1[0]', dependant);
+    put('Part_B[0].Eligible-Dependant[0].Line16[0].Amount2[0]', dependant, '58160');
+  }
+  const line18 = cents(bpa + age + spouse + dependant);
+  put('Part_B[0].Line18[0].Amount[0]', line18);
+  const payroll = [L('30800'), L('31000'), L('31200'), L('31217')].map(pos);
+  put('Part_B[0].CPP-QPP[0].Line19[0].Amount[0]', payroll[0], '58240');
+  put('Part_B[0].CPP-QPP[0].Line20[0].Amount[0]', payroll[1], '58280');
+  put('Part_B[0].Employment-Insurance[0].Line21[0].Amount[0]', payroll[2], '58300');
+  put('Part_B[0].Employment-Insurance[0].Line22[0].Amount[0]', payroll[3], '58305');
+  const line24 = cents(payroll.reduce((a, b) => a + b, 0));
+  put('Part_B[0].Line24[0].Amount1[0]', line24);
+  put('Part_B[0].Line24[0].Amount2[0]', line24);
+  const line25 = cents(line18 + line24);
+  put('Part_B[0].Line25[0].Amount[0]', line25);
+  put('Line26[0].Amount[0]', line25);
+  const pension = pos(p.provincialPensionAmount);
+  put('Line27[0].Amount[0]', pension, '58360');
+  const line28 = cents(line25 + pension);
+  put('Line28[0].Amount[0]', line28);
+  const disabilitySelf = pos(p.provincialDisabilitySelf);
+  const disabilityTransfer = pos(p.provincialDisabilityTransfer);
+  put('Line29[0].Amount[0]', disabilitySelf, '58440');
+  put('Line30[0].Amount[0]', disabilityTransfer, '58480');
+  const line31 = cents(line28 + disabilitySelf + disabilityTransfer);
+  put('Line31[0].Amount[0]', line31);
+  const loan = pos(p.studentLoanInterest);
+  put('Line32[0].Amount[0]', loan, '58520');
+  const line35 = cents(line31 + loan);
+  put('Line35[0].Amount[0]', line35);
+  // Medical expenses: what is over 3% of net income, or the year's threshold if less
+  const medical = pos(lines['33099']);
+  let line43 = 0;
+  if (medical > 0) {
+    const net = pos(lines['23600']);
+    const threePct = cents(net * 0.03);
+    const less = cents(Math.min(threePct, pos(p.provincialMedicalThreshold)));
+    line43 = positive(medical - less);
+    put('Medical-Expenses[0].Line36[0].Amount[0]', medical, '58689');
+    put('Medical-Expenses[0].Line37[0].Amount[0]', net);
+    put('Medical-Expenses[0].Line39[0].Amount[0]', threePct);
+    put('Medical-Expenses[0].Line40[0].Amount[0]', less);
+    put('Medical-Expenses[0].Line41[0].Amount[0]', line43);
+    put('Line43[0].Amount1[0]', line43);
+    put('Line43[0].Amount2[0]', line43, '58769');
+  }
+  // Line 44 is the engine's credits base, so line 46 matches it
+  const line44 = cents(p.provincialCreditsBase ?? line35 + line43);
+  put('Line44[0].Amount[0]', line44, '58800');
+  const rate = Number(p.provincialCreditRate) || prov.brackets[0][1];
+  const line46 = cents(line44 * rate);
+  put('Line46[0].Amount[0]', line46, '58840');
+  // Donations: the first $200 (Schedule 9, line 13) and the rest (line 14)
+  const donations = pos(values.donations);
+  let line49 = 0;
+  if (donations > 0) {
+    const first = Math.min(donations, 200);
+    const rest = cents(donations - first);
+    const onFirst = cents(first * rate);
+    const onRest = cents(rest * (prov.donationHigh ?? prov.brackets[prov.brackets.length - 1][1]));
+    line49 = cents(onFirst + onRest);
+    put('Donations[0].Line47[0].Amount1[0]', first);
+    put('Donations[0].Line47[0].Amount2[0]', onFirst);
+    put('Donations[0].Line48[0].Amount1[0]', rest);
+    put('Donations[0].Line48[0].Amount2[0]', onRest);
+    put('Donations[0].Line49[0].Amount1[0]', line49);
+    put('Donations[0].Line49[0].Amount2[0]', line49, '58969');
+  }
+  const line50 = cents(line46 + line49);
+  put('Line50[0].Amount[0]', line50, '61500');
+
+  // Part C
+  const line51 = cents(col ? col.tax : p.provincialTaxOnIncome);
+  put('Line51[0].Amount[0]', line51);
+  put('Line52[0].Amount[0]', line50);
+  const line53 = positive(line51 - line50);
+  put('Line53[0].Amount[0]', line53);
+  put('Line55[0].Amount[0]', line53);
+  put('Line61[0].Amount[0]', line53);
+  put('Line62[0].Amount[0]', line53);
+  // Ontario surtax
+  put('ON-Surtax[0].Line63[0].Amount[0]', line53);
+  put('ON-Surtax[0].Line65[0].Amount[0]', line53);
+  const [[t1Threshold, r1], [t2Threshold, r2]] = prov.surtax;
+  const s1 = line53 > t1Threshold ? cents((line53 - t1Threshold) * r1) : 0;
+  const s2 = line53 > t2Threshold ? cents((line53 - t2Threshold) * r2) : 0;
+  if (s1 > 0) {
+    put('Line66[0].Amount1[0]', line53);
+    put('Line66[0].Amount2[0]', s1);
+  }
+  if (s2 > 0) {
+    put('Line67[0].Amount1[0]', line53);
+    put('Line67[0].Amount2[0]', s2);
+  }
+  const line68 = cents(s1 + s2);
+  put('Line68[0].Amount1[0]', line68);
+  put('Line68[0].Amount2[0]', line68);
+  const line69 = cents(line53 + line68);
+  put('Line69[0].Amount2[0]', line69);
+  const dividendCredit = pos(p.provincialDividendCredit);
+  put('Line70[0].Amount[0]', dividendCredit);
+  const line71 = positive(line69 - dividendCredit);
+  put('Line71[0].Amount[0]', line71);
+  put('Line73[0].Amount[0]', line71);
+  // Ontario tax reduction
+  const kids = Math.max(0, Number(p.provincialReductionDependants) || 0);
+  let line80 = 0;
+  if (line71 > 0) {
+    if (kids > 0) {
+      out.push(text('Line75[0].Line_60969[0].Number-Child[0]', String(kids), '60969'));
+      put('Line75[0].Amount[0]', kids * (prov.reduction.perDependant || 0));
+    }
+    const line77 = cents(p.provincialReductionAmount ?? prov.reduction.basic);
+    put('Line77[0].Amount[0]', line77);
+    put('Line78[0].Amount1[0]', line77);
+    put('Line78[0].Amount2[0]', line77 * 2);
+    put('Line79[0].Amount[0]', line71);
+    line80 = positive(line77 * 2 - line71);
+    put('Line80[0].Amount1[0]', line80);
+    put('Line80[0].Amount2[0]', line80);
+  }
+  const line81 = positive(line71 - line80);
+  put('Line81[0].Amount[0]', line81);
+  const foreign = pos(p.provincialForeignTaxCredit);
+  put('Line82[0].Amount[0]', foreign);
+  const line83 = positive(line81 - foreign);
+  put('Line83[0].Amount[0]', line83);
+  put('Line84[0].Amount[0]', line83);
+  put('Line86[0].Amount[0]', line83);
+  put('Line88[0].Amount[0]', line83);
+  // Ontario health premium, with its chart
+  const premium = pos(result.healthPremium);
+  put('Line89[0].Amount[0]', premium);
+  put('Line90[0].Amount[0]', cents(line83 + premium), '42800');
+  const hp = 'ON_Health_Prenium-worksheet[0]';
+  put(`${hp}.ON_Health_Prenium_Sub[0].Line1[0].Amount[0]`, taxable);
+  const rows = [
+    ['Taxable_Line2', 20000, 25000, 0.06, 0],
+    ['Taxable_Line4', 36000, 38500, 0.06, 300],
+    ['Taxable_Line6', 48000, 48600, 0.25, 450],
+    ['Taxable_Line8', 72000, 72600, 0.25, 600],
+    ['Taxable_Line10', 200000, 200600, 0.25, 750],
+  ];
+  const row = rows.find(([, from, to]) => taxable > from && taxable <= to);
+  if (row) {
+    const [name, from, , rowRate, base] = row;
+    const f = `${hp}.Chart_ON_Health_Prenium[0].${name}[0]`;
+    const over = cents(taxable - from);
+    put(`${f}.Amount1[0]`, taxable);
+    put(`${f}.Amount2[0]`, over);
+    put(`${f}.Amount3[0]`, cents(over * rowRate));
+    if (base) put(`${f}.Amount4[0]`, cents(over * rowRate + base));
+  }
+  return out;
+}
+
+/**
  * A field's name without CRA's `form1[0].PageN[0].` prefix, as the maps above have it. Ontario's
  * T1 calls Step 6's second page `Step6-Continued`, the others `Step6-Cont`.
  */
@@ -345,8 +556,8 @@ export async function fillCraPdf(bytes, fields) {
 }
 
 /**
- * Downloads CRA's T1 (and Schedule 3 when there are capital gains or losses) for the year and
- * province, and fills them. Returns `[{ form, title, fileName, bytes, missing }]`.
+ * Downloads CRA's T1 (and Schedule 3 when there are capital gains or losses, and the province's
+ * Form 428 where it is mapped: Ontario so far) for the year and province, and fills them. Returns `[{ form, title, fileName, bytes, missing }]`.
  */
 export async function buildCraForms({ t1, taxYear, province, values, result, personal }, fetcher = fetch) {
   if (!CRA_FORM_YEARS.includes(taxYear)) {
@@ -357,6 +568,7 @@ export async function buildCraForms({ t1, taxYear, province, values, result, per
   ];
   const s3 = schedule3FormFields({ result });
   if (s3.length) forms.push({ form: 's3', title: `Schedule 3 ${taxYear}`, fields: s3 });
+  if (province === 'ON') forms.push({ form: '428', title: `ON428 ${taxYear}`, fields: on428FormFields({ t1, taxYear, values, result }) });
   const out = [];
   for (const item of forms) {
     const response = await fetcher(craFormUrl(item.form, taxYear, province));
@@ -365,7 +577,7 @@ export async function buildCraForms({ t1, taxYear, province, values, result, per
     out.push({
       form: item.form,
       title: item.title,
-      fileName: `${item.form === 't1' ? 'T1' : 'Schedule-3'}-${taxYear}-CRA.pdf`,
+      fileName: `${item.form === 't1' ? 'T1' : item.form === 's3' ? 'Schedule-3' : `${province}428`}-${taxYear}-CRA.pdf`,
       bytes,
       missing,
     });

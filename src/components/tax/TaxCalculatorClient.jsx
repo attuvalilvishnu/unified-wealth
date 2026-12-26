@@ -52,7 +52,7 @@ import { CarryOverModal } from './CarryOverModal';
 import { FilingHelperModal } from './FilingHelperModal';
 import { BrokerageGains } from './BrokerageGains';
 import { FamilyBenefit, familyBenefit } from './FamilyBenefit';
-import { familyFromSpouse, readFamily } from '@/lib/tax/childBenefit';
+import { familyFromSpouse, ontarioReductionChildren, readFamily } from '@/lib/tax/childBenefit';
 import { childrenUnder19, groceriesBenefit } from '@/lib/tax/groceriesBenefit';
 import { earnedIncomeOf, provenInputsFromDraft, taxResultFromDraft } from '@/lib/tax/draftInputs';
 import { CLAIM_OF_INPUT, DOCUMENTED, namesOnDocument, partCWeeks, readProof, readProofs, studyPeriodIn, tuitionTransferable, WEEKS_PER_MONTH } from '@/lib/tax/proofs';
@@ -1345,6 +1345,13 @@ function TaxCalculator({
   const extraFhsa = Math.min(extra, fhsaRoomLeft);
   const extraRrsp = extra - extraFhsa;
 
+  // Linked, with no children here: the ones the spouse saved on their Tax page
+  const spouseFamily = useMemo(() => (linkedSpouse ? familyFromSpouse(linkedSpouse.drafts, taxYear) : null), [linkedSpouse, taxYear]);
+  const usingSpouseChildren = Boolean(spouseFamily) && !family.children.some((c) => c.birth);
+  const familyNow = useMemo(
+    () => (linkedSpouse ? { ...(usingSpouseChildren ? spouseFamily : family), partner: true } : family),
+    [linkedSpouse, usingSpouseChildren, spouseFamily, family]
+  );
   // What was entered; child care and the tuition transfer count only as far as documents back them (below)
   const enteredInputs = useMemo(
     () => ({
@@ -1372,6 +1379,7 @@ function TaxCalculator({
         ...creditNumbers(credits),
         pensionSplitInEligible: splitToMeEligible,
         hasSpouse: Boolean(linkedSpouse) || claimSpouse || Boolean(family.partner),
+        ontarioChildren: ontarioReductionChildren(familyNow.children, taxYear),
       }),
     [
       investments,
@@ -1381,6 +1389,7 @@ function TaxCalculator({
       credits,
       linkedSpouse,
       family,
+      familyNow,
       taxYear,
       claimSpouse,
       spouseIncomeUsed,
@@ -1402,13 +1411,6 @@ function TaxCalculator({
       otherDeductions,
       donations,
     ]
-  );
-  // Linked, with no children here: the ones the spouse saved on their Tax page
-  const spouseFamily = useMemo(() => (linkedSpouse ? familyFromSpouse(linkedSpouse.drafts, taxYear) : null), [linkedSpouse, taxYear]);
-  const usingSpouseChildren = Boolean(spouseFamily) && !family.children.some((c) => c.birth);
-  const familyNow = useMemo(
-    () => (linkedSpouse ? { ...(usingSpouseChildren ? spouseFamily : family), partner: true } : family),
-    [linkedSpouse, usingSpouseChildren, spouseFamily, family]
   );
 
   // Child care (Form T778) and the spouse's tuition transfer, as far as checked documents back them

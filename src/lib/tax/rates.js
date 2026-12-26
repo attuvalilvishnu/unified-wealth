@@ -6,7 +6,9 @@
  * - Basic personal amounts, Ontario surtax and tax reduction, BC tax reduction, CPP and EI:
  *   CRA payroll guide T4127, January edition of each year; Saskatchewan's and PEI's 2025
  *   amounts were raised after January (SK $19,491, PE $14,650, as on the 2025 return).
- * - Ontario's order of calculation: Form ON428 (2025), Part C.
+ * - Ontario's order of calculation: Form ON428 (2025), Part C. The tax reduction for each dependent
+ *   child or impaired dependant (line 75 and 76): ON428 2024 ($529) and 2025 ($544); 2026 ($554) is
+ *   CRA's 2027 amount ($566, T4032ON January 2027) less its 2.1% indexing.
  * - Dividend tax credit rates: TaxTips.ca tables (as a % of the grossed-up dividend).
  * - Foreign tax credit: Form T2209 (2025).
  * Quebec is not tabled by the CRA (Quebec residents file a TP-1 with Revenu Québec), so its
@@ -310,7 +312,7 @@ export const PROVINCIAL = {
         [5554, 0.2],
         [7108, 0.36],
       ],
-      reduction: { kind: 'ON', basic: 286 },
+      reduction: { kind: 'ON', basic: 286, perDependant: 529 },
       donationHigh: 0.1116,
     },
     BC: {
@@ -441,7 +443,7 @@ export const PROVINCIAL = {
         [5710, 0.2],
         [7307, 0.36],
       ],
-      reduction: { kind: 'ON', basic: 294 },
+      reduction: { kind: 'ON', basic: 294, perDependant: 544 },
       donationHigh: 0.1116,
     },
     BC: {
@@ -572,7 +574,7 @@ export const PROVINCIAL = {
         [5818, 0.2],
         [7446, 0.36],
       ],
-      reduction: { kind: 'ON', basic: 300 },
+      reduction: { kind: 'ON', basic: 300, perDependant: 554 },
       donationHigh: 0.1116,
     },
     BC: {

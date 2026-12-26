@@ -9,6 +9,7 @@ import {
   buildCraForms,
   craFormUrl,
   fillCraPdf,
+  on428FormFields,
   schedule3FormFields,
   shortFieldName,
   t1FormFields,
@@ -113,6 +114,50 @@ describe('the T1’s fields', () => {
   });
 });
 
+describe('Ontario’s Form ON428', () => {
+  const onValues = { ...values, donations: 900, ontarioChildren: 1, hasSpouse: true };
+  const onResult = calculateCanadianTax({ taxYear: 2025, province: 'ON', ...onValues });
+  const onT1 = buildT1({ taxYear: 2025, province: 'ON', values: onValues, result: onResult, personal });
+  const on = on428FormFields({ t1: onT1, taxYear: 2025, values: onValues, result: onResult });
+  const at = (field) => on.find((entry) => entry.field === field)?.value;
+  const num = (value) => Number(String(value).replace(/[^\d.]/g, '').replace(/\.\s+/, '.'));
+
+  it('takes the form from canada.ca', () => {
+    expect(craFormUrl('428', 2025, 'ON')).toBe('https://www.canada.ca/content/dam/cra-arc/formspubs/pbg/5006-c/5006-c-fill-25e.pdf');
+  });
+
+  it('adds up to the engine’s credits and Ontario tax (line 42800)', () => {
+    expect(num(at('Line44[0].Amount[0]'))).toBeCloseTo(onResult.parts.provincialCreditsBase, 2);
+    expect(num(at('Line50[0].Amount[0]'))).toBeCloseTo(onResult.provincialCredits, 2);
+    expect(num(at('Line90[0].Amount[0]'))).toBeCloseTo(onResult.provincialTax, 2);
+    expect(at('Part_B[0].Line9[0].Amount[0]')).toBe(amountText(12747));
+    // The column for line 26000, and the spouse amount with their income
+    expect(num(at('Chart[0].Column2[0].Line8[0].Amount[0]'))).toBeCloseTo(onResult.parts.provincialTaxOnIncome, 2);
+    expect(at('Part_B[0].Spouse-Amount[0].Line12[0].Amount[0]')).toBe(amountText(12000));
+    // Donations: the first $200 at 5.05%, the rest at 11.16%
+    expect(at('Donations[0].Line48[0].Amount2[0]')).toBe(amountText(78.12));
+    // The health premium chart's line 1
+    expect(at('ON_Health_Prenium-worksheet[0].ON_Health_Prenium_Sub[0].Line1[0].Amount[0]')).toBe(amountText(onResult.taxableIncome));
+  });
+
+  it('counts dependent children in the Ontario tax reduction, for the higher income spouse only', () => {
+    const low = { employmentIncome: 26000, cppPaid: 1300, eiPaid: 420 };
+    const without = calculateCanadianTax({ taxYear: 2025, province: 'ON', ...low });
+    const withKid = calculateCanadianTax({ taxYear: 2025, province: 'ON', ...low, ontarioChildren: 1 });
+    expect(withKid.parts.provincialReductionAmount).toBe(294 + 544);
+    expect(withKid.provincialTax).toBeLessThan(without.provincialTax);
+    // The spouse earns more: they claim the children
+    const lower = calculateCanadianTax({ taxYear: 2025, province: 'ON', ...low, ontarioChildren: 1, hasSpouse: true, spouseNetIncome: 60000 });
+    expect(lower.parts.provincialReductionAmount).toBe(294);
+    // The form shows the count and the doubled amount
+    const t = buildT1({ taxYear: 2025, province: 'ON', values: low, result: withKid, personal });
+    const f = on428FormFields({ t1: t, taxYear: 2025, values: low, result: withKid });
+    expect(f.find((e) => e.field === 'Line75[0].Line_60969[0].Number-Child[0]')?.value).toBe('1');
+    expect(f.find((e) => e.field === 'Line78[0].Amount2[0]')?.value).toBe(amountText(1676));
+    expect(num(f.find((e) => e.field === 'Line90[0].Amount[0]')?.value ?? 0)).toBeCloseTo(withKid.provincialTax, 2);
+  });
+});
+
 describe('making the forms', () => {
   it('refuses a year whose forms have not been checked', async () => {
     await expect(buildCraForms({ t1, taxYear: 2026, province: 'ON', values, result, personal })).rejects.toThrow(
@@ -132,10 +177,16 @@ describe('making the forms', () => {
 // checks every field above exists in each province's T1 and in Schedule 3.
 const dir = process.env.CRA_PDF_DIR;
 describe.skipIf(!dir)('CRA’s own PDFs (CRA_PDF_DIR)', () => {
-  const files = dir ? fs.readdirSync(dir).filter((name) => /^50\d\d-(r|s3)-fill-25e\.pdf$/.test(name)) : [];
+  const files = dir ? fs.readdirSync(dir).filter((name) => /^50\d\d-(r|s3|c)-fill-25e\.pdf$/.test(name)) : [];
   it.each(files)('%s has every field', async (name) => {
     const bytes = fs.readFileSync(path.join(dir, name));
-    const wanted = name.includes('-s3-') ? schedule3FormFields({ result }) : fields;
+    const onValues = { ...values, donations: 900, ontarioChildren: 1 };
+    const onResult = calculateCanadianTax({ taxYear: 2025, province: 'ON', ...onValues });
+    const wanted = name.includes('-s3-')
+      ? schedule3FormFields({ result })
+      : name.includes('-c-')
+        ? on428FormFields({ t1: buildT1({ taxYear: 2025, province: 'ON', values: onValues, result: onResult, personal }), taxYear: 2025, values: onValues, result: onResult })
+        : fields;
     const { missing, bytes: filled } = await fillCraPdf(bytes, wanted);
     expect(missing.map((entry) => entry.field)).toEqual([]);
     expect(filled.length).toBeGreaterThan(bytes.length);
