@@ -3114,13 +3114,15 @@ function TaxCalculator({
               fallbackRate={fxRate?.rate}
               gainsInUse={investments.capitalGains}
               lossesInUse={investments.capitalLosses}
-              onUse={(gains, losses) =>
+              onUse={(gains, losses) => {
                 setInvestments((current) => ({
                   ...current,
                   capitalGains: gains ? String(gains) : '',
                   capitalLosses: losses ? String(losses) : '',
-                }))
-              }
+                }));
+                // Losses from the brokerage's own trades count without a document
+                setProofs((before) => ({ ...before, brokerageLoss: Number(losses) || 0 }));
+              }}
             />
             {INVESTMENT_GROUPS.map(([title, keys]) => (
               <div key={title} className={styles.fieldGroup} role="group" aria-label={title}>

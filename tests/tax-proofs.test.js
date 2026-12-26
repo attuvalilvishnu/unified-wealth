@@ -171,6 +171,39 @@ Signature of authorized person`;
     expect(off.unproven).toEqual(expect.arrayContaining(['medical expenses', 'home buyers’ amount', 'FHSA contributions']));
   });
 
+  it('counts capital losses from the linked brokerage, or as a broker report backs them; earlier losses with the notice of assessment', () => {
+    const report = {
+      id: 'l',
+      kind: 'lossReport',
+      fingerprint: 'l',
+      read: readProof('lossReport', 'Sample Broker Inc.\nRealized gain/loss report 2025\nTotal realized losses: $1,500.00'),
+      amount: '1500',
+    };
+    const notice = {
+      id: 'n',
+      kind: 'lossNotice',
+      fingerprint: 'n',
+      read: readProof('lossNotice', 'Notice of assessment 2024\nNet capital losses available to carry forward: $3,000.00'),
+      amount: '3000',
+    };
+    expect(report.read).toMatchObject({ isRightKind: true, amount: 1500 });
+    expect(notice.read).toMatchObject({ isRightKind: true, amount: 3000 });
+    // A notice of assessment from the year before is the usual one
+    expect(checkProof(notice, { year: 2025 })).toEqual([]);
+
+    const entered = { capitalGains: 10000, capitalLosses: 4000, netCapitalLossesCarryforward: 3000 };
+    // Nothing backs them: neither counts
+    const none = provenClaims({ year: 2025, proofs: {}, entered });
+    expect(none.inputs).toMatchObject({ capitalLosses: 0, netCapitalLossesCarryforward: 0 });
+    expect(none.inputs.capitalGains).toBeUndefined();
+    // The brokerage's trades back $2,000, the report $1,500 more
+    const r = provenClaims({ year: 2025, proofs: { brokerageLoss: 2000, capitalLoss: [report], lossCarry: [notice] }, entered });
+    expect(r.inputs).toMatchObject({ capitalLosses: 3500, netCapitalLossesCarryforward: 3000 });
+    expect(r.capitalLoss.held[0]).toMatch(/back \$3,500 of the \$4,000/);
+    // From the brokerage alone, with no document
+    expect(provenClaims({ year: 2025, proofs: { brokerageLoss: 4000 }, entered }).inputs.capitalLosses).toBe(4000);
+  });
+
   it('allows nothing without an eligible child', () => {
     const r = childCareDeduction({ year: 2025, expenses: 5000, children: [kids[2]], earnedIncome: 90000 });
     expect(r.allowed).toBe(0);

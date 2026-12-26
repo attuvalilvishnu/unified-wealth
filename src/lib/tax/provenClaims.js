@@ -103,7 +103,14 @@ export function provenClaims({
 
   // The other deductions and credits, each as far as its documents back it
   const documented = Object.fromEntries(
-    Object.entries(DOCUMENTED).map(([claim, [input]]) => [claim, documentedClaim(claim, entered[input], p[claim], { year, required: p.required })])
+    Object.entries(DOCUMENTED).map(([claim, [input]]) => [
+      claim,
+      documentedClaim(claim, entered[input], p[claim], {
+        year,
+        required: p.required,
+        alsoBacked: claim === 'capitalLoss' ? p.brokerageLoss : 0,
+      }),
+    ])
   );
   const inputs = Object.fromEntries(Object.entries(DOCUMENTED).map(([claim, [input]]) => [input, documented[claim].counted]));
 

@@ -63,6 +63,13 @@ export const PROOF_KINDS = {
     ['carryingStatement', 'Interest or fee statements', true, 'From the lender or adviser: interest on money borrowed to invest, or investment advice fees.'],
   ],
   fhsa: [['fhsaSlip', 'FHSA contribution receipt', true, 'From your financial institution: the contributions for the year.']],
+  // Capital losses lower the tax: the sale and its cost must be shown. Gains need no document.
+  capitalLoss: [
+    ['lossReport', 'T5008 or realized gain/loss report', true, 'From your broker: what was sold, the proceeds and the cost (ACB). Losses from your linked brokerage count without it.'],
+  ],
+  lossCarry: [
+    ['lossNotice', 'Notice of assessment', true, 'Your latest notice of assessment (or CRA My Account) showing the net capital losses you can still use.'],
+  ],
   // T778 Part C: the spouse's T2202 or a letter from the school shows the time they studied
   partC: [
     ['enrolment', 'Enrolment confirmation letter', false, 'From the school: your spouse’s name, full or part time, and the start and end dates.'],
@@ -81,11 +88,13 @@ const COUNTING = new Set([
   'loanStatement',
   'carryingStatement',
   'fhsaSlip',
+  'lossReport',
+  'lossNotice',
 ]);
 /** Kinds with no amount that let a claim count once checked (a certificate or declaration). */
 const GATES = new Set(['t2200', 'supportAgreement', 'dtcApproval', 'dtcDependant', 'homePurchase']);
 /** Kinds good for more than the year on them: an approval or an agreement stays in force. */
-const ANY_YEAR = new Set(['enrolment', 'supportAgreement', 'dtcApproval', 'dtcDependant']);
+const ANY_YEAR = new Set(['enrolment', 'supportAgreement', 'dtcApproval', 'dtcDependant', 'lossNotice']);
 
 /**
  * The deductions and credits documents back, other than child care, the tuition transfer and work
@@ -103,6 +112,8 @@ export const DOCUMENTED = {
   homeBuyers: ['homeBuyers', 'Home buyers’ amount', true],
   carrying: ['carryingCharges', 'Carrying charges'],
   fhsa: ['fhsaContribution', 'FHSA contributions'],
+  capitalLoss: ['capitalLosses', 'Capital losses'],
+  lossCarry: ['netCapitalLossesCarryforward', 'Losses of earlier years'],
 };
 /** The claim a tax input's documents are kept under. */
 export const CLAIM_OF_INPUT = Object.fromEntries(Object.entries(DOCUMENTED).map(([claim, [input]]) => [input, claim]));
@@ -142,6 +153,15 @@ const GENERIC = {
     match: /interest|advis|management\s+fee|investment\s+counsel|loan|fee/i,
     labels: [/Total\s+interest|Interest\s+paid|Total\s+fees|Fees\s+paid|Total\b/i],
     who: ['lender', 'adviser', 'advisor', 'firm', 'from'],
+  },
+  lossReport: {
+    match: /T5008|realized|realised|capital\s+(?:gain|loss)|gains?\s+(?:and|&|\/)\s+loss|proceeds\s+of\s+disposition|adjusted\s+cost\s+base|\bACB\b|book\s+value/i,
+    labels: [/Total\s+(?:realized\s+|realised\s+)?loss(?:es)?|Net\s+(?:capital\s+)?loss|Capital\s+loss(?:es)?|Realized\s+loss(?:es)?/i],
+    who: ['broker', 'dealer', 'issuer', 'from'],
+  },
+  lossNotice: {
+    match: /notice\s+of\s+(?:re)?assessment|net\s+capital\s+loss|My\s+Account/i,
+    labels: [/net\s+capital\s+loss(?:es)?(?:\s+(?:available|to\s+carry|balance|carried))?|capital\s+loss(?:es)?\s+(?:available|balance)/i],
   },
   fhsaSlip: {
     match: /FHSA|First\s+Home\s+Savings|T4FHSA|CELIAPP/i,
@@ -475,6 +495,8 @@ export function readProofs(saved) {
     partC: list(s.partC),
     wfh: list(s.wfh),
     ...Object.fromEntries(Object.keys(DOCUMENTED).map((claim) => [claim, list(s[claim])])),
+    // The capital losses the linked brokerage's trades show, when "Use" put them in
+    brokerageLoss: Math.max(0, Number(s.brokerageLoss) || 0),
     // T778 Part C, when the member has the higher net income
     otherWeeks: s.otherWeeks === undefined ? '' : String(s.otherWeeks),
     // The full-time count as entered: weeks, or months off the T2202 (box 25)
@@ -557,9 +579,12 @@ export function claimProofs(docs, ctx) {
  * With `required` off, what was entered counts as it is.
  * @returns {{ docs: object[], entered: number|boolean, counted: number|boolean, proven: boolean, held: string[] }}
  */
-export function documentedClaim(claim, entered, docs, { year, required = true } = {}) {
+export function documentedClaim(claim, entered, docs, { year, required = true, alsoBacked = 0 } = {}) {
   const [, title, isFlag] = DOCUMENTED[claim];
-  const checked = claimProofs(docs, { year });
+  const fromDocs = claimProofs(docs, { year });
+  // What account records back without a document (capital losses from the linked brokerage)
+  const extra = Math.max(0, Number(alsoBacked) || 0);
+  const checked = { ...fromDocs, backed: fromDocs.backed + extra, hasRequired: fromDocs.hasRequired || extra > 0 };
   const needed = PROOF_KINDS[claim].find(([, , req]) => req);
   const neededName = needed[1].toLowerCase();
   const money = (value) => `$${Math.round(Number(value) || 0).toLocaleString('en-CA')}`;
