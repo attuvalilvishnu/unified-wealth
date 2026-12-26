@@ -1697,7 +1697,7 @@ function TaxCalculator({
           {province === 'QC'
             ? ', with Quebec only roughly estimated'
             : ` and ${provinceName(province)}'s ${taxYear} rules${province === 'ON' ? ' (with the health premium and surtax)' : ''}`},
-          the basic personal, spouse and Canada employment amounts, CPP and EI. It does not include
+          the basic personal, age, pension, spouse and Canada employment amounts, CPP and EI. It does not include
           medical expenses, other credits or benefits like the Ontario Trillium Benefit. Check with
           CRA or a tax professional before you file.
         </p>
@@ -2069,7 +2069,12 @@ function TaxCalculator({
                       checked={incomeSlips.age65}
                       onChange={(e) => setIncomeSlips((before) => ({ ...before, age65: e.target.checked }))}
                     />
-                    <span>I was 65 or older on December 31, {taxYear}</span>
+                    <span>
+                      I was 65 or older on December 31, {taxYear}
+                      <small className={styles.fieldHint}>
+                        For the age amount (line 30100), and RRIF payments count as pension income.
+                      </small>
+                    </span>
                   </label>
                 )}
               </div>

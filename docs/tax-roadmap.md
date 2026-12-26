@@ -40,7 +40,7 @@ Tests: `tax-calculator`, `tax-rules`, `tax-investments`, `tax-acb`, `tax-filed-p
 
 Work through these in order. The times are rough estimates of session time, including the CRA figures, tests and a phone check. For scale, the pensions and benefits batch took about an hour.
 
-1. Age amount (line 30100) and pension income amount (line 31400), federal and provincial: Phase 4, done first so pensioners stop getting too much tax. About 1 hour.
+1. ~~Age amount (line 30100) and pension income amount (line 31400), federal and provincial~~ (done 2026-12-26).
 2. TFSA over-contribution warning. 20–30 minutes.
 3. Home Buyers' Plan and Lifelong Learning Plan repayments (Schedule 7). 45–60 minutes.
 4. Rental income (T776, line 12600). 1–1.5 hours.
@@ -76,7 +76,7 @@ Done so far (2026-12-23): the slips in `src/lib/tax/incomeSlips.js`, kept in the
 
 ### 3. Phase 4: credits and benefits
 
-- [ ] Age amount (line 30100) and pension income amount (line 31400), both federal and provincial. Figures are below. Do this next: pensioners now enter their pensions, but get neither credit yet. The page's "65 or older" box (`incomeSlips.age65`) can drive the age amount; the pension amount is on line 11500 income (and line 11600 split pension).
+- [x] Age amount (line 30100) and pension income amount (line 31400), federal and provincial (`AGE_AMOUNT`, `PROVINCIAL_AGE_PENSION` in rates.js). 2024 and 2025 provincial figures are from CRA's Forms 428 and their worksheets; 2026 ones are 2025's indexed by the T4127 factors, to check against the 2026 forms in January 2027. Nova Scotia 2024 has its supplement (max $5,606, not the $4,141 TaxTips showed). The "65 or older" box drives the age amount; it is not yet taken from the date of birth in the T1 details.
 - [ ] Own tuition (Schedule 11, line 32300) and its carry-forward; student loan interest (line 31900).
 - [ ] Medical expenses (line 33099/33199): 3% of net income or the threshold, whichever is lower.
 - [ ] Disability amount (line 31600) and transfer from a dependant (line 31800); caregiver amounts (line 30450 and others).

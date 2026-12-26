@@ -7,12 +7,15 @@
  */
 
 import {
+  AGE_AMOUNT,
   CAPITAL_GAINS_INCLUSION,
   FEDERAL,
   FEDERAL_DIVIDENDS,
   MINIMUM_TAX,
   PAYROLL,
+  PENSION_AMOUNT_MAX,
   PROVINCIAL,
+  PROVINCIAL_AGE_PENSION,
   SOCIAL_BENEFITS_REPAYMENT,
   TAX_YEARS,
   provincialDividendRates,
@@ -63,6 +66,26 @@ function federalBpa(fed, netIncome) {
   return fed.bpa - ((fed.bpa - fed.bpaMin) * (netIncome - from)) / (to - from);
 }
 
+// The age amount: the maximum, less 15% of net income over the threshold.
+const ageAmountOf = (max, threshold, netIncome) => Math.max(0, max - 0.15 * Math.max(0, netIncome - threshold));
+
+/** Line 30100 and line 58080 (65 or older), line 31400 and line 58360 (eligible pension income). */
+export function ageAndPensionAmounts({ year, province, netIncome, taxableIncome = netIncome, age65, pensionIncome }) {
+  const fed = AGE_AMOUNT[year];
+  const federalAge = age65 ? ageAmountOf(fed.max, fed.threshold, netIncome) : 0;
+  const federalPension = Math.min(PENSION_AMOUNT_MAX, amount(pensionIncome));
+  const rule = PROVINCIAL_AGE_PENSION[year]?.[province];
+  if (!rule) return { federalAge, federalPension, provincialAge: 0, provincialPension: 0 };
+  if (rule === 'federal') return { federalAge, federalPension, provincialAge: federalAge, provincialPension: federalPension };
+  const [max, threshold, pensionMax] = rule;
+  const provincialAge = !age65
+    ? 0
+    : typeof max === 'function'
+      ? max({ netIncome, taxableIncome })
+      : ageAmountOf(max, threshold, netIncome);
+  return { federalAge, federalPension, provincialAge, provincialPension: Math.min(pensionMax, federalPension) };
+}
+
 function computeBracketTax(income, brackets) {
   let tax = 0;
   let prevLimit = 0;
@@ -103,9 +126,19 @@ function computeTaxForIncome({
   otherDividends = 0,
   foreignIncome = 0,
   foreignTaxPaid = 0,
+  age65 = false,
+  eligiblePensionIncome = 0,
 }) {
   const year = yearOf(taxYear);
   const fed = FEDERAL[year];
+  const agePension = ageAndPensionAmounts({
+    year,
+    province,
+    netIncome,
+    taxableIncome,
+    age65,
+    pensionIncome: eligiblePensionIncome,
+  });
   const prov = PROVINCIAL[year][province] || PROVINCIAL[year].ON;
   const fedRate = fed.brackets[0][1];
 
@@ -116,7 +149,15 @@ function computeTaxForIncome({
   const bpa = federalBpa(fed, netIncome);
   const fedSpouse = claimSpouse ? Math.max(0, bpa - spouseNetIncome) : 0;
   const employmentAmount = Math.min(employmentIncome, fed.cea);
-  const fedCreditsBase = bpa + fedSpouse + employmentAmount + cppCredit + eiCredit + cappedFedTuition;
+  const fedCreditsBase =
+    bpa +
+    agePension.federalAge +
+    fedSpouse +
+    employmentAmount +
+    cppCredit +
+    eiCredit +
+    agePension.federalPension +
+    cappedFedTuition;
   // Donations: 15% (the lowest rate) on the first $200, then 33% on what falls in the top bracket
   // and 29% on the rest.
   const overTwoHundred = Math.max(0, donations - 200);
@@ -144,7 +185,14 @@ function computeTaxForIncome({
   const provBpa = prov.federalBpa ? bpa : typeof prov.bpa === 'function' ? prov.bpa(netIncome) : prov.bpa;
   const provSpouse =
     claimSpouse && prov.spouse ? Math.max(0, Math.min(prov.spouse.max, prov.spouse.base - spouseNetIncome)) : 0;
-  const provCreditsBase = provBpa + provSpouse + cppCredit + eiCredit + (prov.cea ? employmentAmount : 0);
+  const provCreditsBase =
+    provBpa +
+    agePension.provincialAge +
+    provSpouse +
+    cppCredit +
+    eiCredit +
+    agePension.provincialPension +
+    (prov.cea ? employmentAmount : 0);
   const provDonationCredit =
     donations > 0
       ? Math.min(donations, 200) * provLowestRate +
@@ -196,6 +244,10 @@ function computeTaxForIncome({
     parts: {
       federalTaxOnIncome: fedGross.tax,
       basicPersonal: bpa,
+      ageAmount: agePension.federalAge,
+      pensionAmount: agePension.federalPension,
+      provincialAgeAmount: agePension.provincialAge,
+      provincialPensionAmount: agePension.provincialPension,
       spouseAmount: fedSpouse,
       cppCredit,
       eiCredit,
@@ -368,6 +420,10 @@ export function calculateCanadianTax({
     otherDividends: otherTaxable,
     foreignIncome: amount(foreignIncome),
     foreignTaxPaid: amount(foreignTaxPaid),
+    age65: Boolean(age65),
+    // Line 31400: pension income that qualifies. A registered pension (T4A box 016) at any age;
+    // RRIF payments at 65 or older.
+    eligiblePensionIncome: pensions,
   };
   const withReg = computeTaxForIncome({ ...common, netIncome, taxableIncome });
   const withoutReg = computeTaxForIncome({

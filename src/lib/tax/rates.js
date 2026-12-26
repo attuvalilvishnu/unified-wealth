@@ -99,6 +99,90 @@ export const SOCIAL_BENEFITS_REPAYMENT = {
   eiThreshold: { 2024: 79000, 2025: 82125, 2026: 86125 },
 };
 
+/**
+ * Age amount (line 30100, provincial line 58080) and pension income amount (line 31400,
+ * provincial line 58360). The age amount is for 65 or older on December 31: the maximum, less 15%
+ * of net income (line 23600) over the threshold. The pension amount is the eligible pension
+ * income, at most the maximum; a province's is at most the federal line 31400 amount.
+ *
+ * Federal: CRA's indexation page,
+ * https://www.canada.ca/en/revenue-agency/services/tax/individuals/frequently-asked-questions-individuals/adjustment-personal-income-tax-benefit-amounts.html
+ * and the $2,000 pension maximum,
+ * https://www.canada.ca/en/revenue-agency/services/tax/individuals/topics/about-your-tax-return/tax-return/completing-a-tax-return/deductions-credits-expenses/line-31400-pension-income-amount.html
+ *
+ * Provinces, 2024 and 2025: each Form 428 (age maximum, pension maximum) and its worksheet
+ * (threshold), e.g. https://www.canada.ca/content/dam/cra-arc/formspubs/pbg/5006-c/5006-c-25e.txt
+ * and .../5006-d/5006-d-25e.txt (AB 5009, BC 5010, MB 5007, NB 5004, NL 5001, NS 5003, NT 5012,
+ * NU 5014, ON 5006, PE 5002, SK 5008, YT 5011; -24e for 2024).
+ * Provinces, 2026: the 2026 Forms 428 come out in January 2027. Until then, the 2025 amounts
+ * indexed by each province's 2026 factor (the ratio of its first bracket in CRA's T4127, January
+ * 2026, to 2025's), matching the amounts the provinces announced to within $1, which are used.
+ * Not indexed: Manitoba (from 2025), Prince Edward Island (T4127: "No indexing applies to Prince
+ * Edward Island"), Nova Scotia's threshold and pension maximum. Check against the 2026 forms.
+ * Yukon uses the federal amounts (YT428 line 58080: "amount from line 30100 of your return").
+ * Quebec is left out: its credits are on the TP-1.
+ */
+export const AGE_AMOUNT = {
+  2024: { max: 8790, threshold: 44325 },
+  2025: { max: 9028, threshold: 45522 },
+  2026: { max: 9208, threshold: 46432 },
+};
+export const PENSION_AMOUNT_MAX = 2000;
+
+// Nova Scotia 2024 (worksheet NS428): the age amount, plus a supplement of $1,465 less 2.93% of
+// taxable income over $25,000, at most $5,606 in all.
+const novaScotiaAge2024 = ({ netIncome, taxableIncome }) => {
+  const base = Math.max(0, 4141 - 0.15 * Math.max(0, netIncome - 30828));
+  const supplement = Math.max(0, 1465 - 0.0293 * Math.max(0, taxableIncome - 25000));
+  return Math.min(5606, base + supplement);
+};
+
+// [age maximum, threshold, pension maximum]; 'federal' follows the federal amounts.
+export const PROVINCIAL_AGE_PENSION = {
+  2024: {
+    AB: [6099, 45400, 1685],
+    BC: [5641, 41993, 1000],
+    MB: [3728, 27749, 1000],
+    NB: [5878, 43763, 1000],
+    NL: [6905, 37842, 1000],
+    NS: [novaScotiaAge2024, null, 1173],
+    NT: [8498, 44325, 1000],
+    NU: [11980, 44325, 2000],
+    ON: [6054, 45068, 1714],
+    PE: [5595, 33740, 1000],
+    SK: [5633, 41933, 1000],
+    YT: 'federal',
+  },
+  2025: {
+    AB: [6221, 46308, 1719],
+    BC: [5799, 43169, 1000],
+    MB: [3728, 27749, 1000],
+    NB: [6037, 44945, 1000],
+    NL: [7064, 38712, 1000],
+    NS: [5734, 30828, 1173],
+    NT: [8727, 45522, 1000],
+    NU: [12303, 45522, 2000],
+    ON: [6223, 46330, 1762],
+    PE: [6510, 36600, 1000],
+    SK: [5785, 43066, 1000],
+    YT: 'federal',
+  },
+  2026: {
+    AB: [6345, 47234, 1753],
+    BC: [5927, 44119, 1000],
+    MB: [3728, 27749, 1000],
+    NB: [6158, 45844, 1000],
+    NL: [7142, 39138, 1000],
+    NS: [5826, 30828, 1173],
+    NT: [8902, 46432, 1000],
+    NU: [12550, 46432, 2000],
+    ON: [6342, 47210, 1796],
+    PE: [6510, 36600, 1000],
+    SK: [5901, 43927, 1000],
+    YT: 'federal',
+  },
+};
+
 // Dividend tax credit as [eligible, other] rates of the grossed-up dividend, by province.
 const DTC = {
   NL: [0.063, 0.032],

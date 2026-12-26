@@ -158,13 +158,14 @@ export function buildT1({ taxYear, province, values, result, personal = {} }) {
   const ratePct = Number(((p.creditRate || 0) * 100).toFixed(2));
   const credits = [
     line('30000', 'Basic personal amount', p.basicPersonal),
-    line('30100', 'Age amount'),
+    line('30100', 'Age amount', some(p.ageAmount)),
     line('30300', 'Spouse or common-law partner amount', some(p.spouseAmount)),
     line('30400', 'Amount for an eligible dependant'),
     line('30800', 'Base CPP or QPP contributions through employment', some(p.cppCredit)),
     line('31200', 'Employment insurance premiums through employment', some(p.eiCredit)),
     line('31260', 'Canada employment amount', some(p.employmentAmount)),
     line('31270', 'Home buyers’ amount'),
+    line('31400', 'Pension income amount', some(p.pensionAmount)),
     line('31900', 'Interest paid on your student loans'),
     line('32300', 'Your tuition, education, and textbook amounts'),
     line('32600', 'Amounts transferred from your spouse or common-law partner', some(p.tuitionTransfer)),
