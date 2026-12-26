@@ -104,7 +104,9 @@ describe('provinces by year', () => {
     expect(bc.provincialTax).toBeCloseTo(478.93, 1);
     const on = tax({ province: 'ON', employmentIncome: 20000 });
     expect(on.parts.provincialReduction).toBeCloseTo(588 - 366.28, 1);
-    expect(on.provincialTax).toBeCloseTo(144.55, 1);
+    // The LIFT credit (5.05% of $20,000, up to $875) takes the rest
+    expect(on.parts.provincialLift).toBeCloseTo(144.55, 1);
+    expect(on.provincialTax).toBe(0);
   });
 
   it('marks Quebec’s provincial part as an estimate', () => {

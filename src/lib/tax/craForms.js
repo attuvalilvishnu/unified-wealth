@@ -1,4 +1,5 @@
 import { FEDERAL, FEDERAL_CREDITS, CAPITAL_GAINS_INCLUSION, PROVINCIAL } from './rates';
+import { FORM_428_RECIPES } from './form428Recipes';
 import { hasPartner, MARITAL_STATUSES } from './t1Personal';
 
 /**
@@ -8,7 +9,7 @@ import { hasPartner, MARITAL_STATUSES } from './t1Personal';
  * fields as an incremental update and keeps CRA's form as it is.
  *
  * Field names below are from the 2025 forms (5000-R and its provincial versions, 5000-S3, and
- * Ontario's Form ON428, 5006-C). Each
+ * each province's Form 428, 5001-C to 5014-C). Each
  * year's forms must be checked when CRA publishes them; fields a year no longer has are reported
  * as `missing`, never silently dropped.
  */
@@ -22,16 +23,40 @@ const T1_PACKAGE = { NL: '5001', ON: '5006', AB: '5009', BC: '5010', YT: '5011',
 /** The years whose fillable forms have been checked against the field names here. */
 export const CRA_FORM_YEARS = [2025];
 
-// The provincial tax form (Form 428) each province's fields are mapped for, so far
-const FORM_428 = { ON: '5006-c' };
+// Each province's Form 428 (2025): Ontario's is mapped by hand, the others by recipes
+// (form428Recipes.js). Quebec files its own return with Revenu Québec.
+const FORM_428 = {
+  NL: '5001-c',
+  PE: '5002-c',
+  NS: '5003-c',
+  NB: '5004-c',
+  ON: '5006-c',
+  MB: '5007-c',
+  SK: '5008-c',
+  AB: '5009-c',
+  BC: '5010-c',
+  YT: '5011-c',
+  NT: '5012-c',
+  NU: '5014-c',
+};
 
 /** Whether the province's Form 428 can be filled. */
 export const hasForm428 = (province) => Boolean(FORM_428[province]);
 
-/** The URL of a CRA fillable form: `t1` for the province's T1, `s3` for Schedule 3, `428` for its Form 428. */
+/**
+ * The URL of a CRA fillable form: `t1` for the province's T1, `s3` for Schedule 3, `428` for its
+ * Form 428, `428a` for Ontario's Schedule ON428-A (LIFT credit).
+ */
 export function craFormUrl(form, year, province) {
   const yy = String(year).slice(-2);
-  const number = form === 's3' ? '5000-s3' : form === '428' ? FORM_428[province] : `${T1_PACKAGE[province] || '5000'}-r`;
+  const number =
+    form === 's3'
+      ? '5000-s3'
+      : form === '428'
+        ? FORM_428[province]
+        : form === '428a'
+          ? '5006-a'
+          : `${T1_PACKAGE[province] || '5000'}-r`;
   return `${BASE}/${number}/${number}-fill-${yy}e.pdf`;
 }
 
@@ -487,12 +512,16 @@ export function on428FormFields({ t1, taxYear, values = {}, result = {} }) {
   const line83 = positive(line81 - foreign);
   put('Line83[0].Amount[0]', line83);
   put('Line84[0].Amount[0]', line83);
-  put('Line86[0].Amount[0]', line83);
-  put('Line88[0].Amount[0]', line83);
+  // LIFT credit (Schedule ON428-A)
+  const lift = Math.min(line83, pos(p.provincialLift));
+  put('Line85[0].Amount[0]', lift, '62140');
+  const line86 = positive(line83 - lift);
+  put('Line86[0].Amount[0]', line86);
+  put('Line88[0].Amount[0]', line86);
   // Ontario health premium, with its chart
   const premium = pos(result.healthPremium);
   put('Line89[0].Amount[0]', premium);
-  put('Line90[0].Amount[0]', cents(line83 + premium), '42800');
+  put('Line90[0].Amount[0]', cents(line86 + premium), '42800');
   const hp = 'ON_Health_Prenium-worksheet[0]';
   put(`${hp}.ON_Health_Prenium_Sub[0].Line1[0].Amount[0]`, taxable);
   const rows = [
@@ -513,6 +542,158 @@ export function on428FormFields({ t1, taxYear, values = {}, result = {} }) {
     if (base) put(`${f}.Amount4[0]`, cents(over * rowRate + base));
   }
   return out;
+}
+
+/**
+ * Ontario's Schedule ON428-A (2025, form 5006-A), the LIFT credit: the maximum from employment
+ * income, adjusted net income, and Part A (single) or Part B (with a spouse or common-law partner),
+ * ending with the engine's credit (before it is limited to the tax on ON428 line 84).
+ */
+export function on428aFormFields({ t1, taxYear, values = {}, result = {} }) {
+  const lift = PROVINCIAL[taxYear]?.ON?.lift;
+  if (!lift) return [];
+  const t1Lines = linesOf(t1);
+  const p = result.parts || {};
+  const out = [];
+  const put = (field, value) => {
+    const entry = money(field, value);
+    if (entry) out.push(entry);
+  };
+  const A = 'Adjusted_net_income[0]';
+  const employment = positive(t1Lines['10100']);
+  const other = positive(t1Lines['10400']);
+  put(`${A}.Line1[0].Amount[0]`, employment);
+  put(`${A}.Line2[0].Amount[0]`, other);
+  put(`${A}.Line3[0].Amount[0]`, cents(employment + other));
+  const max = cents(p.provincialLiftMax ?? Math.min(lift.max, (employment + other) * lift.rate));
+  put(`${A}.Line5[0].Amount[0]`, max);
+  const net = positive(t1Lines['23600']);
+  put(`${A}.Line6[0].Numeric_Negative_Parenthesis_Separator[0].NumWithoutCurrency[0]`, net);
+  put(`${A}.Line9[0].Amount1[0]`, net);
+  put(`${A}.Line9[0].Amount2[0]`, net);
+  put(`${A}.Line13[0].Amount[0]`, net);
+  const ownOver = positive(net - lift.single);
+  const partnered = values.hasSpouse ?? values.claimSpouse;
+  if (!partnered) {
+    put('PartA[0].Line14[0].Amount[0]', max);
+    put('PartA[0].Line15[0].Amount[0]', net);
+    put('PartA[0].Line17[0].Amount[0]', ownOver);
+    const cut = cents(ownOver * lift.phaseOut);
+    put('PartA[0].Line19[0].Amount1[0]', cut);
+    put('PartA[0].Line19[0].Amount2[0]', cut);
+    put('PartA[0].Line20[0].Amount[0]', positive(max - cut));
+    return out;
+  }
+  const B = 'PartB[0]';
+  const spouse = positive(values.spouseNetIncome);
+  put(`${B}.Line21[0].Numeric_Negative_Parenthesis_Separator[0].NumWithoutCurrency[0]`, spouse);
+  put(`${B}.Line24[0].Amount1[0]`, spouse);
+  put(`${B}.Line24[0].Amount2[0]`, spouse);
+  put(`${B}.Line28[0].Amount[0]`, spouse);
+  put(`${B}.Line29[0].Amount[0]`, max);
+  put(`${B}.Line30[0].Amount[0]`, net);
+  put(`${B}.Line32[0].Amount[0]`, ownOver);
+  put(`${B}.Line33[0].Amount[0]`, net);
+  put(`${B}.Line34[0].Amount[0]`, spouse);
+  const familyNet = cents(net + spouse);
+  put(`${B}.Line35[0].Amount[0]`, familyNet);
+  const familyOver = positive(familyNet - lift.family);
+  put(`${B}.Line37[0].Amount[0]`, familyOver);
+  const over = Math.max(ownOver, familyOver);
+  put(`${B}.Line38[0].Amount[0]`, over);
+  const cut = cents(over * lift.phaseOut);
+  put(`${B}.Line40[0].Amount1[0]`, cut);
+  put(`${B}.Line40[0].Amount2[0]`, cut);
+  put(`${B}.Line41[0].Amount[0]`, positive(max - cut));
+  return out;
+}
+
+/**
+ * A province's Form 428 (2025, not Ontario's: see on428FormFields) from its recipe: inputs from the
+ * engine and the T1, subtotals by the form's own arithmetic, Part A in the column for line 26000.
+ * Returns the fields and the form's lines by number (to check it against the engine).
+ */
+export function form428FormFields({ t1, taxYear, province, values = {}, result = {} }) {
+  const recipe = FORM_428_RECIPES[province];
+  if (!recipe) return { fields: [], lines: {} };
+  const t1Lines = linesOf(t1);
+  const p = result.parts || {};
+  const prov = PROVINCIAL[taxYear][province];
+  const taxable = positive(result.taxableIncome);
+  const col = bracketColumn(prov.brackets, taxable, p.provincialTaxOnIncome);
+  const donations = positive(values.donations);
+  const firstDonation = Math.min(donations, 200);
+  const highRate = prov.donationHigh ?? prov.brackets[prov.brackets.length - 1][1];
+  const creditRate = Number(p.provincialCreditRate) || prov.brackets[0][1];
+  const inputs = {
+    taxableIncome: taxable,
+    spouseNetIncome: values.claimSpouse ? positive(values.spouseNetIncome) : 0,
+    provincialSpouseAmount: values.claimSpouse ? positive(p.provincialSpouseAmount) : 0,
+    dependantNetIncome: positive(p.provincialDependantAmount) > 0 ? positive(values.dependantNetIncome) : 0,
+    employmentAmount: prov.cea ? positive(p.employmentAmount) : 0,
+    provincialTax: cents(result.provincialTax),
+  };
+  // British Columbia's tax reduction (lines 73 to 79), as the engine has it
+  const bcReduction = {};
+  if (prov.reduction?.kind === 'BC') {
+    const { basic, from, rate } = prov.reduction;
+    const net = positive(t1Lines['23600']);
+    const over = positive(net - from);
+    const onOver = cents(over * rate);
+    // At or above the cut-off the form says to enter 0 on line 79 and skip the calculation
+    if (onOver < basic) Object.assign(bcReduction, { 73: basic, 74: net, 76: over, 78: onOver, 79: cents(basic - onOver) });
+  }
+  const lines = {};
+  // The partner's and dependant's net incomes sit in a side column: "Add lines 9 to 18" leaves them out
+  const sideLines = new Set(
+    recipe.filter(([, , op]) => op[0] === 'in' && /NetIncome$/.test(op[1])).map(([, line]) => line),
+  );
+  const columnFields = recipe.filter(([, , op]) => op[0] === 'col' && op[1] === col?.column).sort((a, b) => a[1] - b[1]);
+  const columnValues = col ? [taxable, col.over, col.onOver, col.tax] : [];
+  const valueOf = (op) => {
+    const L = (n) => Number(lines[n]) || 0;
+    switch (op[0]) {
+      case 'in':
+        return op[1] in inputs ? inputs[op[1]] : positive(p[op[1]]);
+      case 't1':
+        return positive(t1Lines[op[1]]);
+      case 'sum':
+        return cents(op[1].reduce((total, n) => total + (sideLines.has(n) ? 0 : L(n)), 0));
+      case 'sub':
+        return positive(L(op[1]) - L(op[2]));
+      case 'mul':
+        return cents(L(op[1]) * (op[2] === 'credit' ? creditRate : Number(op[2])));
+      case 'min':
+        return cents(Math.min(L(op[1]), op[2]));
+      case 'copy':
+        return L(op[1]);
+      case 'bc':
+        return bcReduction[op[1]] ?? 0;
+      case 'don': {
+        const base = op[1] === 'first' ? firstDonation : cents(donations - firstDonation);
+        return op[2] === 'base' ? base : cents(base * (op[1] === 'first' ? creditRate : highRate));
+      }
+      default:
+        return 0;
+    }
+  };
+  const fields = [];
+  for (const [field, line, op] of recipe) {
+    let value;
+    if (op[0] === 'col') {
+      const at = columnFields.findIndex(([name]) => name === field);
+      if (at < 0) continue;
+      value = columnValues[at];
+      if (at === columnValues.length - 1) lines.taxOnIncome = value;
+    } else {
+      value = valueOf(op);
+      // A line's own value: a donation line's amount column is its base, not the line
+      if (line !== null && lines[line] === undefined && !(op[0] === 'don' && op[2] === 'base')) lines[line] = value;
+    }
+    const entry = money(field, value);
+    if (entry) fields.push(entry);
+  }
+  return { fields, lines };
 }
 
 /**
@@ -557,7 +738,7 @@ export async function fillCraPdf(bytes, fields) {
 
 /**
  * Downloads CRA's T1 (and Schedule 3 when there are capital gains or losses, and the province's
- * Form 428 where it is mapped: Ontario so far) for the year and province, and fills them. Returns `[{ form, title, fileName, bytes, missing }]`.
+ * Form 428) for the year and province, and fills them. Returns `[{ form, title, fileName, bytes, missing }]`.
  */
 export async function buildCraForms({ t1, taxYear, province, values, result, personal }, fetcher = fetch) {
   if (!CRA_FORM_YEARS.includes(taxYear)) {
@@ -568,7 +749,16 @@ export async function buildCraForms({ t1, taxYear, province, values, result, per
   ];
   const s3 = schedule3FormFields({ result });
   if (s3.length) forms.push({ form: 's3', title: `Schedule 3 ${taxYear}`, fields: s3 });
-  if (province === 'ON') forms.push({ form: '428', title: `ON428 ${taxYear}`, fields: on428FormFields({ t1, taxYear, values, result }) });
+  if (province === 'ON') {
+    forms.push({ form: '428', title: `ON428 ${taxYear}`, fields: on428FormFields({ t1, taxYear, values, result }) });
+    // Schedule ON428-A goes with the return when the LIFT credit is claimed
+    if (positive(result.parts?.provincialLift) > 0) {
+      forms.push({ form: '428a', title: `ON428-A ${taxYear}`, fields: on428aFormFields({ t1, taxYear, values, result }) });
+    }
+  }
+  else if (FORM_428_RECIPES[province]) {
+    forms.push({ form: '428', title: `${province}428 ${taxYear}`, fields: form428FormFields({ t1, taxYear, province, values, result }).fields });
+  }
   const out = [];
   for (const item of forms) {
     const response = await fetcher(craFormUrl(item.form, taxYear, province));
@@ -577,7 +767,7 @@ export async function buildCraForms({ t1, taxYear, province, values, result, per
     out.push({
       form: item.form,
       title: item.title,
-      fileName: `${item.form === 't1' ? 'T1' : item.form === 's3' ? 'Schedule-3' : `${province}428`}-${taxYear}-CRA.pdf`,
+      fileName: `${{ t1: 'T1', s3: 'Schedule-3', '428a': 'ON428-A' }[item.form] || `${province}428`}-${taxYear}-CRA.pdf`,
       bytes,
       missing,
     });

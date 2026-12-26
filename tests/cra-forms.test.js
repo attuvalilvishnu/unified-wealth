@@ -9,6 +9,8 @@ import {
   buildCraForms,
   craFormUrl,
   fillCraPdf,
+  form428FormFields,
+  on428aFormFields,
   on428FormFields,
   schedule3FormFields,
   shortFieldName,
@@ -141,7 +143,8 @@ describe('Ontario’s Form ON428', () => {
   });
 
   it('counts dependent children in the Ontario tax reduction, for the higher income spouse only', () => {
-    const low = { employmentIncome: 26000, cppPaid: 1300, eiPaid: 420 };
+    // Not employment income, so that the LIFT credit doesn't take all the tax
+    const low = { otherIncome: 26000 };
     const without = calculateCanadianTax({ taxYear: 2025, province: 'ON', ...low });
     const withKid = calculateCanadianTax({ taxYear: 2025, province: 'ON', ...low, ontarioChildren: 1 });
     expect(withKid.parts.provincialReductionAmount).toBe(294 + 544);
@@ -155,6 +158,97 @@ describe('Ontario’s Form ON428', () => {
     expect(f.find((e) => e.field === 'Line75[0].Line_60969[0].Number-Child[0]')?.value).toBe('1');
     expect(f.find((e) => e.field === 'Line78[0].Amount2[0]')?.value).toBe(amountText(1676));
     expect(num(f.find((e) => e.field === 'Line90[0].Amount[0]')?.value ?? 0)).toBeCloseTo(withKid.provincialTax, 2);
+  });
+});
+
+describe('Ontario’s LIFT credit (Schedule ON428-A)', () => {
+  const num = (value) => Number(String(value ?? 0).replace(/[^\d.]/g, '').replace(/\.\s+/, '.'));
+  const run = (v) => {
+    const r = calculateCanadianTax({ taxYear: 2025, province: 'ON', ...v });
+    const t = buildT1({ taxYear: 2025, province: 'ON', values: v, result: r, personal });
+    return { r, t, v };
+  };
+
+  it('takes 5.05% of employment income up to $875, less 5% of income over $32,500', () => {
+    expect(run({ employmentIncome: 40000 }).r.parts.provincialLift).toBeCloseTo(875 - 0.05 * 7500, 2);
+    expect(run({ employmentIncome: 10000 }).r.parts.provincialLiftMax).toBeCloseTo(505, 2);
+    expect(run({ employmentIncome: 60000 }).r.parts.provincialLift).toBe(0);
+    // Never more than the tax: $30,000 leaves only the health premium
+    const low = run({ employmentIncome: 30000 }).r;
+    expect(low.parts.provincialLift).toBeLessThan(low.parts.provincialLiftMax);
+    expect(low.provincialTax).toBeCloseTo(low.healthPremium, 2);
+  });
+
+  it('uses family net income over $65,000 with a spouse, when that cuts more', () => {
+    const { r } = run({ employmentIncome: 30000, hasSpouse: true, spouseNetIncome: 50000 });
+    expect(r.parts.provincialLiftOver).toBe(15000);
+    expect(r.parts.provincialLift).toBeCloseTo(875 - 750, 2);
+  });
+
+  it('goes on ON428 line 85 and fills Part A or Part B of the schedule', () => {
+    const single = run({ employmentIncome: 40000 });
+    const on = on428FormFields({ t1: single.t, taxYear: 2025, values: single.v, result: single.r });
+    expect(num(on.find((e) => e.field === 'Line85[0].Amount[0]')?.value)).toBeCloseTo(500, 2);
+    expect(num(on.find((e) => e.field === 'Line90[0].Amount[0]')?.value)).toBeCloseTo(single.r.provincialTax, 2);
+    const a = on428aFormFields({ t1: single.t, taxYear: 2025, values: single.v, result: single.r });
+    const at = (f) => num(a.find((e) => e.field === f)?.value);
+    expect(at('Adjusted_net_income[0].Line5[0].Amount[0]')).toBe(875);
+    expect(at('PartA[0].Line17[0].Amount[0]')).toBe(7500);
+    expect(at('PartA[0].Line20[0].Amount[0]')).toBe(500);
+
+    const pair = run({ employmentIncome: 30000, hasSpouse: true, spouseNetIncome: 50000 });
+    const b = on428aFormFields({ t1: pair.t, taxYear: 2025, values: pair.v, result: pair.r });
+    const bt = (f) => num(b.find((e) => e.field === f)?.value);
+    expect(bt('PartB[0].Line35[0].Amount[0]')).toBe(80000);
+    expect(bt('PartB[0].Line38[0].Amount[0]')).toBe(15000);
+    expect(bt('PartB[0].Line41[0].Amount[0]')).toBe(125);
+    expect(b.some((e) => e.field.startsWith('PartA'))).toBe(false);
+  });
+
+  it('takes the schedule from canada.ca', () => {
+    expect(craFormUrl('428a', 2025, 'ON')).toBe('https://www.canada.ca/content/dam/cra-arc/formspubs/pbg/5006-a/5006-a-fill-25e.pdf');
+  });
+});
+
+describe('the other provinces’ Form 428', () => {
+  // Each form's line for the non-refundable tax credits and for the tax that goes on line 42800
+  const LINES = {
+    NL: [62, 105],
+    PE: [54, 97],
+    NS: [52, 99],
+    NB: [53, 97],
+    MB: [57, 82],
+    SK: [57, 82],
+    AB: [58, 75],
+    BC: [60, 91],
+    YT: [49, 79],
+    NT: [51, 66],
+    NU: [52, 66],
+  };
+  const scenarios = [
+    { employmentIncome: 85000, cppPaid: 4034, eiPaid: 1077, taxDeducted: 16000 },
+    { employmentIncome: 42000, cppPaid: 2200, eiPaid: 690, donations: 900, medicalExpenses: 3000, claimSpouse: true, spouseNetIncome: 3000 },
+    { employmentIncome: 160000, cppPaid: 4034, eiPaid: 1077, eligibleDividends: 5000, studentLoanInterest: 400, disabilitySelf: true },
+    { employmentIncome: 30000, cppPaid: 1500, eiPaid: 490, pensionIncome: 8000, age65: true },
+    { employmentIncome: 55000, cppPaid: 3000, eiPaid: 900, claimDependant: true, dependantNetIncome: 1500, tuition: 2000 },
+  ];
+  const cases = Object.entries(LINES).flatMap(([province, [creditLine, taxLine]]) =>
+    scenarios.map((scenario, index) => [province, index, creditLine, taxLine, scenario]),
+  );
+
+  it.each(cases)('%s, case %i: adds up to the engine’s credits and tax', (province, _index, creditLine, taxLine, scenario) => {
+    const r = calculateCanadianTax({ taxYear: 2025, province, ...scenario });
+    const t = buildT1({ taxYear: 2025, province, values: scenario, result: r, personal });
+    const { lines, fields: filled } = form428FormFields({ t1: t, taxYear: 2025, province, values: scenario, result: r });
+    expect(lines[creditLine]).toBeCloseTo(r.provincialCredits, 1);
+    expect(lines[taxLine]).toBeCloseTo(r.provincialTax, 1);
+    expect(lines[1]).toBeCloseTo(r.taxableIncome, 2);
+    expect(filled.length).toBeGreaterThan(10);
+  });
+
+  it('takes each form from canada.ca', () => {
+    expect(craFormUrl('428', 2025, 'BC')).toBe('https://www.canada.ca/content/dam/cra-arc/formspubs/pbg/5010-c/5010-c-fill-25e.pdf');
+    expect(craFormUrl('428', 2025, 'NU')).toBe('https://www.canada.ca/content/dam/cra-arc/formspubs/pbg/5014-c/5014-c-fill-25e.pdf');
   });
 });
 
@@ -176,17 +270,45 @@ describe('making the forms', () => {
 // With the CRA PDFs downloaded to a folder (CRA_PDF_DIR=/path npx vitest run tests/cra-forms.test.js),
 // checks every field above exists in each province's T1 and in Schedule 3.
 const dir = process.env.CRA_PDF_DIR;
+const FORM_NUMBERS = { NL: '5001', PE: '5002', NS: '5003', NB: '5004', ON: '5006', MB: '5007', SK: '5008', AB: '5009', BC: '5010', YT: '5011', NT: '5012', NU: '5014' };
 describe.skipIf(!dir)('CRA’s own PDFs (CRA_PDF_DIR)', () => {
-  const files = dir ? fs.readdirSync(dir).filter((name) => /^50\d\d-(r|s3|c)-fill-25e\.pdf$/.test(name)) : [];
+  const files = dir ? fs.readdirSync(dir).filter((name) => /^50\d\d-(r|s3|c|a)-fill-25e\.pdf$/.test(name)) : [];
   it.each(files)('%s has every field', async (name) => {
     const bytes = fs.readFileSync(path.join(dir, name));
     const onValues = { ...values, donations: 900, ontarioChildren: 1 };
     const onResult = calculateCanadianTax({ taxYear: 2025, province: 'ON', ...onValues });
+    const province = Object.entries(FORM_NUMBERS).find(([, number]) => name.startsWith(number))?.[0];
+    const other = (() => {
+      if (!name.includes('-c-') || province === 'ON') return null;
+      const v = { ...values, donations: 900, eiPaid: 900, cppPaid: 3000 };
+      const r = calculateCanadianTax({ taxYear: 2025, province, ...v });
+      return form428FormFields({ t1: buildT1({ taxYear: 2025, province, values: v, result: r, personal }), taxYear: 2025, province, values: v, result: r }).fields;
+    })();
+    const lift = (() => {
+      if (!name.includes('-a-')) return null;
+      const v = { employmentIncome: 30000, hasSpouse: true, spouseNetIncome: 50000 };
+      const r = calculateCanadianTax({ taxYear: 2025, province: 'ON', ...v });
+      const t = buildT1({ taxYear: 2025, province: 'ON', values: v, result: r, personal });
+      const single = { employmentIncome: 40000 };
+      const rs = calculateCanadianTax({ taxYear: 2025, province: 'ON', ...single });
+      const ts = buildT1({ taxYear: 2025, province: 'ON', values: single, result: rs, personal });
+      return [
+        ...on428aFormFields({ t1: t, taxYear: 2025, values: v, result: r }),
+        ...on428aFormFields({ t1: ts, taxYear: 2025, values: single, result: rs }).filter((e) => e.field.startsWith('PartA')),
+      ];
+    })();
+    if (lift) {
+      const { missing } = await fillCraPdf(bytes, lift);
+      expect(missing.map((entry) => entry.field)).toEqual([]);
+      return;
+    }
     const wanted = name.includes('-s3-')
       ? schedule3FormFields({ result })
-      : name.includes('-c-')
-        ? on428FormFields({ t1: buildT1({ taxYear: 2025, province: 'ON', values: onValues, result: onResult, personal }), taxYear: 2025, values: onValues, result: onResult })
-        : fields;
+      : other
+        ? other
+        : name.includes('-c-')
+          ? on428FormFields({ t1: buildT1({ taxYear: 2025, province: 'ON', values: onValues, result: onResult, personal }), taxYear: 2025, values: onValues, result: onResult })
+          : fields;
     const { missing, bytes: filled } = await fillCraPdf(bytes, wanted);
     expect(missing.map((entry) => entry.field)).toEqual([]);
     expect(filled.length).toBeGreaterThan(bytes.length);

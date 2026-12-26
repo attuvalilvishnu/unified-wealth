@@ -313,6 +313,9 @@ export const PROVINCIAL = {
         [7108, 0.36],
       ],
       reduction: { kind: 'ON', basic: 286, perDependant: 529 },
+      // LIFT credit (Schedule ON428-A, 5006-A): 5.05% of employment income up to $875, less 5% of adjusted net
+      // income over $32,500, or of family net income over $65,000 if more. https://www.canada.ca/content/dam/cra-arc/formspubs/pbg/5006-a/5006-a-fill-24e.pdf
+      lift: { rate: 0.0505, max: 875, single: 32500, family: 65000, phaseOut: 0.05 },
       donationHigh: 0.1116,
     },
     BC: {
@@ -444,6 +447,9 @@ export const PROVINCIAL = {
         [7307, 0.36],
       ],
       reduction: { kind: 'ON', basic: 294, perDependant: 544 },
+      // LIFT credit (Schedule ON428-A, 5006-A): 5.05% of employment income up to $875, less 5% of adjusted net
+      // income over $32,500, or of family net income over $65,000 if more. https://www.canada.ca/content/dam/cra-arc/formspubs/pbg/5006-a/5006-a-fill-25e.pdf
+      lift: { rate: 0.0505, max: 875, single: 32500, family: 65000, phaseOut: 0.05 },
       donationHigh: 0.1116,
     },
     BC: {
@@ -575,6 +581,9 @@ export const PROVINCIAL = {
         [7446, 0.36],
       ],
       reduction: { kind: 'ON', basic: 300, perDependant: 554 },
+      // LIFT credit (Schedule ON428-A, 5006-A): 5.05% of employment income up to $875, less 5% of adjusted net
+      // income over $32,500, or of family net income over $65,000 if more. 2025's figures (not indexed) until the 2026 schedule is out.
+      lift: { rate: 0.0505, max: 875, single: 32500, family: 65000, phaseOut: 0.05 },
       donationHigh: 0.1116,
     },
     BC: {

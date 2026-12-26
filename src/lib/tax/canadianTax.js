@@ -136,6 +136,7 @@ function computeTaxForIncome({
   age65 = false,
   eligiblePensionIncome = 0,
   reductionDependants = 0,
+  liftSpouseNetIncome = null, // the spouse's net income for the LIFT credit; null when single
   medicalExpenses = 0,
   disabilitySelf = false,
   disabilityTransfer = 0,
@@ -281,6 +282,24 @@ function computeTaxForIncome({
     : Math.min(Math.max(0, foreignTax - federalForeignTaxCredit), provincialTax * share);
   provincialTax -= provincialForeignTaxCredit;
 
+  // Ontario's LIFT credit (Schedule ON428-A, ON428 line 85): a share of employment income, less 5%
+  // of what adjusted net income is over the single threshold or family net income over the family
+  // one, whichever is more. It can't go below zero tax.
+  let provincialLift = 0;
+  let provincialLiftMax = 0;
+  let provincialLiftOver = 0;
+  if (prov.lift) {
+    const { rate, max, single, family: familyFrom, phaseOut } = prov.lift;
+    provincialLiftMax = Math.min(max, Math.max(0, employmentIncome) * rate);
+    const own = Math.max(0, netIncome);
+    provincialLiftOver = Math.max(0, own - single);
+    if (liftSpouseNetIncome !== null) {
+      provincialLiftOver = Math.max(provincialLiftOver, Math.max(0, own + Math.max(0, liftSpouseNetIncome) - familyFrom));
+    }
+    provincialLift = Math.min(provincialTax, Math.max(0, provincialLiftMax - provincialLiftOver * phaseOut));
+    provincialTax -= provincialLift;
+  }
+
   const healthPremium = province === 'ON' ? ontarioHealthPremium(taxableIncome) : 0;
   provincialTax += healthPremium;
 
@@ -346,6 +365,9 @@ function computeTaxForIncome({
       provincialDividendCredit,
       provincialReduction,
       provincialForeignTaxCredit,
+      provincialLift,
+      provincialLiftMax,
+      provincialLiftOver,
     },
   };
 }
@@ -606,6 +628,8 @@ export function calculateCanadianTax({
         ? 0
         : Math.max(0, Math.floor(Number(ontarioChildren) || 0)) + Math.max(0, Math.floor(Number(ontarioImpairedDependants) || 0)),
   };
+  // LIFT credit, Part B: with a spouse or common-law partner at the end of the year
+  common.liftSpouseNetIncome = (hasSpouse === null ? Boolean(claimSpouse) : Boolean(hasSpouse)) ? spouseIncome : null;
   const withReg = computeTaxForIncome({ ...common, netIncome, taxableIncome });
   const withoutReg = computeTaxForIncome({
     ...common,

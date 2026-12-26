@@ -287,8 +287,9 @@ export function FilingHelperModal({ taxYear, province = 'ON', values, result, su
             and date page 8. To mail it, include
             {(() => {
               const others = preview.forms.slice(1).map((form) => form.title.replace(/ \d{4}$/, ''));
-              const has428 = others.some((title) => title.endsWith('428'));
-              const named = others.length ? ` ${others.join(' and ')} (download ${others.length > 1 ? 'them' : 'it'} here)` : '';
+              const has428 = others.some((title) => /428$/.test(title));
+              const list = new Intl.ListFormat('en-CA', { style: 'long', type: 'conjunction' }).format(others);
+              const named = others.length ? ` ${list} (download ${others.length > 1 ? 'them' : 'it'} here)` : '';
               return has428 ? `${named}.` : `${named}${named ? ' and' : ''} your province’s Form 428, which isn’t filled in here yet.`;
             })()}
             {preview.forms.some((form) => form.missing)
