@@ -231,6 +231,10 @@ describe('the other provinces’ Form 428', () => {
     { employmentIncome: 160000, cppPaid: 4034, eiPaid: 1077, eligibleDividends: 5000, studentLoanInterest: 400, disabilitySelf: true },
     { employmentIncome: 30000, cppPaid: 1500, eiPaid: 490, pensionIncome: 8000, age65: true },
     { employmentIncome: 55000, cppPaid: 3000, eiPaid: 900, claimDependant: true, dependantNetIncome: 1500, tuition: 2000 },
+    // Low incomes: the low-income reductions of NL, PE, NS and NB, and NS's age tax credit
+    { employmentIncome: 26000, cppPaid: 1300, eiPaid: 420, claimSpouse: true, hasSpouse: true, spouseNetIncome: 4000, ontarioChildren: 2 },
+    { employmentIncome: 24000, cppPaid: 1200, eiPaid: 390, claimDependant: true, dependantNetIncome: 0, ontarioChildren: 2 },
+    { otherIncome: 23000, age65: true },
   ];
   const cases = Object.entries(LINES).flatMap(([province, [creditLine, taxLine]]) =>
     scenarios.map((scenario, index) => [province, index, creditLine, taxLine, scenario]),
@@ -244,6 +248,29 @@ describe('the other provinces’ Form 428', () => {
     expect(lines[taxLine]).toBeCloseTo(r.provincialTax, 1);
     expect(lines[1]).toBeCloseTo(r.taxableIncome, 2);
     expect(filled.length).toBeGreaterThan(10);
+  });
+
+  it('fills the low-income tax reduction of NL, PE, NS and NB, as the engine has it', () => {
+    const v = { employmentIncome: 26000, cppPaid: 1300, eiPaid: 420, claimSpouse: true, hasSpouse: true, spouseNetIncome: 4000, ontarioChildren: 2 };
+    const reductionLine = { NL: 104, PE: 87, NS: 84, NB: 86 };
+    for (const [province, line] of Object.entries(reductionLine)) {
+      const r = calculateCanadianTax({ taxYear: 2025, province, ...v });
+      const t = buildT1({ taxYear: 2025, province, values: v, result: r, personal });
+      const { lines } = form428FormFields({ t1: t, taxYear: 2025, province, values: v, result: r });
+      // PE's credits already take all its tax here: nothing left to reduce
+      if (r.parts.provincialAfterCredits > 0) expect(r.parts.provincialReduction).toBeGreaterThan(0);
+      expect(lines[line]).toBeGreaterThan(0);
+      expect(lines[line]).toBeGreaterThanOrEqual(r.parts.provincialReduction - 0.01);
+    }
+    // New Brunswick: $802 each for the member and the spouse, less 3% of family income over $21,920
+    const nb = calculateCanadianTax({ taxYear: 2025, province: 'NB', ...v });
+    expect(nb.parts.provincialReductionClaims).toBe(1604);
+    // Nova Scotia: $300 + $300, and $165 for each of the two children
+    expect(calculateCanadianTax({ taxYear: 2025, province: 'NS', ...v }).parts.provincialReductionClaims).toBe(930);
+    // With a spouse who earns more, they claim it
+    expect(calculateCanadianTax({ taxYear: 2025, province: 'NB', ...v, spouseNetIncome: 60000 }).parts.provincialReduction).toBe(0);
+    // Nova Scotia's age tax credit: $1,000 at 65 with taxable income under $24,000
+    expect(calculateCanadianTax({ taxYear: 2025, province: 'NS', otherIncome: 23000, age65: true }).parts.provincialAgeCredit).toBeGreaterThan(0);
   });
 
   it('takes each form from canada.ca', () => {
@@ -280,7 +307,10 @@ describe.skipIf(!dir)('CRA’s own PDFs (CRA_PDF_DIR)', () => {
     const province = Object.entries(FORM_NUMBERS).find(([, number]) => name.startsWith(number))?.[0];
     const other = (() => {
       if (!name.includes('-c-') || province === 'ON') return null;
-      const v = { ...values, donations: 900, eiPaid: 900, cppPaid: 3000 };
+      const low = ['NL', 'PE', 'NS', 'NB'].includes(province);
+      const v = low
+        ? { employmentIncome: 26000, cppPaid: 1300, eiPaid: 420, donations: 900, claimSpouse: true, hasSpouse: true, spouseNetIncome: 4000, ontarioChildren: 2 }
+        : { ...values, donations: 900, eiPaid: 900, cppPaid: 3000 };
       const r = calculateCanadianTax({ taxYear: 2025, province, ...v });
       return form428FormFields({ t1: buildT1({ taxYear: 2025, province, values: v, result: r, personal }), taxYear: 2025, province, values: v, result: r }).fields;
     })();

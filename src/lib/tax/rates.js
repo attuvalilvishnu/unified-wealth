@@ -291,7 +291,8 @@ const QUEBEC = {
 /**
  * Each province and territory by year: `bpa` (a number, or a function of net income), `brackets`
  * as [upper limit, rate], and where they apply: `surtax` (Ontario), `reduction` (Ontario: twice
- * the basic amount less the tax; BC: the basic amount less a share of net income over a level),
+ * the basic amount less the tax; BC: the basic amount less a share of net income over a level; LOW, the low-income reductions of NL,
+ * PE, NS and NB: the claims less a share of family net income over a level),
  * `spouse` (Ontario's spouse amount), `donationHigh` (the rate on donations over $200, where it
  * isn't the top bracket's), `cea` (Yukon's Canada employment amount) and `federalBpa` (Yukon's
  * amount follows the federal one).
@@ -359,6 +360,10 @@ export const PROVINCIAL = {
       ],
     },
     NS: {
+      // Low-income tax reduction: the claims, less `rate` of family net income over `from`. Form 428 (5003-C) for 2024: https://www.canada.ca/content/dam/cra-arc/formspubs/pbg/5003-c/5003-c-fill-24e.pdf
+      reduction: { kind: 'LOW', basic: 300, spouse: 300, dependant: 300, max: 600, perChild: 165, from: 15000, rate: 0.05 },
+      // Age tax credit: born 65 or more years before the year's end, with taxable income under $24,000
+      ageCredit: { amount: 1000, under: 24000 },
       bpa: novaScotia2024,
       brackets: [
         [29590, 0.0879],
@@ -370,6 +375,8 @@ export const PROVINCIAL = {
       dtcOther: 0.0299,
     },
     NB: {
+      // Low-income tax reduction: the claims, less `rate` of family net income over `from`. Form 428 (5004-C) for 2024: https://www.canada.ca/content/dam/cra-arc/formspubs/pbg/5004-c/5004-c-fill-24e.pdf
+      reduction: { kind: 'LOW', basic: 781, spouse: 781, dependant: 781, max: 1562, from: 21343, rate: 0.03 },
       bpa: 13044,
       brackets: [
         [49958, 0.094],
@@ -379,6 +386,8 @@ export const PROVINCIAL = {
       ],
     },
     NL: {
+      // Low-income tax reduction: the claims, less `rate` of family net income over `from`. Form 428 (5001-C) for 2024: https://www.canada.ca/content/dam/cra-arc/formspubs/pbg/5001-c/5001-c-fill-24e.pdf
+      reduction: { kind: 'LOW', basic: 974, spouse: 544, dependant: 544, max: 1518, from: 23390, fromFamily: 39551, rate: 0.16 },
       bpa: 10818,
       brackets: [
         [43198, 0.087],
@@ -392,6 +401,8 @@ export const PROVINCIAL = {
       ],
     },
     PE: {
+      // Low-income tax reduction: the claims, less `rate` of family net income over `from`. Form 428 (5002-C) for 2024: https://www.canada.ca/content/dam/cra-arc/formspubs/pbg/5002-c/5002-c-fill-24e.pdf
+      reduction: { kind: 'LOW', basic: 350, spouse: 350, dependant: 350, age: 250, perChild: 300, from: 21500, rate: 0.05 },
       bpa: 13500,
       brackets: [
         [32656, 0.0965],
@@ -494,6 +505,10 @@ export const PROVINCIAL = {
       ],
     },
     NS: {
+      // Low-income tax reduction: the claims, less `rate` of family net income over `from`. Form 428 (5003-C) for 2025: https://www.canada.ca/content/dam/cra-arc/formspubs/pbg/5003-c/5003-c-fill-25e.pdf
+      reduction: { kind: 'LOW', basic: 300, spouse: 300, dependant: 300, max: 600, perChild: 165, from: 15000, rate: 0.05 },
+      // Age tax credit: born 65 or more years before the year's end, with taxable income under $24,000
+      ageCredit: { amount: 1000, under: 24000 },
       bpa: 11744,
       brackets: [
         [30507, 0.0879],
@@ -504,6 +519,8 @@ export const PROVINCIAL = {
       ],
     },
     NB: {
+      // Low-income tax reduction: the claims, less `rate` of family net income over `from`. Form 428 (5004-C) for 2025: https://www.canada.ca/content/dam/cra-arc/formspubs/pbg/5004-c/5004-c-fill-25e.pdf
+      reduction: { kind: 'LOW', basic: 802, spouse: 802, dependant: 802, max: 1604, from: 21920, rate: 0.03 },
       bpa: 13396,
       brackets: [
         [51306, 0.094],
@@ -513,6 +530,8 @@ export const PROVINCIAL = {
       ],
     },
     NL: {
+      // Low-income tax reduction: the claims, less `rate` of family net income over `from`. Form 428 (5001-C) for 2025: https://www.canada.ca/content/dam/cra-arc/formspubs/pbg/5001-c/5001-c-fill-25e.pdf
+      reduction: { kind: 'LOW', basic: 997, spouse: 557, dependant: 557, max: 1554, from: 23928, fromFamily: 40460, rate: 0.16 },
       bpa: 11067,
       brackets: [
         [44192, 0.087],
@@ -526,6 +545,8 @@ export const PROVINCIAL = {
       ],
     },
     PE: {
+      // Low-income tax reduction: the claims, less `rate` of family net income over `from`. Form 428 (5002-C) for 2025: https://www.canada.ca/content/dam/cra-arc/formspubs/pbg/5002-c/5002-c-fill-25e.pdf
+      reduction: { kind: 'LOW', basic: 350, spouse: 350, dependant: 350, age: 250, perChild: 300, from: 22650, rate: 0.05 },
       bpa: 14650,
       brackets: [
         [33328, 0.095],
@@ -628,6 +649,10 @@ export const PROVINCIAL = {
       ],
     },
     NS: {
+      // Low-income tax reduction: the claims, less `rate` of family net income over `from`. 2025's figures until the 2026 Form 428 is out (January 2027).
+      reduction: { kind: 'LOW', basic: 300, spouse: 300, dependant: 300, max: 600, perChild: 165, from: 15000, rate: 0.05 },
+      // Age tax credit: born 65 or more years before the year's end, with taxable income under $24,000
+      ageCredit: { amount: 1000, under: 24000 },
       bpa: 11932,
       brackets: [
         [30995, 0.0879],
@@ -638,6 +663,8 @@ export const PROVINCIAL = {
       ],
     },
     NB: {
+      // Low-income tax reduction: the claims, less `rate` of family net income over `from`. 2025's figures until the 2026 Form 428 is out (January 2027).
+      reduction: { kind: 'LOW', basic: 802, spouse: 802, dependant: 802, max: 1604, from: 21920, rate: 0.03 },
       bpa: 13664,
       brackets: [
         [52333, 0.094],
@@ -647,6 +674,8 @@ export const PROVINCIAL = {
       ],
     },
     NL: {
+      // Low-income tax reduction: the claims, less `rate` of family net income over `from`. 2025's figures until the 2026 Form 428 is out (January 2027).
+      reduction: { kind: 'LOW', basic: 997, spouse: 557, dependant: 557, max: 1554, from: 23928, fromFamily: 40460, rate: 0.16 },
       bpa: 11188,
       brackets: [
         [44678, 0.087],
@@ -660,6 +689,8 @@ export const PROVINCIAL = {
       ],
     },
     PE: {
+      // Low-income tax reduction: the claims, less `rate` of family net income over `from`. 2025's figures until the 2026 Form 428 is out (January 2027).
+      reduction: { kind: 'LOW', basic: 350, spouse: 350, dependant: 350, age: 250, perChild: 300, from: 22650, rate: 0.05 },
       bpa: 15000,
       brackets: [
         [33928, 0.095],

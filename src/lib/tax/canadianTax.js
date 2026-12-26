@@ -136,7 +136,9 @@ function computeTaxForIncome({
   age65 = false,
   eligiblePensionIncome = 0,
   reductionDependants = 0,
-  liftSpouseNetIncome = null, // the spouse's net income for the LIFT credit; null when single
+  partnerNetIncome = null, // the spouse's net income (LIFT credit, low-income reductions); null when single
+  familyReductionChildren = 0, // children under 19 for NS and PE's low-income reductions, for the claimant only
+  claimsFamilyReduction = true, // with a spouse, the higher net income claims the family's reduction
   medicalExpenses = 0,
   disabilitySelf = false,
   disabilityTransfer = 0,
@@ -266,6 +268,7 @@ function computeTaxForIncome({
   let provincialTax = Math.max(0, afterCredits + surtaxAmt - provincialDividendCredit);
 
   let provincialReduction = 0;
+  let reductionClaims = 0;
   // Ontario: the basic amount plus one for each dependent child and impaired dependant (ON428
   // lines 74 to 76), doubled, less the tax
   const reductionAmount = prov.reduction?.kind === 'ON' ? prov.reduction.basic + (prov.reduction.perDependant || 0) * reductionDependants : 0;
@@ -274,8 +277,26 @@ function computeTaxForIncome({
   } else if (prov.reduction?.kind === 'BC') {
     const { basic, from, rate } = prov.reduction;
     provincialReduction = Math.min(provincialTax, Math.max(0, basic - Math.max(0, netIncome - from) * rate));
+  } else if (prov.reduction?.kind === 'LOW' && claimsFamilyReduction) {
+    // NL, PE, NS and NB (Form 428, "low-income tax reduction"): the basic claim, the spouse's or an
+    // eligible dependant's, PE's age claim and NS and PE's children, less a share of adjusted
+    // family net income over the base amount
+    const r = prov.reduction;
+    const partnered = partnerNetIncome !== null;
+    const dependant = !partnered && claimDependant;
+    let claims = r.basic + (partnered ? r.spouse : 0) + (dependant ? r.dependant : 0);
+    if (r.max) claims = Math.min(claims, r.max);
+    claims += (r.age && age65 ? r.age : 0) + (r.perChild || 0) * Math.max(0, familyReductionChildren - (dependant ? 1 : 0));
+    const familyIncome = Math.max(0, netIncome) + (partnered ? Math.max(0, partnerNetIncome) : 0);
+    const from = r.fromFamily && (partnered || dependant) ? r.fromFamily : r.from;
+    reductionClaims = claims;
+    provincialReduction = Math.min(provincialTax, Math.max(0, claims - Math.max(0, familyIncome - from) * r.rate));
   }
   provincialTax -= provincialReduction;
+  // Nova Scotia's age tax credit (NS428): $1,000 at 65 or older with taxable income under $24,000
+  const provincialAgeCredit =
+    prov.ageCredit && age65 && taxableIncome < prov.ageCredit.under ? Math.min(provincialTax, prov.ageCredit.amount) : 0;
+  provincialTax -= provincialAgeCredit;
 
   const provincialForeignTaxCredit = prov.abatementPct
     ? 0
@@ -293,8 +314,8 @@ function computeTaxForIncome({
     provincialLiftMax = Math.min(max, Math.max(0, employmentIncome) * rate);
     const own = Math.max(0, netIncome);
     provincialLiftOver = Math.max(0, own - single);
-    if (liftSpouseNetIncome !== null) {
-      provincialLiftOver = Math.max(provincialLiftOver, Math.max(0, own + Math.max(0, liftSpouseNetIncome) - familyFrom));
+    if (partnerNetIncome !== null) {
+      provincialLiftOver = Math.max(provincialLiftOver, Math.max(0, own + Math.max(0, partnerNetIncome) - familyFrom));
     }
     provincialLift = Math.min(provincialTax, Math.max(0, provincialLiftMax - provincialLiftOver * phaseOut));
     provincialTax -= provincialLift;
@@ -366,6 +387,8 @@ function computeTaxForIncome({
       provincialReduction,
       provincialForeignTaxCredit,
       provincialLift,
+      provincialReductionClaims: reductionClaims,
+      provincialAgeCredit,
       provincialLiftMax,
       provincialLiftOver,
     },
@@ -629,7 +652,10 @@ export function calculateCanadianTax({
         : Math.max(0, Math.floor(Number(ontarioChildren) || 0)) + Math.max(0, Math.floor(Number(ontarioImpairedDependants) || 0)),
   };
   // LIFT credit, Part B: with a spouse or common-law partner at the end of the year
-  common.liftSpouseNetIncome = (hasSpouse === null ? Boolean(claimSpouse) : Boolean(hasSpouse)) ? spouseIncome : null;
+  common.partnerNetIncome = (hasSpouse === null ? Boolean(claimSpouse) : Boolean(hasSpouse)) ? spouseIncome : null;
+  // NL, PE, NS and NB's low-income reductions are the family's: the higher net income claims them
+  common.claimsFamilyReduction = !(common.partnerNetIncome !== null && spouseIncome > netIncome);
+  common.familyReductionChildren = common.claimsFamilyReduction ? Math.max(0, Math.floor(Number(ontarioChildren) || 0)) : 0;
   const withReg = computeTaxForIncome({ ...common, netIncome, taxableIncome });
   const withoutReg = computeTaxForIncome({
     ...common,

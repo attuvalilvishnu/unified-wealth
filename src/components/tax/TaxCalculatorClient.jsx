@@ -1708,6 +1708,9 @@ function TaxCalculator({
     ...creditNumbers(credits),
     ...proven.inputs,
     fhsaContribution: proven.inputs.fhsaContribution + extraFhsa,
+    // For the forms: a spouse at the year's end (LIFT, low-income reductions) and children under 19
+    hasSpouse: enteredInputs.hasSpouse,
+    ontarioChildren: enteredInputs.ontarioChildren,
   };
   // What the summary PDF lists as entered
   const summaryInputs = [

@@ -608,6 +608,113 @@ export function on428aFormFields({ t1, taxYear, values = {}, result = {} }) {
   return out;
 }
 
+// The low-income tax reduction sections of NL, PE, NS and NB's Forms 428 (2025), by field: their
+// labels don't say enough for the recipes. `own`/`partner` are the chart's columns 1 and 2 (net
+// income, then the lines that carry it), `family` the adjusted family income where it appears,
+// `claims` the claim lines and their total, then the line over the base amount, the share of it,
+// and the reduction.
+const LOW_REDUCTION_FIELDS = {
+  NL: {
+    own: ['Chart[0].Line88[0].Amount1[0].Numeric_Negative_Parenthesis_Separator[0].NumWithoutCurrency[0]', 'Chart[0].Line90[0].Amount1[0].Amount[0]', 'Chart[0].Line92[0].Amount1[0].Amount[0]'],
+    partner: ['Chart[0].Line88[0].Amount2[0].Numeric_Negative_Parenthesis_Separator[0].NumWithoutCurrency[0]', 'Chart[0].Line90[0].Amount2[0].Amount[0]', 'Chart[0].Line92[0].Amount2[0].Amount[0]'],
+    family: [['Chart[0].Line93[0].Amount[0]', 93], ['Line99[0].Amount[0]', 99]],
+    basic: ['Line95[0].Amount[0]', 95],
+    spouse: ['Line96[0].Amount[0]', 96],
+    dependant: ['Line97[0].Amount[0]', 97],
+    total: ['Line98[0].Amount[0]', 98],
+    base: ['Line100[0].Amount[0]', 100],
+    over: ['Line101[0].Amount[0]', 101],
+    cut: [['Line103[0].Amount1[0]', 103], ['Line103[0].Amount2[0]', 103]],
+    reduction: [['Line104[0].Amount1[0]', 104], ['Line104[0].Amount2[0]', 104]],
+  },
+  PE: {
+    own: [`Family_Income_Sub[0].Line68[0].You[0].Amount1[0].Numeric_Negative_Parenthesis_Separator[0].NumWithoutCurrency[0]`, 'Family_Income_Sub[0].Line70[0].You[0].Amount[0]', 'Family_Income_Sub[0].Line72[0].You[0].Amount[0]'],
+    partner: [`Family_Income_Sub[0].Line68[0].You[0].Amount2[0].Numeric_Negative_Parenthesis_Separator[0].NumWithoutCurrency[0]`, 'Family_Income_Sub[0].Line70[0].Your_Spouse[0].Amount[0]', 'Family_Income_Sub[0].Line72[0].Your_Spouse[0].Amount[0]'],
+    family: [['Family_Income_Sub[0].Line73[0].Amount[0]', 73], ['Line82[0].Amount[0]', 82]],
+    basic: ['Line75[0].Amount[0]', 75],
+    age: ['Line76[0].Amount[0]', 76],
+    spouse: ['Line77[0].Amount[0]', 77],
+    dependant: ['Line79[0].Amount[0]', 79],
+    childCount: 'Line80[0].Line60999[0].Pg3_Line67_Amount_1[0]',
+    children: ['Line80[0].Amount[0]', 80],
+    total: ['Line81[0].Amount[0]', 81],
+    over: ['Line84[0].Amount[0]', 84],
+    cut: [['Line86[0].Amount1[0]', 86], ['Line86[0].Amount2[0]', 86]],
+    reduction: [['Line87[0].Amount1[0]', 87], ['Line87[0].Amount2[0]', 87]],
+  },
+  NS: {
+    own: ['Chart[0].Line65[0].NumWithoutCurrency[0]', 'Chart[0].Line67[0].Amount[0]', 'Chart[0].Line69[0].Amount[0]'],
+    partner: ['Chart[0].Line65[0].NumWithoutCurrency2[0]', 'Chart[0].Line67[0].Amount2[0]', 'Chart[0].Line69[0].Amount2[0]'],
+    family: [['Chart[0].Line70[0].Amount[0]', 70], ['Line79[0].Amount[0]', 79]],
+    basic: ['Line71[0].Amount[0]', 71],
+    spouse: ['Line72[0].Amount[0]', 72],
+    dependant: ['Line73[0].Amount[0]', 73],
+    capped: ['Line74[0].Amount[0]', 74],
+    childCount: 'Line75[0].Line60999[0].Amount[0]',
+    children: ['Line75[0].Amount[0]', 75],
+    total: ['Line76[0].Amount[0]', 76],
+    totalAgain: ['Line78[0].Amount[0]', 78],
+    over: ['Line81[0].Amount[0]', 81],
+    cut: [['Line83[0].Amount1[0]', 83], ['Line83[0].Amount2[0]', 83]],
+    reduction: [['Line84[0].Amount1[0]', 84], ['Line84[0].Amount2[0]', 84]],
+    ageCredit: ['Line98[0].Amount[0]', 98],
+  },
+  NB: {
+    own: ['Chart[0].Line70[0].NumWithoutCurrency[0]', 'Chart[0].Line72[0].Amount[0]', 'Chart[0].Line74[0].Amount[0]'],
+    partner: ['Chart[0].Line70[0].NumWithoutCurrency2[0]', 'Chart[0].Line72[0].Amount2[0]', 'Chart[0].Line74[0].Amount2[0]'],
+    family: [['Chart[0].Line75[0].Amount[0]', 75], ['PartC[0].Line81[0].Amount[0]', 81]],
+    basic: ['PartC[0].Line77[0].Amount[0]', 77],
+    spouse: ['PartC[0].Line78[0].Amount[0]', 78],
+    dependant: ['PartC[0].Line79[0].Amount[0]', 79],
+    total: ['PartC[0].Line80[0].Amount[0]', 80],
+    over: ['PartC[0].Line83[0].Amount[0]', 83],
+    cut: [['PartC[0].Line85[0].Amount1[0]', 85], ['PartC[0].Line85[0].Amount2[0]', 85]],
+    reduction: [['PartC[0].Line86[0].Amount1[0]', 86], ['PartC[0].Line86[0].Amount2[0]', 86]],
+  },
+};
+
+/**
+ * The low-income reduction section's fields ([field, line, value]) from the engine's figures, when
+ * the member claims it (with a spouse, the higher net income does). Empty otherwise.
+ */
+function lowReductionEntries({ province, prov, p, t1Lines, values }) {
+  const map = LOW_REDUCTION_FIELDS[province];
+  const r = prov.reduction;
+  if (!map || r?.kind !== 'LOW' || !(Number(p.provincialReductionClaims) > 0)) return [];
+  const partnered = values.hasSpouse ?? values.claimSpouse;
+  const own = positive(t1Lines['23600']);
+  const partner = partnered ? positive(values.spouseNetIncome) : 0;
+  const family = cents(own + partner);
+  const dependant = !partnered && Boolean(values.claimDependant);
+  const children = Math.max(0, Math.floor(Number(values.ontarioChildren) || 0) - (dependant ? 1 : 0));
+  const base = r.fromFamily && (partnered || dependant) ? r.fromFamily : r.from;
+  const over = positive(family - base);
+  const cut = cents(over * r.rate);
+  const total = cents(p.provincialReductionClaims);
+  const reduction = positive(total - cut);
+  const out = [];
+  const add = (entry, value) => entry && out.push([entry[0], entry[1], value]);
+  for (const field of map.own) out.push([field, null, own]);
+  if (partnered) for (const field of map.partner) out.push([field, null, partner]);
+  for (const entry of map.family) add(entry, family);
+  add(map.basic, r.basic);
+  if (partnered) add(map.spouse, r.spouse);
+  if (dependant) add(map.dependant, r.dependant);
+  if (map.age && r.age && values.age65) add(map.age, r.age);
+  if (map.capped) add(map.capped, Math.min(r.basic + (partnered ? r.spouse : 0) + (dependant ? r.dependant : 0), r.max || Infinity));
+  if (map.children && children > 0) {
+    out.push([map.childCount, null, String(children)]);
+    add(map.children, children * r.perChild);
+  }
+  add(map.total, total);
+  add(map.totalAgain, total);
+  add(map.base, base);
+  add(map.over, over);
+  for (const entry of map.cut) add(entry, cut);
+  for (const entry of map.reduction) add(entry, reduction);
+  return out;
+}
+
 /**
  * A province's Form 428 (2025, not Ontario's: see on428FormFields) from its recipe: inputs from the
  * engine and the T1, subtotals by the form's own arithmetic, Part A in the column for line 26000.
@@ -677,10 +784,21 @@ export function form428FormFields({ t1, taxYear, province, values = {}, result =
         return 0;
     }
   };
+  // The low-income reduction, by hand (see LOW_REDUCTION_FIELDS): its lines are known before the
+  // recipe reaches the lines that use them
+  const low = lowReductionEntries({ province, prov, p, t1Lines, values });
+  const ageEntry = LOW_REDUCTION_FIELDS[province]?.ageCredit;
+  if (ageEntry && positive(p.provincialAgeCredit) > 0) low.push([ageEntry[0], ageEntry[1], cents(p.provincialAgeCredit)]);
+  const lowByField = new Map(low.map(([field, , value]) => [field, value]));
+  for (const [, line, value] of low) if (line !== null && typeof value === 'number' && lines[line] === undefined) lines[line] = value;
   const fields = [];
+  const done = new Set();
   for (const [field, line, op] of recipe) {
     let value;
-    if (op[0] === 'col') {
+    if (lowByField.has(field)) {
+      value = lowByField.get(field);
+      done.add(field);
+    } else if (op[0] === 'col') {
       const at = columnFields.findIndex(([name]) => name === field);
       if (at < 0) continue;
       value = columnValues[at];
@@ -691,6 +809,13 @@ export function form428FormFields({ t1, taxYear, province, values = {}, result =
       if (line !== null && lines[line] === undefined && !(op[0] === 'don' && op[2] === 'base')) lines[line] = value;
     }
     const entry = money(field, value);
+    if (entry) fields.push(entry);
+  }
+  // The section's fields the recipe leaves out: counts as text, amounts as money
+  for (const [field, , value] of low) {
+    if (done.has(field)) continue;
+    done.add(field);
+    const entry = typeof value === 'string' ? text(field, value) : money(field, value);
     if (entry) fields.push(entry);
   }
   return { fields, lines };
