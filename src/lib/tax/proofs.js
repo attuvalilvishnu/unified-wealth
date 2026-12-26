@@ -34,6 +34,35 @@ export const PROOF_KINDS = {
     ['t2200', 'Form T2200 from your employer', true, 'Declaration of Conditions of Employment for the year, filled in and signed by your employer.'],
     ['wfhReceipt', 'Expense receipts', false, 'Utilities, rent, internet, supplies. Not required here: keep them in case CRA asks.'],
   ],
+  // The other deductions and credits CRA can ask receipts or certificates for. CRA's general
+  // rule: keep the supporting documents for six years and send them only when asked.
+  // https://www.canada.ca/en/revenue-agency/services/tax/individuals/topics/about-your-tax-return/tax-return/completing-a-tax-return/keeping-records.html
+  medical: [
+    ['medicalReceipt', 'Medical receipts', true, 'From the pharmacy, dentist, clinic or practitioner: who was paid, for whom, the date and the amount. Add each one.'],
+  ],
+  donations: [
+    ['donationReceipt', 'Official donation receipts', true, '“Official receipt for income tax purposes” with the charity’s registration number. Add each one.'],
+  ],
+  moving: [
+    ['movingReceipt', 'Moving receipts', true, 'Movers, truck rental, travel, temporary lodging, the costs of selling the old home. Add each one.'],
+  ],
+  support: [
+    ['supportAgreement', 'Court order or written agreement', true, 'Signed, and saying the amount is paid periodically to your spouse or former spouse.'],
+    ['supportPayment', 'Proof of payment', false, 'Bank, cheque or e-transfer records. Not required: keep them in case CRA asks.'],
+  ],
+  ownTuition: [['ownT2202', 'Your T2202', true, 'Your Tuition and Enrolment Certificate (or TL11) for the year: box 26 is the eligible tuition.']],
+  disability: [['dtcApproval', 'Disability tax credit approval', true, 'CRA’s letter approving your Form T2201. Approval covers the years it names.']],
+  disabilityTransfer: [['dtcDependant', 'Dependant’s disability approval', true, 'CRA’s letter approving the dependant’s Form T2201.']],
+  studentLoan: [
+    ['loanStatement', 'Student loan interest statement', true, 'From the National Student Loans Service Centre or the province: the interest paid in the year.'],
+  ],
+  homeBuyers: [
+    ['homePurchase', 'Home purchase document', true, 'The agreement of purchase and sale or your lawyer’s statement of adjustments, with the closing date.'],
+  ],
+  carrying: [
+    ['carryingStatement', 'Interest or fee statements', true, 'From the lender or adviser: interest on money borrowed to invest, or investment advice fees.'],
+  ],
+  fhsa: [['fhsaSlip', 'FHSA contribution receipt', true, 'From your financial institution: the contributions for the year.']],
   // T778 Part C: the spouse's T2202 or a letter from the school shows the time they studied
   partC: [
     ['enrolment', 'Enrolment confirmation letter', false, 'From the school: your spouse’s name, full or part time, and the start and end dates.'],
@@ -41,9 +70,85 @@ export const PROOF_KINDS = {
 };
 
 /** Kinds whose amounts add up to what the claim may count. */
-const COUNTING = new Set(['receipt', 'registration', 't2202']);
+const COUNTING = new Set([
+  'receipt',
+  'registration',
+  't2202',
+  'medicalReceipt',
+  'donationReceipt',
+  'movingReceipt',
+  'ownT2202',
+  'loanStatement',
+  'carryingStatement',
+  'fhsaSlip',
+]);
 /** Kinds with no amount that let a claim count once checked (a certificate or declaration). */
-const GATES = new Set(['t2200']);
+const GATES = new Set(['t2200', 'supportAgreement', 'dtcApproval', 'dtcDependant', 'homePurchase']);
+/** Kinds good for more than the year on them: an approval or an agreement stays in force. */
+const ANY_YEAR = new Set(['enrolment', 'supportAgreement', 'dtcApproval', 'dtcDependant']);
+
+/**
+ * The deductions and credits documents back, other than child care, the tuition transfer and work
+ * from home: { claim: [the tax input it counts for, its title, whether it is a yes-or-no] }.
+ */
+export const DOCUMENTED = {
+  medical: ['medicalExpenses', 'Medical expenses'],
+  donations: ['donations', 'Donations'],
+  moving: ['movingExpenses', 'Moving expenses'],
+  support: ['supportPaid', 'Support payments'],
+  ownTuition: ['tuition', 'Your tuition'],
+  disability: ['disabilitySelf', 'Disability amount', true],
+  disabilityTransfer: ['disabilityTransfer', 'Disability amount from a dependant'],
+  studentLoan: ['studentLoanInterest', 'Student loan interest'],
+  homeBuyers: ['homeBuyers', 'Home buyers’ amount', true],
+  carrying: ['carryingCharges', 'Carrying charges'],
+  fhsa: ['fhsaContribution', 'FHSA contributions'],
+};
+/** The claim a tax input's documents are kept under. */
+export const CLAIM_OF_INPUT = Object.fromEntries(Object.entries(DOCUMENTED).map(([claim, [input]]) => [input, claim]));
+
+/** How each of these kinds is recognised, and the labels its amount follows. */
+const GENERIC = {
+  medicalReceipt: {
+    match: /pharm|prescription|\bRx\b|dental|dentist|clinic|hospital|physio|optom|optic|vision|eyeglass|contact\s+lens|chiropract|massage|psycholog|counsell?ing|therap|medical|health|orthodont|hearing|nurs|ambulance|paramedical|denture/i,
+    labels: [/Total\s+paid|Amount\s+paid|Patient\s+(?:paid|portion|pays)|Paid\s+by\s+patient|Total\b/i],
+    who: ['provider', 'clinic', 'pharmacy', 'practitioner', 'paid to', 'dr', 'doctor'],
+  },
+  donationReceipt: {
+    match: /official\s+(?:donation\s+)?receipt|receipt\s+for\s+income\s+tax|donation|charit|eligible\s+amount\s+of\s+(?:the\s+)?gift/i,
+    labels: [/Eligible\s+amount|Amount\s+of\s+(?:the\s+)?gift|Donation\s+amount|Total\b|Amount\b/i],
+    who: ['charity', 'organization', 'name of charity', 'issued by'],
+  },
+  movingReceipt: {
+    match: /mov(?:ing|ers)|relocat|truck|u-?haul|storage|freight|lodging|hotel|motel|real\s+estate|commission|legal\s+fees|land\s+transfer|transport|airline|flight/i,
+    labels: [/Total\s+(?:paid|amount|due)|Amount\s+paid|Total\b/i],
+    who: ['company', 'from', 'billed by', 'vendor', 'paid to'],
+  },
+  supportAgreement: {
+    match: /court\s+order|order\s+of\s+the\s+court|separation\s+agreement|written\s+agreement|divorce|spousal\s+support|support\s+payments?/i,
+  },
+  supportPayment: { match: /e-?transfer|payment|paid|debit|transaction|statement|interac|cheque/i, labels: [/Amount|Total/i] },
+  dtcApproval: { match: /T2201|disability\s+tax\s+credit|disability\s+amount/i },
+  dtcDependant: { match: /T2201|disability\s+tax\s+credit|disability\s+amount/i },
+  loanStatement: {
+    match: /student\s+loan|NSLSC|National\s+Student\s+Loans|Canada\s+Student\s+(?:Loan|Financial)|OSAP|StudentAid|student\s+financial/i,
+    labels: [/Interest\s+paid|Total\s+interest|Interest\b/i],
+    who: ['lender', 'from', 'issued by'],
+  },
+  homePurchase: {
+    match: /agreement\s+of\s+purchase|purchase\s+and\s+sale|statement\s+of\s+adjustments|closing\s+date|completion\s+date|deed|land\s+title|transfer\s+of\s+land/i,
+  },
+  carryingStatement: {
+    match: /interest|advis|management\s+fee|investment\s+counsel|loan|fee/i,
+    labels: [/Total\s+interest|Interest\s+paid|Total\s+fees|Fees\s+paid|Total\b/i],
+    who: ['lender', 'adviser', 'advisor', 'firm', 'from'],
+  },
+  fhsaSlip: {
+    match: /FHSA|First\s+Home\s+Savings|T4FHSA|CELIAPP/i,
+    labels: [/Total\s+contributions?|Contributions?\b|Total\b/i],
+    who: ['issuer', 'institution', 'from'],
+  },
+};
 /** Whether a kind of document carries an amount (a T2200 or an enrolment letter doesn't). */
 export const hasAmount = (kind) => !GATES.has(kind) && kind !== 'enrolment';
 /** The kind each claim can't count without. */
@@ -200,6 +305,24 @@ export function readProof(kind, text) {
       institution: named(t, ['institution', 'school', 'college', 'university']),
     };
   }
+  if (kind === 'ownT2202') {
+    const r = readProof('t2202', t);
+    return { ...r, amount: r.totalTuition, designated: undefined };
+  }
+  if (GENERIC[kind]) {
+    const rule = GENERIC[kind];
+    const amounts = amountsIn(t);
+    const amount = rule.labels ? (labelled(t, rule.labels) ?? (amounts.length ? Math.max(...amounts) : null)) : null;
+    return {
+      isRightKind: rule.match.test(t),
+      years,
+      amount,
+      ...(rule.who ? { provider: named(t, rule.who) } : {}),
+      ...(kind === 'donationReceipt'
+        ? { charityNumber: /\b\d{9}\s?RR\s?\d{4}\b/i.test(t), official: /official\s+(?:donation\s+)?receipt|for\s+income\s+tax\s+purposes/i.test(t) }
+        : {}),
+    };
+  }
   if (kind === 't2200') {
     return {
       isRightKind: /T2200|Declaration\s+of\s+Conditions\s+of\s+Employment|D[ée]claration\s+des\s+conditions\s+de\s+travail/i.test(t),
@@ -262,10 +385,19 @@ export function checkProof(doc, { year, spouseName = '', others = [] } = {}) {
     block('The same file is added twice.');
   }
   if (!read.isRightKind) {
-    block(doc.kind === 't2202' ? 'This doesn’t look like a T2202 Tuition and Enrolment Certificate.' : `This doesn’t look like a ${name.toLowerCase()}.`);
+    block(
+      doc.kind === 't2202' || doc.kind === 'ownT2202'
+        ? 'This doesn’t look like a T2202 Tuition and Enrolment Certificate.'
+        : `This doesn’t look like a ${name.toLowerCase()}.`
+    );
   }
-  if (doc.kind === 'enrolment') {
-    // Its study dates decide (below): the letter itself is often written the next year
+  if (ANY_YEAR.has(doc.kind)) {
+    // An approval or agreement stays in force; an enrolment letter's study dates decide (below)
+  } else if (doc.kind === 'medicalReceipt' && read.years?.length && !read.years.some((y) => y === year || y === year - 1)) {
+    // Medical expenses are for any 12 months ending in the year
+    block(`It’s for ${read.years.join(', ')}: medical expenses must be for 12 months ending in ${year}.`);
+  } else if (doc.kind === 'medicalReceipt' && read.years?.length) {
+    // in the year or the one before: fine
   } else if (read.years?.length && !read.years.includes(year)) {
     block(`It’s for ${read.years.join(', ')}, not ${year}.`);
   } else if (!read.years?.length) {
@@ -281,6 +413,10 @@ export function checkProof(doc, { year, spouseName = '', others = [] } = {}) {
   }
   if (doc.kind === 'registration' && read.recreation) {
     block('This looks like a fee for leisure or recreation (sports, lessons, Scouts), which can’t be claimed.');
+  }
+  if (doc.kind === 'donationReceipt') {
+    if (!read.official) warn('It doesn’t say “official receipt for income tax purposes”: only official receipts count.');
+    if (!read.charityNumber) warn('No charity registration number (like 123456789 RR 0001) found on it.');
   }
   if (doc.kind === 't2200') {
     if (!read.employer) warn('No employer name found: check it’s your T2200, filled in by your employer.');
@@ -338,6 +474,7 @@ export function readProofs(saved) {
     tuition: list(s.tuition),
     partC: list(s.partC),
     wfh: list(s.wfh),
+    ...Object.fromEntries(Object.keys(DOCUMENTED).map((claim) => [claim, list(s[claim])])),
     // T778 Part C, when the member has the higher net income
     otherWeeks: s.otherWeeks === undefined ? '' : String(s.otherWeeks),
     // The full-time count as entered: weeks, or months off the T2202 (box 25)
@@ -411,6 +548,40 @@ export function claimProofs(docs, ctx) {
   const backed = checked.filter((doc) => doc.counts && COUNTING.has(doc.kind)).reduce((sum, doc) => sum + (Number(doc.amount) || 0), 0);
   const hasRequired = checked.some((doc) => doc.counts && REQUIRED.has(doc.kind));
   return { docs: checked, backed: hasRequired ? backed : 0, hasRequired };
+}
+
+/**
+ * A documented deduction or credit (see DOCUMENTED): what it counts and why some is held back.
+ * Amounts count as far as documents back them; a claim whose document has no amount (an
+ * agreement, an approval) counts in full once it is checked; a yes-or-no counts once it is.
+ * With `required` off, what was entered counts as it is.
+ * @returns {{ docs: object[], entered: number|boolean, counted: number|boolean, proven: boolean, held: string[] }}
+ */
+export function documentedClaim(claim, entered, docs, { year, required = true } = {}) {
+  const [, title, isFlag] = DOCUMENTED[claim];
+  const checked = claimProofs(docs, { year });
+  const needed = PROOF_KINDS[claim].find(([, , req]) => req);
+  const neededName = needed[1].toLowerCase();
+  const money = (value) => `$${Math.round(Number(value) || 0).toLocaleString('en-CA')}`;
+  if (isFlag) {
+    const on = Boolean(entered);
+    const counted = on && (!required || checked.hasRequired);
+    return {
+      docs: checked.docs,
+      entered: on,
+      counted,
+      proven: checked.hasRequired,
+      held: required && on && !checked.hasRequired ? [`Add the ${neededName}: the ${title.toLowerCase()} doesn’t count without it.`] : [],
+    };
+  }
+  const typed = Math.max(0, Number(entered) || 0);
+  const gate = GATES.has(needed[0]);
+  const counted = !required ? typed : gate ? (checked.hasRequired ? typed : 0) : countedAmount(typed, checked.backed);
+  const held = [
+    required && typed > 0 && !checked.hasRequired && `Add the ${neededName}: nothing counts without it.`,
+    required && !gate && checked.hasRequired && typed > checked.backed && `Documents back ${money(checked.backed)} of the ${money(typed)} entered.`,
+  ].filter(Boolean);
+  return { docs: checked.docs, entered: typed, counted, proven: checked.hasRequired, held };
 }
 
 /**

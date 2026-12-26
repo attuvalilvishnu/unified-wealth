@@ -1,5 +1,5 @@
 import { childCareDeduction } from './childCare';
-import { claimProofs, countedAmount, partCWeeks, readProofs, studyTime } from './proofs';
+import { claimProofs, countedAmount, documentedClaim, DOCUMENTED, partCWeeks, readProofs, studyTime } from './proofs';
 
 /**
  * Child care (line 21400) and tuition transferred from a spouse (line 32600), as far as checked
@@ -19,6 +19,7 @@ import { claimProofs, countedAmount, partCWeeks, readProofs, studyTime } from '.
  * @param {number|null} [p.transferable] what the spouse's return leaves to transfer, when known
  * @param {string} [p.spouseName]
  * @param {number} [p.wfhEntered] the work from home expenses (line 22900), as entered or worked out
+ * @param {object} [p.entered] the tax inputs as entered, for the other documented claims (DOCUMENTED)
  */
 export function provenClaims({
   year,
@@ -32,6 +33,7 @@ export function provenClaims({
   transferable = null,
   spouseName = '',
   wfhEntered = 0,
+  entered = {},
 }) {
   const p = readProofs(proofs);
 
@@ -99,8 +101,17 @@ export function provenClaims({
     p.required && wfhTyped > 0 && !wfhDocs.hasRequired && `Add your employer’s signed T2200 for ${year}: work from home doesn’t count without it.`,
   ].filter(Boolean);
 
+  // The other deductions and credits, each as far as its documents back it
+  const documented = Object.fromEntries(
+    Object.entries(DOCUMENTED).map(([claim, [input]]) => [claim, documentedClaim(claim, entered[input], p[claim], { year, required: p.required })])
+  );
+  const inputs = Object.fromEntries(Object.entries(DOCUMENTED).map(([claim, [input]]) => [input, documented[claim].counted]));
+
   return {
     required: p.required,
+    ...documented,
+    // What the tax engine takes for those claims
+    inputs,
     // Claims counted without the documents CRA requires, when "Include proof" is off
     unproven: p.required
       ? []
@@ -109,6 +120,9 @@ export function provenClaims({
           care.role === 'higher' && (weeksEntered > 0 || partTimeEntered > 0) && !months && 'child care Part C weeks',
           tuitionTyped > 0 && !tuitionDocs.hasRequired && 'tuition transfer',
           wfhTyped > 0 && !wfhDocs.hasRequired && 'work from home',
+          ...Object.entries(DOCUMENTED)
+            .filter(([claim]) => documented[claim].entered && !documented[claim].proven)
+            .map(([, [, title]]) => title.replace(/^[A-Z](?=[a-z])/, (c) => c.toLowerCase())),
         ].filter(Boolean),
     // The months of school the spouse's T2202 shows (null without one), for Part C
     studyMonths: months,

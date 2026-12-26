@@ -140,6 +140,37 @@ Signature of authorized person`;
     expect(off.unproven).toContain('work from home');
   });
 
+  it('counts the other deductions and credits as far as their documents back them', () => {
+    const medical = { id: 'm', kind: 'medicalReceipt', fingerprint: 'm', read: readProof('medicalReceipt', 'Sample Dental Clinic\nProvider: Dr. Lee\nDate: 2024-11-02\nTotal paid: $640.00'), amount: '640' };
+    const donation = {
+      id: 'd',
+      kind: 'donationReceipt',
+      fingerprint: 'd',
+      read: readProof('donationReceipt', 'Official receipt for income tax purposes 2025\nCharity: Sample Food Bank\nRegistration number 123456789 RR 0001\nEligible amount of gift: $250.00'),
+      amount: '250',
+    };
+    const approval = { id: 'a', kind: 'dtcApproval', fingerprint: 'a', read: readProof('dtcApproval', 'Notice of determination, Form T2201, disability tax credit, eligible 2019 to 2029') };
+    expect(medical.read).toMatchObject({ isRightKind: true, amount: 640 });
+    expect(donation.read).toMatchObject({ official: true, charityNumber: true, amount: 250 });
+    // A medical receipt from the year before can fall in the 12 months; two years back can't
+    expect(checkProof(medical, { year: 2025 })).toEqual([]);
+    expect(checkProof(medical, { year: 2026 })[0].text).toMatch(/12 months ending in 2026/);
+    // An approval isn't tied to the year it was written
+    expect(checkProof(approval, { year: 2025 })).toEqual([]);
+
+    const entered = { medicalExpenses: 1000, donations: 250, disabilitySelf: true, homeBuyers: true, supportPaid: 6000, fhsaContribution: 8000 };
+    const r = provenClaims({ year: 2025, proofs: { medical: [medical], donations: [donation], disability: [approval] }, entered });
+    expect(r.inputs).toMatchObject({ medicalExpenses: 640, donations: 250, disabilitySelf: true, homeBuyers: false, supportPaid: 0, fhsaContribution: 0 });
+    expect(r.medical.held[0]).toMatch(/back \$640 of the \$1,000/);
+    expect(r.homeBuyers.held[0]).toMatch(/home purchase document/);
+    expect(r.support.held[0]).toMatch(/court order or written agreement/);
+
+    // Proof off: as entered, and listed as unproven
+    const off = provenClaims({ year: 2025, proofs: { required: false }, entered });
+    expect(off.inputs).toMatchObject({ medicalExpenses: 1000, homeBuyers: true, supportPaid: 6000, fhsaContribution: 8000 });
+    expect(off.unproven).toEqual(expect.arrayContaining(['medical expenses', 'home buyers’ amount', 'FHSA contributions']));
+  });
+
   it('allows nothing without an eligible child', () => {
     const r = childCareDeduction({ year: 2025, expenses: 5000, children: [kids[2]], earnedIncome: 90000 });
     expect(r.allowed).toBe(0);

@@ -84,7 +84,17 @@ export function ProofList({ claim, docs, held = [], busy = '', error = '', onAdd
                 <div className={styles.docBody}>
                   {amounts && hasAmount(doc.kind) && (
                     <label className={styles.amount}>
-                      <span>{doc.kind === 't2202' ? 'Federal amount designated to you' : 'Amount on it'}</span>
+                      <span>
+                        {doc.kind === 't2202'
+                          ? 'Federal amount designated to you'
+                          : doc.kind === 'ownT2202'
+                            ? 'Eligible tuition (box 26)'
+                            : doc.kind === 'loanStatement'
+                              ? 'Interest paid'
+                              : doc.kind === 'donationReceipt'
+                                ? 'Eligible amount of the gift'
+                                : 'Amount on it'}
+                      </span>
                       <MoneyInput value={doc.amount} onChange={(value) => onAmount(doc.id, value)} error={blocked && !(Number(doc.amount) > 0)} />
                     </label>
                   )}

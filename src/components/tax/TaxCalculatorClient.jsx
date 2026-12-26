@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import {
   AlertTriangle,
   ClipboardList,
@@ -55,7 +55,7 @@ import { FamilyBenefit, familyBenefit } from './FamilyBenefit';
 import { familyFromSpouse, readFamily } from '@/lib/tax/childBenefit';
 import { childrenUnder19, groceriesBenefit } from '@/lib/tax/groceriesBenefit';
 import { earnedIncomeOf, provenInputsFromDraft, taxResultFromDraft } from '@/lib/tax/draftInputs';
-import { namesOnDocument, partCWeeks, readProof, readProofs, studyPeriodIn, tuitionTransferable, WEEKS_PER_MONTH } from '@/lib/tax/proofs';
+import { CLAIM_OF_INPUT, DOCUMENTED, namesOnDocument, partCWeeks, readProof, readProofs, studyPeriodIn, tuitionTransferable, WEEKS_PER_MONTH } from '@/lib/tax/proofs';
 import { provenClaims } from '@/lib/tax/provenClaims';
 import { ProofList } from './ProofList';
 import { useSpouseLink } from './useSpouseLink';
@@ -1437,17 +1437,36 @@ function TaxCalculator({
         transferable: spouseTransferable,
         spouseName: linkedSpouse?.name || '',
         wfhEntered: wfhClaim,
+        entered: { ...enteredInputs, fhsaContribution: Number(fhsaContribution) || 0 },
       }),
-    [taxYear, proofs, childCareExpenses, spouseTuitionTransfer, familyNow, enteredInputs, withoutChildCare, livesWithPartner, spouseIncomeUsed, spouseInputs, spouseTransferable, linkedSpouse, wfhClaim]
+    [
+      taxYear,
+      proofs,
+      childCareExpenses,
+      spouseTuitionTransfer,
+      familyNow,
+      enteredInputs,
+      withoutChildCare,
+      livesWithPartner,
+      spouseIncomeUsed,
+      spouseInputs,
+      spouseTransferable,
+      linkedSpouse,
+      wfhClaim,
+      fhsaContribution,
+    ]
   );
   const taxInputs = useMemo(
     () => ({
       ...enteredInputs,
+      ...proven.inputs,
+      // The what-if slider's FHSA adds to what documents back
+      fhsaContribution: proven.inputs.fhsaContribution + extraFhsa,
       childCareExpenses: proven.childCare.deduction,
       spouseTuitionTransfer: proven.tuition.transfer,
       wfhExpenses: proven.wfh.deduction,
     }),
-    [enteredInputs, proven]
+    [enteredInputs, proven, extraFhsa]
   );
   const taxResult = useMemo(() => calculateCanadianTax(taxInputs), [taxInputs]);
 
@@ -1519,6 +1538,23 @@ function TaxCalculator({
     onAmount: setProofAmount(claim),
     onRemove: removeProof(claim),
   });
+
+  // A documented deduction or credit (DOCUMENTED): what counts, why some doesn't, and its documents
+  const docShown = (claim) => Boolean(proven[claim].entered) || proofs[claim].length > 0;
+  const docBadge = (claim) =>
+    docShown(claim) &&
+    (DOCUMENTED[claim][2] ? (
+      <Badge tone={proven[claim].counted ? 'emerald' : 'amber'}>{proven[claim].counted ? 'Counts' : 'Doesn’t count yet'}</Badge>
+    ) : (
+      <Badge tone={proven[claim].counted > 0 ? 'emerald' : 'amber'}>Counts {formatCurrency(proven[claim].counted, 'CAD')}</Badge>
+    ));
+  const docHeld = (claim) =>
+    proven[claim].held.length > 0 && (
+      <small className={styles.heldReason} role="status">
+        {proven[claim].held[0]}
+      </small>
+    );
+  const docList = (claim) => docShown(claim) && <ProofList {...proofProps(claim)} held={[]} label={`Documents for ${DOCUMENTED[claim][1].replace(/^[A-Z](?=[a-z])/, (c) => c.toLowerCase())}`} />;
 
   // Pension splitting with a linked spouse: the split of this member's pension that leaves the
   // least tax for the two of them, by whole percent up to half (Form T1032).
@@ -1640,6 +1676,8 @@ function TaxCalculator({
     ...incomeSlipNumbers(slipsNow),
     ...businessNumbers(business),
     ...creditNumbers(credits),
+    ...proven.inputs,
+    fhsaContribution: proven.inputs.fhsaContribution + extraFhsa,
   };
   // What the summary PDF lists as entered
   const summaryInputs = [
@@ -1651,14 +1689,17 @@ function TaxCalculator({
     ['Union dues', unionDues],
     ['Other income', otherIncome],
     ['RRSP contributions', (Number(rrspContribution) || 0) + extraRrsp],
-    ['FHSA contributions', (Number(fhsaContribution) || 0) + extraFhsa],
+    ['FHSA contributions', proven.inputs.fhsaContribution + extraFhsa],
     ['Child care expenses (Form T778, as documents back them)', proven.childCare.deduction],
     ['Work from home (with the T2200)', proven.wfh.deduction],
     ['Spouse tuition transfer (T2202)', proven.tuition.transfer],
     ['Other deductions', otherDeductions],
-    ['Donations', donations],
+    ['Donations', proven.inputs.donations],
     ...(claimSpouse ? [["Spouse's net income (spouse amount claimed)", spouseIncomeUsed]] : []),
-    ...INVESTMENT_FIELDS.filter(([key]) => Number(investments[key]) > 0).map(([key, label]) => [label, investments[key]]),
+    ...INVESTMENT_FIELDS.filter(([key]) => Number(investments[key]) > 0).map(([key, label]) => [
+      label,
+      CLAIM_OF_INPUT[key] ? proven.inputs[key] : investments[key],
+    ]),
     ...INCOME_SLIP_FIELDS.filter(([key]) => Number(incomeSlips[key]) > 0).map(([key, label, where]) => [
       `${label} (${where})`,
       incomeSlips[key],
@@ -1667,7 +1708,10 @@ function TaxCalculator({
       `${label} (${where})`,
       business[key],
     ]),
-    ...CREDIT_FIELDS.filter(([key]) => Number(credits[key]) > 0).map(([key, label, where]) => [`${label} (${where})`, credits[key]]),
+    ...CREDIT_FIELDS.filter(([key]) => Number(credits[key]) > 0).map(([key, label, where]) => [
+      `${label} (${where})`,
+      CLAIM_OF_INPUT[key] ? proven.inputs[key] : credits[key],
+    ]),
   ];
 
   // The linked spouse's return as their own page works it out: with this member's net income as theirs
@@ -2565,17 +2609,17 @@ function TaxCalculator({
                 onChange={(e) => setProofs((before) => ({ ...before, required: e.target.checked }))}
               />
               <span>
-                Include proof: claims CRA needs a receipt or certificate for (child care, a spouse’s tuition transfer,
-                work from home) count only once the document is added and checked
+                Include proof: deductions and credits CRA can ask a receipt or certificate for (child care, tuition,
+                work from home, medical, donations, FHSA…) count only once the document is added and checked
               </span>
             </label>
             {!proofs.required && (
               <p className={styles.minimumTaxWarning} role="alert">
                 <AlertTriangle size={16} aria-hidden="true" />
                 <span>
-                  Proof isn’t checked: child care, the tuition transfer and work from home count as you enter them. If
-                  CRA asks and the receipts, the signed T2202 or the T2200 don’t back the amounts, the claim can be
-                  denied, with interest and possibly penalties. That risk is yours.
+                  Proof isn’t checked: deductions and credits count as you enter them. If CRA asks and your receipts,
+                  slips or certificates don’t back the amounts, the claims can be denied, with interest and possibly
+                  penalties. That risk is yours.
                 </span>
               </p>
             )}
@@ -2696,10 +2740,12 @@ function TaxCalculator({
               <label className={styles.field}>
                 <span className={styles.fieldLabel}>
                   <span>FHSA contributions</span>
-                  {fhsaOverLimit > 0 && <Badge tone="red">Over limit</Badge>}
+                  {fhsaOverLimit > 0 ? <Badge tone="red">Over limit</Badge> : docBadge('fhsa')}
                 </span>
                 <MoneyInput value={fhsaContribution} onChange={setFhsaContribution} error={fhsaOverLimit > 0} />
+                {docHeld('fhsa')}
               </label>
+              {docList('fhsa')}
 
 
               <label className={styles.field}>
@@ -2719,10 +2765,12 @@ function TaxCalculator({
               <label className={styles.field}>
                 <span className={styles.fieldLabel}>
                   <span>Donations</span>
-                  <span className={styles.boxTag}>Tax credit</span>
+                  {docBadge('donations') || <span className={styles.boxTag}>Tax credit</span>}
                 </span>
                 <MoneyInput value={donations} onChange={setDonations} />
+                {docHeld('donations')}
               </label>
+              {docList('donations')}
             </div>
 
             <div className={styles.fieldGroup} role="group" aria-label="Work from home">
@@ -2988,29 +3036,39 @@ function TaxCalculator({
               <div key={title} className={styles.fieldGroup} role="group" aria-label={title}>
                 <h4 className={styles.fieldGroupTitle}>{title}</h4>
                 {flagKeys.map((flag) => (
-                  <label key={flag} className={styles.checkRow}>
-                    <input
-                      type="checkbox"
-                      checked={credits[flag]}
-                      onChange={(e) => setCredits((before) => ({ ...before, [flag]: e.target.checked }))}
-                    />
-                    <span>{CREDIT_FLAGS.find(([k]) => k === flag)[1]}</span>
-                  </label>
+                  <Fragment key={flag}>
+                    <label className={styles.checkRow}>
+                      <input
+                        type="checkbox"
+                        checked={credits[flag]}
+                        onChange={(e) => setCredits((before) => ({ ...before, [flag]: e.target.checked }))}
+                      />
+                      <span>
+                        {CREDIT_FLAGS.find(([k]) => k === flag)[1]} {CLAIM_OF_INPUT[flag] && docBadge(CLAIM_OF_INPUT[flag])}
+                      </span>
+                    </label>
+                    {CLAIM_OF_INPUT[flag] && docHeld(CLAIM_OF_INPUT[flag])}
+                    {CLAIM_OF_INPUT[flag] && docList(CLAIM_OF_INPUT[flag])}
+                  </Fragment>
                 ))}
                 <div className={styles.fieldsGrid}>
                   {keys
                     .filter((key) => key !== 'dependantNetIncome' || credits.claimDependant)
                     .map((key) => {
                       const [, label, where] = CREDIT_FIELDS.find(([k]) => k === key);
+                      const claim = CLAIM_OF_INPUT[key];
                       return (
-                        <label key={key} className={styles.field}>
-                          <span className={styles.fieldLabel}>
-                            <span>{label}</span>
-                            <span className={styles.boxTag}>{where}</span>
-                          </span>
-                          <MoneyInput value={credits[key]} onChange={setCredit(key)} />
-                          {CREDIT_HINTS[key] && <small className={styles.fieldHint}>{CREDIT_HINTS[key]}</small>}
-                        </label>
+                        <Fragment key={key}>
+                          <label className={styles.field}>
+                            <span className={styles.fieldLabel}>
+                              <span>{label}</span>
+                              {(claim && docBadge(claim)) || <span className={styles.boxTag}>{where}</span>}
+                            </span>
+                            <MoneyInput value={credits[key]} onChange={setCredit(key)} />
+                            {(claim && docHeld(claim)) || (CREDIT_HINTS[key] && <small className={styles.fieldHint}>{CREDIT_HINTS[key]}</small>)}
+                          </label>
+                          {claim && docList(claim)}
+                        </Fragment>
                       );
                     })}
                 </div>
@@ -3070,15 +3128,19 @@ function TaxCalculator({
                 <div className={styles.fieldsGrid}>
                   {keys.map((key) => {
                     const [, label, where] = INVESTMENT_FIELDS.find(([k]) => k === key);
+                    const claim = CLAIM_OF_INPUT[key];
                     return (
-                      <label key={key} className={styles.field}>
-                        <span className={styles.fieldLabel}>
-                          <span>{label}</span>
-                          <span className={styles.boxTag}>{where}</span>
-                        </span>
-                        <MoneyInput value={investments[key]} onChange={setInvestment(key)} />
-                        {INVESTMENT_HINTS[key] && <small className={styles.fieldHint}>{INVESTMENT_HINTS[key]}</small>}
-                      </label>
+                      <Fragment key={key}>
+                        <label className={styles.field}>
+                          <span className={styles.fieldLabel}>
+                            <span>{label}</span>
+                            {(claim && docBadge(claim)) || <span className={styles.boxTag}>{where}</span>}
+                          </span>
+                          <MoneyInput value={investments[key]} onChange={setInvestment(key)} />
+                          {(claim && docHeld(claim)) || (INVESTMENT_HINTS[key] && <small className={styles.fieldHint}>{INVESTMENT_HINTS[key]}</small>)}
+                        </label>
+                        {claim && docList(claim)}
+                      </Fragment>
                     );
                   })}
                 </div>

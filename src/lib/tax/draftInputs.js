@@ -59,6 +59,7 @@ export function provenFromDraft(draft = {}, taxYear) {
     childCareEntered: d.childCareExpenses,
     tuitionEntered: d.spouseTuitionTransfer,
     wfhEntered: inputs.wfhExpenses,
+    entered: inputs,
     children: family.children,
     earnedIncome: earnedIncomeOf(inputs, base),
     netIncome: base.netIncomeBeforeAdjustments,
@@ -79,6 +80,7 @@ export function provenInputsFromDraft(draft = {}, taxYear) {
   const proven = provenFromDraft(draft, taxYear);
   return {
     ...taxInputsFromDraft(draft, taxYear),
+    ...proven.inputs,
     childCareExpenses: proven.childCare.deduction,
     spouseTuitionTransfer: proven.tuition.transfer,
     wfhExpenses: proven.wfh.deduction,

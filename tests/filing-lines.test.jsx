@@ -93,7 +93,7 @@ describe('the Lines window on the tax page', () => {
         contributionEntries={[]}
         fxRate={SAMPLE_FX_RATE}
         initialSavedDrafts={{
-          [String(year)]: { employmentIncome: '70000', taxDeducted: '14000', donations: '200', updatedAt: 1 },
+          [String(year)]: { employmentIncome: '70000', taxDeducted: '14000', donations: '200', proofs: { required: false }, updatedAt: 1 },
         }}
       />
     );
