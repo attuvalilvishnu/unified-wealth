@@ -86,7 +86,7 @@ Done 2026-12-26: the credits are in `src/lib/tax/credits.js`, kept in the draft 
 - [x] Moving expenses (line 21900) and support payments (line 22000), as typed. Child care (line 21400) was already a deduction; its T778 limits are not checked yet.
 - [x] Canada workers benefit (Schedule 6, line 45300): single and family amounts, 27% phase-in over $3,000 of working income, 15% phase-out; an estimate (age 19+, not a full-time student, own working income only, no disability supplement).
 - [ ] Provincial credits and benefits, such as the Ontario Trillium Benefit (ON-BEN) and the Ontario Child Benefit.
-- [ ] GST/HST credit estimate.
+- [x] GST/HST credit estimate: now the Canada Groceries and Essentials Benefit (renamed July 2026, 25% higher for 2026–2031), in `src/lib/tax/groceriesBenefit.js` with CRA's amounts by base year (2022–2025), shown under the refund. Not yet: shared custody, the provincial top-ups paid with it.
 
 ### 4. Phase 5: a return that can be filed
 

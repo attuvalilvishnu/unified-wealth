@@ -53,6 +53,7 @@ import { FilingHelperModal } from './FilingHelperModal';
 import { BrokerageGains } from './BrokerageGains';
 import { FamilyBenefit, familyBenefit } from './FamilyBenefit';
 import { familyFromSpouse, readFamily } from '@/lib/tax/childBenefit';
+import { childrenUnder19, groceriesBenefit } from '@/lib/tax/groceriesBenefit';
 import { taxInputsFromDraft, taxResultFromDraft } from '@/lib/tax/draftInputs';
 import { useSpouseLink } from './useSpouseLink';
 import {
@@ -1561,6 +1562,16 @@ function TaxCalculator({
     setSpouseNetIncome(accountYear?.spouseNetIncome ?? '0');
   };
   const childBenefit = familyBenefit({ family: familyNow, netIncome: taxResult.netIncome, spouseNetIncome: spouseIncomeUsed, taxYear });
+  // The GST/HST credit, now the Canada Groceries and Essentials Benefit, from July next year.
+  const groceries = taxResult.grossIncome > 0
+    ? groceriesBenefit({
+        baseYear: taxYear,
+        afni: taxResult.netIncome + (familyNow.partner ? Number(spouseIncomeUsed) || 0 : 0),
+        ownNetIncome: taxResult.netIncome,
+        partner: Boolean(familyNow.partner),
+        children: childrenUnder19(familyNow.children, taxYear),
+      })
+    : null;
   const isRefund = taxResult.refundOrOwing >= 0;
   const refundText = `${isRefund ? '+' : '-'}${formatCurrency(Math.abs(taxResult.refundOrOwing), 'CAD')}`;
 
@@ -1697,6 +1708,14 @@ function TaxCalculator({
                   {formatSignedCurrency(spouseReturn.refundOrOwing)}
                 </strong>
                 , from their Tax page.
+              </div>
+            )}
+            {groceries && groceries.amount > 0 && (
+              <div style={{ fontSize: 13, color: 'var(--text-secondary)' }}>
+                Canada Groceries and Essentials Benefit (formerly the GST/HST credit) from July {taxYear + 1}: about{' '}
+                <strong className={styles.positive}>{formatCurrency(groceries.amount, 'CAD')}</strong> a year, paid every 3
+                months{groceries.estimate ? `, on ${groceries.tableYear}'s amounts until the ${taxYear} ones are out` : ''}
+                {familyNow.partner ? ' (one of you receives it)' : ''}.
               </div>
             )}
             {childBenefit && (
