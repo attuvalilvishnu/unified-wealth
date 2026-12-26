@@ -33,6 +33,7 @@ import { usePreferences, useBrokerageLabel } from '@/components/layout/Preferenc
 import {
   REGISTERED_ACCOUNT_TYPES,
   buildRegisteredContributions,
+  normalizeRegisteredType,
   scopeContributionsToBrokerage,
   getExcludedTransferIdsServerSnapshot,
   getExcludedTransferIdsSnapshot,
@@ -66,6 +67,8 @@ import { RoomLeft } from '@/components/common/RoomLeft';
 import { Skeleton } from '@/components/common/Skeleton';
 import { LoadingSpinner } from '@/components/common/PageSkeleton';
 import { ContributionUploadModal } from './ContributionUploadModal';
+import { useRespBeneficiary } from './RespGrant';
+import { grantsByKindAndYear, respGrantForYear } from '@/lib/portfolio/respGrant';
 import styles from './AccountsView.module.css';
 
 function statusTone(status) {
@@ -360,6 +363,19 @@ export function AccountsView({
     }));
   }, [filteredAccounts]);
 
+  // The RESP grant with carry-forward, as on the RESP page: when there is one RESP account and its
+  // child's year of birth is saved
+  const respAccounts = (effectiveAccounts || []).filter((a) => normalizeRegisteredType(a.accountType) === 'RESP');
+  const respBeneficiary = useRespBeneficiary(respAccounts.length === 1 ? respAccounts[0].id : null);
+  const respGrantFor = (row, year) => {
+    const beneficiary = respBeneficiary.beneficiary;
+    if (!beneficiary || !row) return null;
+    const grants = (row.transactions || []).filter((item) => item.kind === 'grant');
+    const kindsByYear = grants.length ? grantsByKindAndYear(grants, beneficiary.grantKinds || {}) : null;
+    const grant = respGrantForYear({ ...beneficiary, year, byYear: row.byYear || [], kindsByYear });
+    return grant && !grant.ended ? grant : null;
+  };
+
   const renderContributionSummary = (accountType) => {
     if (brokerageFilter !== 'ALL') return null;
     if (transactionsLoading) return <LoadingSpinner />;
@@ -367,6 +383,67 @@ export function AccountsView({
     const row = contributions.byType.find((item) => item.accountType === accountType);
     const room = contributionRoom.find((item) => item.accountType === accountType);
     if (!row && !room) return null;
+    const respGrant = accountType === 'RESP' ? respGrantFor(row, room?.year || new Date().getFullYear()) : null;
+    if (respGrant) {
+      const earned = respGrant.received + respGrant.pending;
+      return (
+        <div className={styles.groupContributionSummary} aria-label="RESP contribution summary">
+          <div className={styles.groupContributionMetrics}>
+            <div>
+              <span className={styles.statLabel}>Total contributed</span>
+              <strong className={`${styles.groupContributionTotal} tabular-nums`}>
+                {maskCurrency(row?.totalContributions || 0, displayCurrency)}
+              </strong>
+            </div>
+            <div>
+              <span className={styles.statLabel}>Grants received</span>
+              <strong className={`${styles.groupContributionValue} tabular-nums`}>
+                {maskCurrency(row?.totalGrants || 0, displayCurrency)}
+              </strong>
+            </div>
+            <div>
+              <span className={styles.statLabel}>{respGrant.year} grant limit</span>
+              <strong className={`${styles.groupContributionValue} tabular-nums`}>
+                {maskCurrency(respGrant.available, 'CAD')}
+              </strong>
+            </div>
+            <div>
+              <span className={styles.statLabel}>Grant left</span>
+              <strong
+                className={`${styles.groupContributionValue} ${styles.roomValue} tabular-nums`}
+                data-status={respGrant.left > 0 ? 'ok' : undefined}
+              >
+                {maskCurrency(respGrant.left, 'CAD')}
+              </strong>
+            </div>
+          </div>
+          <div className={styles.groupContributionRoom}>
+            <div className={styles.contribBarTrack}>
+              <div
+                className={styles.contribBarFill}
+                style={{ width: `${respGrant.available > 0 ? Math.min(100, (earned / respGrant.available) * 100) : 0}%` }}
+              />
+            </div>
+            <div className={styles.groupContributionMeta}>
+              <span className={`${styles.contribSubBrokerage} tabular-nums`}>
+                {maskCurrency(earned, 'CAD')} of {maskCurrency(respGrant.available, 'CAD')} grant
+                {respGrant.pending > 0 ? ` (${maskCurrency(respGrant.pending, 'CAD')} on the way)` : ''}
+              </span>
+            </div>
+            <span className={styles.contribSubBrokerage}>
+              {respGrant.left > 0
+                ? `Put in ${maskCurrency(respGrant.contributionLeft, 'CAD')} more by December 31 to get the ${maskCurrency(respGrant.left, 'CAD')} left. Unused grant from earlier years is included.`
+                : `All of the ${respGrant.year} grant is earned.`}
+            </span>
+            {room?.lifetimeRemaining != null && (
+              <span className={styles.contribSubBrokerage}>
+                Lifetime contributions left: {maskCurrency(room.lifetimeRemaining, displayCurrency)}
+              </span>
+            )}
+          </div>
+        </div>
+      );
+    }
 
     const pct =
       room && room.limit > 0 ? Math.min(100, (room.contributed / room.limit) * 100) : 0;
@@ -460,7 +537,7 @@ export function AccountsView({
             {accountType === 'RESP' && getRoomStatus(room) === 'full' && (
               <div className={styles.roomOverWarn}>
                 Enough put in for the {room.year} grant of $500. Grant left unused from earlier years can add up to
-                $500 more: see the RESP page.
+                $500 more: choose the child&apos;s year of birth on the RESP page to see it.
               </div>
             )}
             {room.overContributed > 0 && (

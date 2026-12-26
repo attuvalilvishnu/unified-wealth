@@ -4,7 +4,17 @@ import { useEffect, useState } from 'react';
 import { FilterPillDropdown } from '@/components/common/FilterPillDropdown';
 import { MoneyInput } from '@/components/tax/MoneyInput';
 import { Modal } from '@/components/common/Modal';
-import { CESG, GRANT_KINDS, grantKind, grantsByKindAndYear, grantsToCheck, respGrantForYear } from '@/lib/portfolio/respGrant';
+import {
+  ACESG,
+  CESG,
+  CLB,
+  GRANT_KINDS,
+  expectedOtherGrants,
+  grantKind,
+  grantsByKindAndYear,
+  grantsToCheck,
+  respGrantForYear,
+} from '@/lib/portfolio/respGrant';
 import styles from './RespGrant.module.css';
 
 /** The RESP account's beneficiary as saved ({ birthYear, priorGrants }), and how to change it. */
@@ -64,13 +74,24 @@ const monthDay = (date) =>
   new Date(`${date}T12:00:00`).toLocaleDateString('en-CA', { month: 'short', day: 'numeric' });
 
 /**
- * The basic grant room, one row a year from birth (or 2007) to this year: the basic grant each
- * year got, with the payments, and the total against the room built up so far.
+ * The grant year by year, from birth (or 2007) to this year: the basic grant each year got, with
+ * its payments, against the room built up; the additional CESG; and the Canada Learning Bond (by
+ * the year it was paid). This year's row adds what may still come.
  */
-function RoomByYear({ birthYear, year, byYear, grants, chosenKinds, pendingByYear, priorGrants, format }) {
+function RoomByYear({ birthYear, year, byYear, grants, chosenKinds, pendingByYear, priorGrants, other, format }) {
   const first = Math.max(Number(birthYear), CESG.firstRoomYear);
   const last = Math.min(Number(year), Number(birthYear) + CESG.lastAge);
   if (!(last >= first)) return null;
+  const clbByYear = {};
+  for (const item of grants) {
+    if (grantKind(item.description, chosenKinds[item.id]).kind !== 'CLB') continue;
+    // By benefit year (July to June), shown in the year it starts: January 2026 is for 2025
+    const [py, pm] = String(item.transactionDate).split('-').map(Number);
+    const y = pm >= 7 ? py : py - 1;
+    clbByYear[y] = (clbByYear[y] || 0) + (Number(item.amount) || 0);
+  }
+  const withExpected = (received, expected) =>
+    expected > 0 ? `${format(received)} + ${format(expected)} expected` : format(received);
   const rows = [];
   for (let y = first; y <= last; y += 1) {
     const payments = [];
@@ -93,20 +114,41 @@ function RoomByYear({ birthYear, year, byYear, grants, chosenKinds, pendingByYea
     } else {
       detail = contributed > 0 ? `${format(contributed)} put in, no grant recorded` : 'No contributions';
     }
-    rows.push({ year: y, amount: received + pending, detail });
+    const isThisYear = y === Number(year);
+    rows.push({
+      year: y,
+      amount: received + pending,
+      detail,
+      additional: other.additional.byYear[y] || 0,
+      additionalExpected: isThisYear ? other.additional.expected : 0,
+      clb: clbByYear[y] || 0,
+      clbExpected: isThisYear ? other.clb.expected : 0,
+    });
   }
   const prior = Number(priorGrants) || 0;
   const used = rows.reduce((sum, row) => sum + row.amount, 0) + prior;
   const room = rows.length * CESG.yearlyRoom;
+  const additionalTotal = rows.reduce((sum, row) => sum + row.additional, 0);
+  const clbTotal = other.clb.total;
+  const expectedNote = [
+    other.additional.expected > 0 &&
+      `additional CESG at the ${Math.round(other.additional.rate * 100)}% paid before, on the first ${format(ACESG.base)} put in this year`,
+    other.clb.expected > 0 &&
+      `the learning bond's ${format(CLB.yearly)} for July ${year} to June ${Number(year) + 1}, if family income still qualifies`,
+  ].filter(Boolean);
   return (
     <div className={styles.listWrap}>
-      <h5 className={styles.listTitle}>Grant room by year</h5>
-      <table className={styles.list} aria-label="Grant room by year">
+      <h5 className={styles.listTitle}>Grant by year</h5>
+      <table className={styles.list} aria-label="Grant by year">
         <thead>
           <tr>
             <th scope="col">Year</th>
             <th scope="col" className={styles.num}>Basic grant</th>
-            <th scope="col">Paid</th>
+            <th scope="col">Basic grant paid</th>
+            <th scope="col" className={styles.num}>Additional CESG</th>
+            <th scope="col" className={styles.num} title="By benefit year, July to June: January 2026 counts for 2025">
+              Learning bond
+            </th>
           </tr>
         </thead>
         <tbody>
@@ -115,6 +157,8 @@ function RoomByYear({ birthYear, year, byYear, grants, chosenKinds, pendingByYea
               <td>Before</td>
               <td className={`${styles.num} tabular-nums`}>{format(prior)}</td>
               <td>From before these records</td>
+              <td className={styles.num}>—</td>
+              <td className={styles.num}>—</td>
             </tr>
           )}
           {rows.map((row) => (
@@ -122,6 +166,8 @@ function RoomByYear({ birthYear, year, byYear, grants, chosenKinds, pendingByYea
               <td className="tabular-nums">{row.year}</td>
               <td className={`${styles.num} tabular-nums`}>{format(row.amount)}</td>
               <td>{row.detail}</td>
+              <td className={`${styles.num} tabular-nums`}>{withExpected(row.additional, row.additionalExpected)}</td>
+              <td className={`${styles.num} tabular-nums`}>{withExpected(row.clb, row.clbExpected)}</td>
             </tr>
           ))}
           <tr className={styles.totalRow}>
@@ -131,9 +177,20 @@ function RoomByYear({ birthYear, year, byYear, grants, chosenKinds, pendingByYea
               of {format(room)} room ({format(CESG.yearlyRoom)} a year since {first}) · {format(Math.max(0, room - used))}{' '}
               unused
             </td>
+            <td className={`${styles.num} tabular-nums`}>{format(additionalTotal)}</td>
+            <td className={`${styles.num} tabular-nums`}>
+              {format(clbTotal)} of {format(CLB.lifetimeMax)}
+            </td>
           </tr>
         </tbody>
       </table>
+      {expectedNote.length > 0 && (
+        <p className={styles.small}>
+          Expected: {expectedNote.join('; ')}. Both depend on family income, which isn&apos;t known here, so they go by
+          what was paid before. The learning bond isn&apos;t tied to contributions: it is paid for each benefit year
+          (July to June) and shown in the year that starts it.
+        </p>
+      )}
     </div>
   );
 }
@@ -230,6 +287,7 @@ export function RespGrant({
   beneficiaryState,
   detailsOpen = false,
   onDetailsChange = () => {},
+  today = new Date(),
 }) {
   const { beneficiary, loaded, error, save } = beneficiaryState;
   const [prior, setPrior] = useState(null);
@@ -255,7 +313,7 @@ export function RespGrant({
   };
   // Still to come: earned on contributions but not paid yet, this year's and, early in the year,
   // last year's (a December contribution's grant often arrives in January or February).
-  const earlyInYear = new Date().getFullYear() === thisYear && new Date().getMonth() < 3;
+  const earlyInYear = today.getFullYear() === thisYear && today.getMonth() < 3;
   const lastYearGrant =
     beneficiary && earlyInYear ? forYear(thisYear - 1) : null;
   const expected = (grant?.pending || 0) + (lastYearGrant && !lastYearGrant.ended ? lastYearGrant.pending : 0);
@@ -311,6 +369,7 @@ export function RespGrant({
           ...(lastYearGrant && !lastYearGrant.ended ? { [thisYear - 1]: lastYearGrant.pending } : {}),
         }}
         priorGrants={beneficiary?.priorGrants}
+        other={expectedOtherGrants({ birthYear: beneficiary?.birthYear, year: thisYear, byYear, grants, chosenKinds, today })}
         format={format}
       />
       <GrantList

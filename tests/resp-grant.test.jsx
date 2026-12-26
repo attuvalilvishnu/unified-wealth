@@ -261,6 +261,7 @@ describe('the list of grants', () => {
         grants={row.transactions.filter((item) => item.kind === 'grant')}
         format={(value) => formatCurrency(value, 'CAD')}
         detailsOpen
+        today={new Date('2026-12-26T12:00:00')}
         beneficiaryState={{ beneficiary: { birthYear: 2023 }, loaded: true, error: '', save: () => {} }}
       />
     );
@@ -287,18 +288,20 @@ describe('the list of grants', () => {
       'Jan 27, 2026 | $25.00 | Canada Learning Bond | Not tied to contributions | No',
     ]);
     // The basic grant room year by year, from birth in 2023
-    const room = screen.getByRole('table', { name: 'Grant room by year' });
+    const room = screen.getByRole('table', { name: 'Grant by year' });
     expect(
       within(room)
         .getAllByRole('row')
         .slice(1)
         .map((tr) => [...tr.children].map((td) => td.textContent).join(' | '))
     ).toEqual([
-      '2023 | $0.00 | No contributions',
-      '2024 | $0.00 | No contributions',
-      '2025 | $500.00 | $400.00 (Jan 27) + $100.00 (Feb 24)',
-      '2026 | $500.00 | $400.00 received + $100.00 on the way',
-      'Total | $1,000.00 | of $2,000.00 room ($500.00 a year since 2023) · $1,000.00 unused',
+      '2023 | $0.00 | No contributions | $0.00 | $0.00',
+      '2024 | $0.00 | No contributions | $0.00 | $0.00',
+      // The bond paid in January 2026 is for the July 2025 to June 2026 benefit year
+      '2025 | $500.00 | $400.00 (Jan 27) + $100.00 (Feb 24) | $50.00 | $525.00',
+      // The additional CESG at the 10% paid for 2025; the bond's $100 for July 2026 to June 2027
+      '2026 | $500.00 | $400.00 received + $100.00 on the way | $0.00 + $50.00 expected | $0.00 + $100.00 expected',
+      'Total | $1,000.00 | of $2,000.00 room ($500.00 a year since 2023) · $1,000.00 unused | $50.00 | $525.00 of $2,000.00',
     ]);
   });
 
@@ -377,5 +380,27 @@ describe('the list of grants', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Review' }));
     fireEvent.click(screen.getByRole('button', { name: 'See each grant and the room left' }));
     expect(opened).toEqual([true, true]);
+  });
+
+  it('expects the additional CESG at the rate paid before, and the bond only once per benefit year', async () => {
+    const { expectedOtherGrants } = await import('@/lib/portfolio/respGrant');
+    const byYear = [
+      { year: 2025, contributions: 2500 },
+      { year: 2026, contributions: 300 },
+    ];
+    const grants = [
+      { id: 'a', description: 'ACESG', transactionDate: '2026-02-24', amount: 100, year: 2025 },
+      { id: 'b', description: 'CLB', transactionDate: '2026-01-27', amount: 500, year: 2025 },
+    ];
+    const dec = expectedOtherGrants({ birthYear: 2023, year: 2026, byYear, grants, today: new Date('2026-12-26T12:00:00') });
+    // 20% paid for 2025, so 20% of the $300 put in for 2026
+    expect(dec.additional).toMatchObject({ rate: 0.2, received: 0, expected: 60 });
+    expect(dec.clb).toMatchObject({ total: 500, expected: 100, left: 1500 });
+    // In May the bond paid in January is this benefit year's: nothing more yet
+    const may = expectedOtherGrants({ birthYear: 2023, year: 2026, byYear, grants, today: new Date('2026-05-10T12:00:00') });
+    expect(may.clb.expected).toBe(0);
+    // Never paid a bond: none expected; past 15: none
+    expect(expectedOtherGrants({ birthYear: 2023, year: 2026, byYear, grants: [grants[0]] }).clb.expected).toBe(0);
+    expect(expectedOtherGrants({ birthYear: 2009, year: 2026, byYear, grants, today: new Date('2026-12-26') }).clb.expected).toBe(0);
   });
 });

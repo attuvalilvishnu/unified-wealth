@@ -213,3 +213,68 @@ export function grantsToCheck(grants = [], chosenKinds = {}, byYear = []) {
     });
   return toCheck;
 }
+
+/**
+ * The Canada Learning Bond: $500 the first year, then $100 for each year the family is eligible
+ * (by family income), up to and including age 15, at most $2,000. Benefit years run July to June.
+ * https://www.canada.ca/en/services/benefits/education/education-savings/estimating-amounts.html
+ * The additional CESG: 10% or 20% (by family income) of the first $500 put in each year, to the end
+ * of the year the child turns 17, with no carry-forward.
+ * https://www.canada.ca/en/revenue-agency/services/tax/individuals/topics/registered-education-savings-plans-resps/canada-education-savings-programs-cesp/canada-education-savings-grant-cesg.html
+ */
+export const CLB = { first: 500, yearly: 100, lifetimeMax: 2000, lastAge: 15 };
+export const ACESG = { base: 500, rates: [0.1, 0.2] };
+
+/**
+ * What the additional CESG and the Canada Learning Bond may still pay this year. Family income
+ * is not known here, so it goes by what was paid before: the additional CESG at the rate last
+ * paid, and the bond's $100 if one was paid before and none yet in this benefit year.
+ */
+export function expectedOtherGrants({ birthYear, year, byYear = [], grants = [], chosenKinds = {}, today = new Date() }) {
+  const y = Number(year);
+  const born = Number(birthYear);
+  const contributedIn = (yr) => money(byYear.find((row) => Number(row.year) === yr)?.contributions);
+  const additional = {};
+  const clbPaid = [];
+  for (const item of grants) {
+    const { kind } = grantKind(item.description, chosenKinds[item.id]);
+    if (kind === 'A-CESG') {
+      const parts = item.parts?.length ? item.parts : [{ year: item.year, amount: item.amount }];
+      for (const part of parts) additional[Number(part.year)] = money((additional[Number(part.year)] || 0) + Number(part.amount || 0));
+    } else if (kind === 'CLB') {
+      clbPaid.push({ date: String(item.transactionDate), amount: money(item.amount) });
+    }
+  }
+
+  // Additional CESG: the rate of the latest earlier year it was paid on
+  const lastPaidYear = Object.keys(additional)
+    .map(Number)
+    .filter((yr) => yr < y && contributedIn(yr) > 0)
+    .sort((a, b) => b - a)[0];
+  let rate = null;
+  if (lastPaidYear) {
+    const paidRate = additional[lastPaidYear] / Math.min(contributedIn(lastPaidYear), ACESG.base);
+    rate = ACESG.rates.reduce((best, r) => (Math.abs(r - paidRate) < Math.abs(best - paidRate) ? r : best));
+  }
+  const additionalReceived = additional[y] || 0;
+  const additionalExpected =
+    rate && Number.isInteger(born) && y <= born + CESG.lastAge
+      ? money(rate * Math.min(contributedIn(y), ACESG.base) - additionalReceived)
+      : 0;
+
+  // Canada Learning Bond: $100 for the benefit year under way (July to June), if paid before
+  const clbTotal = money(clbPaid.reduce((sum, p) => sum + p.amount, 0));
+  const clbReceived = money(clbPaid.filter((p) => p.date.startsWith(String(y))).reduce((sum, p) => sum + p.amount, 0));
+  const now = today instanceof Date ? today : new Date(today);
+  const benefitYearStart = `${now.getMonth() >= 6 ? now.getFullYear() : now.getFullYear() - 1}-07-01`;
+  const paidThisBenefitYear = clbPaid.some((p) => p.date >= benefitYearStart);
+  const clbExpected =
+    clbTotal > 0 && !paidThisBenefitYear && Number.isInteger(born) && y - born <= CLB.lastAge && y === now.getFullYear()
+      ? money(Math.min(CLB.yearly, CLB.lifetimeMax - clbTotal))
+      : 0;
+
+  return {
+    additional: { byYear: additional, rate, received: additionalReceived, expected: Math.max(0, additionalExpected) },
+    clb: { received: clbReceived, total: clbTotal, expected: Math.max(0, clbExpected), left: money(CLB.lifetimeMax - clbTotal) },
+  };
+}
