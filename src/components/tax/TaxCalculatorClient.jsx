@@ -66,6 +66,7 @@ import {
   subscribeRoomOverrides,
 } from '@/lib/portfolio/contributionLimits';
 import { calculateCanadianTax, PROVINCES, TAX_YEARS } from '@/lib/tax/canadianTax';
+import { tfsaExcess } from '@/lib/tax/tfsaExcess';
 import { parseTaxDocumentText, parseTaxPhotoText, readT4FromOcrText } from '@/lib/tax/t4Parser';
 import { isPhotoFile, isReadablePhoto, readPhotoText } from '@/lib/tax/readPhoto';
 import { formatCurrency } from '@/utils/format';
@@ -609,6 +610,17 @@ function TaxCalculator({
     }
     return map;
   }, [syncedSummary, taxYear, roomOverrides, fxRate]);
+
+  // TFSA over-contribution, only on the room CRA states: this year's limit alone leaves out the
+  // unused room of earlier years, so it would warn wrongly.
+  const tfsaOver = useMemo(() => {
+    const room = roomByType.TFSA;
+    if (!room || room.overContributed <= 0) return null;
+    if (!room.isPersonal) return { estimate: true, amount: room.overContributed };
+    const group = (syncedSummary.byType || []).find((g) => g.accountType === 'TFSA');
+    const result = tfsaExcess({ year: taxYear, roomAtJan1: room.limit, transactions: group?.transactions || [] });
+    return { estimate: false, amount: room.overContributed, ...result };
+  }, [roomByType, syncedSummary, taxYear]);
 
   const rrspLimit = Number(roomByType.RRSP?.limit ?? roomByType.RRSP?.estimatedLimit ?? getRrspDollarLimit(taxYear));
   const fhsaLimit = Number(roomByType.FHSA?.limit ?? roomByType.FHSA?.estimatedLimit ?? FHSA_ANNUAL_LIMIT);
@@ -2161,6 +2173,27 @@ function TaxCalculator({
                 </>
               )}
             </div>
+
+            {tfsaOver && (
+              <div className={tfsaOver.estimate ? styles.sectionNote : styles.bannerErr} role={tfsaOver.estimate ? 'status' : 'alert'}>
+                {tfsaOver.estimate ? (
+                  <>
+                    Your {taxYear} TFSA contributions are {formatCurrency(tfsaOver.amount, 'CAD')} over the {taxYear}{' '}
+                    limit alone. Unused room from earlier years may cover it: paste your TFSA room from CRA My Account
+                    on the Accounts page to check.
+                  </>
+                ) : (
+                  <>
+                    <strong>TFSA over-contribution:</strong> your {taxYear} contributions are{' '}
+                    <strong>{formatCurrency(tfsaOver.amount, 'CAD')}</strong> over your CRA room. The CRA charges 1% a
+                    month on the highest excess in each month while it stays in the account
+                    {tfsaOver.tax > 0 ? <> (about {formatCurrency(tfsaOver.tax, 'CAD')} so far)</> : null}. Withdraw the
+                    excess, and file a TFSA Return (RC243) by June 30, {taxYear + 1}. Withdrawing does not give the room
+                    back until next year.
+                  </>
+                )}
+              </div>
+            )}
 
             {(rrspOverLimit > 0 || fhsaOverLimit > 0) && (
               <div

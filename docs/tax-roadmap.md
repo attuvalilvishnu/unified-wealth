@@ -41,7 +41,7 @@ Tests: `tax-calculator`, `tax-rules`, `tax-investments`, `tax-acb`, `tax-filed-p
 Work through these in order. The times are rough estimates of session time, including the CRA figures, tests and a phone check. For scale, the pensions and benefits batch took about an hour.
 
 1. ~~Age amount (line 30100) and pension income amount (line 31400), federal and provincial~~ (done 2026-12-26).
-2. TFSA over-contribution warning. 20–30 minutes.
+2. ~~TFSA over-contribution warning~~ (done 2026-12-26).
 3. Home Buyers' Plan and Lifelong Learning Plan repayments (Schedule 7). 45–60 minutes.
 4. Rental income (T776, line 12600). 1–1.5 hours.
 5. Spousal RRSP withdrawals within 3 years of a contribution, taxed to the contributor (uses the spouse link). 1–1.5 hours.
@@ -71,7 +71,7 @@ Done so far (2026-12-23): the slips in `src/lib/tax/incomeSlips.js`, kept in the
 - [ ] T4A box 020 self-employed commissions: with self-employment below.
 - [ ] Self-employment (T2125, lines 13500–14300), with CPP on self-employment (Schedule 8) and its deduction (lines 22200 and 31000).
 - [ ] Rental income (T776, line 12600).
-- [ ] Other income (line 13000) and the TFSA over-contribution warning.
+- [x] Other income (line 13000) and the TFSA over-contribution warning (src/lib/tax/tfsaExcess.js): with the TFSA room from CRA, 1% a month on the highest excess in each month, and RC243 by June 30; with only the year's limit, a softer note, since unused room of earlier years is unknown.
 - [x] CSV in the T1 export options, next to PDF, XLSX, JSON and the summary PDF (`t1Csv` in `t1Return.js`: columns Section, Line, Description, Amount or entry, Note; UTF-8 with a byte-order mark so Excel reads it; tested in `t1-export.test.jsx`).
 
 ### 3. Phase 4: credits and benefits
