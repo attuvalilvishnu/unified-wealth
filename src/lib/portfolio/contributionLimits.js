@@ -186,6 +186,9 @@ export function getRoomStatus(room) {
  * A CRA document gives the room. Until then TFSA and FHSA use an estimate (`isEstimate`).
  * RRSP stays null, since the published maximum can be far above the real room.
  * `overrides` maps year -> account type -> personal CRA room (CAD), e.g. { '2026': { RRSP: 21400 } }.
+ * `rrspPaidForSpouse` (CAD): what the member paid into their spouse's spousal RRSP for the RRSP
+ * year, which uses the member's room (leave the spousal RRSPs in the member's own name out of
+ * `contributions`: those use the spouse's).
  */
 export function buildContributionRoom({
   contributions,
@@ -193,6 +196,7 @@ export function buildContributionRoom({
   overrides = {},
   fxRate = null,
   targetCurrency = 'CAD',
+  rrspPaidForSpouse = 0,
 } = {}) {
   const rate = fxRate?.rate ?? (typeof fxRate === 'number' ? fxRate : null);
   const currency = targetCurrency === 'USD' ? 'USD' : 'CAD';
@@ -240,13 +244,15 @@ export function buildContributionRoom({
   {
     const year = Number(getContributionYear(todayStr, 'RRSP'));
     const group = groupFor('RRSP');
-    const contributed = contributedIn(group, year);
+    const paidForSpouse = toTarget(Math.max(0, Number(rrspPaidForSpouse) || 0));
+    const contributed = contributedIn(group, year) + paidForSpouse;
     const dollarLimit = getRrspDollarLimit(year);
     const override = pickOverride(overrides, year, "RRSP");
     result.push({
       accountType: 'RRSP',
       year,
       ...roomFigures(override, dollarLimit, contributed, { canEstimate: false }),
+      paidForSpouse,
       note: Number.isFinite(override)
         ? `Your ${year} RRSP room from your Notice of Assessment`
         : `Upload your ${year - 1} Notice of Assessment to show your ${year} RRSP room.`,

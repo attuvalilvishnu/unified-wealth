@@ -35,6 +35,7 @@ import {
   buildRegisteredContributions,
   normalizeRegisteredType,
   scopeContributionsToBrokerage,
+  getContributionYear,
   getExcludedTransferIdsServerSnapshot,
   getExcludedTransferIdsSnapshot,
   subscribeExcludedTransferIds,
@@ -69,7 +70,30 @@ import { LoadingSpinner } from '@/components/common/PageSkeleton';
 import { ContributionUploadModal } from './ContributionUploadModal';
 import { useRespBeneficiary } from './RespGrant';
 import { grantsByKindAndYear, respGrantForYear } from '@/lib/portfolio/respGrant';
+import { isSpousalRrspItem, spousalRrspFromDrafts } from '@/lib/portfolio/spousalRrsp';
 import styles from './AccountsView.module.css';
+
+// The Tax page's drafts as this browser last saved them (they can be newer than the account's)
+const TAX_DRAFTS_KEY = 'uw_tax_calculator_drafts_v1';
+const readLocalTaxDrafts = () => {
+  try {
+    return window.localStorage.getItem(TAX_DRAFTS_KEY) || '';
+  } catch {
+    return '';
+  }
+};
+const subscribeLocalTaxDrafts = (callback) => {
+  window.addEventListener('storage', callback);
+  return () => window.removeEventListener('storage', callback);
+};
+const parseDrafts = (raw) => {
+  try {
+    const parsed = JSON.parse(raw || '{}');
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
+  }
+};
 
 function statusTone(status) {
   if (status === 'connected') return 'emerald';
@@ -90,6 +114,8 @@ export function AccountsView({
   // null while the history is still loading: returns and contributions shimmer until it is in.
   transactions: transactionsProp = [],
   contributionEntries = [],
+  // The Tax page's saved drafts: its spousal RRSPs and what was paid into the spouse's
+  taxDrafts = null,
   fxRate = null,
   isSample = false,
   initialTab = 'accounts',
@@ -231,16 +257,49 @@ export function AccountsView({
     getRoomOverridesServerSnapshot
   );
 
+  // A spousal RRSP uses the room of the spouse who pays into it: those in this member's name are
+  // left out of their RRSP room, and what they paid into their spouse's is counted in it.
+  const localTaxDrafts = useSyncExternalStore(subscribeLocalTaxDrafts, readLocalTaxDrafts, () => '');
+  const spousal = useMemo(
+    () =>
+      spousalRrspFromDrafts({
+        serverDrafts: taxDrafts,
+        localDrafts: parseDrafts(localTaxDrafts),
+        year: getContributionYear(new Date().toISOString().slice(0, 10), 'RRSP'),
+      }),
+    [taxDrafts, localTaxDrafts]
+  );
+  const roomContributions = useMemo(() => {
+    const spousalRrsp = (item) =>
+      normalizeRegisteredType(item?.accountType) === 'RRSP' && isSpousalRrspItem(item, spousal.marked);
+    if (!effectiveAccounts.some(spousalRrsp) && !savedEntries.some(spousalRrsp)) return contributions;
+    return buildRegisteredContributions({
+      accounts: effectiveAccounts.filter((a) => !spousalRrsp(a)),
+      transactions,
+      manualEntries: savedEntries.filter((e) => !spousalRrsp(e)),
+      fxRate,
+      targetCurrency: displayCurrency,
+      excludedTransactionIds: excludedTransferIds,
+      excludedOverrides: transferOverrides,
+    });
+  }, [contributions, spousal, effectiveAccounts, transactions, savedEntries, fxRate, displayCurrency, excludedTransferIds, transferOverrides]);
+
   const contributionRoom = useMemo(
     () =>
       buildContributionRoom({
-        contributions,
+        contributions: roomContributions,
         overrides: roomOverrides,
         fxRate,
         targetCurrency: displayCurrency,
+        rrspPaidForSpouse: spousal.paidForSpouse,
       }),
-    [contributions, roomOverrides, fxRate, displayCurrency]
+    [roomContributions, roomOverrides, fxRate, displayCurrency, spousal]
   );
+  // This year's deposits into spousal RRSPs in this member's name, left out of their room
+  const rrspYear = String(contributionRoom.find((r) => r.accountType === 'RRSP')?.year);
+  const rrspIn = (summary) =>
+    Number(summary.byType.find((g) => g.accountType === 'RRSP')?.byYearMap?.[rrspYear]?.contributions || 0);
+  const spousalLeftOut = Math.max(0, rrspIn(contributions) - rrspIn(roomContributions));
 
   const handleToggleTransferFlag = async (item) => {
     if (!item?.rawId) return;
@@ -550,6 +609,18 @@ export function AccountsView({
             </div>
             {!room.isPersonal && accountType !== 'RESP' && (
               <span className={styles.contribSubBrokerage}>{room.note}</span>
+            )}
+            {accountType === 'RRSP' && room.paidForSpouse > 0 && (
+              <span className={styles.contribSubBrokerage}>
+                Includes the {maskCurrency(room.paidForSpouse, displayCurrency)} you paid into your spouse&apos;s spousal
+                RRSP, from the Tax page: it uses your room.
+              </span>
+            )}
+            {accountType === 'RRSP' && spousalLeftOut >= 0.01 && (
+              <span className={styles.contribSubBrokerage}>
+                Leaves out the {maskCurrency(spousalLeftOut, displayCurrency)} paid into your spousal RRSP: it uses the
+                room of your spouse, who pays into it.
+              </span>
             )}
             {room.lifetimeRemaining != null && (
               <span className={styles.contribSubBrokerage}>

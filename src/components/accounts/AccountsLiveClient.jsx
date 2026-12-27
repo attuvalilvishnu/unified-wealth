@@ -15,6 +15,8 @@ export function AccountsLiveClient({
   transactions = [],
   // When given, the page shows before the history is in, and fills it in when it arrives.
   transactionsPromise,
+  // The Tax page's saved drafts, for the spousal RRSPs in the RRSP room
+  taxDraftsPromise,
   contributionEntries = [],
   fxRate = null,
   isSample = false,
@@ -26,6 +28,7 @@ export function AccountsLiveClient({
   const canConnect = broker.anyBrokerage || broker.approved.length > 0;
   const refreshPages = useRefreshPages();
   const streamedTransactions = useArrived(transactionsPromise);
+  const taxDrafts = useArrived(taxDraftsPromise);
   const searchParams = useSearchParams();
   const [csvOpen, setCsvOpen] = useState(() => searchParams?.get('action') === 'csv');
   const [autoSyncError, setAutoSyncError] = useState('');
@@ -111,6 +114,7 @@ export function AccountsLiveClient({
         transactions={transactionsPromise ? streamedTransactions : transactions}
         initialTab={searchParams?.get('tab')}
         contributionEntries={contributionEntries}
+        taxDrafts={taxDrafts && !Array.isArray(taxDrafts) ? taxDrafts : null}
         fxRate={fxRate}
         isSample={isSample}
         onConnectBrokerage={isSample || !canConnect ? undefined : handleConnectBrokerage}

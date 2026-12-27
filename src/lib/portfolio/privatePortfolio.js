@@ -1,5 +1,6 @@
 import { cacheLife } from 'next/cache';
 import { readAuthenticatedContext } from '@/lib/supabase/server';
+import { readUserSetting } from '@/lib/supabase/userSettings';
 import { loadPortalPortfolioData, startPortalPortfolioLoad } from './repository';
 
 // Kept in the member's browser only, never on the server. Five minutes or more lets the menu
@@ -20,6 +21,13 @@ export async function loadPrivatePortfolioCore(options) {
   cacheLife(LIFETIME);
   const ctx = await readAuthenticatedContext();
   return startPortalPortfolioLoad(ctx, { ...options, transactions: false }).core;
+}
+
+/** The Tax page's saved drafts, for what the other pages take from them (spousal RRSPs). */
+export async function loadPrivateTaxDrafts() {
+  'use cache: private';
+  cacheLife(LIFETIME);
+  return (await readUserSetting(await readAuthenticatedContext(), 'tax_drafts')) || null;
 }
 
 /** The transaction history on its own, for a page that shows before it is in. */

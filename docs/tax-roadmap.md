@@ -105,7 +105,7 @@ Done 2026-12-26: the credits are in `src/lib/tax/credits.js`, kept in the draft 
 - [x] T1 Step 1 came out blank when "Skip details" (an icon beside Continue) was pressed by mistake: Skip is now a labelled button, and lasts one export only.
 
 - [x] Schedule 3: the sales on line 4 (shares and funds), with line 13199's total proceeds. One sale fills the row; several fill the totals with "See attached list (N sales)", and the CRA form download adds `Schedule-3-list-<year>.pdf` with each sale's date, security, quantity, proceeds, cost base and gain or loss (`schedule3ListPdf`). The sales come from the Investments tab's "Use these" in the brokerage calculator and are only used while their gains and losses still match the amounts on the tab. Done 2026-12-26. Not yet: the year acquired (the average-cost pool doesn't keep it), and lines 17400 and 17600 for the slips.
-- [ ] The Contributions page still counts spousal RRSP deposits the old way, against the annuitant. They should count for the contributor, as the Tax page does.
+- [x] The Accounts page's RRSP room counts spousal RRSP deposits for the contributor, as the Tax page does (`src/lib/portfolio/spousalRrsp.js`): the spousal RRSPs in the member's name (by name, or marked on the Tax page) are left out, and what they paid into their spouse's spousal RRSP for the year (the Tax page's saved amount) is counted, each with a line saying so. Done 2026-12-26. Not yet: the Calculator page and the assistant's portfolio summary still count the old way.
 - [ ] CCB tables: add base year 2026 (payments from July 2027) when canada.ca publishes it.
 - [x] Ontario Child Benefit: shown with the Canada Child Benefit estimate, for Ontario (see `ontarioBenefits.js`).
 
