@@ -1,7 +1,8 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Check, Plus, X } from 'lucide-react';
+import { Check, Plus, SlidersHorizontal, X } from 'lucide-react';
+import { PlanSheet } from '@/components/calculator/PlanSheet';
 import { getInstrumentCatalogProfile } from '@/lib/market/etfCatalog';
 import { SERIES_COLORS } from '@/lib/market/analyseMetrics';
 import {
@@ -21,11 +22,12 @@ import {
   weighted,
   withholdingFor,
 } from '@/lib/market/portfolioMix';
+import { PillSwitch } from '@/components/common/PillSwitch';
 import { formatCurrency } from '@/utils/format';
 import styles from './PortfolioMixCompare.module.css';
 
 const MIX_NAMES = ['Mix A', 'Mix B', 'Mix C'];
-const YEAR_CHOICES = [1, 2, 3, 5, 7, 10, 15, 20, 25, 30];
+const YEAR_CHOICES = [1, 3, 5, 10, 15, 20, 30];
 const DEFAULT_MIXES = [
   [
     { symbol: 'VFV', weight: '50' },
@@ -77,6 +79,21 @@ function niceTicks(min, max, count = 4) {
   for (let v = Math.ceil(min / step) * step; v <= max + 1e-9; v += step) ticks.push(v);
   return ticks;
 }
+
+/** An amount typed in, shown with thousands separators. */
+const withCommas = (typed) => {
+  const [whole, cents] = String(typed || '').split('.');
+  const shown = whole ? Number(whole).toLocaleString('en-CA') : '';
+  return cents === undefined ? shown : `${shown || '0'}.${cents.slice(0, 2)}`;
+};
+const amountTyped = (text) => text.replace(/[^\d.]/g, '').replace(/(\..*)\./g, '$1');
+
+/** A mix in one line: 50% VFV · 30% XEQT · 20% AAPL */
+const mixLine = (rows) =>
+  rows
+    .filter((r) => String(r.symbol || '').trim() && Number(r.weight) > 0)
+    .map((r) => `${+Number(r.weight).toFixed(2)}% ${r.symbol.trim().toUpperCase()}`)
+    .join(' · ');
 
 /** A mix's rows as one string: the same securities and weights give the same key. */
 const mixKey = (rows) =>
@@ -303,12 +320,51 @@ function OutcomeRanges({ outcome, names, colors }) {
   );
 }
 
+const withUnknown = (text, { missing }) => `${text}${missing > 0 ? ' (part unknown)' : ''}`;
+/** The side-by-side table, in groups: [label, cell(result, k), indented] */
+const TABLE_GROUPS = (years) => [
+  {
+    title: 'Returns',
+    rows: [
+      ['Yearly return, past', (r, k) => pct(r.stats[k].annualReturn, 1, true)],
+      ['from the price', (r, k) => pct(r.stats[k].priceAnnualReturn, 1, true), true],
+      ['from dividends', (r, k) => pct(r.stats[k].dividendAnnualReturn, 1, true), true],
+      ['Dividend yield now', (r, k) => withUnknown(pct(r.yields[k].value, 2), r.yields[k])],
+      ['Expense ratio', (r, k) => withUnknown(pct(r.mers[k].value, 3), r.mers[k])],
+    ],
+  },
+  {
+    title: 'Risk',
+    rows: [
+      ['Ups and downs (yearly volatility)', (r, k) => pct(r.stats[k].volatility, 1)],
+      ['Deepest fall', (r, k) => pct(r.stats[k].maxDrawdown, 1)],
+      ['Worst 12 months', (r, k) => pct(r.stats[k].worstYear, 1, true)],
+      ['Best 12 months', (r, k) => pct(r.stats[k].bestYear, 1, true)],
+    ],
+  },
+  {
+    title: `In ${years} years`,
+    rows: [
+      ['Bad case', (r, k) => money(r.outcome.mixes[k].low)],
+      ['Typical', (r, k) => money(r.outcome.mixes[k].typical)],
+      ['Good case', (r, k) => money(r.outcome.mixes[k].high)],
+      [
+        'Chance of ending below what was put in',
+        (r, k) => pct(r.outcome.mixes[k].belowDeposits, 0),
+      ],
+      ['Ended highest', (r, k) => pct(r.outcome.mixes[k].endedHighest, 0)],
+    ],
+  },
+];
+
 export function PortfolioMixCompare({ holdingOptions = [], catalog = [] }) {
   const [mixes, setMixes] = useState(DEFAULT_MIXES);
   const [years, setYears] = useState(10);
   const [start, setStart] = useState('10000');
   const [monthly, setMonthly] = useState('0');
   const [account, setAccount] = useState('TFSA');
+  const [editOpen, setEditOpen] = useState(false);
+  const closeEdit = useCallback(() => setEditOpen(false), []);
   const [market, setMarket] = useState({});
   const [usdCad, setUsdCad] = useState(null);
   const requested = useRef(new Set());
@@ -481,182 +537,57 @@ export function PortfolioMixCompare({ holdingOptions = [], catalog = [] }) {
     [holdingOptions, catalog],
   );
 
+  const totalText = (total) => {
+    if (Math.abs(total - 100) <= 0.001) return 'Total 100%';
+    const off = +Math.abs(100 - total).toFixed(2);
+    return `Total ${+total.toFixed(2)}%: ${total < 100 ? `add ${off}%` : `${off}% over`}`;
+  };
+
   return (
     <section className={styles.wrap} aria-labelledby="mix-title">
-      <div>
+      <header className={styles.intro}>
         <h2 id="mix-title" className={styles.title}>
           Compare portfolio mixes
         </h2>
-        <p className={styles.note}>
-          Put in the securities and their weights. Each mix is compared over the same past months,
-          in Canadian dollars with dividends reinvested, then those months are replayed in random
-          order for the years ahead.
+        <p className={styles.lede}>
+          See how different mixes did in the past and the range they could end up in, in Canadian
+          dollars with dividends reinvested.
         </p>
-      </div>
+      </header>
 
-      <datalist id="mix-symbols">
-        {suggestions.map((s) => (
-          <option key={s} value={s} />
-        ))}
-      </datalist>
-
-      <div className={styles.mixes}>
-        {mixes.map((rows, k) => {
-          const total = parsed[k].total;
-          return (
-            <fieldset key={names[k]} className={styles.mix} aria-labelledby={`mix-name-${k}`}>
-              <div className={styles.mixHead}>
-                <span id={`mix-name-${k}`} className={styles.mixName}>
-                  <span
-                    className={styles.swatch}
-                    style={{ background: colors[k] }}
-                    aria-hidden="true"
-                  />
-                  {names[k]}
-                </span>
-                {mixes.length > 2 && (
-                  <button
-                    type="button"
-                    className={styles.removeMix}
-                    aria-label={`Remove ${names[k]}`}
-                    onClick={() => setMixes((prev) => prev.filter((_, mk) => mk !== k))}
-                  >
-                    Remove
-                  </button>
-                )}
-              </div>
-              {rows.map((row, i) => (
-                <div key={i} className={styles.row}>
-                  <input
-                    className={styles.symbol}
-                    list="mix-symbols"
-                    value={row.symbol}
-                    placeholder="Ticker"
-                    aria-label={`${names[k]} ticker ${i + 1}`}
-                    autoCapitalize="characters"
-                    onChange={(e) => setRow(k, i, { symbol: e.target.value.toUpperCase() })}
-                  />
-                  <span className={styles.weightWrap}>
-                    <input
-                      className={styles.weight}
-                      inputMode="decimal"
-                      value={row.weight}
-                      aria-label={`${names[k]} weight ${i + 1} in percent`}
-                      onChange={(e) =>
-                        setRow(k, i, {
-                          weight: e.target.value.replace(/[^\d.]/g, ''),
-                        })
-                      }
-                    />
-                    %
+      <button type="button" className={styles.summary} onClick={() => setEditOpen(true)}>
+        <span className={styles.summaryMixes}>
+          {mixes.map((rows, k) => (
+            <span key={names[k]} className={styles.summaryMix} style={{ '--mix-color': colors[k] }}>
+              <span className={styles.summaryName}>
+                <span className={styles.swatch} aria-hidden="true" />
+                {names[k]}
+              </span>
+              <span className={styles.summaryRows}>
+                {mixLine(rows) || 'Nothing in it yet'}
+                {Math.abs(parsed[k].total - 100) > 0.001 && (
+                  <span className={styles.summaryOff}>
+                    {' '}
+                    · adds up to {+parsed[k].total.toFixed(2)}%
                   </span>
-                  <button
-                    type="button"
-                    className={styles.iconBtn}
-                    aria-label={`Remove ${row.symbol || 'row'} from ${names[k]}`}
-                    disabled={rows.length <= 1}
-                    onClick={() =>
-                      setMixes((prev) =>
-                        prev.map((r, mk) => (mk !== k ? r : r.filter((_, ri) => ri !== i))),
-                      )
-                    }
-                  >
-                    <X size={14} aria-hidden="true" />
-                  </button>
-                </div>
-              ))}
-              <div className={styles.mixFoot}>
-                <button
-                  type="button"
-                  className={styles.linkBtn}
-                  disabled={rows.length >= MAX_MIX_ROWS}
-                  onClick={() =>
-                    setMixes((prev) =>
-                      prev.map((r, mk) => (mk !== k ? r : [...r, { symbol: '', weight: '' }])),
-                    )
-                  }
-                >
-                  <Plus size={14} aria-hidden="true" /> Add a security
-                </button>
-                {holdingOptions.length > 0 && (
-                  <button
-                    type="button"
-                    className={`${styles.linkBtn} ${isPortfolioMix(rows) ? styles.linkBtnDone : ''}`}
-                    disabled={isPortfolioMix(rows)}
-                    onClick={() =>
-                      setMixes((prev) => prev.map((r, mk) => (mk !== k ? r : portfolioRows)))
-                    }
-                  >
-                    {isPortfolioMix(rows) ? (
-                      <>
-                        <Check size={14} aria-hidden="true" /> Your portfolio
-                      </>
-                    ) : (
-                      'Use my portfolio'
-                    )}
-                  </button>
                 )}
-                <span
-                  className={Math.abs(total - 100) > 0.001 ? styles.totalOff : styles.total}
-                  aria-live="polite"
-                >
-                  {Math.abs(total - 100) > 0.001
-                    ? `Total ${+total.toFixed(2)}%: ${total < 100 ? `add ${+(100 - total).toFixed(2)}%` : `${+(total - 100).toFixed(2)}% over`}`
-                    : 'Total 100%'}
-                </span>
-              </div>
-            </fieldset>
-          );
-        })}
-        {mixes.length < MAX_MIXES && (
-          <button
-            type="button"
-            className={styles.addMix}
-            onClick={() => setMixes((prev) => [...prev, [{ symbol: '', weight: '100' }]])}
-          >
-            <Plus size={16} aria-hidden="true" /> Add a mix
-          </button>
-        )}
-      </div>
-
-      <div className={styles.settings}>
-        <label>
-          Years ahead
-          <select value={years} onChange={(e) => setYears(Number(e.target.value))}>
-            {YEAR_CHOICES.map((y) => (
-              <option key={y} value={y}>
-                {y}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label>
-          Start with
-          <input
-            inputMode="decimal"
-            value={start}
-            onChange={(e) => setStart(e.target.value.replace(/[^\d.]/g, ''))}
-          />
-        </label>
-        <label>
-          Add each month
-          <input
-            inputMode="decimal"
-            value={monthly}
-            onChange={(e) => setMonthly(e.target.value.replace(/[^\d.]/g, ''))}
-          />
-        </label>
-        <label>
-          Account
-          <select value={account} onChange={(e) => setAccount(e.target.value)}>
-            {MIX_ACCOUNTS.map((a) => (
-              <option key={a.value} value={a.value}>
-                {a.label}
-              </option>
-            ))}
-          </select>
-        </label>
-      </div>
+              </span>
+            </span>
+          ))}
+          <span className={styles.summarySettings}>
+            {[
+              `${money(Number(start) || 0)} to start`,
+              `${money(Number(monthly) || 0)} a month`,
+              `${years} ${years === 1 ? 'year' : 'years'}`,
+              MIX_ACCOUNTS.find((a) => a.value === account)?.label,
+            ].join(' · ')}
+          </span>
+        </span>
+        <span className={styles.summaryEdit}>
+          <SlidersHorizontal size={14} aria-hidden="true" />
+          Edit mixes
+        </span>
+      </button>
 
       {result.state === 'weights' && (
         <p className={styles.notice}>Each mix&rsquo;s weights need to add up to 100%.</p>
@@ -665,8 +596,7 @@ export function PortfolioMixCompare({ holdingOptions = [], catalog = [] }) {
       {result.state === 'missing' && (
         <p className={styles.notice} role="alert">
           No prices found for {result.missing.map((s) => s.replace(/\.TO$/, '')).join(', ')}. Check
-          the ticker
-          {result.missing.length > 1 ? 's' : ''}: a Canadian one can be typed with .TO.
+          the ticker{result.missing.length > 1 ? 's' : ''}: a Canadian one can be typed with .TO.
         </p>
       )}
       {result.state === 'currency' && (
@@ -689,8 +619,8 @@ export function PortfolioMixCompare({ holdingOptions = [], catalog = [] }) {
 
       {ready && (
         <>
-          <div className={styles.headline}>
-            <p>
+          <div className={styles.results}>
+            <p className={styles.verdict}>
               Over {years} year{years > 1 ? 's' : ''}, <strong>{names[best]}</strong> ended highest
               in <strong>{pct(result.outcome.mixes[best].endedHighest, 0)}</strong> of{' '}
               {MIX_RUNS.toLocaleString('en-CA')} replays of the past months
@@ -698,6 +628,39 @@ export function PortfolioMixCompare({ holdingOptions = [], catalog = [] }) {
                 ? `; ${names[1 - best]} in ${pct(result.outcome.mixes[1 - best].endedHighest, 0)}.`
                 : '.'}
             </p>
+            <div className={styles.tiles}>
+              {result.outcome.mixes.map((m, k) => (
+                <article
+                  key={names[k]}
+                  className={`${styles.tile} ${k === best ? styles.tileBest : ''}`}
+                  style={{ '--mix-color': colors[k] }}
+                  aria-label={names[k]}
+                >
+                  <div className={styles.tileHead}>
+                    <span className={styles.mixName}>
+                      <span className={styles.swatch} aria-hidden="true" />
+                      {names[k]}
+                    </span>
+                    {k === best && <span className={styles.badge}>Most often ahead</span>}
+                  </div>
+                  <p className={styles.tileLabel}>Typical in {years} years</p>
+                  <p className={`${styles.tileValue} tabular-nums`}>{money(m.typical)}</p>
+                  <p className={`${styles.tileRange} tabular-nums`}>
+                    {money(m.low)} to {money(m.high)}
+                  </p>
+                  <dl className={styles.tileFacts}>
+                    <div>
+                      <dt>Ended highest</dt>
+                      <dd>{pct(m.endedHighest, 0)}</dd>
+                    </div>
+                    <div>
+                      <dt>Yearly return, past</dt>
+                      <dd>{pct(result.stats[k].annualReturn, 1, true)}</dd>
+                    </div>
+                  </dl>
+                </article>
+              ))}
+            </div>
             <p className={styles.note}>
               Based on {monthLabel(result.months[0])} to{' '}
               {monthLabel(result.months[result.months.length - 1])} ({span(result.months.length)}),
@@ -708,12 +671,12 @@ export function PortfolioMixCompare({ holdingOptions = [], catalog = [] }) {
             </p>
           </div>
 
-          <div>
-            <h3 className={styles.subTitle}>After {years} years</h3>
+          <div className={styles.panel}>
+            <h3 className={styles.subTitle}>The range after {years} years</h3>
             <OutcomeRanges outcome={result.outcome} names={names} colors={colors} />
           </div>
 
-          <div>
+          <div className={styles.panel}>
             <h3 className={styles.subTitle}>
               What {money(Number(start) || 0)}
               {Number(monthly) > 0 ? ` and ${money(Number(monthly))} a month` : ''} would have done
@@ -728,65 +691,45 @@ export function PortfolioMixCompare({ holdingOptions = [], catalog = [] }) {
             />
           </div>
 
-          <div className={styles.tableScroll}>
-            <table className={styles.table}>
-              <caption className={styles.srOnly}>The mixes side by side</caption>
-              <thead>
-                <tr>
-                  <th scope="col" />
-                  {names.map((name, k) => (
-                    <th key={name} scope="col">
-                      <span
-                        className={styles.swatch}
-                        style={{ background: colors[k] }}
-                        aria-hidden="true"
-                      />
-                      {name}
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {[
-                  ['Yearly return, past', (k) => pct(result.stats[k].annualReturn, 1, true)],
-                  ['  from the price', (k) => pct(result.stats[k].priceAnnualReturn, 1, true)],
-                  ['  from dividends', (k) => pct(result.stats[k].dividendAnnualReturn, 1, true)],
-                  [
-                    'Dividend yield now',
-                    (k) =>
-                      `${pct(result.yields[k].value, 2)}${result.yields[k].missing > 0 ? ' (part unknown)' : ''}`,
-                  ],
-                  [
-                    'Expense ratio',
-                    (k) =>
-                      `${pct(result.mers[k].value, 3)}${result.mers[k].missing > 0 ? ' (part unknown)' : ''}`,
-                  ],
-                  ['Ups and downs (yearly volatility)', (k) => pct(result.stats[k].volatility, 1)],
-                  ['Deepest fall', (k) => pct(result.stats[k].maxDrawdown, 1)],
-                  ['Worst 12 months', (k) => pct(result.stats[k].worstYear, 1, true)],
-                  ['Best 12 months', (k) => pct(result.stats[k].bestYear, 1, true)],
-                  [`In ${years} years: bad case`, (k) => money(result.outcome.mixes[k].low)],
-                  [`In ${years} years: typical`, (k) => money(result.outcome.mixes[k].typical)],
-                  [`In ${years} years: good case`, (k) => money(result.outcome.mixes[k].high)],
-                  [
-                    'Chance of ending below what was put in',
-                    (k) => pct(result.outcome.mixes[k].belowDeposits, 0),
-                  ],
-                  ['Ended highest', (k) => pct(result.outcome.mixes[k].endedHighest, 0)],
-                ].map(([label, cell]) => (
-                  <tr key={label}>
-                    <th scope="row" className={label.startsWith('  ') ? styles.indent : undefined}>
-                      {label.trim()}
-                    </th>
+          <div className={styles.panel}>
+            <h3 className={styles.subTitle}>Side by side</h3>
+            <div className={styles.tableScroll}>
+              <table className={styles.table}>
+                <caption className={styles.srOnly}>The mixes side by side</caption>
+                <thead>
+                  <tr>
+                    <th scope="col" />
                     {names.map((name, k) => (
-                      <td key={name} className="tabular-nums">
-                        {cell(k)}
-                      </td>
+                      <th key={name} scope="col" style={{ '--mix-color': colors[k] }}>
+                        <span className={styles.swatch} aria-hidden="true" />
+                        {name}
+                      </th>
                     ))}
                   </tr>
+                </thead>
+                {TABLE_GROUPS(years).map(({ title, rows }) => (
+                  <tbody key={title}>
+                    <tr className={styles.groupRow}>
+                      <th scope="rowgroup" colSpan={names.length + 1}>
+                        {title}
+                      </th>
+                    </tr>
+                    {rows.map(([label, cell, indent]) => (
+                      <tr key={label}>
+                        <th scope="row" className={indent ? styles.indent : undefined}>
+                          {label}
+                        </th>
+                        {names.map((name, k) => (
+                          <td key={name} className="tabular-nums">
+                            {cell(result, k)}
+                          </td>
+                        ))}
+                      </tr>
+                    ))}
+                  </tbody>
                 ))}
-              </tbody>
-            </table>
+              </table>
+            </div>
           </div>
 
           <ul className={styles.footnotes}>
@@ -812,6 +755,221 @@ export function PortfolioMixCompare({ holdingOptions = [], catalog = [] }) {
           </ul>
         </>
       )}
+      <PlanSheet
+        open={editOpen}
+        onClose={closeEdit}
+        title="Your mixes"
+        closeLabel="Close mixes"
+        wide
+        live={
+          ready ? (
+            <p className={styles.sheetLive}>
+              <strong>{names[best]}</strong> ended highest in{' '}
+              {pct(result.outcome.mixes[best].endedHighest, 0)} of replays · typical{' '}
+              {money(result.outcome.mixes[best].typical)} in {years} years
+            </p>
+          ) : (
+            <p className={styles.sheetLive}>
+              {result.state === 'loading'
+                ? 'Loading prices and dividends…'
+                : result.state === 'weights'
+                  ? 'Each mix’s weights need to add up to 100%.'
+                  : 'Check the mixes below.'}
+            </p>
+          )
+        }
+        footer={
+          <button type="button" className={styles.done} onClick={closeEdit}>
+            Show the comparison
+          </button>
+        }
+      >
+        <div className={styles.sheetBody}>
+          <div className={styles.controls}>
+            <div className={styles.field}>
+              <label htmlFor="mix-start" className={styles.fieldLabel}>
+                Start with
+              </label>
+              <span className={styles.money}>
+                <span aria-hidden="true">$</span>
+                <input
+                  id="mix-start"
+                  inputMode="decimal"
+                  value={withCommas(start)}
+                  onChange={(e) => setStart(amountTyped(e.target.value))}
+                />
+              </span>
+            </div>
+            <div className={styles.field}>
+              <label htmlFor="mix-monthly" className={styles.fieldLabel}>
+                Add each month
+              </label>
+              <span className={styles.money}>
+                <span aria-hidden="true">$</span>
+                <input
+                  id="mix-monthly"
+                  inputMode="decimal"
+                  value={withCommas(monthly)}
+                  onChange={(e) => setMonthly(amountTyped(e.target.value))}
+                />
+              </span>
+            </div>
+            <div className={styles.field}>
+              <span className={styles.fieldLabel} aria-hidden="true">
+                Years ahead
+              </span>
+              <PillSwitch
+                label="Years ahead"
+                value={years}
+                options={YEAR_CHOICES.map((y) => [y, String(y)])}
+                onChange={setYears}
+                className={styles.pills}
+              />
+            </div>
+            <div className={styles.field}>
+              <span className={styles.fieldLabel} aria-hidden="true">
+                Account
+              </span>
+              <PillSwitch
+                label="Account"
+                value={account}
+                options={MIX_ACCOUNTS.map((a) => [a.value, a.label])}
+                onChange={setAccount}
+                className={styles.pills}
+              />
+            </div>
+          </div>
+
+          <datalist id="mix-symbols">
+            {suggestions.map((s) => (
+              <option key={s} value={s} />
+            ))}
+          </datalist>
+
+          <div className={styles.mixes}>
+            {mixes.map((rows, k) => {
+              const total = parsed[k].total;
+              const off = Math.abs(total - 100) > 0.001;
+              return (
+                <fieldset
+                  key={names[k]}
+                  className={styles.mix}
+                  style={{ '--mix-color': colors[k] }}
+                  aria-labelledby={`mix-name-${k}`}
+                >
+                  <div className={styles.mixHead}>
+                    <span id={`mix-name-${k}`} className={styles.mixName}>
+                      <span className={styles.swatch} aria-hidden="true" />
+                      {names[k]}
+                    </span>
+                    <span className={off ? styles.totalOff : styles.total} aria-live="polite">
+                      {totalText(total)}
+                    </span>
+                  </div>
+                  <div className={styles.totalBar} aria-hidden="true">
+                    <span
+                      className={off ? styles.totalFillOff : styles.totalFill}
+                      style={{ width: `${Math.min(100, total)}%` }}
+                    />
+                  </div>
+                  <div className={styles.rows}>
+                    {rows.map((row, i) => (
+                      <div key={i} className={styles.row}>
+                        <input
+                          className={styles.symbol}
+                          list="mix-symbols"
+                          value={row.symbol}
+                          placeholder="Ticker"
+                          aria-label={`${names[k]} ticker ${i + 1}`}
+                          autoCapitalize="characters"
+                          spellCheck={false}
+                          onChange={(e) => setRow(k, i, { symbol: e.target.value.toUpperCase() })}
+                        />
+                        <span className={styles.weightWrap}>
+                          <input
+                            className={styles.weight}
+                            inputMode="decimal"
+                            value={row.weight}
+                            placeholder="0"
+                            aria-label={`${names[k]} weight ${i + 1} in percent`}
+                            onChange={(e) => setRow(k, i, { weight: amountTyped(e.target.value) })}
+                          />
+                          <span aria-hidden="true">%</span>
+                        </span>
+                        <button
+                          type="button"
+                          className={styles.iconBtn}
+                          aria-label={`Remove ${row.symbol || 'row'} from ${names[k]}`}
+                          disabled={rows.length <= 1}
+                          onClick={() =>
+                            setMixes((prev) =>
+                              prev.map((r, mk) => (mk !== k ? r : r.filter((_, ri) => ri !== i))),
+                            )
+                          }
+                        >
+                          <X size={15} aria-hidden="true" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                  <div className={styles.mixFoot}>
+                    <button
+                      type="button"
+                      className={styles.linkBtn}
+                      disabled={rows.length >= MAX_MIX_ROWS}
+                      onClick={() =>
+                        setMixes((prev) =>
+                          prev.map((r, mk) => (mk !== k ? r : [...r, { symbol: '', weight: '' }])),
+                        )
+                      }
+                    >
+                      <Plus size={14} aria-hidden="true" /> Add a security
+                    </button>
+                    {holdingOptions.length > 0 && (
+                      <button
+                        type="button"
+                        className={`${styles.linkBtn} ${isPortfolioMix(rows) ? styles.linkBtnDone : ''}`}
+                        disabled={isPortfolioMix(rows)}
+                        onClick={() =>
+                          setMixes((prev) => prev.map((r, mk) => (mk !== k ? r : portfolioRows)))
+                        }
+                      >
+                        {isPortfolioMix(rows) ? (
+                          <>
+                            <Check size={14} aria-hidden="true" /> Your portfolio
+                          </>
+                        ) : (
+                          'Use my portfolio'
+                        )}
+                      </button>
+                    )}
+                    {mixes.length > 2 && (
+                      <button
+                        type="button"
+                        className={styles.removeMix}
+                        aria-label={`Remove ${names[k]}`}
+                        onClick={() => setMixes((prev) => prev.filter((_, mk) => mk !== k))}
+                      >
+                        Remove
+                      </button>
+                    )}
+                  </div>
+                </fieldset>
+              );
+            })}
+            {mixes.length < MAX_MIXES && (
+              <button
+                type="button"
+                className={styles.addMix}
+                onClick={() => setMixes((prev) => [...prev, [{ symbol: '', weight: '100' }]])}
+              >
+                <Plus size={18} aria-hidden="true" />
+                Add a mix
+              </button>
+            )}
+          </div>
+        </div>
+      </PlanSheet>
     </section>
   );
 }

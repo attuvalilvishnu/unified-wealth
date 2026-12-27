@@ -99,8 +99,17 @@ describe('comparing portfolio mixes', () => {
   it('compares 50% VFV + 30% XEQT + 20% AAPL with 80% VFV + 20% QQQM over the same months', async () => {
     open();
     expect(screen.getByRole('heading', { name: 'Compare portfolio mixes' })).toBeInTheDocument();
-    expect(screen.getByLabelText('Mix A ticker 3')).toHaveValue('AAPL');
-    expect(screen.getByLabelText('Mix B weight 1 in percent')).toHaveValue('80');
+    // The page sums the mixes up; they are changed in the sheet that slides in
+    const summary = screen.getByRole('button', { name: /Edit mixes/ });
+    expect(summary).toHaveTextContent('50% VFV · 30% XEQT · 20% AAPL');
+    expect(summary).toHaveTextContent('$10,000 to start · $0 a month · 10 years · TFSA');
+    expect(screen.queryByLabelText('Mix A ticker 3')).toBeNull();
+    fireEvent.click(summary);
+    const sheet = screen.getByRole('dialog', { name: 'Your mixes' });
+    expect(within(sheet).getByLabelText('Mix A ticker 3')).toHaveValue('AAPL');
+    expect(within(sheet).getByLabelText('Mix B weight 1 in percent')).toHaveValue('80');
+    expect(within(sheet).getByLabelText('Start with')).toHaveValue('10,000');
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Show the comparison' }));
 
     await waitFor(() => expect(screen.getByText(/ended highest in/)).toBeInTheDocument(), {
       timeout: 3000,
@@ -126,9 +135,8 @@ describe('comparing portfolio mixes', () => {
     expect(
       screen.getByText(/15% US tax withheld on the dividends of AAPL, QQQM is lost/),
     ).toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText('Account'), {
-      target: { value: 'RRSP' },
-    });
+    fireEvent.click(screen.getByRole('button', { name: /Edit mixes/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'RRSP or RRIF' }));
     expect(
       screen.getByText(/In an RRSP or RRIF, US dividends have no US tax withheld/),
     ).toBeInTheDocument();
@@ -136,15 +144,21 @@ describe('comparing portfolio mixes', () => {
 
   it('asks for weights that add up to 100%', async () => {
     open();
+    fireEvent.click(screen.getByRole('button', { name: /Edit mixes/ }));
     fireEvent.change(screen.getByLabelText('Mix B weight 1 in percent'), {
       target: { value: '70' },
     });
     expect(screen.getByText('Total 90%: add 10%')).toBeInTheDocument();
-    expect(screen.getByText(/weights need to add up to 100%/)).toBeInTheDocument();
+    // Said in the sheet as the mixes are typed, and on the page behind it
+    expect(screen.getAllByText(/weights need to add up to 100%/)).toHaveLength(2);
+    expect(screen.getByRole('button', { name: /Edit mixes/, hidden: true })).toHaveTextContent(
+      'adds up to 90%',
+    );
   });
 
   it('says which ticker has no prices', async () => {
     open();
+    fireEvent.click(screen.getByRole('button', { name: /Edit mixes/ }));
     fireEvent.change(screen.getByLabelText('Mix B ticker 2'), {
       target: { value: 'ZZZZ' },
     });
@@ -167,6 +181,7 @@ describe('comparing portfolio mixes', () => {
       </PreferencesProvider>,
     );
     fireEvent.click(screen.getByRole('button', { name: 'Portfolio mixes' }));
+    fireEvent.click(screen.getByRole('button', { name: /Edit mixes/ }));
     const mixA = screen.getByRole('group', { name: 'Mix A' });
     fireEvent.click(within(mixA).getByRole('button', { name: 'Use my portfolio' }));
     expect(within(mixA).getByRole('button', { name: 'Your portfolio' })).toBeDisabled();
