@@ -24,6 +24,8 @@ const TIMEFRAME_DEFS = [
   { value: '3M', label: '3M', days: 90 },
   { value: '6M', label: '6M', days: 180 },
   { value: '1Y', label: '1Y', days: 365 },
+  { value: '5Y', label: '5Y', days: 1825 },
+  { value: '10Y', label: '10Y', days: 3650 },
   { value: 'ALL', label: 'ALL', days: null },
 ];
 
@@ -35,6 +37,8 @@ const ACCOUNT_TIMEFRAMES = [
   { value: '6M', label: '6M' },
   { value: 'YTD', label: 'YTD' },
   { value: '1Y', label: '1Y' },
+  { value: '5Y', label: '5Y' },
+  { value: '10Y', label: '10Y' },
   { value: 'ALL', label: 'ALL' },
 ];
 
@@ -52,6 +56,8 @@ function filterByTimeframe(series, timeframe) {
   else if (timeframe === '3M') cutoff.setUTCMonth(cutoff.getUTCMonth() - 3);
   else if (timeframe === '6M') cutoff.setUTCMonth(cutoff.getUTCMonth() - 6);
   else if (timeframe === '1Y') cutoff.setUTCFullYear(cutoff.getUTCFullYear() - 1);
+  else if (timeframe === '5Y') cutoff.setUTCFullYear(cutoff.getUTCFullYear() - 5);
+  else if (timeframe === '10Y') cutoff.setUTCFullYear(cutoff.getUTCFullYear() - 10);
   else if (timeframe === 'YTD') cutoff.setUTCMonth(0, 1);
 
   const filtered = series.filter(

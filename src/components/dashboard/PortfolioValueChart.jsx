@@ -21,6 +21,8 @@ const RANGE_LABELS = {
   '3M': 'last 3 months',
   '6M': 'last 6 months',
   '1Y': 'last year',
+  '5Y': 'last 5 years',
+  '10Y': 'last 10 years',
   ALL: 'all time',
 };
 const RANGES = [
@@ -31,6 +33,8 @@ const RANGES = [
   { value: '3M', days: 90 },
   { value: '6M', days: 180 },
   { value: '1Y', days: 365 },
+  { value: '5Y', days: 1825 },
+  { value: '10Y', days: 3650 },
   { value: 'ALL', days: null },
 ];
 // Comparing against an index over a few days says nothing useful.
