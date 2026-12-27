@@ -85,6 +85,7 @@ const pct = (v, decimals = 1, signed = false) =>
     ? '—'
     : `${signed && v > 0 ? '+' : ''}${(v * 100).toFixed(decimals)}%`;
 const money = (v) => formatCurrency(v, 'CAD', { decimals: 0 });
+const signedMoney = (v) => (v > 0 ? `+${money(v)}` : money(v));
 // Rounded to read at a glance in the result cards: $53.5K, $1.1M
 const short = (v) => formatEstimate(v, 'CAD');
 const monthLabel = (month) =>
@@ -224,7 +225,15 @@ export function weightsFromHoldings(options = []) {
   );
 }
 
-function PastChart({ months, lines }) {
+function PastChart({
+  months,
+  lines,
+  label,
+  gain = false,
+  format = money,
+  pointLabels = null,
+  axisTicks = null,
+}) {
   const [hover, setHover] = useState(null);
   // Drawn at its real width, so the axis text stays readable on a phone
   const wrapRef = useRef(null);
@@ -242,7 +251,11 @@ function PastChart({ months, lines }) {
   const all = lines.flatMap((l) => l.values);
   const min = Math.min(...all);
   const max = Math.max(...all);
-  const ticks = niceTicks(Math.max(0, min), max);
+  // Values start at $0 at most; a gain can go below it, so $0 (what was put in) is kept in view
+  const ticks = niceTicks(
+    gain ? Math.min(0, min) : Math.max(0, min),
+    Math.max(max, gain ? 0 : max),
+  );
   const lo = ticks[0];
   const hi = ticks[ticks.length - 1];
   const plotW = W - PAD.left - PAD.right;
@@ -250,12 +263,14 @@ function PastChart({ months, lines }) {
   const n = months.length;
   const x = (i) => PAD.left + (n > 1 ? (i / (n - 1)) * plotW : 0);
   const y = (v) => PAD.top + plotH - ((v - lo) / (hi - lo || 1)) * plotH;
-  const yearTicks = [];
+  // Month by month for the past; the chart ahead brings its own points and ticks, by year
+  const yearTicks = axisTicks ? [...axisTicks] : [];
   const every = Math.max(1, Math.ceil(n / 12 / Math.max(2, Math.floor(plotW / 56))));
-  months.forEach((m, i) => {
-    if (m.endsWith('-01') && Number(m.slice(0, 4)) % every === 0)
-      yearTicks.push({ i, label: m.slice(0, 4) });
-  });
+  if (!axisTicks)
+    months.forEach((m, i) => {
+      if (m.endsWith('-01') && Number(m.slice(0, 4)) % every === 0)
+        yearTicks.push({ i, label: m.slice(0, 4) });
+    });
   const shown = hover ?? n - 1;
   // A line that runs within a couple of pixels of one drawn before it would hide it: it is
   // drawn dashed, so the one under it shows through, and the chart says they overlap
@@ -271,11 +286,13 @@ function PastChart({ months, lines }) {
   return (
     <div ref={wrapRef}>
       <ul className={styles.legend} aria-label="Value on the date shown">
-        <li className={styles.legendDate}>{monthLabel(months[shown])}</li>
+        <li className={styles.legendDate}>
+          {pointLabels ? pointLabels[shown] : monthLabel(months[shown])}
+        </li>
         {lines.map((l, k) => (
           <li key={k}>
             <span className={styles.swatch} style={{ background: l.color }} aria-hidden="true" />
-            {l.name} <strong className="tabular-nums">{money(l.values[shown])}</strong>
+            {l.name} <strong className="tabular-nums">{format(l.values[shown])}</strong>
           </li>
         ))}
       </ul>
@@ -283,7 +300,7 @@ function PastChart({ months, lines }) {
         viewBox={`0 0 ${W} ${H}`}
         className={styles.chartSvg}
         role="img"
-        aria-label="What each mix would have grown to"
+        aria-label={label}
         onMouseLeave={() => setHover(null)}
         onMouseMove={(e) => {
           const rect = e.currentTarget.getBoundingClientRect();
@@ -300,8 +317,8 @@ function PastChart({ months, lines }) {
               x2={W - PAD.right}
               y1={y(t)}
               y2={y(t)}
-              stroke="var(--border-subtle)"
-              strokeDasharray="4 4"
+              stroke={gain && t === 0 ? 'var(--border-strong)' : 'var(--border-subtle)'}
+              strokeDasharray={gain && t === 0 ? undefined : '4 4'}
               strokeWidth="1"
             />
             <text
@@ -371,6 +388,55 @@ function PastChart({ months, lines }) {
         </p>
       )}
     </div>
+  );
+}
+
+/** Gain over the money put in, or the value: the same choice for the chart ahead and the past. */
+function ChartViewSwitch({ value, onChange }) {
+  return (
+    <PillSwitch
+      label="Show"
+      value={value}
+      options={[
+        ['gain', 'Gain'],
+        ['value', 'Value'],
+      ]}
+      onChange={onChange}
+    />
+  );
+}
+
+/** The typical amount for each mix at the end of each year ahead, from the replays. */
+function AheadChart({ outcome, names, colors, start, monthly, view }) {
+  const n = outcome.years + 1;
+  const deposited = (y) => start + monthly * 12 * y;
+  const every = outcome.years <= 10 ? 1 : 5;
+  const ticks = [];
+  for (let y = 0; y <= outcome.years; y += 1)
+    if (y % every === 0 || y === outcome.years)
+      ticks.push({ i: y, label: y === 0 ? 'Now' : `${y}y` });
+  const labels = Array.from({ length: n }, (_, y) =>
+    y === 0 ? 'Now' : `In ${y} ${y === 1 ? 'year' : 'years'}, typical`,
+  );
+  const gain = view === 'gain';
+  return (
+    <PastChart
+      months={labels}
+      pointLabels={labels}
+      axisTicks={ticks}
+      label={
+        gain ? 'Typical gain over the money put in, year by year' : 'Typical amount, year by year'
+      }
+      gain={gain}
+      format={gain ? signedMoney : money}
+      lines={outcome.mixes.map((m, k) => ({
+        name: names[k],
+        color: colors[k],
+        values: [start, ...m.byYear.map((y) => y.typical)].map((v, y) =>
+          gain ? v - deposited(y) : v,
+        ),
+      }))}
+    />
   );
 }
 
@@ -543,6 +609,8 @@ export function PortfolioMixCompare({ holdingOptions = [], catalog = [] }) {
     focusRow.current = null;
   }, [mixes]);
   const closeEdit = useCallback(() => setEditOpen(false), []);
+  // The past chart: the gain over the money put in, which shows the mixes apart, or the value
+  const [chartView, setChartView] = useState('gain');
   const [market, setMarket] = useState(cachedMarket);
   // Fetched already, or on the way: not asked for again
   const [requested] = useState(() => new Set(Object.keys(market)));
@@ -778,6 +846,7 @@ export function PortfolioMixCompare({ holdingOptions = [], catalog = [] }) {
     return {
       state: 'ready',
       startAmount,
+      monthlyAmount,
       months,
       stats: series.map((s) => mixStats(s)),
       past: series.map((s) =>
@@ -1176,6 +1245,28 @@ export function PortfolioMixCompare({ holdingOptions = [], catalog = [] }) {
           </div>
 
           <div className={styles.panel}>
+            <div className={styles.panelHead}>
+              <h3 className={styles.subTitle}>
+                The next {years} {years === 1 ? 'year' : 'years'}, typical
+              </h3>
+              <ChartViewSwitch value={chartView} onChange={setChartView} />
+            </div>
+            <AheadChart
+              outcome={result.outcome}
+              names={names}
+              colors={colors}
+              start={result.startAmount}
+              monthly={result.monthlyAmount}
+              view={chartView}
+            />
+            <p className={styles.chartNote}>
+              The middle of 2,000 replays of the past months for each year: half ended higher and
+              half lower.
+              {chartView === 'gain' ? ' Gain is the amount less the money put in by then.' : ''}
+            </p>
+          </div>
+
+          <div className={styles.panel}>
             <h3 className={styles.subTitle}>The range after {years} years</h3>
             <OutcomeRanges outcome={result.outcome} names={names} colors={colors} />
           </div>
@@ -1232,18 +1323,44 @@ export function PortfolioMixCompare({ holdingOptions = [], catalog = [] }) {
           </div>
 
           <div className={styles.panel}>
-            <h3 className={styles.subTitle}>
-              What {money(Number(start) || 0)}
-              {Number(monthly) > 0 ? ` and ${money(Number(monthly))} a month` : ''} would have done
-            </h3>
-            <PastChart
-              months={[previousMonth(result.months[0]), ...result.months]}
-              lines={result.past.map((values, k) => ({
-                name: names[k],
-                color: colors[k],
-                values,
-              }))}
-            />
+            <div className={styles.panelHead}>
+              <h3 className={styles.subTitle}>
+                What {money(Number(start) || 0)}
+                {Number(monthly) > 0 ? ` and ${money(Number(monthly))} a month` : ''} would have
+                done
+              </h3>
+              <ChartViewSwitch value={chartView} onChange={setChartView} />
+            </div>
+            {chartView === 'gain' ? (
+              <>
+                {/* The deposits are the same for every mix and dwarf what sets them apart, so
+                    the gain over them shows the difference */}
+                <PastChart
+                  months={[previousMonth(result.months[0]), ...result.months]}
+                  label="What each mix gained over the money put in"
+                  gain
+                  format={signedMoney}
+                  lines={result.past.map((values, k) => ({
+                    name: names[k],
+                    color: colors[k],
+                    values: values.map((v, i) => v - result.startAmount - result.monthlyAmount * i),
+                  }))}
+                />
+                <p className={styles.chartNote}>
+                  Value less the money put in by that month. $0 is breaking even.
+                </p>
+              </>
+            ) : (
+              <PastChart
+                months={[previousMonth(result.months[0]), ...result.months]}
+                label="What each mix would have grown to"
+                lines={result.past.map((values, k) => ({
+                  name: names[k],
+                  color: colors[k],
+                  values,
+                }))}
+              />
+            )}
           </div>
 
           <div className={styles.panel}>

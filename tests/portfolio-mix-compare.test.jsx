@@ -134,6 +134,20 @@ describe('comparing portfolio mixes', () => {
     expect(
       screen.getByRole('img', { name: 'Range of amounts after 10 years' }),
     ).toBeInTheDocument();
+    // The past run shows the gain over the money put in first: the deposits, the same for every
+    // mix, would hide what sets them apart; the value is one click away
+    const gainChart = screen.getByRole('img', {
+      name: 'What each mix gained over the money put in',
+    });
+    expect(gainChart.parentElement).toHaveTextContent(/Mix A [+-]?\$[\d,]+/);
+    // And the years ahead, the typical amount for each, year by year up to the years picked
+    const ahead = screen.getByRole('img', {
+      name: 'Typical gain over the money put in, year by year',
+    });
+    expect(ahead.parentElement).toHaveTextContent('In 10 years, typical');
+    expect(ahead).toHaveTextContent('Now');
+    expect(ahead).toHaveTextContent('10y');
+    fireEvent.click(screen.getAllByRole('button', { name: 'Value' })[0]);
     expect(
       screen.getByRole('img', { name: 'What each mix would have grown to' }),
     ).toBeInTheDocument();
@@ -321,8 +335,9 @@ describe('comparing portfolio mixes', () => {
     await waitFor(() => expect(screen.getByText(/ended highest in/)).toBeInTheDocument(), {
       timeout: 3000,
     });
+    fireEvent.click(screen.getAllByRole('button', { name: 'Value' })[0]);
     expect(
-      screen.getByText(/Mix B lies on top of Mix A: they grew almost the same/),
+      screen.getAllByText(/Mix B lies on top of Mix A: they grew almost the same/)[0],
     ).toBeInTheDocument();
     const paths = screen
       .getByRole('img', { name: 'What each mix would have grown to' })
