@@ -408,16 +408,25 @@ const NOT_FILED_AMOUNTS = new Set(['proofs', 'whatIfExtraRrsp', 't4Slips', 'upda
 const filedAmountsOf = (payload) =>
   Object.fromEntries(Object.entries(payload).filter(([key]) => !NOT_FILED_AMOUNTS.has(key)));
 // The fields whose amounts differ from those filed, by name
+// The parts of a draft kept as objects, each read the way the page reads it: one saved before a
+// field was added has no key for it, which is the same as the field left at its default.
+const DRAFT_READERS = {
+  investments: readInvestments,
+  incomeSlips: readIncomeSlips,
+  business: readBusiness,
+  credits: readCredits,
+  residence: readResidence,
+  wfhCalc: readWorkFromHome,
+  family: readFamily,
+  proofs: readProofs,
+};
+const sameDraftPart = (key, a, b) => draftValue(DRAFT_READERS[key](a)) === draftValue(DRAFT_READERS[key](b));
 const changedSinceFiled = (filed, payload) => {
   if (!filed?.amounts) return [];
   const now = filedAmountsOf(payload);
   return Object.keys({ ...filed.amounts, ...now }).filter((key) => {
     // A year filed before investments were asked for has none: blank is the same as none.
-    if (key === 'investments') return draftValue(readInvestments(filed.amounts[key])) !== draftValue(readInvestments(now[key]));
-    if (key === 'incomeSlips') return draftValue(readIncomeSlips(filed.amounts[key])) !== draftValue(readIncomeSlips(now[key]));
-    if (key === 'business') return draftValue(readBusiness(filed.amounts[key])) !== draftValue(readBusiness(now[key]));
-    if (key === 'credits') return draftValue(readCredits(filed.amounts[key])) !== draftValue(readCredits(now[key]));
-    if (key === 'residence') return draftValue(readResidence(filed.amounts[key])) !== draftValue(readResidence(now[key]));
+    if (key in DRAFT_READERS) return !sameDraftPart(key, filed.amounts[key], now[key]);
     // The spouse's income is on the return only with the spouse amount claimed (it is also typed
     // for the child benefit, which is not on the return).
     if (key === 'spouseNetIncome' && !filed.amounts.claimSpouse && !now.claimSpouse) return false;
@@ -1114,6 +1123,8 @@ function TaxCalculator({
           if (key === 'fhsaContribution' && Number(yr) === taxYear) return String(val ?? '') !== syncedFhsa;
           return !isBlankDraftValue(val);
         }
+        // Saved before a field was added, the account's copy has no key for it: not a change
+        if (key in DRAFT_READERS) return !sameDraftPart(key, val, theirs[key]);
         if (val === undefined || theirs[key] === undefined) {
           return !isBlankDraftValue(val ?? theirs[key]);
         }
