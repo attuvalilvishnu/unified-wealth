@@ -19,24 +19,24 @@
 export const US_WITHHOLDING_RATE = 0.15;
 
 export const MIX_ACCOUNTS = [
-  { value: "TFSA", label: "TFSA", usWithholding: US_WITHHOLDING_RATE },
-  { value: "RRSP", label: "RRSP or RRIF", usWithholding: 0 },
-  { value: "FHSA", label: "FHSA", usWithholding: US_WITHHOLDING_RATE },
-  { value: "RESP", label: "RESP", usWithholding: US_WITHHOLDING_RATE },
-  { value: "TAXABLE", label: "Non-registered", usWithholding: 0 },
+  { value: 'TFSA', label: 'TFSA', usWithholding: US_WITHHOLDING_RATE },
+  { value: 'RRSP', label: 'RRSP or RRIF', usWithholding: 0 },
+  { value: 'FHSA', label: 'FHSA', usWithholding: US_WITHHOLDING_RATE },
+  { value: 'RESP', label: 'RESP', usWithholding: US_WITHHOLDING_RATE },
+  { value: 'TAXABLE', label: 'Non-registered', usWithholding: 0 },
 ];
 
 export const MAX_MIXES = 3;
 export const MAX_MIX_ROWS = 8;
 export const MIX_RUNS = 2000;
 
-const CANADIAN_SUFFIXES = [".TO", ".V", ".NE", ".CN"];
+const CANADIAN_SUFFIXES = ['.TO', '.V', '.NE', '.CN'];
 
 /** Listed in the US: a dividend from it has the US tax withheld at the source. */
 export function isUsListed(symbol, currency) {
-  const upper = String(symbol || "").toUpperCase();
-  if (String(currency || "").toUpperCase() !== "USD") return false;
-  if (upper.includes("-")) return false; // crypto pairs such as BTC-USD pay no dividends
+  const upper = String(symbol || '').toUpperCase();
+  if (String(currency || '').toUpperCase() !== 'USD') return false;
+  if (upper.includes('-')) return false; // crypto pairs such as BTC-USD pay no dividends
   return !CANADIAN_SUFFIXES.some((suffix) => upper.endsWith(suffix));
 }
 
@@ -46,12 +46,12 @@ export function withholdingFor(symbol, currency, account) {
   return MIX_ACCOUNTS.find((a) => a.value === account)?.usWithholding ?? 0;
 }
 
-const monthOf = (date) => String(date || "").slice(0, 7);
+const monthOf = (date) => String(date || '').slice(0, 7);
 
 /** The month before a 'YYYY-MM' month. */
 export function previousMonth(month) {
-  const [y, m] = month.split("-").map(Number);
-  return m === 1 ? `${y - 1}-12` : `${y}-${String(m - 1).padStart(2, "0")}`;
+  const [y, m] = month.split('-').map(Number);
+  return m === 1 ? `${y - 1}-12` : `${y}-${String(m - 1).padStart(2, '0')}`;
 }
 
 /**
@@ -63,12 +63,12 @@ export function previousMonth(month) {
 export function monthlyReturns({
   history = [],
   dividends = [],
-  currency = "CAD",
+  currency = 'CAD',
   withholding = 0,
   usdCad = {},
 }) {
   const closes = new Map();
-  let lastDate = "";
+  let lastDate = '';
   for (const point of history) {
     const close = Number(point?.close);
     if (!point?.date || !(close > 0)) continue;
@@ -76,18 +76,14 @@ export function monthlyReturns({
     if (point.date > lastDate) lastDate = point.date;
   }
   // The month of the last price is still under way unless it is at its very end
-  if (lastDate && Number(lastDate.slice(8, 10)) < 28)
-    closes.delete(monthOf(lastDate));
+  if (lastDate && Number(lastDate.slice(8, 10)) < 28) closes.delete(monthOf(lastDate));
   const paid = new Map();
   for (const d of dividends) {
     const amount = Number(d?.amount);
     if (!d?.date || !(amount > 0)) continue;
-    paid.set(
-      monthOf(d.date),
-      (paid.get(monthOf(d.date)) || 0) + amount * (1 - withholding),
-    );
+    paid.set(monthOf(d.date), (paid.get(monthOf(d.date)) || 0) + amount * (1 - withholding));
   }
-  const usd = String(currency).toUpperCase() === "USD";
+  const usd = String(currency).toUpperCase() === 'USD';
   const out = new Map();
   for (const [month, close] of closes) {
     const before = previousMonth(month);
@@ -110,7 +106,7 @@ export function monthlyReturns({
 export function mixWeights(rows = []) {
   const used = rows
     .map((row) => ({
-      symbol: String(row?.symbol || "")
+      symbol: String(row?.symbol || '')
         .trim()
         .toUpperCase(),
       weight: Number(row?.weight) || 0,
@@ -134,9 +130,7 @@ export function commonMonths(returnsBySymbol, symbols) {
   if (!symbols.length) return [];
   const maps = symbols.map((s) => returnsBySymbol[s]);
   if (maps.some((m) => !m || m.size === 0)) return [];
-  const shared = [...maps[0].keys()]
-    .filter((month) => maps.every((m) => m.has(month)))
-    .sort();
+  const shared = [...maps[0].keys()].filter((month) => maps.every((m) => m.has(month))).sort();
   const run = [];
   for (let i = shared.length - 1; i >= 0; i -= 1) {
     if (run.length && previousMonth(run[0]) !== shared[i]) break;
@@ -186,8 +180,7 @@ export function mixStats(series) {
   const annualReturn = index[n] ** (1 / years) - 1;
   const priceAnnualReturn = priceIndex[n] ** (1 / years) - 1;
   const mean = totals.reduce((a, b) => a + b, 0) / n;
-  const variance =
-    n > 1 ? totals.reduce((a, r) => a + (r - mean) ** 2, 0) / (n - 1) : 0;
+  const variance = n > 1 ? totals.reduce((a, r) => a + (r - mean) ** 2, 0) / (n - 1) : 0;
   let peak = index[0];
   let maxDrawdown = 0;
   for (const v of index) {
@@ -302,12 +295,7 @@ export function simulateMixes(
 }
 
 /** The dividends paid over the last 12 months as a share of the price, less tax withheld. */
-export function trailingYield({
-  dividends = [],
-  price,
-  withholding = 0,
-  asOf,
-}) {
+export function trailingYield({ dividends = [], price, withholding = 0, asOf }) {
   if (!(price > 0) || !asOf) return null;
   const from = new Date(`${asOf}T00:00:00Z`);
   from.setUTCFullYear(from.getUTCFullYear() - 1);

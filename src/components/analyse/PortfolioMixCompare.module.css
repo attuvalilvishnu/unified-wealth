@@ -55,19 +55,20 @@
   background: var(--bg-surface);
 }
 
+.mixHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 24px;
+}
+
 .mixName {
   display: flex;
   align-items: center;
-  padding: 0 4px;
   color: var(--text-primary);
   font-size: 14px;
   font-weight: 700;
-}
-
-.removeMix {
-  position: absolute;
-  top: 8px;
-  right: 8px;
 }
 
 .row {
@@ -109,9 +110,9 @@
   text-align: right;
 }
 
-.iconBtn,
-.removeMix {
+.iconBtn {
   display: inline-flex;
+  flex-shrink: 0;
   align-items: center;
   justify-content: center;
   width: 32px;
@@ -123,10 +124,23 @@
   cursor: pointer;
 }
 
-.iconBtn:hover:not(:disabled),
-.removeMix:hover {
+.iconBtn:hover:not(:disabled) {
   color: var(--text-primary);
   background: var(--bg-surface-elevated);
+}
+
+.removeMix {
+  padding: 2px 0;
+  border: 0;
+  color: var(--text-muted);
+  background: transparent;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.removeMix:hover {
+  color: var(--accent-red-text);
 }
 
 .iconBtn:disabled {
@@ -158,6 +172,13 @@
 .linkBtn:disabled {
   opacity: 0.4;
   cursor: not-allowed;
+}
+
+/* The mix is the portfolio already: a state, not a button that's off */
+.linkBtn.linkBtnDone:disabled {
+  color: var(--text-muted);
+  opacity: 1;
+  cursor: default;
 }
 
 .total,
