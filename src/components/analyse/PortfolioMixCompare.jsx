@@ -16,6 +16,7 @@ import {
   mixStats,
   mixWeights,
   monthlyReturns,
+  pastDividends,
   previousMonth,
   simulateMixes,
   trailingYield,
@@ -359,6 +360,8 @@ function OutcomeRanges({ outcome, names, colors }) {
   );
 }
 
+/** The dividends a year the typical amount would pay at today's yield. */
+const futureDividends = (r, k) => r.outcome.mixes[k].typical * r.yields[k].value;
 const withUnknown = (text, { missing }) => `${text}${missing > 0 ? ' (part unknown)' : ''}`;
 /** The side-by-side table, in groups: [label, cell(result, k), indented] */
 const TABLE_GROUPS = (years) => [
@@ -368,8 +371,24 @@ const TABLE_GROUPS = (years) => [
       ['Yearly return, past', (r, k) => pct(r.stats[k].annualReturn, 1, true)],
       ['from the price', (r, k) => pct(r.stats[k].priceAnnualReturn, 1, true), true],
       ['from dividends', (r, k) => pct(r.stats[k].dividendAnnualReturn, 1, true), true],
-      ['Dividend yield now', (r, k) => withUnknown(pct(r.yields[k].value, 2), r.yields[k])],
       ['Expense ratio', (r, k) => withUnknown(pct(r.mers[k].value, 3), r.mers[k])],
+    ],
+  },
+  {
+    title: 'Dividends',
+    rows: [
+      [
+        'Yield now, after tax withheld',
+        (r, k) => withUnknown(pct(r.yields[k].value, 2), r.yields[k]),
+      ],
+      ['Earned in the last 12 months, past', (r, k) => money(r.dividends[k].lastYear)],
+      ['a month', (r, k) => money(r.dividends[k].lastYear / 12), true],
+      ['Earned in all, past', (r, k) => money(r.dividends[k].total)],
+      [
+        `A year in ${years} years, typical`,
+        (r, k) => withUnknown(money(futureDividends(r, k)), r.yields[k]),
+      ],
+      ['a month', (r, k) => money(futureDividends(r, k) / 12), true],
     ],
   },
   {
@@ -554,6 +573,9 @@ export function PortfolioMixCompare({ holdingOptions = [], catalog = [] }) {
         { years, start: startAmount, monthly: monthlyAmount, runs: MIX_RUNS },
       ),
       yields: parsed.map((p) => weighted(p.weights, yieldOf)),
+      dividends: series.map((s) =>
+        pastDividends(s, { start: startAmount, monthly: monthlyAmount }),
+      ),
       mers: parsed.map((p) => weighted(p.weights, merOf)),
       withheld: symbols.filter((s) => withholdingFor(s, currencyOf(s), account) > 0),
     };
@@ -713,6 +735,20 @@ export function PortfolioMixCompare({ holdingOptions = [], catalog = [] }) {
                       <dt>Yearly return, past</dt>
                       <dd>{pct(result.stats[k].annualReturn, 1, true)}</dd>
                     </div>
+                    <div>
+                      <dt>Dividends, last 12 months</dt>
+                      <dd title={`${money(result.dividends[k].lastYear)} in the last 12 months`}>
+                        {short(result.dividends[k].lastYear / 12)}/mo ·{' '}
+                        {short(result.dividends[k].lastYear)}/yr
+                      </dd>
+                    </div>
+                    <div>
+                      <dt>Dividends in {years} years</dt>
+                      <dd title={`${money(futureDividends(result, k))} a year`}>
+                        {short(futureDividends(result, k) / 12)}/mo ·{' '}
+                        {short(futureDividends(result, k))}/yr
+                      </dd>
+                    </div>
                   </dl>
                 </article>
               ))}
@@ -803,6 +839,11 @@ export function PortfolioMixCompare({ holdingOptions = [], catalog = [] }) {
                     : 'None of these is listed in the US, so no US tax is withheld on its dividends in this account.'}{' '}
               A Canadian-listed fund of US stocks has that tax withheld inside the fund, already in
               its prices.
+            </li>
+            <li>
+              Dividends in the last 12 months and in all are what the money would have earned over
+              the past months shown, reinvested. Dividends in {years} years are the typical amount
+              at today&rsquo;s yield, after any tax withheld; a yield can change.
             </li>
             <li>
               US-dollar prices are turned into Canadian dollars at the Bank of Canada&rsquo;s

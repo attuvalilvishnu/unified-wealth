@@ -6,6 +6,7 @@ import {
   mixMonthlyReturns,
   mixStats,
   mixWeights,
+  pastDividends,
   monthlyReturns,
   simulateMixes,
   trailingYield,
@@ -209,3 +210,20 @@ describe('yields and weighted figures', () => {
     ).toEqual({ value: 0.06, missing: 0.4 });
   });
 });
+
+describe('the dividends earned', () => {
+  it('takes the dividend part of each month on the value at its start, reinvested', () => {
+    // A 1% dividend and no price change each month, $1,000 and $100 a month
+    const series = Array(13).fill({ total: 0.01, price: 0 });
+    const d = pastDividends(series, { start: 1000, monthly: 100 });
+    let value = 1000;
+    const paid = [];
+    for (let i = 0; i < 13; i += 1) {
+      paid.push(value * 0.01);
+      value = value * 1.01 + 100;
+    }
+    expect(d.total).toBeCloseTo(paid.reduce((a, b) => a + b, 0), 8);
+    expect(d.lastYear).toBeCloseTo(paid.slice(1).reduce((a, b) => a + b, 0), 8);
+  });
+});
+

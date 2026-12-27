@@ -317,3 +317,21 @@ export function weighted(weights, valueOf) {
   }
   return { value, missing };
 }
+
+/**
+ * The dividends the money would have earned, month by month, in CAD and after tax withheld: each
+ * month, the value at its start times the dividend part of its return (total less price). They
+ * are reinvested, as in `growth`. Returns the last 12 months' and the whole period's.
+ */
+export function pastDividends(series, { start = 0, monthly = 0 } = {}) {
+  let value = start;
+  const byMonth = [];
+  for (const r of series) {
+    byMonth.push(value * Math.max(0, r.total - r.price));
+    value = value * (1 + r.total) + monthly;
+  }
+  return {
+    lastYear: byMonth.slice(-12).reduce((a, b) => a + b, 0),
+    total: byMonth.reduce((a, b) => a + b, 0),
+  };
+}

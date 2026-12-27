@@ -134,6 +134,10 @@ describe('comparing portfolio mixes', () => {
     expect(row('Expense ratio')).toHaveTextContent('0.105%');
     expect(row('Expense ratio')).toHaveTextContent('0.102%'); // 0.8 × 0.09% + 0.2 × 0.15%
     expect(row('Ended highest')).toBeInTheDocument();
+    // The dividends in dollars, a year and a month, past and in the years ahead
+    expect(row('Earned in the last 12 months, past')).toHaveTextContent(/\$[\d,]+.*\$[\d,]+/);
+    expect(row('A year in 10 years, typical')).toHaveTextContent(/\$[\d,]+/);
+    expect(card).toHaveTextContent(/Dividends in 10 years\$[\d.,]+K?\/mo · \$[\d.,]+K?\/yr/);
 
     // In a TFSA the US tax withheld on AAPL and QQQM's dividends is lost
     expect(
