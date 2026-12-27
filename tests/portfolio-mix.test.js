@@ -13,6 +13,8 @@ import {
   trailingYield,
   weighted,
   withholdingFor,
+  heldWithholding,
+  heldWithholdingFor,
 } from '@/lib/market/portfolioMix';
 
 describe('the US tax withheld on dividends', () => {
@@ -286,5 +288,24 @@ describe('suggestions from the portfolio by risk', () => {
     expect(recentVolatility(months(12, () => 0.01))).toBeNull();
     expect(recentVolatility(months(36, () => 0.01))).toBeCloseTo(0, 10);
     expect(recentVolatility(months(36, (i) => (i % 2 ? 0.02 : -0.02)))).toBeGreaterThan(0.06);
+  });
+
+  it('works out the US tax withheld as the holdings sit across the accounts', () => {
+    const held = heldWithholding([
+      { symbol: 'AAPL', byAccountCad: { TFSA: 3000, RRSP: 1000 } },
+      { symbol: 'QQQM', byAccountCad: { TAXABLE: 2000 } },
+      { symbol: 'VFV.TO', byAccountCad: { FHSA: 4000 } },
+    ]);
+    // 3,000 of AAPL's 4,000 is in a TFSA; 7,000 of the 10,000 in all is in a TFSA or FHSA
+    expect(held.bySymbol.AAPL).toBeCloseTo(0.75);
+    expect(held.bySymbol.QQQM).toBe(0);
+    expect(held.overall).toBeCloseTo(0.7);
+    expect(heldWithholdingFor('AAPL', 'USD', held)).toBeCloseTo(0.1125);
+    expect(heldWithholdingFor('QQQM', 'USD', held)).toBe(0);
+    // One not held counts as the share of all the money in those accounts
+    expect(heldWithholdingFor('MSFT', 'USD', held)).toBeCloseTo(0.105);
+    // Listed in Canada: nothing withheld on its dividends in any account
+    expect(heldWithholdingFor('VFV.TO', 'CAD', held)).toBe(0);
+    expect(heldWithholding([]).overall).toBe(0);
   });
 });

@@ -429,6 +429,11 @@ describe('comparing portfolio mixes', () => {
 
     // My portfolio can be every holding in every account, worth $22,000 together
     fireEvent.click(screen.getByRole('button', { name: 'All my accounts' }));
+    // They sit in several kinds of account, so the US tax withheld goes by where each is held
+    expect(screen.getByRole('button', { name: 'As I hold them' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
     fireEvent.click(within(mixA).getByRole('button', { name: 'Use my portfolio' }));
     expect(within(mixA).getByLabelText('Mix A ticker 1')).toHaveValue('VFV');
     expect(within(mixA).getByLabelText('Mix A weight 1 in percent')).toHaveValue('41');
@@ -443,7 +448,15 @@ describe('comparing portfolio mixes', () => {
     fireEvent.click(screen.getByRole('button', { name: 'This account type' }));
     expect(within(mixA).getByLabelText('Mix A ticker 1')).toHaveValue('AAPL');
     expect(screen.getByLabelText('Start with')).toHaveValue('12,000');
-    expect(JSON.parse(window.localStorage.getItem('uw_analyse_mixes_v1')).scope).toBe('account');
+    expect(screen.queryByRole('button', { name: 'As I hold them' })).toBeNull();
+    // From as held, back to one kind of account starts at the TFSA
+    fireEvent.click(screen.getByRole('button', { name: 'All my accounts' }));
+    fireEvent.click(screen.getByRole('button', { name: 'This account type' }));
+    expect(screen.getByRole('button', { name: 'TFSA' })).toHaveAttribute('aria-pressed', 'true');
+    expect(JSON.parse(window.localStorage.getItem('uw_analyse_mixes_v1'))).toMatchObject({
+      scope: 'account',
+      account: 'TFSA',
+    });
   });
 
   it('suggests lower, medium and higher risk versions of the account, and compares them', async () => {

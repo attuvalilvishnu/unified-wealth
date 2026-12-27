@@ -26,6 +26,10 @@ import {
   trailingYield,
   weighted,
   withholdingFor,
+  HELD_ACCOUNT,
+  US_WITHHOLDING_RATE,
+  heldWithholding,
+  heldWithholdingFor,
 } from '@/lib/market/portfolioMix';
 import { PillSwitch } from '@/components/common/PillSwitch';
 import { formatCurrency, formatEstimate } from '@/utils/format';
@@ -117,7 +121,11 @@ export function readSavedMixes() {
       years: YEAR_CHOICES.includes(raw.years) ? raw.years : 10,
       start: text(raw.start),
       monthly: text(raw.monthly),
-      account: MIX_ACCOUNTS.some((a) => a.value === raw.account) ? raw.account : 'TFSA',
+      account:
+        MIX_ACCOUNTS.some((a) => a.value === raw.account) ||
+        (raw.account === HELD_ACCOUNT && raw.scope === 'all')
+          ? raw.account
+          : 'TFSA',
       scope: raw.scope === 'all' ? 'all' : 'account',
     };
   } catch {
@@ -153,6 +161,23 @@ const typedForm = (symbol) => {
   const bare = String(symbol || '').replace(/\.TO$/, '');
   return lookupSymbol(bare) === symbol ? bare : symbol;
 };
+
+/** The account picked, as the choice and the summary name it. */
+const accountLabel = (account) =>
+  account === HELD_ACCOUNT
+    ? 'As I hold them'
+    : MIX_ACCOUNTS.find((a) => a.value === account)?.label || account;
+
+/** The footnote on the US tax withheld, as the holdings sit across the accounts. */
+function heldNote(shares, overall) {
+  if (!shares.length)
+    return 'As you hold them, none of these loses US tax withheld: it is lost only in a TFSA, FHSA or RESP, on a security listed in the US.';
+  const parts = shares.map((h) => `${h.symbol} (${Math.round(h.share * 100)}%)`).join(', ');
+  const notHeld = shares.some((h) => !h.own)
+    ? ` One you don't hold counts as ${Math.round(overall * 100)}%, the share of your money in those accounts.`
+    : '';
+  return `As you hold them, the 15% US tax withheld is lost on the part of ${parts} that sits in a TFSA, FHSA or RESP, so that part is taken off; an RRSP, RRIF or non-registered account doesn't lose it.${notHeld}`;
+}
 
 /** What the account picked is called in a sentence. */
 const ACCOUNT_WORDS = {
@@ -479,6 +504,12 @@ export function PortfolioMixCompare({ holdingOptions = [], catalog = [] }) {
   // My portfolio: the holdings in the kind of account picked, or every holding in every account
   const [scope, setScope] = useState(saved?.scope || 'account');
   const allAccounts = scope === 'all';
+  // All the accounts together sit in several kinds of account, so the US tax withheld is then
+  // worked out as they are held; back to one kind of account, the account is a real one again
+  const pickScope = (next) => {
+    setScope(next);
+    setAccount((a) => (next === 'all' ? HELD_ACCOUNT : a === HELD_ACCOUNT ? 'TFSA' : a));
+  };
   useEffect(() => {
     try {
       window.localStorage.setItem(
@@ -544,6 +575,17 @@ export function PortfolioMixCompare({ holdingOptions = [], catalog = [] }) {
     }
   }
   const accountWord = allAccounts ? 'portfolio' : ACCOUNT_WORDS[account] || 'account';
+  // How much of each security sits in a TFSA, FHSA or RESP, for the tax withheld as held
+  const held = useMemo(
+    () =>
+      heldWithholding(
+        holdingOptions.map((o) => ({
+          symbol: lookupSymbol(o.symbol || o.bare),
+          byAccountCad: o.byAccountCad,
+        })),
+      ),
+    [holdingOptions],
+  );
   // The holdings and the bond fund, for the suggestions by risk
   const suggestionSymbols = useMemo(
     () =>
@@ -589,6 +631,14 @@ export function PortfolioMixCompare({ holdingOptions = [], catalog = [] }) {
         market[symbol]?.quote?.currency || getInstrumentCatalogProfile(symbol)?.currency || 'CAD',
       ).toUpperCase(),
     [market],
+  );
+  // The share of a security's dividends lost to US tax withheld, in the account picked
+  const withholdingOf = useCallback(
+    (symbol) =>
+      account === HELD_ACCOUNT
+        ? heldWithholdingFor(symbol, currencyOf(symbol), held)
+        : withholdingFor(symbol, currencyOf(symbol), account),
+    [account, currencyOf, held],
   );
   const needsUsd = [...symbolsKey.split(',').filter(Boolean), ...suggestionSymbols].some(
     (s) => market[s] && !market[s].failed && currencyOf(s) === 'USD',
@@ -642,7 +692,7 @@ export function PortfolioMixCompare({ holdingOptions = [], catalog = [] }) {
         history: market[s].history,
         dividends: market[s].dividends || [],
         currency: currencyOf(s),
-        withholding: withholdingFor(s, currencyOf(s), account),
+        withholding: withholdingOf(s),
         usdCad: usdCad && !usdCad.failed ? usdCad : {},
       });
     }
@@ -657,7 +707,7 @@ export function PortfolioMixCompare({ holdingOptions = [], catalog = [] }) {
       const y = trailingYield({
         dividends: data.dividends || [],
         price: data.quote?.price || data.history[data.history.length - 1]?.close,
-        withholding: withholdingFor(s, currencyOf(s), account),
+        withholding: withholdingOf(s),
         asOf,
       });
       if (y !== null) return y;
@@ -696,9 +746,16 @@ export function PortfolioMixCompare({ holdingOptions = [], catalog = [] }) {
         pastDividends(s, { start: startAmount, monthly: monthlyAmount }),
       ),
       mers: parsed.map((p) => weighted(p.weights, merOf)),
-      withheld: symbols.filter((s) => withholdingFor(s, currencyOf(s), account) > 0),
+      withheld: symbols.filter((s) => withholdingOf(s) > 0),
+      heldShares: symbols
+        .filter((s) => withholdingOf(s) > 0)
+        .map((s) => ({
+          symbol: s,
+          share: withholdingOf(s) / US_WITHHOLDING_RATE,
+          own: s in held.bySymbol,
+        })),
     };
-  }, [parsed, market, currencyOf, usdCad, account, years, start, monthly]);
+  }, [parsed, market, currencyOf, usdCad, withholdingOf, held, years, start, monthly]);
 
   // Lower, medium and higher risk versions of the portfolio in the account picked
   const suggested = useMemo(() => {
@@ -720,7 +777,7 @@ export function PortfolioMixCompare({ holdingOptions = [], catalog = [] }) {
         history: market[sym].history,
         dividends: market[sym].dividends || [],
         currency: currencyOf(sym),
-        withholding: withholdingFor(sym, currencyOf(sym), account),
+        withholding: withholdingOf(sym),
         usdCad: fxReady ? usdCad : {},
       });
     }
@@ -762,7 +819,7 @@ export function PortfolioMixCompare({ holdingOptions = [], catalog = [] }) {
             : null,
       })),
     };
-  }, [suggestionSymbols, market, currencyOf, usdCad, account, portfolioRows, accountWord]);
+  }, [suggestionSymbols, market, currencyOf, usdCad, withholdingOf, portfolioRows, accountWord]);
 
   const setRow = (k, i, patch) =>
     setMixes((prev) =>
@@ -832,7 +889,7 @@ export function PortfolioMixCompare({ holdingOptions = [], catalog = [] }) {
               `${money(Number(start) || 0)} to start`,
               `${money(Number(monthly) || 0)} a month`,
               `${years} ${years === 1 ? 'year' : 'years'}`,
-              MIX_ACCOUNTS.find((a) => a.value === account)?.label,
+              accountLabel(account),
             ].join(' · ')}
           </span>
         </span>
@@ -1137,13 +1194,15 @@ export function PortfolioMixCompare({ holdingOptions = [], catalog = [] }) {
               again. Each mix is put back to its weights every month.
             </li>
             <li>
-              {result.withheld.length
-                ? `In a ${MIX_ACCOUNTS.find((a) => a.value === account).label}, the 15% US tax withheld on the dividends of ${result.withheld.join(', ')} is lost, so it is taken off.`
-                : account === 'RRSP'
-                  ? 'In an RRSP or RRIF, US dividends have no US tax withheld.'
-                  : account === 'TAXABLE'
-                    ? 'In a non-registered account, the US tax withheld comes back as a foreign tax credit, so it isn’t taken off. Canadian income tax on the dividends and gains isn’t counted.'
-                    : 'None of these is listed in the US, so no US tax is withheld on its dividends in this account.'}{' '}
+              {account === HELD_ACCOUNT
+                ? heldNote(result.heldShares, held.overall)
+                : result.withheld.length
+                  ? `In a ${MIX_ACCOUNTS.find((a) => a.value === account).label}, the 15% US tax withheld on the dividends of ${result.withheld.join(', ')} is lost, so it is taken off.`
+                  : account === 'RRSP'
+                    ? 'In an RRSP or RRIF, US dividends have no US tax withheld.'
+                    : account === 'TAXABLE'
+                      ? 'In a non-registered account, the US tax withheld comes back as a foreign tax credit, so it isn’t taken off. Canadian income tax on the dividends and gains isn’t counted.'
+                      : 'None of these is listed in the US, so no US tax is withheld on its dividends in this account.'}{' '}
               A Canadian-listed fund of US stocks has that tax withheld inside the fund, already in
               its prices.
             </li>
@@ -1233,18 +1292,6 @@ export function PortfolioMixCompare({ holdingOptions = [], catalog = [] }) {
             </div>
             <div className={styles.field}>
               <span className={styles.fieldLabel} aria-hidden="true">
-                Account
-              </span>
-              <PillSwitch
-                label="Account"
-                value={account}
-                options={MIX_ACCOUNTS.map((a) => [a.value, a.label])}
-                onChange={setAccount}
-                className={styles.pills}
-              />
-            </div>
-            <div className={styles.field}>
-              <span className={styles.fieldLabel} aria-hidden="true">
                 My portfolio
               </span>
               <PillSwitch
@@ -1254,7 +1301,22 @@ export function PortfolioMixCompare({ holdingOptions = [], catalog = [] }) {
                   ['account', 'This account type'],
                   ['all', 'All my accounts'],
                 ]}
-                onChange={setScope}
+                onChange={pickScope}
+                className={styles.pills}
+              />
+            </div>
+            <div className={styles.field}>
+              <span className={styles.fieldLabel} aria-hidden="true">
+                Account
+              </span>
+              <PillSwitch
+                label="Account"
+                value={account}
+                options={[
+                  ...(allAccounts ? [[HELD_ACCOUNT, accountLabel(HELD_ACCOUNT)]] : []),
+                  ...MIX_ACCOUNTS.map((a) => [a.value, a.label]),
+                ]}
+                onChange={setAccount}
                 className={styles.pills}
               />
             </div>

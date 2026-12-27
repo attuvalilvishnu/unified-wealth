@@ -46,6 +46,43 @@ export function withholdingFor(symbol, currency, account) {
   return MIX_ACCOUNTS.find((a) => a.value === account)?.usWithholding ?? 0;
 }
 
+/** The tax withheld as the holdings sit, across all the accounts: see heldWithholding. */
+export const HELD_ACCOUNT = 'HELD';
+
+/**
+ * How much of each security sits in an account that loses the US tax withheld (TFSA, FHSA,
+ * RESP), from holdings as [{ symbol, byAccountCad: { TFSA, RRSP, ... } }]. A security not held
+ * counts as the share of all the money in those accounts.
+ */
+export function heldWithholding(holdings = []) {
+  const losing = new Set(MIX_ACCOUNTS.filter((a) => a.usWithholding > 0).map((a) => a.value));
+  const bySymbol = {};
+  let lost = 0;
+  let total = 0;
+  for (const h of holdings) {
+    const values = Object.entries(h.byAccountCad || {});
+    const all = values.reduce((sum, [, v]) => sum + (Number(v) || 0), 0);
+    if (!h.symbol || all <= 0) continue;
+    const inLosing = values.reduce((sum, [a, v]) => sum + (losing.has(a) ? Number(v) || 0 : 0), 0);
+    const before = bySymbol[h.symbol];
+    const symbolLost = (before ? before.lost : 0) + inLosing;
+    const symbolAll = (before ? before.all : 0) + all;
+    bySymbol[h.symbol] = { lost: symbolLost, all: symbolAll };
+    lost += inLosing;
+    total += all;
+  }
+  const shares = Object.fromEntries(
+    Object.entries(bySymbol).map(([sym, v]) => [sym, v.lost / v.all]),
+  );
+  return { bySymbol: shares, overall: total > 0 ? lost / total : 0 };
+}
+
+/** The share of a dividend lost to tax withheld as the holdings sit, from heldWithholding. */
+export function heldWithholdingFor(symbol, currency, held) {
+  if (!isUsListed(symbol, currency)) return 0;
+  return US_WITHHOLDING_RATE * (held?.bySymbol?.[symbol] ?? held?.overall ?? 0);
+}
+
 const monthOf = (date) => String(date || '').slice(0, 7);
 
 /** The month before a 'YYYY-MM' month. */
