@@ -247,8 +247,17 @@
   gap: 8px;
 }
 
+.mixTitle {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 10px;
+  min-width: 0;
+}
+
 .mixName {
   display: flex;
+  white-space: nowrap;
   align-items: center;
   color: var(--text-primary);
   font-size: 15px;
@@ -387,6 +396,60 @@
   visibility: hidden;
 }
 
+.headActions {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 6px;
+}
+
+.deleteMix {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border: 1px solid var(--border-default);
+  border-radius: 50%;
+  color: var(--text-muted);
+  background: transparent;
+  cursor: pointer;
+}
+
+.deleteMix:hover:not(:disabled) {
+  color: var(--accent-red-text);
+  background: var(--bg-surface-elevated);
+}
+
+.deleteMix:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.addRow {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border: 1px solid var(--border-default);
+  border-radius: 50%;
+  color: var(--accent-blue-text);
+  background: transparent;
+  cursor: pointer;
+}
+
+.addRow:hover:not(:disabled) {
+  background: var(--bg-surface-elevated);
+}
+
+.addRow:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
 .mixFoot {
   display: flex;
   flex-wrap: wrap;
@@ -424,21 +487,6 @@
   color: var(--text-muted);
   opacity: 1;
   cursor: default;
-}
-
-.removeMix {
-  margin-left: auto;
-  padding: 4px 0;
-  border: 0;
-  color: var(--text-muted);
-  background: transparent;
-  font-size: 13px;
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.removeMix:hover {
-  color: var(--accent-red-text);
 }
 
 .addMix {
@@ -578,6 +626,14 @@
   margin-bottom: 14px;
 }
 
+.panelActions {
+  display: flex;
+  flex-shrink: 0;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 4px 16px;
+}
+
 .panelHead .subTitle {
   margin-bottom: 4px;
 }
@@ -657,7 +713,7 @@
 
 .rangeRow {
   display: grid;
-  grid-template-columns: 80px minmax(120px, 1fr) auto;
+  grid-template-columns: 130px minmax(120px, 1fr) auto;
   align-items: center;
   gap: 14px;
 }
@@ -665,6 +721,10 @@
 .rangeName {
   display: flex;
   align-items: center;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
   color: var(--text-primary);
   font-size: 13px;
   font-weight: 600;
@@ -868,7 +928,8 @@
   }
 
   .rangeRow {
-    grid-template-columns: 64px 1fr;
+    grid-template-columns: 1fr;
+    gap: 6px;
   }
 
   .rangeValues {
@@ -886,11 +947,9 @@
   color: var(--text-muted);
 }
 
-.removeMix:disabled {
-  opacity: 0.45;
-  cursor: default;
-}
-
-.removeMix:disabled:hover {
+.leftOut {
+  margin: 0;
   color: var(--text-muted);
+  font-size: 13px;
+  line-height: 1.5;
 }

@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Check, Plus, SlidersHorizontal, X } from 'lucide-react';
+import { Check, Plus, SlidersHorizontal, Trash2, Undo2, X } from 'lucide-react';
 import { PlanSheet } from '@/components/calculator/PlanSheet';
 import { getInstrumentCatalogProfile } from '@/lib/market/etfCatalog';
 import { SERIES_COLORS } from '@/lib/market/analyseMetrics';
@@ -51,6 +51,25 @@ const DEFAULT_MIXES = [
 ];
 // Fewer months than this give a range that leans on a few years of one market
 const FEW_MONTHS = 60;
+// Prices and dividends fetched this visit, so a security isn't fetched again for 10 minutes
+const MARKET_CACHE = new Map();
+const MARKET_CACHE_MS = 10 * 60 * 1000;
+const cachedMarket = () => {
+  const now = Date.now();
+  const fresh = {};
+  for (const [symbol, entry] of MARKET_CACHE) {
+    if (now - entry.at < MARKET_CACHE_MS) fresh[symbol] = entry.data;
+    else MARKET_CACHE.delete(symbol);
+  }
+  return fresh;
+};
+
+/** Forgets the prices fetched this visit (for tests). */
+export const clearMarketCache = () => MARKET_CACHE.clear();
+
+// The most of a mix that can be left out for lack of prices, as a share of it
+const MAX_LEFT_OUT = 0.1;
+
 const PAD = { top: 12, right: 12, bottom: 28, left: 64 };
 
 /** The symbol the prices are asked for: the catalog's (VFV is VFV.TO), else as typed. */
@@ -253,8 +272,8 @@ function PastChart({ months, lines }) {
     <div ref={wrapRef}>
       <ul className={styles.legend} aria-label="Value on the date shown">
         <li className={styles.legendDate}>{monthLabel(months[shown])}</li>
-        {lines.map((l) => (
-          <li key={l.name}>
+        {lines.map((l, k) => (
+          <li key={k}>
             <span className={styles.swatch} style={{ background: l.color }} aria-hidden="true" />
             {l.name} <strong className="tabular-nums">{money(l.values[shown])}</strong>
           </li>
@@ -310,7 +329,7 @@ function PastChart({ months, lines }) {
         ))}
         {lines.map((l, k) => (
           <path
-            key={l.name}
+            key={k}
             d={l.values
               .map((v, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)},${y(v).toFixed(1)}`)
               .join('')}
@@ -332,9 +351,9 @@ function PastChart({ months, lines }) {
               stroke="var(--border-strong)"
               strokeDasharray="3 3"
             />
-            {lines.map((l) => (
+            {lines.map((l, k) => (
               <circle
-                key={l.name}
+                key={k}
                 cx={x(hover)}
                 cy={y(l.values[hover])}
                 r="5"
@@ -366,7 +385,7 @@ function OutcomeRanges({ outcome, names, colors }) {
       aria-label={`Range of amounts after ${outcome.years} years`}
     >
       {outcome.mixes.map((m, k) => (
-        <div key={names[k]} className={styles.rangeRow}>
+        <div key={k} className={styles.rangeRow}>
           <span className={styles.rangeName}>
             <span className={styles.swatch} style={{ background: colors[k] }} aria-hidden="true" />
             {names[k]}
@@ -516,10 +535,18 @@ export function PortfolioMixCompare({ holdingOptions = [], catalog = [] }) {
     }
   }, [mixes, years, start, monthly, account, scope]);
   const [editOpen, setEditOpen] = useState(false);
+  // The mix a security was just added to: its new first row gets the cursor once drawn
+  const focusRow = useRef(null);
+  useEffect(() => {
+    if (focusRow.current === null) return;
+    document.getElementById(`mix-${focusRow.current}-ticker-0`)?.focus();
+    focusRow.current = null;
+  }, [mixes]);
   const closeEdit = useCallback(() => setEditOpen(false), []);
-  const [market, setMarket] = useState({});
+  const [market, setMarket] = useState(cachedMarket);
+  // Fetched already, or on the way: not asked for again
+  const [requested] = useState(() => new Set(Object.keys(market)));
   const [usdCad, setUsdCad] = useState(null);
-  const requested = useRef(new Set());
 
   // The holdings in the kind of account picked, as a mix; once a mix matches it, its button says so
   const accountHoldings = useMemo(
@@ -606,19 +633,20 @@ export function PortfolioMixCompare({ holdingOptions = [], catalog = [] }) {
 
   useEffect(() => {
     for (const symbol of [...symbolsKey.split(',').filter(Boolean), ...suggestionSymbols]) {
-      if (requested.current.has(symbol)) continue;
-      requested.current.add(symbol);
+      if (requested.has(symbol)) continue;
+      requested.add(symbol);
       fetch(`/api/instruments/${encodeURIComponent(symbol)}`)
         .then((res) => (res.ok ? res.json() : null))
         .catch(() => null)
-        .then((data) =>
+        .then((data) => {
+          if (data) MARKET_CACHE.set(symbol, { at: Date.now(), data });
           setMarket((prev) => ({
             ...prev,
             [symbol]: data || { failed: true },
-          })),
-        );
+          }));
+        });
     }
-  }, [symbolsKey, suggestionSymbols]);
+  }, [symbolsKey, suggestionSymbols, requested]);
 
   const currencyOf = useCallback(
     (symbol) =>
@@ -671,18 +699,22 @@ export function PortfolioMixCompare({ holdingOptions = [], catalog = [] }) {
     if (parsed.some((p) => Math.abs(p.total - 100) > 0.001)) return { state: 'weights' };
     if (new Set(parsed.flatMap((p) => p.weights.map((w) => w.symbol))).size === 0)
       return { state: 'weights' };
-    const pending = symbols.filter((s) => !market[s]);
-    if (pending.length) return { state: 'loading' };
-    const missing = symbols.filter((s) => market[s].failed || !(market[s].history?.length >= 2));
-    if (missing.length) return { state: 'missing', missing };
-    const other = symbols.filter((s) => !['CAD', 'USD'].includes(currencyOf(s)));
+    // Shown with what has loaded so far, and worked out again as the rest arrives: a security
+    // still loading (or in US dollars before the exchange rates are in) waits outside the mixes
+    const arrived = symbols.filter((s) => market[s]);
+    const missing = arrived.filter((s) => market[s].failed || !(market[s].history?.length >= 2));
+    const other = arrived.filter(
+      (s) => !missing.includes(s) && !['CAD', 'USD'].includes(currencyOf(s)),
+    );
     if (other.length) return { state: 'currency', other };
-    if (symbols.some((s) => currencyOf(s) === 'USD')) {
-      if (!usdCad) return { state: 'loading' };
-      if (usdCad.failed) return { state: 'fx' };
-    }
+    if (usdCad?.failed && arrived.some((s) => !missing.includes(s) && currencyOf(s) === 'USD'))
+      return { state: 'fx' };
+    const pending = symbols.filter(
+      (s) => !market[s] || (!usdCad && !missing.includes(s) && currencyOf(s) === 'USD'),
+    );
+    const priced = arrived.filter((s) => !missing.includes(s) && !pending.includes(s));
     const returnsBySymbol = {};
-    for (const s of symbols) {
+    for (const s of priced) {
       returnsBySymbol[s] = monthlyReturns({
         history: market[s].history,
         dividends: market[s].dividends || [],
@@ -691,9 +723,31 @@ export function PortfolioMixCompare({ holdingOptions = [], catalog = [] }) {
         usdCad: usdCad && !usdCad.failed ? usdCad : {},
       });
     }
-    const months = commonMonths(returnsBySymbol, symbols);
-    if (months.length < 12) return { state: 'short', months };
-    const series = parsed.map((p) => mixMonthlyReturns(p.weights, returnsBySymbol, months));
+    // A small holding with no prices, or under a year of them, is left out and the rest of its
+    // mix scaled back up to 100%, so one new listing or odd name doesn't stop the comparison. A
+    // big one stops it instead: leaving it out would change the mix too much.
+    const young = priced.filter((s) => returnsBySymbol[s].size < 12);
+    const left = [...missing, ...young];
+    const shareOf = (p, list) =>
+      p.weights.filter((w) => list.includes(w.symbol)).reduce((a, w) => a + w.share, 0);
+    if (parsed.some((p) => shareOf(p, left) > MAX_LEFT_OUT + 1e-9)) {
+      if (missing.length) return { state: 'missing', missing };
+      return { state: 'short', young };
+    }
+    left.push(...pending);
+    const leftShare = parsed.map((p) => shareOf(p, left));
+    // Nothing of a mix has loaded yet: nothing to show for it
+    if (leftShare.some((share) => share > 1 - 1e-9)) return { state: 'loading' };
+    const kept = parsed.map((p, k) => ({
+      ...p,
+      weights: p.weights
+        .filter((w) => !left.includes(w.symbol))
+        .map((w) => ({ ...w, share: w.share / (1 - leftShare[k]) })),
+    }));
+    const used = symbols.filter((s) => !left.includes(s));
+    const months = commonMonths(returnsBySymbol, used);
+    if (months.length < 12) return { state: 'short', young: [] };
+    const series = kept.map((p) => mixMonthlyReturns(p.weights, returnsBySymbol, months));
     const startAmount = Math.max(0, Number(start) || 0);
     const monthlyAmount = Math.max(0, Number(monthly) || 0);
     const yieldOf = (s) => {
@@ -720,7 +774,7 @@ export function PortfolioMixCompare({ holdingOptions = [], catalog = [] }) {
       series.map((s) => s.map((r) => r.total)),
       { years, start: startAmount, monthly: monthlyAmount, runs: MIX_RUNS },
     );
-    const yields = parsed.map((p) => weighted(p.weights, yieldOf));
+    const yields = kept.map((p) => weighted(p.weights, yieldOf));
     return {
       state: 'ready',
       startAmount,
@@ -740,9 +794,13 @@ export function PortfolioMixCompare({ holdingOptions = [], catalog = [] }) {
       dividends: series.map((s) =>
         pastDividends(s, { start: startAmount, monthly: monthlyAmount }),
       ),
-      mers: parsed.map((p) => weighted(p.weights, merOf)),
-      withheld: symbols.filter((s) => withholdingOf(s) > 0),
-      heldShares: symbols
+      mers: kept.map((p) => weighted(p.weights, merOf)),
+      left: left
+        .filter((s) => !pending.includes(s))
+        .map((s) => ({ symbol: s, why: missing.includes(s) ? 'none' : 'young' })),
+      pending,
+      withheld: used.filter((s) => withholdingOf(s) > 0),
+      heldShares: used
         .filter((s) => withholdingOf(s) > 0)
         .map((s) => ({
           symbol: s,
@@ -779,7 +837,7 @@ export function PortfolioMixCompare({ holdingOptions = [], catalog = [] }) {
     const weightsOf = (rows) => {
       const used = mixWeights(
         rows.map((row) => ({ symbol: lookupSymbol(row.symbol), weight: row.weight })),
-      ).weights.filter((w) => returns[w.symbol]?.size);
+      ).weights.filter((w) => returns[w.symbol]?.size >= 12);
       const total = used.reduce((a, w) => a + w.share, 0);
       return used.map((w) => ({ symbol: w.symbol, share: w.share / total }));
     };
@@ -799,12 +857,15 @@ export function PortfolioMixCompare({ holdingOptions = [], catalog = [] }) {
       rows: level.rows.map((row) => ({ ...row, symbol: typedForm(lookupSymbol(row.symbol)) })),
     }));
     // Compared over the same months, at most the last 5 years
-    const months = commonMonths(returns, Object.keys(returns)).slice(-60);
+    const months = commonMonths(
+      returns,
+      Object.keys(returns).filter((sym) => returns[sym].size >= 12),
+    ).slice(-60);
     return {
       state: 'ready',
       months,
       left: portfolioRows
-        .filter((row) => !returns[lookupSymbol(row.symbol)]?.size)
+        .filter((row) => !(returns[lookupSymbol(row.symbol)]?.size >= 12))
         .map((row) => row.symbol),
       levels: levels.map((level) => ({
         ...level,
@@ -816,13 +877,29 @@ export function PortfolioMixCompare({ holdingOptions = [], catalog = [] }) {
     };
   }, [suggestionSymbols, market, currencyOf, usdCad, withholdingOf, portfolioRows, accountWord]);
 
+  // The mixes as they were before a suggestion took their place, to go back to
+  const [mixesBefore, setMixesBefore] = useState(null);
+  const trySuggested = (next) => {
+    setMixesBefore((before) => before || mixes);
+    setMixes(next);
+  };
+  const backToMixes = () => {
+    setMixes(mixesBefore);
+    setMixesBefore(null);
+  };
+
   const setRow = (k, i, patch) =>
     setMixes((prev) =>
       prev.map((rows, mk) =>
         mk !== k ? rows : rows.map((r, ri) => (ri === i ? { ...r, ...patch } : r)),
       ),
     );
-  const names = mixes.map((_, k) => MIX_NAMES[k]);
+  // The mix that is your holdings goes by their name (Your TFSA), easier to read; the others
+  // keep their letter
+  const portfolioAt = portfolioRows.length
+    ? mixes.findIndex((rows) => mixKey(rows) === portfolioKey)
+    : -1;
+  const names = mixes.map((_, k) => (k === portfolioAt ? `Your ${accountWord}` : MIX_NAMES[k]));
   const colors = mixes.map((_, k) => SERIES_COLORS[k]);
   const ready = result.state === 'ready';
   const best = ready
@@ -863,7 +940,7 @@ export function PortfolioMixCompare({ holdingOptions = [], catalog = [] }) {
       <button type="button" className={styles.summary} onClick={() => setEditOpen(true)}>
         <span className={styles.summaryMixes}>
           {mixes.map((rows, k) => (
-            <span key={names[k]} className={styles.summaryMix} style={{ '--mix-color': colors[k] }}>
+            <span key={k} className={styles.summaryMix} style={{ '--mix-color': colors[k] }}>
               <span className={styles.summaryName}>
                 <span className={styles.swatch} aria-hidden="true" />
                 {names[k]}
@@ -904,15 +981,22 @@ export function PortfolioMixCompare({ holdingOptions = [], catalog = [] }) {
                 Canadian bond fund. Worked out from past prices: an illustration, not advice.
               </p>
             </div>
-            {suggested.state === 'ready' && (
-              <button
-                type="button"
-                className={styles.linkBtn}
-                onClick={() => setMixes(suggested.levels.slice(1).map((level) => level.rows))}
-              >
-                Compare all three
-              </button>
-            )}
+            <span className={styles.panelActions}>
+              {mixesBefore && (
+                <button type="button" className={styles.linkBtn} onClick={backToMixes}>
+                  <Undo2 size={14} aria-hidden="true" /> Back to your mixes
+                </button>
+              )}
+              {suggested.state === 'ready' && (
+                <button
+                  type="button"
+                  className={styles.linkBtn}
+                  onClick={() => trySuggested(suggested.levels.slice(1).map((level) => level.rows))}
+                >
+                  Compare all three
+                </button>
+              )}
+            </span>
           </div>
           {suggested.state === 'loading' && (
             <p className={styles.note}>Working them out from your holdings…</p>
@@ -949,7 +1033,7 @@ export function PortfolioMixCompare({ holdingOptions = [], catalog = [] }) {
                         type="button"
                         className={styles.linkBtn}
                         aria-label={`Compare ${level.label.toLowerCase()} with your ${accountWord}`}
-                        onClick={() => setMixes([suggested.levels[0].rows, level.rows])}
+                        onClick={() => trySuggested([suggested.levels[0].rows, level.rows])}
                       >
                         Compare with mine
                       </button>
@@ -962,7 +1046,7 @@ export function PortfolioMixCompare({ holdingOptions = [], catalog = [] }) {
                   ? `Ups and downs and returns from ${monthLabel(suggested.months[0])} to ${monthLabel(suggested.months[suggested.months.length - 1])}, in Canadian dollars with dividends reinvested.`
                   : 'Too few months of prices in common to show their ups and downs.'}
                 {suggested.left.length > 0 &&
-                  ` Left out for lack of prices: ${suggested.left.join(', ')}.`}
+                  ` Left out, with no prices or under a year of them: ${suggested.left.join(', ')}.`}
               </p>
             </>
           )}
@@ -993,10 +1077,31 @@ export function PortfolioMixCompare({ holdingOptions = [], catalog = [] }) {
       )}
       {result.state === 'short' && (
         <p className={styles.notice} role="alert">
-          These securities have less than a year of prices in common, too little to compare.
+          {result.young.length
+            ? `${result.young.map((s) => s.replace(/\.TO$/, '')).join(', ')} ${result.young.length > 1 ? 'have' : 'has'} less than a year of prices, too little to compare. Take ${result.young.length > 1 ? 'them' : 'it'} out or swap for an older fund.`
+            : 'These securities have less than a year of prices in common, too little to compare.'}
         </p>
       )}
 
+      {ready && result.pending.length > 0 && (
+        <p className={styles.leftOut} role="status" aria-live="polite">
+          Still loading {result.pending.map((s) => s.replace(/\.TO$/, '')).join(', ')}: shown
+          without {result.pending.length > 1 ? 'them' : 'it'} for now, and worked out again as{' '}
+          {result.pending.length > 1 ? 'they arrive' : 'it arrives'}.
+        </p>
+      )}
+      {ready && result.left.length > 0 && (
+        <p className={styles.leftOut} role="status">
+          Left out:{' '}
+          {result.left
+            .map(
+              (l) =>
+                `${l.symbol.replace(/\.TO$/, '')} (${l.why === 'none' ? 'no prices found' : 'under a year of prices'})`,
+            )
+            .join(', ')}
+          . The rest of each mix is scaled up to make 100%.
+        </p>
+      )}
       {ready && (
         <>
           <div className={styles.results}>
@@ -1011,7 +1116,7 @@ export function PortfolioMixCompare({ holdingOptions = [], catalog = [] }) {
             <div className={styles.tiles}>
               {result.outcome.mixes.map((m, k) => (
                 <article
-                  key={names[k]}
+                  key={k}
                   className={`${styles.tile} ${k === best ? styles.tileBest : ''}`}
                   style={{ '--mix-color': colors[k] }}
                   aria-label={names[k]}
@@ -1329,18 +1434,67 @@ export function PortfolioMixCompare({ holdingOptions = [], catalog = [] }) {
               const off = Math.abs(total - 100) > 0.001;
               return (
                 <fieldset
-                  key={names[k]}
+                  key={k}
                   className={styles.mix}
                   style={{ '--mix-color': colors[k] }}
                   aria-labelledby={`mix-name-${k}`}
                 >
                   <div className={styles.mixHead}>
-                    <span id={`mix-name-${k}`} className={styles.mixName}>
-                      <span className={styles.swatch} aria-hidden="true" />
-                      {names[k]}
+                    <span className={styles.mixTitle}>
+                      <span id={`mix-name-${k}`} className={styles.mixName}>
+                        <span className={styles.swatch} aria-hidden="true" />
+                        {names[k]}
+                      </span>
+                      <span className={off ? styles.totalOff : styles.total} aria-live="polite">
+                        {totalText(total)}
+                      </span>
                     </span>
-                    <span className={off ? styles.totalOff : styles.total} aria-live="polite">
-                      {totalText(total)}
+                    <span className={styles.headActions}>
+                      {/* At the top, so a long mix needs no scrolling: the new row goes first */}
+                      <button
+                        type="button"
+                        className={styles.addRow}
+                        aria-label="Add a security"
+                        title="Add a security"
+                        disabled={rows.length >= MAX_MIX_ROWS}
+                        onClick={() => {
+                          setMixes((prev) =>
+                            prev.map((r, mk) =>
+                              mk !== k ? r : [{ symbol: '', weight: '' }, ...r],
+                            ),
+                          );
+                          focusRow.current = k;
+                        }}
+                      >
+                        <Plus size={16} aria-hidden="true" />
+                      </button>
+                      {mixes.length > 2 ? (
+                        <button
+                          type="button"
+                          className={styles.deleteMix}
+                          aria-label={`Remove ${names[k]}`}
+                          title={`Remove ${names[k]}`}
+                          onClick={() => setMixes((prev) => prev.filter((_, mk) => mk !== k))}
+                        >
+                          <Trash2 size={15} aria-hidden="true" />
+                        </button>
+                      ) : (
+                        // Two mixes are needed to compare, so with two a mix is emptied, not removed
+                        <button
+                          type="button"
+                          className={styles.deleteMix}
+                          aria-label={`Clear ${names[k]}`}
+                          title={`Clear ${names[k]}: two mixes are needed to compare, so it is emptied to fill again`}
+                          disabled={rows.length === 1 && !rows[0].symbol}
+                          onClick={() =>
+                            setMixes((prev) =>
+                              prev.map((r, mk) => (mk !== k ? r : [{ symbol: '', weight: '100' }])),
+                            )
+                          }
+                        >
+                          <Trash2 size={15} aria-hidden="true" />
+                        </button>
+                      )}
                     </span>
                   </div>
                   <div className={styles.totalBar} aria-hidden="true">
@@ -1353,6 +1507,7 @@ export function PortfolioMixCompare({ holdingOptions = [], catalog = [] }) {
                     {rows.map((row, i) => (
                       <div key={i} className={styles.row}>
                         <input
+                          id={`mix-${k}-ticker-${i}`}
                           className={styles.symbol}
                           list="mix-symbols"
                           value={row.symbol}
@@ -1390,18 +1545,6 @@ export function PortfolioMixCompare({ holdingOptions = [], catalog = [] }) {
                     ))}
                   </div>
                   <div className={styles.mixFoot}>
-                    <button
-                      type="button"
-                      className={styles.linkBtn}
-                      disabled={rows.length >= MAX_MIX_ROWS}
-                      onClick={() =>
-                        setMixes((prev) =>
-                          prev.map((r, mk) => (mk !== k ? r : [...r, { symbol: '', weight: '' }])),
-                        )
-                      }
-                    >
-                      <Plus size={14} aria-hidden="true" /> Add a security
-                    </button>
                     {holdingOptions.length > 0 && (
                       <button
                         type="button"
@@ -1418,32 +1561,6 @@ export function PortfolioMixCompare({ holdingOptions = [], catalog = [] }) {
                         ) : (
                           `Use my ${accountWord}`
                         )}
-                      </button>
-                    )}
-                    {mixes.length > 2 ? (
-                      <button
-                        type="button"
-                        className={styles.removeMix}
-                        aria-label={`Remove ${names[k]}`}
-                        onClick={() => setMixes((prev) => prev.filter((_, mk) => mk !== k))}
-                      >
-                        Remove
-                      </button>
-                    ) : (
-                      // Two mixes are needed to compare, so with two a mix is emptied, not removed
-                      <button
-                        type="button"
-                        className={styles.removeMix}
-                        aria-label={`Clear ${names[k]}`}
-                        title="Two mixes are needed to compare, so this empties the mix to fill again"
-                        disabled={rows.length === 1 && !rows[0].symbol}
-                        onClick={() =>
-                          setMixes((prev) =>
-                            prev.map((r, mk) => (mk !== k ? r : [{ symbol: '', weight: '100' }])),
-                          )
-                        }
-                      >
-                        Clear
                       </button>
                     )}
                   </div>
