@@ -806,8 +806,9 @@ export function PortfolioMixCompare({ holdingOptions = [], catalog = [] }) {
                         {title}
                       </th>
                     </tr>
-                    {rows.map(([label, cell, indent]) => (
-                      <tr key={label}>
+                    {rows.map(([label, cell, indent], i) => (
+                      // Labels repeat across rows ('a month'), so the place in the group is the key
+                      <tr key={`${title}-${i}`}>
                         <th scope="row" className={indent ? styles.indent : undefined}>
                           {label}
                         </th>

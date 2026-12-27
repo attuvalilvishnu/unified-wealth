@@ -97,6 +97,7 @@ const open = () => {
 
 describe('comparing portfolio mixes', () => {
   it('compares 50% VFV + 30% XEQT + 20% AAPL with 80% VFV + 20% QQQM over the same months', async () => {
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
     open();
     expect(screen.getByRole('heading', { name: 'Compare portfolio mixes' })).toBeInTheDocument();
     // The page sums the mixes up; they are changed in the sheet that slides in
@@ -148,6 +149,9 @@ describe('comparing portfolio mixes', () => {
     expect(
       screen.getByText(/In an RRSP or RRIF, US dividends have no US tax withheld/),
     ).toBeInTheDocument();
+    // React says nothing about the page, such as two rows with the same key
+    expect(errors.mock.calls.flat().join(' ')).not.toMatch(/same key|unique "key"/);
+    errors.mockRestore();
   });
 
   it('asks for weights that add up to 100%', async () => {
