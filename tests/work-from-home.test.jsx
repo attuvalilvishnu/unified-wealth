@@ -76,7 +76,9 @@ describe('work from home on the tax page', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Calculate' }));
     fireEvent.change(screen.getByLabelText('Home size'), { target: { value: '1000' } });
     fireEvent.change(screen.getByLabelText('Work space size'), { target: { value: '100' } });
-    fireEvent.change(screen.getByLabelText(/^Rent(?!al)/), { target: { value: '24000' } });
+    // The work from home calculator's rent (the ON-BEN group has one too)
+    const wfh = screen.getByRole('group', { name: 'Work from home' });
+    fireEvent.change(within(wfh).getByLabelText(/^Rent(?!al)/), { target: { value: '24000' } });
     expect(screen.getAllByText('$2,400.00').length).toBeGreaterThan(0);
 
     fireEvent.click(screen.getByRole('button', { name: 'Enter' }));

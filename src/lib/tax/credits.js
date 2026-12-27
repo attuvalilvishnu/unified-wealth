@@ -17,6 +17,8 @@ export const CREDIT_FIELDS = [
   ['dependantNetIncome', 'Your dependant’s net income', 'Line 30400'],
   ['movingExpenses', 'Moving expenses', 'Line 21900, Form T1-M'],
   ['supportPaid', 'Support payments you paid', 'Line 22000'],
+  ['onRent', 'Rent paid in Ontario', 'ON-BEN, line 61120'],
+  ['onPropertyTax', 'Property tax paid in Ontario', 'ON-BEN, line 61140'],
 ];
 
 /** Yes-or-no questions: [key, label]. */
@@ -24,14 +26,17 @@ export const CREDIT_FLAGS = [
   ['disabilitySelf', 'I have an approved disability tax credit certificate (Form T2201)'],
   ['homeBuyers', 'I bought my first home this year (home buyers’ amount, line 31270)'],
   ['claimDependant', 'I claim an eligible dependant (single, and supporting a relative I live with)'],
+  ['onNorthern', 'I lived in Northern Ontario (Northern Ontario energy credit)'],
+  ['onStudentResidence', 'I lived in a designated student residence'],
 ];
 
-/** The fields in small groups, for the page: [title, keys, flags]. */
+/** The fields in small groups, for the page: [title, keys, flags, only in this province]. */
 export const CREDIT_GROUPS = [
   ['Medical & disability', ['medicalExpenses', 'disabilityTransfer'], ['disabilitySelf']],
   ['School', ['tuition', 'tuitionCarryForward', 'studentLoanInterest'], []],
   ['Family & home', ['dependantNetIncome'], ['claimDependant', 'homeBuyers']],
   ['Other deductions', ['movingExpenses', 'supportPaid'], []],
+  ['Ontario Trillium Benefit (ON-BEN)', ['onRent', 'onPropertyTax'], ['onNorthern', 'onStudentResidence'], 'ON'],
 ];
 
 /** A short line under a field, where its label needs one. */
@@ -44,6 +49,8 @@ export const CREDIT_HINTS = {
   dependantNetIncome: 'Usually a child or parent. Not with the spouse amount.',
   movingExpenses: 'Moving at least 40 km closer to a new job or school. Only up to what you earned at the new place.',
   supportPaid: 'Periodic spousal support under a court order or written agreement. Child support is not deductible.',
+  onRent: 'For your home in Ontario during the year, with your spouse’s share. Keep the receipts: CRA can ask for them.',
+  onPropertyTax: 'For a home you owned and lived in. Not the part paid as rent or for a home office claimed as an expense.',
 };
 
 const keys = CREDIT_FIELDS.map(([key]) => key);

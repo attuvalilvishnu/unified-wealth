@@ -85,7 +85,7 @@ Done 2026-12-26: the credits are in `src/lib/tax/credits.js`, kept in the draft 
 - [x] Eligible dependant (line 30400) and the home buyers' amount (line 31270, federal). The provincial spouse and eligible dependant amounts now come from every province's Form 428 (before, only Ontario had a provincial spouse amount). Donations (Schedule 9, line 34900) were already in the engine.
 - [x] Moving expenses (line 21900) and support payments (line 22000), as typed. Child care (line 21400) was already a deduction; its T778 limits are not checked yet.
 - [x] Canada workers benefit (Schedule 6, line 45300): single and family amounts, 27% phase-in over $3,000 of working income, 15% phase-out; an estimate (age 19+, not a full-time student, own working income only, no disability supplement).
-- [ ] Provincial credits and benefits, such as the Ontario Trillium Benefit (ON-BEN) and the Ontario Child Benefit.
+- [x] Ontario's benefits from the return (`src/lib/tax/ontarioBenefits.js`, shown under the refund for Ontario): the Ontario Child Benefit (T4114's monthly maximum and threshold for each benefit year; 8% reduction from the Taxation Act, 2007, s. 104(5)) and the Ontario Trillium Benefit: sales tax credit, energy and property tax credit (from the rent or property tax asked in the Deductions tab's ON-BEN group, CRA's calculation sheets) and the Northern Ontario energy credit. Base years 2023 to 2025; later years use 2025's until CRA publishes them. Done 2026-12-26. Not yet: the senior homeowners' property tax grant, long-term care and reserve energy costs, shared custody, filling the ON-BEN form, and the other provinces' benefits (BC climate action and family benefits, Alberta child and family benefit, and so on).
 - [x] GST/HST credit estimate: now the Canada Groceries and Essentials Benefit (renamed July 2026, 25% higher for 2026–2031), in `src/lib/tax/groceriesBenefit.js` with CRA's amounts by base year (2022–2025), shown under the refund. Not yet: shared custody, the provincial top-ups paid with it.
 
 ### 4. Phase 5: a return that can be filed
@@ -107,7 +107,7 @@ Done 2026-12-26: the credits are in `src/lib/tax/credits.js`, kept in the draft 
 - [ ] Schedule 3: list each sale on its own line; today the PDF shows totals only.
 - [ ] The Contributions page still counts spousal RRSP deposits the old way, against the annuitant. They should count for the contributor, as the Tax page does.
 - [ ] CCB tables: add base year 2026 (payments from July 2027) when canada.ca publishes it.
-- [ ] Ontario Child Benefit is not in the child benefit estimate.
+- [x] Ontario Child Benefit: shown with the Canada Child Benefit estimate, for Ontario (see `ontarioBenefits.js`).
 
 ## Reference figures for Phase 3 and 4
 

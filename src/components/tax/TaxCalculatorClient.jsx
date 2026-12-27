@@ -54,6 +54,7 @@ import { BrokerageGains } from './BrokerageGains';
 import { FamilyBenefit, familyBenefit } from './FamilyBenefit';
 import { familyFromSpouse, ontarioReductionChildren, readFamily } from '@/lib/tax/childBenefit';
 import { childrenUnder19, groceriesBenefit } from '@/lib/tax/groceriesBenefit';
+import { childrenUnder18, ontarioBenefits } from '@/lib/tax/ontarioBenefits';
 import { earnedIncomeOf, provenInputsFromDraft, taxResultFromDraft } from '@/lib/tax/draftInputs';
 import { CLAIM_OF_INPUT, DOCUMENTED, namesOnDocument, partCWeeks, readProof, readProofs, studyPeriodIn, tuitionTransferable, WEEKS_PER_MONTH } from '@/lib/tax/proofs';
 import { provenClaims } from '@/lib/tax/provenClaims';
@@ -1774,6 +1775,23 @@ function TaxCalculator({
         children: childrenUnder19(familyNow.children, taxYear),
       })
     : null;
+  // Ontario's benefits from the return: the Ontario Child Benefit and the Trillium Benefit
+  const ontario =
+    province === 'ON' && taxResult.grossIncome > 0
+      ? ontarioBenefits({
+          baseYear: taxYear,
+          afni: taxResult.netIncome + (familyNow.partner ? Number(spouseIncomeUsed) || 0 : 0),
+          partner: Boolean(familyNow.partner),
+          childrenUnder18: childrenUnder18(familyNow.children, taxYear),
+          childrenUnder19: childrenUnder19(familyNow.children, taxYear),
+          // The OEPTC's seniors are 64 or older at the year's end; the page asks "65 or older"
+          senior: Boolean(incomeSlips.age65),
+          rent: Number(credits.onRent) || 0,
+          propertyTax: Number(credits.onPropertyTax) || 0,
+          studentResidence: credits.onStudentResidence === true,
+          northern: credits.onNorthern === true,
+        })
+      : null;
   const isRefund = taxResult.refundOrOwing >= 0;
   const refundText = `${isRefund ? '+' : '-'}${formatCurrency(Math.abs(taxResult.refundOrOwing), 'CAD')}`;
 
@@ -1918,6 +1936,28 @@ function TaxCalculator({
                 <strong className={styles.positive}>{formatCurrency(groceries.amount, 'CAD')}</strong> a year, paid every 3
                 months{groceries.estimate ? `, on ${groceries.tableYear}'s amounts until the ${taxYear} ones are out` : ''}
                 {familyNow.partner ? ' (one of you receives it)' : ''}.
+              </div>
+            )}
+            {ontario && ontario.otb > 0 && (
+              <div style={{ fontSize: 13, color: 'var(--text-secondary)' }}>
+                Ontario Trillium Benefit from July {taxYear + 1}: about{' '}
+                <strong className={styles.positive}>{formatCurrency(ontario.otb, 'CAD')}</strong> a year (sales tax credit{' '}
+                {formatCurrency(ontario.ostc, 'CAD')}
+                {ontario.oeptc > 0 ? `, energy and property tax credit ${formatCurrency(ontario.oeptc, 'CAD')}` : ''}
+                {ontario.noec > 0 ? `, Northern Ontario energy credit ${formatCurrency(ontario.noec, 'CAD')}` : ''})
+                {ontario.estimate ? `, on ${ontario.tableYear}'s amounts until the ${taxYear} ones are out` : ''}
+                {!(Number(credits.onRent) > 0 || Number(credits.onPropertyTax) > 0)
+                  ? '. Add rent or property tax paid (Deductions, ON-BEN) for the energy and property tax credit'
+                  : ''}
+                .
+              </div>
+            )}
+            {ontario && ontario.ocb > 0 && (
+              <div style={{ fontSize: 13, color: 'var(--text-secondary)' }}>
+                Ontario Child Benefit from July {taxYear + 1}: about{' '}
+                <strong className={styles.positive}>{formatCurrency(ontario.ocbMonthly, 'CAD')}</strong> a month, paid with the
+                Canada Child Benefit
+                {ontario.estimate ? `, on ${ontario.tableYear}'s amounts until the ${taxYear} ones are out` : ''}.
               </div>
             )}
             {childBenefit && (
@@ -3045,7 +3085,7 @@ function TaxCalculator({
                 )}
               </label>
             )}
-            {CREDIT_GROUPS.map(([title, keys, flagKeys]) => (
+            {CREDIT_GROUPS.filter(([, , , onlyIn]) => !onlyIn || onlyIn === province).map(([title, keys, flagKeys]) => (
               <div key={title} className={styles.fieldGroup} role="group" aria-label={title}>
                 <h4 className={styles.fieldGroupTitle}>{title}</h4>
                 {flagKeys.map((flag) => (
