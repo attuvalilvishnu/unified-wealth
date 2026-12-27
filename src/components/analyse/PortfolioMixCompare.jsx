@@ -23,7 +23,7 @@ import {
   withholdingFor,
 } from '@/lib/market/portfolioMix';
 import { PillSwitch } from '@/components/common/PillSwitch';
-import { formatCurrency } from '@/utils/format';
+import { formatCurrency, formatEstimate } from '@/utils/format';
 import styles from './PortfolioMixCompare.module.css';
 
 const MIX_NAMES = ['Mix A', 'Mix B', 'Mix C'];
@@ -56,6 +56,8 @@ const pct = (v, decimals = 1, signed = false) =>
     ? '—'
     : `${signed && v > 0 ? '+' : ''}${(v * 100).toFixed(decimals)}%`;
 const money = (v) => formatCurrency(v, 'CAD', { decimals: 0 });
+// Rounded to read at a glance in the result cards: $53.5K, $1.1M
+const short = (v) => formatEstimate(v, 'CAD');
 const monthLabel = (month) =>
   new Intl.DateTimeFormat('en-CA', {
     month: 'short',
@@ -644,9 +646,14 @@ export function PortfolioMixCompare({ holdingOptions = [], catalog = [] }) {
                     {k === best && <span className={styles.badge}>Most often ahead</span>}
                   </div>
                   <p className={styles.tileLabel}>Typical in {years} years</p>
-                  <p className={`${styles.tileValue} tabular-nums`}>{money(m.typical)}</p>
-                  <p className={`${styles.tileRange} tabular-nums`}>
-                    {money(m.low)} to {money(m.high)}
+                  <p className={`${styles.tileValue} tabular-nums`} title={money(m.typical)}>
+                    {short(m.typical)}
+                  </p>
+                  <p
+                    className={`${styles.tileRange} tabular-nums`}
+                    title={`${money(m.low)} to ${money(m.high)}`}
+                  >
+                    {short(m.low)} to {short(m.high)}
                   </p>
                   <dl className={styles.tileFacts}>
                     <div>

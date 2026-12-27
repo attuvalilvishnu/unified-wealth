@@ -124,6 +124,10 @@ describe('comparing portfolio mixes', () => {
       screen.getByRole('img', { name: 'What each mix would have grown to' }),
     ).toBeInTheDocument();
 
+    // The result cards round the amounts to read at a glance ($23.4K), exact on hover
+    const card = screen.getByRole('article', { name: 'Mix A' });
+    expect(card).toHaveTextContent(/Typical in 10 years\$\d+(\.\d+)?[KM]/);
+    expect(within(card).getByTitle(/^\$[\d,]+$/)).toBeInTheDocument();
     const table = screen.getByRole('table');
     const row = (name) => within(table).getByRole('row', { name: new RegExp(`^${name}`) });
     // 0.5 × 0.09% + 0.3 × 0.20% + 0.2 × 0 (a stock) = 0.105%
