@@ -2,7 +2,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { PreferencesProvider } from '@/components/layout/PreferencesContext';
 import { StockAnalyseClient } from '@/components/analyse/StockAnalyseClient';
-import { niceTicks, weightsFromHoldings } from '@/components/analyse/PortfolioMixCompare';
+import {
+  niceTicks,
+  shownYears,
+  weightsFromHoldings,
+} from '@/components/analyse/PortfolioMixCompare';
 
 // Made-up prices: four years of month-end closes, each security growing at its own pace
 const months = Array.from({ length: 49 }, (_, i) => {
@@ -129,16 +133,38 @@ describe('comparing portfolio mixes', () => {
     const card = screen.getByRole('article', { name: 'Mix A' });
     expect(card).toHaveTextContent(/Typical in 10 years\$\d+(\.\d+)?[KM]/);
     expect(within(card).getByTitle(/^\$[\d,]+$/)).toBeInTheDocument();
-    const table = screen.getByRole('table');
+    const table = screen.getByRole('table', { name: 'The mixes side by side' });
+    // What each mix pays in each year between now and then, and the total
+    const byYear = screen.getByRole('table', { name: /each year ahead/ });
+    const yearRows = within(byYear)
+      .getAllByRole('row')
+      .map((r) => r.textContent);
+    // 10 years: each of the first 5, then the 10th, then the total
+    expect(yearRows.slice(1).map((r) => r.match(/^(Year \d+|Total over \d+ years)/)[0])).toEqual([
+      'Year 1',
+      'Year 2',
+      'Year 3',
+      'Year 4',
+      'Year 5',
+      'Year 10',
+      'Total over 10 years',
+    ]);
+    expect(yearRows[1]).toMatch(/\$[\d,]+ a year · \$[\d,]+ a month/);
     const row = (name) => within(table).getByRole('row', { name: new RegExp(`^${name}`) });
     // 0.5 × 0.09% + 0.3 × 0.20% + 0.2 × 0 (a stock) = 0.105%
     expect(row('Expense ratio')).toHaveTextContent('0.105%');
     expect(row('Expense ratio')).toHaveTextContent('0.102%'); // 0.8 × 0.09% + 0.2 × 0.15%
     expect(row('Ended highest')).toBeInTheDocument();
     // The dividends in dollars, a year and a month, past and in the years ahead
-    expect(row('Earned in the last 12 months, past')).toHaveTextContent(/\$[\d,]+.*\$[\d,]+/);
-    expect(row('A year in 10 years, typical')).toHaveTextContent(/\$[\d,]+/);
-    expect(card).toHaveTextContent(/Dividends in 10 years\$[\d.,]+K?\/mo · \$[\d.,]+K?\/yr/);
+    expect(row('Past run: earned in its last 12 months')).toHaveTextContent(/\$[\d,]+.*\$[\d,]+/);
+    // What the $10,000 start pays now: $10,000 times the mix's yield, the same on the card
+    const yieldA = Number(row('Yield now').textContent.match(/([\d.]+)%/)[1]) / 100;
+    const nowA = Math.round(10000 * yieldA);
+    expect(row('A year now, on the start amount')).toHaveTextContent(`$${nowA}`);
+    expect(card).toHaveTextContent('Dividends now on $10,000');
+    expect(card).toHaveTextContent(`$${nowA}/yr`);
+    expect(row('In year 10, typical')).toHaveTextContent(/\$[\d,]+/);
+    expect(card).toHaveTextContent(/Dividends in year 10\$[\d.,]+K?\/mo · \$[\d.,]+K?\/yr/);
 
     // In a TFSA the US tax withheld on AAPL and QQQM's dividends is lost
     expect(
@@ -272,5 +298,11 @@ describe('comparing portfolio mixes', () => {
     expect(screen.getByRole('button', { name: /Edit mixes/ })).toHaveTextContent(
       '50% VFV · 30% XEQT · 20% AAPL',
     );
+  });
+
+  it('shows each of the first 5 years, then every 5th, and the last', () => {
+    expect(shownYears(3)).toEqual([1, 2, 3]);
+    expect(shownYears(15)).toEqual([1, 2, 3, 4, 5, 10, 15]);
+    expect(shownYears(7)).toEqual([1, 2, 3, 4, 5, 7]);
   });
 });

@@ -743,6 +743,21 @@
   color: var(--text-muted);
 }
 
+.perMonth {
+  color: var(--text-muted);
+  font-weight: 500;
+}
+
+.table tbody tr.totalRow th,
+.table tbody tr.totalRow td {
+  color: var(--text-primary);
+  font-weight: 700;
+}
+
+.table tbody tr.totalRow {
+  border-top: 1px solid var(--border-strong);
+}
+
 .srOnly {
   position: absolute;
   width: 1px;

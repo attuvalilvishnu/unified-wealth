@@ -335,3 +335,18 @@ export function pastDividends(series, { start = 0, monthly = 0 } = {}) {
     total: byMonth.reduce((a, b) => a + b, 0),
   };
 }
+
+/**
+ * The dividends each year ahead, at today's yield: the yield on the typical amount over the year
+ * (the average of the typical amounts at its start and end, the start amount for the first), and
+ * their total. An estimate: the yield and the amounts will both move.
+ */
+export function dividendsByYear(byYear, { start = 0, yieldRate = 0 } = {}) {
+  let before = start;
+  const years = byYear.map((y, i) => {
+    const paid = yieldRate * ((before + y.typical) / 2);
+    before = y.typical;
+    return { year: i + 1, paid };
+  });
+  return { years, total: years.reduce((sum, y) => sum + y.paid, 0) };
+}

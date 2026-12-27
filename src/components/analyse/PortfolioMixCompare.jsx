@@ -14,6 +14,7 @@ import {
   MIX_RUNS,
   mixMonthlyReturns,
   mixStats,
+  dividendsByYear,
   mixWeights,
   monthlyReturns,
   pastDividends,
@@ -360,8 +361,17 @@ function OutcomeRanges({ outcome, names, colors }) {
   );
 }
 
-/** The dividends a year the typical amount would pay at today's yield. */
-const futureDividends = (r, k) => r.outcome.mixes[k].typical * r.yields[k].value;
+/** The years shown in the year-by-year dividends: each of the first 5, then every 5th, and the last. */
+export const shownYears = (years) =>
+  Array.from({ length: years }, (_, i) => i + 1).filter(
+    (y) => y <= 5 || y % 5 === 0 || y === years,
+  );
+
+/** The dividends a year the start amount pays at today's yield. */
+const nowDividends = (r, k) => r.startAmount * r.yields[k].value;
+/** The dividends in the last year ahead, as the year-by-year table has them. */
+const futureDividends = (r, k) =>
+  r.dividendYears[k].years[r.dividendYears[k].years.length - 1].paid;
 const withUnknown = (text, { missing }) => `${text}${missing > 0 ? ' (part unknown)' : ''}`;
 /** The side-by-side table, in groups: [label, cell(result, k), indented] */
 const TABLE_GROUPS = (years) => [
@@ -381,11 +391,15 @@ const TABLE_GROUPS = (years) => [
         'Yield now, after tax withheld',
         (r, k) => withUnknown(pct(r.yields[k].value, 2), r.yields[k]),
       ],
-      ['Earned in the last 12 months, past', (r, k) => money(r.dividends[k].lastYear)],
-      ['a month', (r, k) => money(r.dividends[k].lastYear / 12), true],
-      ['Earned in all, past', (r, k) => money(r.dividends[k].total)],
       [
-        `A year in ${years} years, typical`,
+        'A year now, on the start amount',
+        (r, k) => withUnknown(money(nowDividends(r, k)), r.yields[k]),
+      ],
+      ['Past run: earned in its last 12 months', (r, k) => money(r.dividends[k].lastYear)],
+      ['a month', (r, k) => money(r.dividends[k].lastYear / 12), true],
+      ['Past run: earned in all', (r, k) => money(r.dividends[k].total)],
+      [
+        `In year ${years}, typical`,
         (r, k) => withUnknown(money(futureDividends(r, k)), r.yields[k]),
       ],
       ['a month', (r, k) => money(futureDividends(r, k) / 12), true],
@@ -558,8 +572,14 @@ export function PortfolioMixCompare({ holdingOptions = [], catalog = [] }) {
       const type = market[s].quote?.instrumentType || getInstrumentCatalogProfile(s)?.assetType;
       return /EQUITY|STOCK/i.test(String(type || '')) ? 0 : null;
     };
+    const outcome = simulateMixes(
+      series.map((s) => s.map((r) => r.total)),
+      { years, start: startAmount, monthly: monthlyAmount, runs: MIX_RUNS },
+    );
+    const yields = parsed.map((p) => weighted(p.weights, yieldOf));
     return {
       state: 'ready',
+      startAmount,
       months,
       stats: series.map((s) => mixStats(s)),
       past: series.map((s) =>
@@ -568,11 +588,11 @@ export function PortfolioMixCompare({ holdingOptions = [], catalog = [] }) {
           { start: startAmount, monthly: monthlyAmount },
         ),
       ),
-      outcome: simulateMixes(
-        series.map((s) => s.map((r) => r.total)),
-        { years, start: startAmount, monthly: monthlyAmount, runs: MIX_RUNS },
+      outcome,
+      yields,
+      dividendYears: outcome.mixes.map((m, k) =>
+        dividendsByYear(m.byYear, { start: startAmount, yieldRate: yields[k].value }),
       ),
-      yields: parsed.map((p) => weighted(p.weights, yieldOf)),
       dividends: series.map((s) =>
         pastDividends(s, { start: startAmount, monthly: monthlyAmount }),
       ),
@@ -736,14 +756,14 @@ export function PortfolioMixCompare({ holdingOptions = [], catalog = [] }) {
                       <dd>{pct(result.stats[k].annualReturn, 1, true)}</dd>
                     </div>
                     <div>
-                      <dt>Dividends, last 12 months</dt>
-                      <dd title={`${money(result.dividends[k].lastYear)} in the last 12 months`}>
-                        {short(result.dividends[k].lastYear / 12)}/mo ·{' '}
-                        {short(result.dividends[k].lastYear)}/yr
+                      <dt>Dividends now on {money(result.startAmount)}</dt>
+                      <dd title={`${money(nowDividends(result, k))} a year at today's yield`}>
+                        {short(nowDividends(result, k) / 12)}/mo · {short(nowDividends(result, k))}
+                        /yr
                       </dd>
                     </div>
                     <div>
-                      <dt>Dividends in {years} years</dt>
+                      <dt>Dividends in year {years}</dt>
                       <dd title={`${money(futureDividends(result, k))} a year`}>
                         {short(futureDividends(result, k) / 12)}/mo ·{' '}
                         {short(futureDividends(result, k))}/yr
@@ -766,6 +786,57 @@ export function PortfolioMixCompare({ holdingOptions = [], catalog = [] }) {
           <div className={styles.panel}>
             <h3 className={styles.subTitle}>The range after {years} years</h3>
             <OutcomeRanges outcome={result.outcome} names={names} colors={colors} />
+          </div>
+
+          <div className={styles.panel}>
+            <h3 className={styles.subTitle}>Dividends year by year</h3>
+            <div className={styles.tableScroll}>
+              <table className={styles.table}>
+                <caption className={styles.srOnly}>
+                  The dividends each mix would pay in each year ahead, typical
+                </caption>
+                <thead>
+                  <tr>
+                    <th scope="col">Year</th>
+                    {names.map((name, k) => (
+                      <th key={name} scope="col" style={{ '--mix-color': colors[k] }}>
+                        <span className={styles.swatch} aria-hidden="true" />
+                        {name}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {shownYears(years).map((y) => (
+                    <tr key={y}>
+                      <th scope="row">Year {y}</th>
+                      {names.map((name, k) => {
+                        const paid = result.dividendYears[k].years[y - 1].paid;
+                        return (
+                          <td key={name} className="tabular-nums">
+                            {money(paid)} a year
+                            <span className={styles.perMonth}> · {money(paid / 12)} a month</span>
+                          </td>
+                        );
+                      })}
+                    </tr>
+                  ))}
+                  <tr className={styles.totalRow}>
+                    <th scope="row">Total over {years} years</th>
+                    {names.map((name, k) => (
+                      <td key={name} className="tabular-nums">
+                        {money(result.dividendYears[k].total)}
+                      </td>
+                    ))}
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+            <p className={styles.note}>
+              The typical amount each year at today&rsquo;s yield, after any tax withheld. The
+              amount grows with the market and your deposits, so the dividends do too; the yield
+              itself can change.
+            </p>
           </div>
 
           <div className={styles.panel}>
@@ -842,9 +913,10 @@ export function PortfolioMixCompare({ holdingOptions = [], catalog = [] }) {
               its prices.
             </li>
             <li>
-              Dividends in the last 12 months and in all are what the money would have earned over
-              the past months shown, reinvested. Dividends in {years} years are the typical amount
-              at today&rsquo;s yield, after any tax withheld; a yield can change.
+              Dividends now are what the start amount pays at today&rsquo;s yield, and dividends in{' '}
+              {years} years what the typical amount would pay at it, after any tax withheld; a yield
+              can change. The past run is the start amount and the monthly deposits invested from
+              the first of the past months shown, with the dividends reinvested.
             </li>
             <li>
               US-dollar prices are turned into Canadian dollars at the Bank of Canada&rsquo;s

@@ -6,6 +6,7 @@ import {
   mixMonthlyReturns,
   mixStats,
   mixWeights,
+  dividendsByYear,
   pastDividends,
   monthlyReturns,
   simulateMixes,
@@ -222,8 +223,27 @@ describe('the dividends earned', () => {
       paid.push(value * 0.01);
       value = value * 1.01 + 100;
     }
-    expect(d.total).toBeCloseTo(paid.reduce((a, b) => a + b, 0), 8);
-    expect(d.lastYear).toBeCloseTo(paid.slice(1).reduce((a, b) => a + b, 0), 8);
+    expect(d.total).toBeCloseTo(
+      paid.reduce((a, b) => a + b, 0),
+      8,
+    );
+    expect(d.lastYear).toBeCloseTo(
+      paid.slice(1).reduce((a, b) => a + b, 0),
+      8,
+    );
   });
 });
 
+describe('the dividends year by year', () => {
+  it('takes the yield on the typical amount over each year, and adds them up', () => {
+    const d = dividendsByYear([{ typical: 12000 }, { typical: 15000 }], {
+      start: 10000,
+      yieldRate: 0.02,
+    });
+    expect(d.years).toEqual([
+      { year: 1, paid: 0.02 * 11000 },
+      { year: 2, paid: 0.02 * 13500 },
+    ]);
+    expect(d.total).toBeCloseTo(220 + 270, 10);
+  });
+});
