@@ -27,7 +27,8 @@ export const MIX_ACCOUNTS = [
 ];
 
 export const MAX_MIXES = 3;
-export const MAX_MIX_ROWS = 8;
+// Enough for a whole portfolio, every holding in it
+export const MAX_MIX_ROWS = 30;
 export const MIX_RUNS = 2000;
 
 const CANADIAN_SUFFIXES = ['.TO', '.V', '.NE', '.CN'];
@@ -409,19 +410,29 @@ export function recentVolatility(returns, months = 60) {
 }
 
 /** Shares of 1 as whole percents adding up to 100 (largest remainder), smallest dropped. */
-function wholePercents(shares) {
-  const raw = shares.map((s) => ({ ...s, pct: s.share * 100 }));
-  const floors = raw.map((s) => Math.floor(s.pct));
-  let left = 100 - floors.reduce((a, b) => a + b, 0);
-  const order = raw.map((s, i) => [s.pct - floors[i], i]).sort((a, b) => b[0] - a[0]);
-  for (const [, i] of order) {
-    if (left <= 0) break;
-    floors[i] += 1;
-    left -= 1;
+export function wholePercents(shares) {
+  // Whole percents read best; if a small holding would round to 0%, tenths keep it in
+  const inSteps = (perHundred) => {
+    const raw = shares.map((s) => ({ ...s, units: s.share * 100 * perHundred }));
+    const floors = raw.map((s) => Math.floor(s.units + 1e-9));
+    let left = 100 * perHundred - floors.reduce((a, b) => a + b, 0);
+    const order = raw.map((s, i) => [s.units - floors[i], i]).sort((a, b) => b[0] - a[0]);
+    for (const [, i] of order) {
+      if (left <= 0) break;
+      floors[i] += 1;
+      left -= 1;
+    }
+    return raw.map((s, i) => ({ symbol: s.symbol, units: floors[i] }));
+  };
+  let perHundred = 1;
+  let steps = inSteps(1);
+  if (steps.some((s, i) => s.units === 0 && shares[i].share > 0)) {
+    perHundred = 10;
+    steps = inSteps(10);
   }
-  return raw
-    .map((s, i) => ({ symbol: s.symbol, weight: String(floors[i]) }))
-    .filter((r) => Number(r.weight) > 0)
+  return steps
+    .filter((s) => s.units > 0)
+    .map((s) => ({ symbol: s.symbol, weight: String(+(s.units / perHundred).toFixed(1)) }))
     .sort((a, b) => Number(b.weight) - Number(a.weight));
 }
 

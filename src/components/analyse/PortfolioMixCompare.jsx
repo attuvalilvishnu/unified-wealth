@@ -26,6 +26,7 @@ import {
   trailingYield,
   weighted,
   withholdingFor,
+  wholePercents,
   HELD_ACCOUNT,
   US_WITHHOLDING_RATE,
   heldWithholding,
@@ -188,26 +189,20 @@ const ACCOUNT_WORDS = {
   TAXABLE: 'non-registered account',
 };
 
-/** Whole percents that add up to 100, from the holdings' market values (largest remainder). */
+/**
+ * Percents adding up to 100 from the holdings' market values, largest first: whole percents, or
+ * tenths when a small holding would otherwise round to 0%.
+ */
 export function weightsFromHoldings(options = []) {
   const top = options.filter((o) => o.marketValueDisplay > 0).slice(0, MAX_MIX_ROWS);
   const total = top.reduce((sum, o) => sum + o.marketValueDisplay, 0);
   if (!total) return [];
-  const raw = top.map((o) => (o.marketValueDisplay / total) * 100);
-  const floors = raw.map(Math.floor);
-  let left = 100 - floors.reduce((a, b) => a + b, 0);
-  const order = raw.map((v, i) => [v - floors[i], i]).sort((a, b) => b[0] - a[0]);
-  for (const [, i] of order) {
-    if (left <= 0) break;
-    floors[i] += 1;
-    left -= 1;
-  }
-  return top
-    .map((o, i) => ({
+  return wholePercents(
+    top.map((o) => ({
       symbol: typedForm(lookupSymbol(o.symbol || o.bare)),
-      weight: String(floors[i]),
-    }))
-    .filter((r) => Number(r.weight) > 0);
+      share: o.marketValueDisplay / total,
+    })),
+  );
 }
 
 function PastChart({ months, lines }) {

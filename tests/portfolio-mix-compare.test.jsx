@@ -270,6 +270,18 @@ describe('comparing portfolio mixes', () => {
       [1, 1, 1].map((v, i) => ({ bare: `S${i}`, marketValueDisplay: v })),
     );
     expect(thirds.reduce((s, r) => s + Number(r.weight), 0)).toBe(100);
+    // A whole portfolio, past 8 holdings: every one is kept, in tenths when a small one would
+    // round to 0%
+    const many = weightsFromHoldings(
+      [4600, 1600, 1400, 700, 500, 500, 400, 300, 200, 100, 40, 20].map((v, i) => ({
+        bare: `H${i}`,
+        marketValueDisplay: v,
+      })),
+    );
+    expect(many).toHaveLength(12);
+    expect(many.map((r) => r.weight).slice(0, 2)).toEqual(['44.4', '15.4']);
+    expect(many.at(-1)).toEqual({ symbol: 'H11', weight: '0.2' });
+    expect(Math.round(many.reduce((s, r) => s + Number(r.weight), 0) * 10)).toBe(1000);
   });
 
   it('starts the chart at or below the smallest amount, so no line runs under the box', () => {
