@@ -34,6 +34,7 @@ import {
   formatSymbol,
   HIDDEN_AMOUNT,
 } from '@/utils/format';
+import { mixAccountOf } from '@/lib/market/portfolioMix';
 import styles from './StockAnalyseClient.module.css';
 
 const QUICK_PRESETS = [
@@ -129,6 +130,10 @@ export function StockAnalyseClient({
       displayCurrency,
     });
 
+    // Each account's type, so a holding's value can be counted by the kind of account it is in
+    const typeOfAccount = new Map(accounts.map((a) => [a.id, mixAccountOf(a.accountType)]));
+    // The values are in the currency shown; the comparison is in CAD
+    const toCad = displayCurrency === 'USD' ? Number(fxRate?.rate) || 1 : 1;
     const byBare = new Map();
     for (const h of summary.holdings) {
       const bare = formatSymbol(h.ticker);
@@ -141,10 +146,17 @@ export function StockAnalyseClient({
         currency: h.currency || 'CAD',
         quantity: 0,
         marketValueDisplay: 0,
+        // The market value in each kind of account (TFSA, RRSP, FHSA, RESP, TAXABLE), shown and in CAD
+        byAccount: {},
+        byAccountCad: {},
         currentPrice: h.currentPrice ?? null,
       };
       existing.quantity += Number(h.quantity || 0);
       existing.marketValueDisplay += Number(h.marketValueDisplay || 0);
+      const kind = typeOfAccount.get(h.accountId) || 'TAXABLE';
+      existing.byAccount[kind] = (existing.byAccount[kind] || 0) + Number(h.marketValueDisplay || 0);
+      existing.byAccountCad[kind] =
+        (existing.byAccountCad[kind] || 0) + Number(h.marketValueDisplay || 0) * toCad;
       if (existing.currentPrice === null && h.currentPrice !== null) {
         existing.currentPrice = h.currentPrice;
       }

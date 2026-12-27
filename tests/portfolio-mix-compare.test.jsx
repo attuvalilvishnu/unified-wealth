@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { PreferencesProvider } from '@/components/layout/PreferencesContext';
+import { PortfolioMixCompare } from '@/components/analyse/PortfolioMixCompare';
 import { StockAnalyseClient } from '@/components/analyse/StockAnalyseClient';
 import {
   niceTicks,
@@ -21,6 +22,13 @@ const series = (start, monthly, wobble) =>
 const quarterly = (amount) =>
   months.filter((_, i) => i % 3 === 1).map((date) => ({ date, amount }));
 const DATA = {
+  'ZAG.TO': {
+    currency: 'CAD',
+    history: series(15, 0.002, -0.005),
+    dividends: months.map((date) => ({ date, amount: 0.04 })),
+    merPct: 0.09,
+    type: 'ETF',
+  },
   'VFV.TO': {
     currency: 'CAD',
     history: series(100, 0.01, -0.02),
@@ -221,13 +229,14 @@ describe('comparing portfolio mixes', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Portfolio mixes' }));
     fireEvent.click(screen.getByRole('button', { name: /Edit mixes/ }));
     const mixA = screen.getByRole('group', { name: 'Mix A' });
-    fireEvent.click(within(mixA).getByRole('button', { name: 'Use my portfolio' }));
-    expect(within(mixA).getByRole('button', { name: 'Your portfolio' })).toBeDisabled();
+    // The account picked is a TFSA: the portfolio is the TFSA's holdings
+    fireEvent.click(within(mixA).getByRole('button', { name: 'Use my TFSA' }));
+    expect(within(mixA).getByRole('button', { name: 'Your TFSA' })).toBeDisabled();
     // Changing a weight makes it a mix of its own again
     fireEvent.change(within(mixA).getByLabelText('Mix A weight 1 in percent'), {
       target: { value: '1' },
     });
-    expect(within(mixA).getByRole('button', { name: 'Use my portfolio' })).toBeEnabled();
+    expect(within(mixA).getByRole('button', { name: 'Use my TFSA' })).toBeEnabled();
 
     fireEvent.click(screen.getByRole('button', { name: 'Add a mix' }));
     const mixC = screen.getByRole('group', { name: 'Mix C' });
@@ -235,6 +244,14 @@ describe('comparing portfolio mixes', () => {
     expect(within(mixC).getByRole('button', { name: 'Remove Mix C' })).toHaveTextContent('Remove');
     fireEvent.click(within(mixC).getByRole('button', { name: 'Remove Mix C' }));
     expect(screen.queryByRole('group', { name: 'Mix C' })).toBeNull();
+    // With two left, a mix can't go, since two are compared: it is emptied to fill again
+    const mixB = screen.getByRole('group', { name: 'Mix B' });
+    expect(within(mixB).queryByRole('button', { name: 'Remove Mix B' })).toBeNull();
+    fireEvent.click(within(mixB).getByRole('button', { name: 'Clear Mix B' }));
+    expect(within(mixB).getByLabelText('Mix B ticker 1')).toHaveValue('');
+    expect(within(mixB).getByLabelText('Mix B weight 1 in percent')).toHaveValue('100');
+    expect(within(mixB).queryByLabelText('Mix B ticker 2')).toBeNull();
+    expect(within(mixB).getByRole('button', { name: 'Clear Mix B' })).toBeDisabled();
   });
 
   it('takes a mix from the portfolio, in whole percents adding up to 100', () => {
@@ -261,6 +278,36 @@ describe('comparing portfolio mixes', () => {
     expect(ticks[0]).toBeLessThanOrEqual(10000);
     expect(ticks[ticks.length - 1]).toBeGreaterThanOrEqual(284092);
     expect(niceTicks(10000, 27352)).toEqual([10000, 15000, 20000, 25000, 30000]);
+  });
+
+  it('dashes a past line that lies on top of another, and says so, so neither goes missing', async () => {
+    window.localStorage.setItem(
+      'uw_analyse_mixes_v1',
+      JSON.stringify({
+        mixes: [
+          [{ symbol: 'VFV', weight: '100' }],
+          [
+            { symbol: 'VFV', weight: '99' },
+            { symbol: 'XEQT', weight: '1' },
+          ],
+        ],
+        years: 10,
+        start: '10000',
+        monthly: '0',
+        account: 'TFSA',
+      }),
+    );
+    open();
+    await waitFor(() => expect(screen.getByText(/ended highest in/)).toBeInTheDocument(), {
+      timeout: 3000,
+    });
+    expect(
+      screen.getByText(/Mix B lies on top of Mix A: they grew almost the same/),
+    ).toBeInTheDocument();
+    const paths = screen
+      .getByRole('img', { name: 'What each mix would have grown to' })
+      .querySelectorAll('path');
+    expect([...paths].map((el) => el.getAttribute('stroke-dasharray'))).toEqual([null, '6 6']);
   });
 
   it('remembers the mixes and amounts entered last, and ignores a saved value that does not read', () => {
@@ -304,5 +351,148 @@ describe('comparing portfolio mixes', () => {
     expect(shownYears(3)).toEqual([1, 2, 3]);
     expect(shownYears(15)).toEqual([1, 2, 3, 4, 5, 10, 15]);
     expect(shownYears(7)).toEqual([1, 2, 3, 4, 5, 7]);
+  });
+
+  it('takes the portfolio and its value from the account picked, and follows another account', () => {
+    // VFV and XEQT in the TFSA, AAPL and VFV in the RRSP
+    const holdingOptions = [
+      {
+        symbol: 'VFV.TO',
+        bare: 'VFV',
+        marketValueDisplay: 9000,
+        byAccount: { TFSA: 6000, RRSP: 3000 },
+        byAccountCad: { TFSA: 6000, RRSP: 3000 },
+      },
+      {
+        symbol: 'XEQT.TO',
+        bare: 'XEQT',
+        marketValueDisplay: 4000,
+        byAccount: { TFSA: 4000 },
+        byAccountCad: { TFSA: 4000 },
+      },
+      {
+        symbol: 'AAPL',
+        bare: 'AAPL',
+        marketValueDisplay: 9000,
+        byAccount: { RRSP: 9000 },
+        byAccountCad: { RRSP: 9000 },
+      },
+    ];
+    render(
+      <PreferencesProvider initialCurrency="CAD" initialTheme="dark">
+        <PortfolioMixCompare holdingOptions={holdingOptions} catalog={[]} />
+      </PreferencesProvider>,
+    );
+    fireEvent.click(screen.getByRole('button', { name: /Edit mixes/ }));
+    const mixA = screen.getByRole('group', { name: 'Mix A' });
+    fireEvent.click(within(mixA).getByRole('button', { name: 'Use my TFSA' }));
+    expect(within(mixA).getByLabelText('Mix A ticker 1')).toHaveValue('VFV');
+    expect(within(mixA).getByLabelText('Mix A weight 1 in percent')).toHaveValue('60');
+    expect(within(mixA).getByLabelText('Mix A ticker 2')).toHaveValue('XEQT');
+    // The start amount is what the TFSA's holdings are worth
+    expect(screen.getByLabelText('Start with')).toHaveValue('10,000');
+
+    // Picking the RRSP moves the mix and the start amount to the RRSP's holdings
+    fireEvent.click(screen.getByRole('button', { name: 'RRSP or RRIF' }));
+    expect(within(mixA).getByLabelText('Mix A ticker 1')).toHaveValue('AAPL');
+    expect(within(mixA).getByLabelText('Mix A weight 1 in percent')).toHaveValue('75');
+    expect(screen.getByLabelText('Start with')).toHaveValue('12,000');
+    expect(within(mixA).getByRole('button', { name: 'Your RRSP or RRIF' })).toBeDisabled();
+
+    // An amount typed in stays when the account changes
+    fireEvent.change(screen.getByLabelText('Start with'), { target: { value: '5000' } });
+    fireEvent.click(screen.getByRole('button', { name: 'TFSA' }));
+    expect(screen.getByLabelText('Start with')).toHaveValue('5,000');
+    expect(within(mixA).getByLabelText('Mix A ticker 1')).toHaveValue('VFV');
+
+    // A mix of all the accounts together (as the button took it before) follows an account too
+    fireEvent.change(within(mixA).getByLabelText('Mix A ticker 1'), { target: { value: 'VFV' } });
+    fireEvent.change(within(mixA).getByLabelText('Mix A weight 1 in percent'), {
+      target: { value: '41' },
+    });
+    fireEvent.change(within(mixA).getByLabelText('Mix A ticker 2'), { target: { value: 'AAPL' } });
+    fireEvent.change(within(mixA).getByLabelText('Mix A weight 2 in percent'), {
+      target: { value: '41' },
+    });
+    fireEvent.click(within(mixA).getByRole('button', { name: 'Add a security' }));
+    fireEvent.change(within(mixA).getByLabelText('Mix A ticker 3'), { target: { value: 'XEQT' } });
+    fireEvent.change(within(mixA).getByLabelText('Mix A weight 3 in percent'), {
+      target: { value: '18' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'RRSP or RRIF' }));
+    expect(within(mixA).getByLabelText('Mix A ticker 1')).toHaveValue('AAPL');
+    expect(within(mixA).queryByLabelText('Mix A ticker 3')).toBeNull();
+
+    // An account with nothing in it says so
+    fireEvent.click(screen.getByRole('button', { name: 'FHSA' }));
+    expect(within(mixA).getByRole('button', { name: 'No holdings in your FHSA' })).toBeDisabled();
+
+    // My portfolio can be every holding in every account, worth $22,000 together
+    fireEvent.click(screen.getByRole('button', { name: 'All my accounts' }));
+    fireEvent.click(within(mixA).getByRole('button', { name: 'Use my portfolio' }));
+    expect(within(mixA).getByLabelText('Mix A ticker 1')).toHaveValue('VFV');
+    expect(within(mixA).getByLabelText('Mix A weight 1 in percent')).toHaveValue('41');
+    expect(within(mixA).getByLabelText('Mix A ticker 3')).toHaveValue('XEQT');
+    expect(screen.getByLabelText('Start with')).toHaveValue('22,000');
+    expect(within(mixA).getByRole('button', { name: 'Your portfolio' })).toBeDisabled();
+    // The account then only decides the US tax on dividends: the mix and amount stay
+    fireEvent.click(screen.getByRole('button', { name: 'RRSP or RRIF' }));
+    expect(within(mixA).getByLabelText('Mix A ticker 3')).toHaveValue('XEQT');
+    expect(screen.getByLabelText('Start with')).toHaveValue('22,000');
+    // Back to this account type: the mix and amount follow the RRSP's holdings
+    fireEvent.click(screen.getByRole('button', { name: 'This account type' }));
+    expect(within(mixA).getByLabelText('Mix A ticker 1')).toHaveValue('AAPL');
+    expect(screen.getByLabelText('Start with')).toHaveValue('12,000');
+    expect(JSON.parse(window.localStorage.getItem('uw_analyse_mixes_v1')).scope).toBe('account');
+  });
+
+  it('suggests lower, medium and higher risk versions of the account, and compares them', async () => {
+    const holdingOptions = [
+      {
+        symbol: 'VFV.TO',
+        bare: 'VFV',
+        marketValueDisplay: 5000,
+        byAccount: { TFSA: 5000 },
+        byAccountCad: { TFSA: 5000 },
+      },
+      {
+        symbol: 'AAPL',
+        bare: 'AAPL',
+        marketValueDisplay: 5000,
+        byAccount: { TFSA: 5000 },
+        byAccountCad: { TFSA: 5000 },
+      },
+    ];
+    render(
+      <PreferencesProvider initialCurrency="CAD" initialTheme="dark">
+        <PortfolioMixCompare holdingOptions={holdingOptions} catalog={[]} />
+      </PreferencesProvider>,
+    );
+    await waitFor(
+      () => expect(screen.getByRole('article', { name: 'Lower risk' })).toBeInTheDocument(),
+      {
+        timeout: 3000,
+      },
+    );
+    expect(screen.getByRole('heading', { name: 'Suggestions from your TFSA' })).toBeInTheDocument();
+    expect(screen.getByRole('article', { name: 'Your TFSA' })).toHaveTextContent(
+      '50% VFV · 50% AAPL',
+    );
+    expect(screen.getByRole('article', { name: 'Lower risk' })).toHaveTextContent('40% ZAG.TO');
+    expect(screen.getByRole('article', { name: 'Medium risk' })).toHaveTextContent(
+      '40% VFV · 40% AAPL · 20% ZAG.TO',
+    );
+    expect(screen.getByRole('article', { name: 'Higher risk' })).not.toHaveTextContent('ZAG');
+    expect(screen.getByRole('article', { name: 'Lower risk' })).toHaveTextContent(
+      /Ups and downs[\d.]+% a year/,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Compare medium risk with your TFSA' }));
+    const summary = screen.getByRole('button', { name: /Edit mixes/ });
+    expect(summary).toHaveTextContent('50% VFV · 50% AAPL');
+    expect(summary).toHaveTextContent('40% VFV · 40% AAPL · 20% ZAG.TO');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Compare all three' }));
+    expect(screen.getByRole('button', { name: /Edit mixes/ })).toHaveTextContent(/Mix C/);
   });
 });

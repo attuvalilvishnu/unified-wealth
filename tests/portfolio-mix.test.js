@@ -247,3 +247,44 @@ describe('the dividends year by year', () => {
     expect(d.total).toBeCloseTo(220 + 270, 10);
   });
 });
+
+describe('suggestions from the portfolio by risk', () => {
+  const weights = [
+    { symbol: 'XEQT.TO', share: 0.5 },
+    { symbol: 'VFV.TO', share: 0.3 },
+    { symbol: 'AAPL', share: 0.2 },
+  ];
+  const vol = { 'XEQT.TO': 0.12, 'VFV.TO': 0.14, AAPL: 0.28 };
+
+  it('adds 40% bonds and leans to the steadier holdings for lower risk, 20% for medium', async () => {
+    const { suggestMixes } = await import('@/lib/market/portfolioMix');
+    const s = suggestMixes(weights, vol);
+    const pctOf = (rows, sym) => Number(rows.find((r) => r.symbol === sym)?.weight || 0);
+    const sum = (rows) => rows.reduce((a, r) => a + Number(r.weight), 0);
+    for (const rows of [s.lower, s.medium, s.higher]) expect(sum(rows)).toBe(100);
+    expect(pctOf(s.lower, 'ZAG.TO')).toBe(40);
+    expect(pctOf(s.medium, 'ZAG.TO')).toBe(20);
+    expect(pctOf(s.higher, 'ZAG.TO')).toBe(0);
+    // Medium keeps the holdings' own weights: 80% × 50/30/20
+    expect(pctOf(s.medium, 'XEQT.TO')).toBe(40);
+    expect(pctOf(s.medium, 'VFV.TO')).toBe(24);
+    expect(pctOf(s.medium, 'AAPL')).toBe(16);
+    // Lower leans away from Apple, higher toward it
+    expect(pctOf(s.lower, 'AAPL') / 60).toBeLessThan(0.2);
+    expect(pctOf(s.higher, 'AAPL')).toBeGreaterThan(20);
+  });
+
+  it('measures the ups and downs over the last months, and needs 2 years of them', async () => {
+    const { recentVolatility } = await import('@/lib/market/portfolioMix');
+    const months = (n, r) =>
+      new Map(
+        Array.from({ length: n }, (_, i) => [
+          `20${String(10 + Math.floor(i / 12))}-${String((i % 12) + 1).padStart(2, '0')}`,
+          { total: r(i), price: 0 },
+        ]),
+      );
+    expect(recentVolatility(months(12, () => 0.01))).toBeNull();
+    expect(recentVolatility(months(36, () => 0.01))).toBeCloseTo(0, 10);
+    expect(recentVolatility(months(36, (i) => (i % 2 ? 0.02 : -0.02)))).toBeGreaterThan(0.06);
+  });
+});

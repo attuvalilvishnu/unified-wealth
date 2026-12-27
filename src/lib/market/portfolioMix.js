@@ -350,3 +350,96 @@ export function dividendsByYear(byYear, { start = 0, yieldRate = 0 } = {}) {
   });
   return { years, total: years.reduce((sum, y) => sum + y.paid, 0) };
 }
+
+/**
+ * The broad Canadian bond fund the lower and medium risk suggestions add (BMO Aggregate Bond
+ * Index ETF): bonds are the usual way to make a portfolio of stocks swing less.
+ */
+export const SUGGESTION_BOND = 'ZAG.TO';
+
+/**
+ * The yearly ups and downs of a security over its last `months` months (at least 24), or null.
+ */
+export function recentVolatility(returns, months = 60) {
+  const totals = [...returns.keys()]
+    .sort()
+    .slice(-months)
+    .map((m) => returns.get(m).total);
+  if (totals.length < 24) return null;
+  const mean = totals.reduce((a, b) => a + b, 0) / totals.length;
+  const variance = totals.reduce((a, r) => a + (r - mean) ** 2, 0) / (totals.length - 1);
+  return Math.sqrt(variance) * Math.sqrt(12);
+}
+
+/** Shares of 1 as whole percents adding up to 100 (largest remainder), smallest dropped. */
+function wholePercents(shares) {
+  const raw = shares.map((s) => ({ ...s, pct: s.share * 100 }));
+  const floors = raw.map((s) => Math.floor(s.pct));
+  let left = 100 - floors.reduce((a, b) => a + b, 0);
+  const order = raw.map((s, i) => [s.pct - floors[i], i]).sort((a, b) => b[0] - a[0]);
+  for (const [, i] of order) {
+    if (left <= 0) break;
+    floors[i] += 1;
+    left -= 1;
+  }
+  return raw
+    .map((s, i) => ({ symbol: s.symbol, weight: String(floors[i]) }))
+    .filter((r) => Number(r.weight) > 0)
+    .sort((a, b) => Number(b.weight) - Number(a.weight));
+}
+
+/** The weights leaned toward the steadier (`power` -1) or the more volatile (`power` 1) holdings. */
+function tilted(weights, volOf, power) {
+  const known = weights.filter((w) => volOf[w.symbol] > 0);
+  if (!known.length) return weights;
+  const avg =
+    known.reduce((a, w) => a + w.share * volOf[w.symbol], 0) /
+    known.reduce((a, w) => a + w.share, 0);
+  const leaned = weights.map((w) => ({
+    symbol: w.symbol,
+    share: w.share * (volOf[w.symbol] > 0 ? (volOf[w.symbol] / avg) ** power : 1),
+  }));
+  const total = leaned.reduce((a, w) => a + w.share, 0);
+  return leaned.map((w) => ({ symbol: w.symbol, share: w.share / total }));
+}
+
+/**
+ * Three versions of a portfolio, from its own holdings: lower risk (60% of it leaned toward its
+ * steadier holdings, 40% the bond fund), medium (80% as it is, 20% the bond fund) and higher (all
+ * of it, leaned toward its more volatile holdings). `weights` are shares of 1, `volOf` each
+ * holding's yearly ups and downs. A holding already in the bond fund is merged with it. At most
+ * `maxRows` securities each, as the mixes allow. An illustration from past prices, not advice.
+ */
+export function suggestMixes(
+  weights,
+  volOf,
+  { bond = SUGGESTION_BOND, maxRows = MAX_MIX_ROWS } = {},
+) {
+  const stocks = weights.filter((w) => w.symbol !== bond).slice(0, maxRows - 1);
+  const held = stocks.reduce((a, w) => a + w.share, 0);
+  if (!held) return null;
+  const norm = stocks.map((w) => ({ symbol: w.symbol, share: w.share / held }));
+  const withBond = (parts, bondShare) => [
+    ...parts.map((w) => ({ symbol: w.symbol, share: w.share * (1 - bondShare) })),
+    { symbol: bond, share: bondShare },
+  ];
+  return {
+    lower: wholePercents(withBond(tilted(norm, volOf, -1), 0.4)),
+    medium: wholePercents(withBond(norm, 0.2)),
+    higher: wholePercents(tilted(norm, volOf, 1)),
+  };
+}
+
+/**
+ * Which of the comparison's accounts an account of this type counts as, for the tax withheld:
+ * RRSP, RRIF, LIRA and LIF as the RRSP; TFSA, FHSA and RESP as themselves; any other (cash,
+ * margin, non-registered) as a taxable account.
+ */
+export function mixAccountOf(type) {
+  const t = String(type || '').toUpperCase();
+  if (t.includes('TFSA')) return 'TFSA';
+  if (t.includes('FHSA')) return 'FHSA';
+  if (t.includes('RESP')) return 'RESP';
+  if (/RRSP|RRIF|LIRA|\bLIF\b|\bRSP\b/.test(t)) return 'RRSP';
+  return 'TAXABLE';
+}
