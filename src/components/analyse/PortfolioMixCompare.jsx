@@ -256,7 +256,7 @@ function OutcomeRanges({ outcome, names, colors }) {
           </span>
           <div
             className={styles.rangeTrack}
-            title={`Low ${money(m.low)}, typical ${money(m.typical)}, high ${money(m.high)}`}
+            title={`Bad case ${money(m.low)}, typical ${money(m.typical)}, good case ${money(m.high)}`}
           >
             <span
               className={styles.deposited}
@@ -276,14 +276,28 @@ function OutcomeRanges({ outcome, names, colors }) {
               style={{ left: at(m.typical), borderColor: colors[k] }}
             />
           </div>
-          <span className={`${styles.rangeValues} tabular-nums`}>
-            {money(m.low)} · <strong>{money(m.typical)}</strong> · {money(m.high)}
-          </span>
+          <dl className={`${styles.rangeValues} tabular-nums`}>
+            <div>
+              <dt>Bad case</dt>
+              <dd>{money(m.low)}</dd>
+            </div>
+            <div>
+              <dt>Typical</dt>
+              <dd>
+                <strong>{money(m.typical)}</strong>
+              </dd>
+            </div>
+            <div>
+              <dt>Good case</dt>
+              <dd>{money(m.high)}</dd>
+            </div>
+          </dl>
         </div>
       ))}
       <p className={styles.note}>
-        Bar: low to high (10th to 90th percentile). Dot: typical (median). Line: the{' '}
-        {money(outcome.deposited)} put in.
+        What the money could grow to. Bad case: only 1 in 10 replays ended lower. Typical: half
+        ended higher and half lower (the dot). Good case: only 1 in 10 ended higher. The bar runs
+        from the bad case to the good case; the grey line is the {money(outcome.deposited)} put in.
       </p>
     </div>
   );
@@ -751,9 +765,9 @@ export function PortfolioMixCompare({ holdingOptions = [], catalog = [] }) {
                   ['Deepest fall', (k) => pct(result.stats[k].maxDrawdown, 1)],
                   ['Worst 12 months', (k) => pct(result.stats[k].worstYear, 1, true)],
                   ['Best 12 months', (k) => pct(result.stats[k].bestYear, 1, true)],
-                  [`In ${years} years: low`, (k) => money(result.outcome.mixes[k].low)],
+                  [`In ${years} years: bad case`, (k) => money(result.outcome.mixes[k].low)],
                   [`In ${years} years: typical`, (k) => money(result.outcome.mixes[k].typical)],
-                  [`In ${years} years: high`, (k) => money(result.outcome.mixes[k].high)],
+                  [`In ${years} years: good case`, (k) => money(result.outcome.mixes[k].high)],
                   [
                     'Chance of ending below what was put in',
                     (k) => pct(result.outcome.mixes[k].belowDeposits, 0),
