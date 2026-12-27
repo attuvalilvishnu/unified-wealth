@@ -1314,10 +1314,26 @@ export function PortfolioMixCompare({ holdingOptions = [], catalog = [] }) {
             <div className={styles.tiles}>
               {result.outcome.mixes.map((m, k) => (
                 <article
-                  key={k}
-                  className={`${styles.tile} ${k === best ? styles.tileBest : ''}`}
+                  key={tags[k]}
+                  className={`${styles.tile} ${k === best ? styles.tileBest : ''} ${mixes.length > 1 ? styles.tileDraggable : ''} ${dragFrom !== null && dragFrom !== k ? styles.dropTarget : ''}`}
                   style={{ '--mix-color': colors[k] }}
                   aria-label={names[k]}
+                  title={mixes.length > 1 ? 'Drag to change the order' : undefined}
+                  draggable={mixes.length > 1}
+                  onDragStart={(e) => {
+                    e.dataTransfer.effectAllowed = 'move';
+                    e.dataTransfer.setData('text/plain', names[k]);
+                    setDragFrom(k);
+                  }}
+                  onDragOver={(e) => {
+                    if (dragFrom !== null) e.preventDefault();
+                  }}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    if (dragFrom !== null) moveMix(dragFrom, k);
+                    setDragFrom(null);
+                  }}
+                  onDragEnd={() => setDragFrom(null)}
                 >
                   <div className={styles.tileHead}>
                     <span className={styles.mixName}>

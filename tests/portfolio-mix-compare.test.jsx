@@ -441,6 +441,13 @@ describe('comparing portfolio mixes', () => {
     expect(colourOf('Mix B')).toBe(colourB);
     expect(screen.getByRole('button', { name: /Edit mixes/ }).textContent).toMatch(/^Mix B.*Mix A/);
     expect(JSON.parse(window.localStorage.getItem('uw_analyse_mixes_v1')).tags).toEqual([1, 0]);
+
+    // The result cards can be dragged too: Mix A dropped on the first card goes back to first
+    const dataTransfer = { setData: () => {}, effectAllowed: '' };
+    fireEvent.dragStart(screen.getByRole('article', { name: 'Mix A' }), { dataTransfer });
+    fireEvent.dragOver(screen.getByRole('article', { name: 'Mix B' }), { dataTransfer });
+    fireEvent.drop(screen.getByRole('article', { name: 'Mix B' }), { dataTransfer });
+    expect(cardNames()).toEqual(['Mix A', 'Mix B']);
   });
 
   it('keeps each mix its letter, dropping unknown or repeated ones and filling the gaps', () => {

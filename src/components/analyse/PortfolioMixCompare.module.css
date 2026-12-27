@@ -1072,3 +1072,11 @@
   color: var(--text-muted);
   font-size: 13px;
 }
+
+.tileDraggable {
+  cursor: grab;
+}
+
+.tileDraggable:active {
+  cursor: grabbing;
+}
