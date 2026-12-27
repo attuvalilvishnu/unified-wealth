@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { PreferencesProvider } from '@/components/layout/PreferencesContext';
 import { StockAnalyseClient } from '@/components/analyse/StockAnalyseClient';
-import { weightsFromHoldings } from '@/components/analyse/PortfolioMixCompare';
+import { niceTicks, weightsFromHoldings } from '@/components/analyse/PortfolioMixCompare';
 
 // Made-up prices: four years of month-end closes, each security growing at its own pace
 const months = Array.from({ length: 49 }, (_, i) => {
@@ -219,5 +219,50 @@ describe('comparing portfolio mixes', () => {
       [1, 1, 1].map((v, i) => ({ bare: `S${i}`, marketValueDisplay: v })),
     );
     expect(thirds.reduce((s, r) => s + Number(r.weight), 0)).toBe(100);
+  });
+
+  it('starts the chart at or below the smallest amount, so no line runs under the box', () => {
+    // $10,000 and $2,500 a month grows to about $284K: the gridlines start at $0, not at $100K
+    const ticks = niceTicks(10000, 284092);
+    expect(ticks[0]).toBeLessThanOrEqual(10000);
+    expect(ticks[ticks.length - 1]).toBeGreaterThanOrEqual(284092);
+    expect(niceTicks(10000, 27352)).toEqual([10000, 15000, 20000, 25000, 30000]);
+  });
+
+  it('remembers the mixes and amounts entered last, and ignores a saved value that does not read', () => {
+    window.localStorage.setItem(
+      'uw_analyse_mixes_v1',
+      JSON.stringify({
+        mixes: [
+          [{ symbol: 'XEQT', weight: '100' }],
+          [
+            { symbol: 'VFV', weight: '60' },
+            { symbol: 'QQQM', weight: '40' },
+          ],
+        ],
+        years: 20,
+        start: '25000',
+        monthly: '500',
+        account: 'NOT-AN-ACCOUNT',
+      }),
+    );
+    open();
+    const summary = screen.getByRole('button', { name: /Edit mixes/ });
+    expect(summary).toHaveTextContent('100% XEQT');
+    expect(summary).toHaveTextContent('60% VFV · 40% QQQM');
+    expect(summary).toHaveTextContent('$25,000 to start · $500 a month · 20 years · TFSA');
+
+    fireEvent.click(summary);
+    fireEvent.click(screen.getByRole('button', { name: 'RRSP or RRIF' }));
+    fireEvent.change(screen.getByLabelText('Add each month'), { target: { value: '750' } });
+    const stored = JSON.parse(window.localStorage.getItem('uw_analyse_mixes_v1'));
+    expect(stored).toMatchObject({ account: 'RRSP', monthly: '750', years: 20, start: '25000' });
+
+    window.localStorage.setItem('uw_analyse_mixes_v1', '{not json');
+    cleanup();
+    open();
+    expect(screen.getByRole('button', { name: /Edit mixes/ })).toHaveTextContent(
+      '50% VFV · 30% XEQT · 20% AAPL',
+    );
   });
 });

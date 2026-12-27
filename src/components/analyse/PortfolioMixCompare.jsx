@@ -72,14 +72,51 @@ const span = (months) => {
     .join(' ');
 };
 
-function niceTicks(min, max, count = 4) {
+/**
+ * Round gridlines from the one at or below `min` to the one at or above `max`, so every value
+ * falls between the first and the last.
+ */
+export function niceTicks(min, max, count = 4) {
   const range = max - min || Math.abs(max) || 1;
   const raw = range / count;
   const power = 10 ** Math.floor(Math.log10(raw));
   const step = [1, 2, 2.5, 5, 10].map((m) => m * power).find((s) => s >= raw) || 10 * power;
+  const first = Math.floor(min / step + 1e-9) * step;
+  const last = Math.ceil(max / step - 1e-9) * step;
   const ticks = [];
-  for (let v = Math.ceil(min / step) * step; v <= max + 1e-9; v += step) ticks.push(v);
+  for (let v = first; v <= last + step * 1e-6; v += step) ticks.push(Math.round(v / step) * step);
   return ticks;
+}
+
+// The mixes and amounts last entered, kept in this browser
+export const MIX_STORAGE_KEY = 'uw_analyse_mixes_v1';
+const text = (v, max = 16) => String(v ?? '').slice(0, max);
+
+/** The saved mixes, checked field by field; null when there are none or they don't read. */
+export function readSavedMixes() {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = JSON.parse(window.localStorage.getItem(MIX_STORAGE_KEY) || 'null');
+    if (!raw || typeof raw !== 'object' || !Array.isArray(raw.mixes)) return null;
+    const mixes = raw.mixes
+      .slice(0, MAX_MIXES)
+      .filter((rows) => Array.isArray(rows) && rows.length > 0)
+      .map((rows) =>
+        rows
+          .slice(0, MAX_MIX_ROWS)
+          .map((r) => ({ symbol: text(r?.symbol).toUpperCase(), weight: text(r?.weight, 8) })),
+      );
+    if (mixes.length < 2) return null;
+    return {
+      mixes,
+      years: YEAR_CHOICES.includes(raw.years) ? raw.years : 10,
+      start: text(raw.start),
+      monthly: text(raw.monthly),
+      account: MIX_ACCOUNTS.some((a) => a.value === raw.account) ? raw.account : 'TFSA',
+    };
+  } catch {
+    return null;
+  }
 }
 
 /** An amount typed in, shown with thousands separators. */
@@ -142,9 +179,9 @@ function PastChart({ months, lines }) {
   const all = lines.flatMap((l) => l.values);
   const min = Math.min(...all);
   const max = Math.max(...all);
-  const ticks = niceTicks(Math.max(0, min * 0.95), max * 1.02);
+  const ticks = niceTicks(Math.max(0, min), max);
   const lo = ticks[0];
-  const hi = Math.max(ticks[ticks.length - 1], max);
+  const hi = ticks[ticks.length - 1];
   const plotW = W - PAD.left - PAD.right;
   const plotH = H - PAD.top - PAD.bottom;
   const n = months.length;
@@ -360,11 +397,23 @@ const TABLE_GROUPS = (years) => [
 ];
 
 export function PortfolioMixCompare({ holdingOptions = [], catalog = [] }) {
-  const [mixes, setMixes] = useState(DEFAULT_MIXES);
-  const [years, setYears] = useState(10);
-  const [start, setStart] = useState('10000');
-  const [monthly, setMonthly] = useState('0');
-  const [account, setAccount] = useState('TFSA');
+  // What was last entered on this device, else your example to start from
+  const [saved] = useState(readSavedMixes);
+  const [mixes, setMixes] = useState(saved?.mixes || DEFAULT_MIXES);
+  const [years, setYears] = useState(saved?.years || 10);
+  const [start, setStart] = useState(saved?.start ?? '10000');
+  const [monthly, setMonthly] = useState(saved?.monthly ?? '0');
+  const [account, setAccount] = useState(saved?.account || 'TFSA');
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(
+        MIX_STORAGE_KEY,
+        JSON.stringify({ mixes, years, start, monthly, account }),
+      );
+    } catch {
+      // Private browsing or a full store: the mixes just aren't remembered
+    }
+  }, [mixes, years, start, monthly, account]);
   const [editOpen, setEditOpen] = useState(false);
   const closeEdit = useCallback(() => setEditOpen(false), []);
   const [market, setMarket] = useState({});
