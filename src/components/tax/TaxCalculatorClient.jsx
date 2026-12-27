@@ -57,6 +57,7 @@ import { childrenUnder19, groceriesBenefit } from '@/lib/tax/groceriesBenefit';
 import { childrenUnder18, ontarioBenefits } from '@/lib/tax/ontarioBenefits';
 import { earnedIncomeOf, provenInputsFromDraft, taxResultFromDraft } from '@/lib/tax/draftInputs';
 import { instalmentPlan } from '@/lib/tax/instalments';
+import { albertaChildFamilyBenefit, bcFamilyBenefit } from '@/lib/tax/provincialBenefits';
 import { readResidence, residenceNumbers, residenceProblem } from '@/lib/tax/residence';
 import { CLAIM_OF_INPUT, DOCUMENTED, namesOnDocument, partCWeeks, readProof, readProofs, studyPeriodIn, tuitionTransferable, WEEKS_PER_MONTH } from '@/lib/tax/proofs';
 import { provenClaims } from '@/lib/tax/provenClaims';
@@ -1813,6 +1814,23 @@ function TaxCalculator({
           northern: credits.onNorthern === true,
         })
       : null;
+  // BC's and Alberta's child benefits, on the family's adjusted net income
+  const familyAfni = taxResult.netIncome + (familyNow.partner ? Number(spouseIncomeUsed) || 0 : 0);
+  const under18 = childrenUnder18(familyNow.children, taxYear);
+  const bcBenefit =
+    province === 'BC' && taxResult.grossIncome > 0 && under18 > 0
+      ? bcFamilyBenefit({ baseYear: taxYear, afni: familyAfni, children: under18, singleParent: !familyNow.partner })
+      : null;
+  const abBenefit =
+    province === 'AB' && taxResult.grossIncome > 0 && under18 > 0
+      ? albertaChildFamilyBenefit({
+          baseYear: taxYear,
+          afni: familyAfni,
+          children: under18,
+          // The family's working income: this member's (a spouse's isn't known here)
+          workingIncome: (Number(employmentIncome) || 0) + Math.max(0, Number(taxResult.selfEmploymentIncome) || 0),
+        })
+      : null;
   // Instalments: this year's net tax owing, and the 2 years before from their saved returns
   const earlierOwing = useMemo(() => {
     const out = {};
@@ -1997,6 +2015,33 @@ function TaxCalculator({
                 <strong className={styles.positive}>{formatCurrency(ontario.ocbMonthly, 'CAD')}</strong> a month, paid with the
                 Canada Child Benefit
                 {ontario.estimate ? `, on ${ontario.tableYear}'s amounts until the ${taxYear} ones are out` : ''}.
+              </div>
+            )}
+            {bcBenefit && bcBenefit.yearly > 0 && (
+              <div style={{ fontSize: 13, color: 'var(--text-secondary)' }}>
+                BC family benefit from July {taxYear + 1}: about{' '}
+                <strong className={styles.positive}>{formatCurrency(bcBenefit.monthly, 'CAD')}</strong> a month, paid with the
+                Canada Child Benefit
+                {bcBenefit.estimate ? `, on ${bcBenefit.tableYear}'s amounts until the ${taxYear} ones are out` : ''}.
+              </div>
+            )}
+            {abBenefit && (abBenefit.yearly > 0 || abBenefit.workingReduced) && (
+              <div style={{ fontSize: 13, color: 'var(--text-secondary)' }}>
+                Alberta child and family benefit from July {taxYear + 1}:{' '}
+                {abBenefit.yearly > 0 ? (
+                  <>
+                    about <strong className={styles.positive}>{formatCurrency(abBenefit.quarterly, 'CAD')}</strong> in each of
+                    August, November, February and May
+                  </>
+                ) : (
+                  'no base component at this income'
+                )}
+                {abBenefit.workingReduced
+                  ? '. The working component is reduced at this income: not estimated here'
+                  : familyNow.partner
+                    ? ' (the working component from your working income only)'
+                    : ''}
+                {abBenefit.estimate ? `, on ${abBenefit.tableYear}'s amounts until the ${taxYear} ones are out` : ''}.
               </div>
             )}
             {instalments.nextYear && (
