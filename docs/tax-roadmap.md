@@ -36,6 +36,35 @@ Tests: `tax-calculator`, `tax-rules`, `tax-investments`, `tax-acb`, `tax-filed-p
 
 ## Still to do
 
+### Left for later (paused 2026-12-27)
+
+Everything in the phases below is built except these. Each item says where its details are.
+
+Waiting on someone else:
+
+1. Check the engine against real notices of assessment: needs the member's own notices (Phase 5).
+2. CCB tables for base year 2026 (payments from July 2027): canada.ca hasn't published them (smaller items).
+3. The 2026 Forms 428: the 2026 provincial amounts are 2025's indexed until CRA's 2026 forms are out in January 2027 (Phase 4, age amount; Phase 5, low-income reductions).
+4. Alberta child and family benefit, the working component's reduction over the upper threshold: its rate is in Alberta's Personal Income Tax Act, which wasn't reachable (Phase 4).
+
+Bigger pieces of work:
+
+5. Form T2203, business income in more than one province: only the notice is done (Phase 5).
+6. Caregiver amounts (lines 30425, 30450 and others), the disability under-18 supplement, line 32400, line 33199 and the refundable medical expense supplement (Phase 4).
+7. The other provinces' and territories' benefits besides Ontario, BC and Alberta, and the provincial top-ups paid with the Groceries and Essentials Benefit (Phase 4).
+8. Self-employment and rental extras: EI on self-employment, more than one business, one T776 per property, the CCA schedule, GST/HST (Phase 3).
+
+Smaller gaps:
+
+9. The Calculator page and the assistant's portfolio summary still count spousal RRSPs the old way (smaller items).
+10. Pension splitting: moving the tax deducted on the split pension (T1032 Step 3); spousal RRIF amounts over the minimum (Phase 3).
+11. Low-income reductions: the unused part moving to the other spouse (NL, PE, NB), PE's age reduction for the spouse (Phase 5).
+12. Ontario: the senior homeowners' property tax grant, long-term care and reserve energy costs, shared custody, filling the ON-BEN form (Phase 4).
+13. Instalments for farmers and fishers (Phase 5).
+14. Schedule 3: the year acquired, and lines 17400 and 17600 (smaller items).
+15. Part-year residents: the GST/HST credit and CCB for newcomers (RC151, RC66) (Phase 5).
+16. Provincial tuition and tuition transfers to a parent; the age amount from the date of birth instead of the "65 or older" box (Phase 4).
+
 ### Suggested order (agreed 2026-12-23)
 
 Work through these in order. The times are rough estimates of session time, including the CRA figures, tests and a phone check. For scale, the pensions and benefits batch took about an hour.
