@@ -103,7 +103,7 @@ export function BrokerageGains({ transactions, accounts, year, fallbackRate, gai
             variant="secondary"
             size="sm"
             disabled={loadingRates}
-            onClick={() => onUse(result.capitalGains, result.capitalLosses)}
+            onClick={() => onUse(result.capitalGains, result.capitalLosses, result.sales)}
           >
             {loadingRates ? 'Getting exchange rates…' : 'Use these amounts'}
           </Button>

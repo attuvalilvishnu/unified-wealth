@@ -13,6 +13,7 @@ import {
   on428aFormFields,
   on428FormFields,
   schedule3FormFields,
+  schedule3ListPdf,
   shortFieldName,
   t1FormFields,
 } from '@/lib/tax/craForms';
@@ -113,6 +114,32 @@ describe('the T1’s fields', () => {
     expect(s3.find((entry) => entry.line === '19700').value).toBe('5,000.   00');
     expect(s3.find((entry) => entry.line === '19900').value).toBe('2,500.   00');
     expect(schedule3FormFields({ result: { netCapitalGain: 0 } })).toEqual([]);
+  });
+
+  it('lists one sale on line 4 of Schedule 3, or the totals and "See attached list" for several', () => {
+    const sale = { date: '2025-03-01', ticker: 'XEQT', quantity: 100, proceeds: 4000, acb: 3000, gain: 1000 };
+    const one = schedule3FormFields({ result, values: { sales: [sale] } });
+    const at = (fields, field) => fields.find((entry) => entry.field === `Line4[0].${field}`)?.value;
+    expect(at(one, 'Table[0].S3_NameOfFund[0]')).toBe('XEQT');
+    expect(at(one, 'Table[0].S3_Number[0]')).toBe('100');
+    expect(at(one, 'Line13199[0].S3_Line13199Amount[0]')).toBe(amountText(4000));
+    const loss = { date: '2025-06-01', ticker: 'VFV', quantity: 10, proceeds: 1000, acb: 1500, gain: -500 };
+    const two = schedule3FormFields({ result, values: { sales: [sale, loss] } });
+    expect(at(two, 'Table[0].S3_NameOfFund[0]')).toBe('See attached list (2 sales)');
+    expect(at(two, 'Table[0].S3_Number[0]')).toBeUndefined();
+    expect(at(two, 'Table[0].S3_ProceedsOfDisposition[0]')).toBe(amountText(5000));
+    expect(at(two, 'Table[0].S3_CostBase[0]')).toBe(amountText(4500));
+    expect(at(two, 'Table[0].S3_GainOrLoss[0]')).toBe(amountText(500));
+    expect(schedule3FormFields({ result, values: { sales: [] } })).toEqual(schedule3FormFields({ result }));
+  });
+
+  it('makes the list of sales Schedule 3 refers to', async () => {
+    const sales = [
+      { date: '2025-03-01', ticker: 'XEQT', quantity: 100, proceeds: 4000, acb: 3000, gain: 1000 },
+      { date: '2025-06-01', ticker: 'VFV', quantity: 10, proceeds: 1000, acb: 1500, gain: -500 },
+    ];
+    const bytes = await schedule3ListPdf({ sales, taxYear: 2025, personal });
+    expect(new TextDecoder().decode(bytes.slice(0, 5))).toBe('%PDF-');
   });
 });
 
@@ -333,7 +360,7 @@ describe.skipIf(!dir)('CRA’s own PDFs (CRA_PDF_DIR)', () => {
       return;
     }
     const wanted = name.includes('-s3-')
-      ? schedule3FormFields({ result })
+      ? schedule3FormFields({ result, values: { sales: [{ date: '2025-03-01', ticker: 'XEQT', quantity: 100, proceeds: 9000, acb: 4000, gain: 5000 }] } })
       : other
         ? other
         : name.includes('-c-')

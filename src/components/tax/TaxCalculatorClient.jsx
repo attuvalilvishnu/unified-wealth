@@ -67,6 +67,8 @@ import {
   hasInvestments,
   investmentNumbers,
   readInvestments,
+  cleanSales,
+  salesMatch,
 } from '@/lib/tax/investments';
 import {
   INCOME_SLIP_FIELDS,
@@ -1712,6 +1714,8 @@ function TaxCalculator({
     // For the forms: a spouse at the year's end (LIFT, low-income reductions) and children under 19
     hasSpouse: enteredInputs.hasSpouse,
     ontarioChildren: enteredInputs.ontarioChildren,
+    // The brokerage's sales, while they still add up to the gains and losses entered
+    sales: salesMatch(investments) ? cleanSales(investments.sales) : [],
   };
   // What the summary PDF lists as entered
   const summaryInputs = [
@@ -3168,11 +3172,13 @@ function TaxCalculator({
               fallbackRate={fxRate?.rate}
               gainsInUse={investments.capitalGains}
               lossesInUse={investments.capitalLosses}
-              onUse={(gains, losses) => {
+              onUse={(gains, losses, sales) => {
                 setInvestments((current) => ({
                   ...current,
                   capitalGains: gains ? String(gains) : '',
                   capitalLosses: losses ? String(losses) : '',
+                  // Each sale, for Schedule 3 and its attached list
+                  sales: cleanSales(sales),
                 }));
                 // Losses from the brokerage's own trades count without a document
                 setProofs((before) => ({ ...before, brokerageLoss: Number(losses) || 0 }));

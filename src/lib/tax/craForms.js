@@ -322,11 +322,12 @@ export function t1FormFields({ t1, taxYear, province, values = {}, result = {}, 
  * Schedule 3 from the year's totals: the net gain or loss on what was sold (with T3 and T5
  * distributions) on line 13200, then Parts 4 and 5. Each sale on its own line is still to come.
  */
-export function schedule3FormFields({ result = {} }) {
+export function schedule3FormFields({ result = {}, values = {} }) {
   const net = cents(result.netCapitalGain);
   if (net === 0) return [];
   const taxable = cents(net * CAPITAL_GAINS_INCLUSION);
   return [
+    ...schedule3SaleFields(values.sales),
     money('Line4[0].Line4[0].S3_Line13200Amount[0]', net, '13200'),
     money('Line11[0].Line10Amount[0]', net),
     money('Part4[0].Line12[0].Amount2[0]', net),
@@ -338,6 +339,65 @@ export function schedule3FormFields({ result = {} }) {
     money('Part5[0].Line24[0].Amount2[0]', taxable),
     money('Part5[0].Line26[0].Amount[0]', taxable, '19900'),
   ].filter(Boolean);
+}
+
+/**
+ * Line 4's row (publicly traded shares and fund units, line 13199 for the proceeds): the sale
+ * itself when there is one, else the totals with "See attached list", as CRA asks when there is
+ * more than the form has room for (the list: schedule3ListPdf).
+ */
+function schedule3SaleFields(sales = []) {
+  if (!Array.isArray(sales) || sales.length === 0) return [];
+  const row = 'Line4[0].Table[0]';
+  const total = (key) => cents(sales.reduce((sum, sale) => sum + (Number(sale[key]) || 0), 0));
+  const one = sales.length === 1 ? sales[0] : null;
+  return [
+    one && one.quantity ? text(`${row}.S3_Number[0]`, String(one.quantity)) : null,
+    text(`${row}.S3_NameOfFund[0]`, one ? one.ticker : `See attached list (${sales.length} sales)`),
+    money(`${row}.S3_ProceedsOfDisposition[0]`, total('proceeds')),
+    money(`${row}.S3_CostBase[0]`, total('acb')),
+    money(`${row}.S3_GainOrLoss[0]`, total('gain')),
+    money('Line4[0].Line13199[0].S3_Line13199Amount[0]', total('proceeds'), '13199'),
+  ].filter(Boolean);
+}
+
+/**
+ * The list of sales Schedule 3 refers to ("See attached list"), as a PDF made in the browser:
+ * each sale's date, security, quantity, proceeds, adjusted cost base and gain or loss, with totals.
+ */
+export async function schedule3ListPdf({ sales = [], taxYear, personal = {} }) {
+  const [{ jsPDF }, { autoTable }] = await Promise.all([import('jspdf'), import('jspdf-autotable')]);
+  const doc = new jsPDF({ orientation: 'portrait', unit: 'pt', format: 'letter' });
+  const margin = 40;
+  const plain = (value) => cents(value).toLocaleString('en-CA', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const amount = (value) => (Number(value) < 0 ? `(${plain(-value)})` : plain(value));
+  const total = (key) => sales.reduce((sum, sale) => sum + (Number(sale[key]) || 0), 0);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(14);
+  doc.text(`Schedule 3, line 13199: list of dispositions, ${taxYear}`, margin, margin + 4);
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(9);
+  const who = [personal.firstName, personal.lastName].filter(Boolean).join(' ');
+  doc.text(
+    `${who ? `${who}. ` : ''}Publicly traded shares and fund units, in Canadian dollars. Amounts in brackets are losses.`,
+    margin,
+    margin + 20
+  );
+  autoTable(doc, {
+    startY: margin + 32,
+    margin: { left: margin, right: margin },
+    head: [['Date', 'Security', 'Quantity', 'Proceeds', 'Adjusted cost base', 'Gain (loss)']],
+    body: sales.map((sale) => [sale.date, sale.ticker, String(sale.quantity), amount(sale.proceeds), amount(sale.acb), amount(sale.gain)]),
+    foot: [['', 'Total', '', amount(total('proceeds')), amount(total('acb')), amount(total('gain'))]],
+    theme: 'grid',
+    styles: { font: 'helvetica', fontSize: 8.5, cellPadding: 4, textColor: 30, lineColor: 210, lineWidth: 0.5 },
+    headStyles: { fillColor: [235, 238, 241], textColor: 20, fontStyle: 'bold' },
+    footStyles: { fillColor: [235, 238, 241], textColor: 20, fontStyle: 'bold' },
+    didParseCell: (data) => {
+      if (data.column.index >= 2) data.cell.styles.halign = 'right';
+    },
+  });
+  return new Uint8Array(doc.output('arraybuffer'));
 }
 
 /**
@@ -872,7 +932,7 @@ export async function buildCraForms({ t1, taxYear, province, values, result, per
   const forms = [
     { form: 't1', title: `T1 ${taxYear}`, fields: t1FormFields({ t1, taxYear, province, values, result, personal }) },
   ];
-  const s3 = schedule3FormFields({ result });
+  const s3 = schedule3FormFields({ result, values });
   if (s3.length) forms.push({ form: 's3', title: `Schedule 3 ${taxYear}`, fields: s3 });
   if (province === 'ON') {
     forms.push({ form: '428', title: `ON428 ${taxYear}`, fields: on428FormFields({ t1, taxYear, values, result }) });
@@ -895,6 +955,16 @@ export async function buildCraForms({ t1, taxYear, province, values, result, per
       fileName: `${{ t1: 'T1', s3: 'Schedule-3', '428a': 'ON428-A' }[item.form] || `${province}428`}-${taxYear}-CRA.pdf`,
       bytes,
       missing,
+    });
+  }
+  // More sales than Schedule 3 has room for: the list it refers to
+  if (s3.length && Array.isArray(values?.sales) && values.sales.length > 1) {
+    out.push({
+      form: 's3list',
+      title: `Schedule 3 list ${taxYear}`,
+      fileName: `Schedule-3-list-${taxYear}.pdf`,
+      bytes: await schedule3ListPdf({ sales: values.sales, taxYear, personal }),
+      missing: [],
     });
   }
   return out;
