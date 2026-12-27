@@ -147,10 +147,19 @@ function computeTaxForIncome({
   homeBuyers = false,
   claimDependant = false,
   dependantNetIncome = 0,
+  // Part-year residents: the share of the year resident in Canada, for the amounts claimed by days
+  residentShare = 1,
 }) {
   const year = yearOf(taxYear);
   const fed = FEDERAL[year];
-  const agePension = ageAndPensionAmounts({
+  // Newcomers and emigrants claim lines 30000, 30100, 30300, 30400, 31600, 31800 and 32600 (and
+  // the provincial ones that match) for the days they were resident, unless 90% or more of their
+  // net world income of the rest of the year was Canadian (residentShare 1 then):
+  // https://www.canada.ca/en/revenue-agency/services/tax/international-non-residents/individuals-leaving-entering-canada-non-residents/federal-non-refundable-tax-credits-newcomers-emigrants.html
+  // and each province's tax information (5009-PC, "Newcomers to Canada and emigrants").
+  const share = Math.min(1, Math.max(0, Number.isFinite(Number(residentShare)) ? Number(residentShare) : 1));
+  const byDays = (value) => value * share;
+  const agePensionFull = ageAndPensionAmounts({
     year,
     province,
     netIncome,
@@ -158,20 +167,28 @@ function computeTaxForIncome({
     age65,
     pensionIncome: eligiblePensionIncome,
   });
+  const agePension = {
+    ...agePensionFull,
+    federalAge: byDays(agePensionFull.federalAge),
+    provincialAge: byDays(agePensionFull.provincialAge),
+  };
   const prov = PROVINCIAL[year][province] || PROVINCIAL[year].ON;
   const fedRate = fed.brackets[0][1];
 
   // Federal: tax on income, less the non-refundable credits, then the dividend tax credit
   // (line 40425) to basic federal tax (line 42900), then the foreign tax credit (line 40500).
   const fedGross = computeBracketTax(taxableIncome, fed.brackets);
-  const cappedFedTuition = Math.min(5000, amount(spouseTuitionTransfer));
-  const bpa = federalBpa(fed, netIncome);
-  const fedSpouse = claimSpouse ? Math.max(0, bpa - spouseNetIncome) : 0;
+  const cappedFedTuition = byDays(Math.min(5000, amount(spouseTuitionTransfer)));
+  const bpaFull = federalBpa(fed, netIncome);
+  const bpa = byDays(bpaFull);
+  const fedSpouse = claimSpouse ? byDays(Math.max(0, bpaFull - spouseNetIncome)) : 0;
   // Line 30400: the eligible dependant, as the spouse amount, never with it.
-  const fedDependant = claimDependant && !claimSpouse ? Math.max(0, bpa - amount(dependantNetIncome)) : 0;
+  const fedDependant = claimDependant && !claimSpouse ? byDays(Math.max(0, bpaFull - amount(dependantNetIncome))) : 0;
   const employmentAmount = Math.min(employmentIncome, fed.cea);
   const fc = FEDERAL_CREDITS[year];
-  const fedDisability = (disabilitySelf ? fc.disability : 0) + Math.min(amount(disabilityTransfer), fc.disability);
+  const fedDisabilitySelf = byDays(disabilitySelf ? fc.disability : 0);
+  const fedDisabilityTransfer = byDays(Math.min(amount(disabilityTransfer), fc.disability));
+  const fedDisability = fedDisabilitySelf + fedDisabilityTransfer;
   const fedMedical = Math.max(0, amount(medicalExpenses) - Math.min(0.03 * netIncome, fc.medicalThreshold));
   const homeBuyersAmount = homeBuyers ? HOME_BUYERS_AMOUNT : 0;
   const creditsBeforeTuition =
@@ -203,9 +220,9 @@ function computeTaxForIncome({
   const basicFederalTax = Math.max(0, fedGross.tax - federalCredits - federalDividendCredit);
   // Foreign tax on investment income: at most 15% of that income, and at most the Canadian tax
   // on it (Form T2209).
-  const share = netIncome > 0 ? Math.min(1, foreignIncome / netIncome) : 0;
+  const foreignShare = netIncome > 0 ? Math.min(1, foreignIncome / netIncome) : 0;
   const foreignTax = Math.min(foreignTaxPaid, foreignIncome * 0.15);
-  const federalForeignTaxCredit = Math.min(foreignTax, basicFederalTax * share);
+  const federalForeignTaxCredit = Math.min(foreignTax, basicFederalTax * foreignShare);
   const netFederalTax = basicFederalTax - federalForeignTaxCredit;
   const quebecAbatement = prov.abatementPct ? basicFederalTax * prov.abatementPct : 0;
   const federalTax = netFederalTax - quebecAbatement;
@@ -215,7 +232,7 @@ function computeTaxForIncome({
   // Ontario, the health premium.
   const provGross = computeBracketTax(taxableIncome, prov.brackets);
   const provLowestRate = prov.brackets[0][1];
-  const provBpa = prov.federalBpa ? bpa : typeof prov.bpa === 'function' ? prov.bpa(netIncome) : prov.bpa;
+  const provBpa = byDays(prov.federalBpa ? bpaFull : typeof prov.bpa === 'function' ? prov.bpa(netIncome) : prov.bpa);
   // Spouse and eligible dependant: the base less their net income, at most the maximum (Form 428).
   const pc = PROVINCIAL_CREDITS[year]?.[province];
   const provSpouseRule = prov.spouse
@@ -224,7 +241,7 @@ function computeTaxForIncome({
       ? pc.spouse
       : null;
   const provPartnerAmount = (income) => {
-    if (pc === 'federal') return Math.max(0, bpa - income);
+    if (pc === 'federal') return Math.max(0, bpaFull - income);
     if (!provSpouseRule) return 0;
     const [base, max] = provSpouseRule;
     const value = Math.max(0, base - income);
@@ -232,12 +249,13 @@ function computeTaxForIncome({
     // Nova Scotia 2024: plus $3,000 less 6% of taxable income over $25,000 (worksheet NS428).
     return capped + (pc?.spouseSupplement ? Math.max(0, 3000 - 0.06 * Math.max(0, taxableIncome - 25000)) : 0);
   };
-  const provSpouse = claimSpouse ? provPartnerAmount(spouseNetIncome) : 0;
-  const provDependant = fedDependant > 0 || (claimDependant && !claimSpouse) ? provPartnerAmount(amount(dependantNetIncome)) : 0;
+  const provSpouse = claimSpouse ? byDays(provPartnerAmount(spouseNetIncome)) : 0;
+  const provDependant =
+    fedDependant > 0 || (claimDependant && !claimSpouse) ? byDays(provPartnerAmount(amount(dependantNetIncome))) : 0;
   const provRules = pc === 'federal' ? fc : pc;
-  const provDisability = provRules
-    ? (disabilitySelf ? provRules.disability : 0) + Math.min(amount(disabilityTransfer), provRules.disability)
-    : 0;
+  const provDisabilitySelf = provRules && disabilitySelf ? byDays(provRules.disability) : 0;
+  const provDisabilityTransfer = provRules ? byDays(Math.min(amount(disabilityTransfer), provRules.disability)) : 0;
+  const provDisability = provDisabilitySelf + provDisabilityTransfer;
   const provMedical = provRules
     ? Math.max(0, amount(medicalExpenses) - Math.min(0.03 * netIncome, provRules.medicalThreshold))
     : 0;
@@ -300,7 +318,7 @@ function computeTaxForIncome({
 
   const provincialForeignTaxCredit = prov.abatementPct
     ? 0
-    : Math.min(Math.max(0, foreignTax - federalForeignTaxCredit), provincialTax * share);
+    : Math.min(Math.max(0, foreignTax - federalForeignTaxCredit), provincialTax * foreignShare);
   provincialTax -= provincialForeignTaxCredit;
 
   // Ontario's LIFT credit (Schedule ON428-A, ON428 line 85): a share of employment income, less 5%
@@ -350,8 +368,8 @@ function computeTaxForIncome({
       dependantAmount: fedDependant,
       homeBuyersAmount,
       disabilityAmount: fedDisability,
-      disabilitySelfAmount: disabilitySelf ? fc.disability : 0,
-      disabilityTransferAmount: Math.min(amount(disabilityTransfer), fc.disability),
+      disabilitySelfAmount: fedDisabilitySelf,
+      disabilityTransferAmount: fedDisabilityTransfer,
       studentLoanInterest: amount(studentLoanInterest),
       medicalExpenses: fedMedical,
       tuitionUsed,
@@ -372,8 +390,8 @@ function computeTaxForIncome({
       provincialBasicPersonal: provBpa,
       provincialSpouseAmount: provSpouse,
       provincialDependantAmount: provDependant,
-      provincialDisabilitySelf: provRules && disabilitySelf ? provRules.disability : 0,
-      provincialDisabilityTransfer: provRules ? Math.min(amount(disabilityTransfer), provRules.disability) : 0,
+      provincialDisabilitySelf: provDisabilitySelf,
+      provincialDisabilityTransfer: provDisabilityTransfer,
       provincialMedicalExpenses: provMedical,
       provincialMedicalThreshold: provRules?.medicalThreshold ?? 0,
       provincialCreditsBase: provCreditsBase,
@@ -454,6 +472,26 @@ function minimumTaxCheck({ year, taxableIncome, taxableCapitalGains, dividendGro
 }
 
 /**
+ * The days of the year resident in Canada, from the date of entry and the date of departure (as
+ * on page 1 of the T1, each counted as a day resident): 365 of 365 without either.
+ */
+export function residenceDays(year, enteredOn, leftOn) {
+  const daysInYear = (Date.UTC(year + 1, 0, 1) - Date.UTC(year, 0, 1)) / 86400000;
+  const dayOf = (text) => {
+    const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(text || ''));
+    if (!match || Number(match[1]) !== year) return null;
+    return (Date.UTC(year, Number(match[2]) - 1, Number(match[3])) - Date.UTC(year, 0, 1)) / 86400000;
+  };
+  const from = dayOf(enteredOn);
+  const to = dayOf(leftOn);
+  if (from === null && to === null) return { days: daysInYear, daysInYear, share: 1, partYear: false };
+  const first = from ?? 0;
+  const last = to ?? daysInYear - 1;
+  const days = Math.max(0, last - first + 1);
+  return { days, daysInYear, share: days / daysInYear, partYear: true };
+}
+
+/**
  * Income tax for the year, and the refund or balance owing.
  */
 export function calculateCanadianTax({
@@ -463,6 +501,13 @@ export function calculateCanadianTax({
   otherIncome = 0,
   taxDeducted = 0, // T4 box 22, plus tax withheld on other slips
   instalmentsPaid = 0, // line 47600
+  // Part-year residents (newcomers and emigrants): the dates on page 1 of the T1, YYYY-MM-DD.
+  // The income entered is then the year's taxable income: world income while resident, and the
+  // Canadian income of Part I tax for the rest of the year.
+  enteredCanadaOn = '',
+  leftCanadaOn = '',
+  // 90% or more of the net world income of the non-resident part was Canadian: credits in full
+  nonResidentIncomeMostlyCanadian = false,
   cppPaid = 0, // T4 box 16 + 16A
   eiPaid = 0, // T4 box 18
   rppContributions = 0, // T4 box 20
@@ -620,7 +665,9 @@ export function calculateCanadianTax({
   const repaymentWithoutReg = repaymentOn(beforeWithoutReg);
   const netWithoutReg = beforeWithoutReg - repaymentWithoutReg.total;
 
+  const residence = residenceDays(year, enteredCanadaOn, leftCanadaOn);
   const common = {
+    residentShare: nonResidentIncomeMostlyCanadian ? 1 : residence.share,
     taxYear: year,
     employmentIncome: emp,
     province,
@@ -676,8 +723,9 @@ export function calculateCanadianTax({
   const workingIncome = emp + Math.max(0, business);
   const cwbPhaseIn = Math.min(cwbMax, CWB_RATE.phaseIn * Math.max(0, workingIncome - CWB_RATE.workingIncomeFrom));
   const familyNet = netIncome + (family ? spouseIncome : 0);
+  // Schedule 6: only for a resident of Canada throughout the year
   const canadaWorkersBenefit =
-    province === 'QC' ? 0 : Math.max(0, cwbPhaseIn - CWB_RATE.phaseOut * Math.max(0, familyNet - cwbFrom));
+    province === 'QC' || residence.partYear ? 0 : Math.max(0, cwbPhaseIn - CWB_RATE.phaseOut * Math.max(0, familyNet - cwbFrom));
   // Quebec's abatement is paid back as a credit (line 44000): it is in federalTax already.
   const instalments = amount(instalmentsPaid);
   const totalCredits = deducted + cppOverpayment + eiOverpayment + canadaWorkersBenefit + instalments;
@@ -768,6 +816,10 @@ export function calculateCanadianTax({
     taxDeducted: money(deducted),
     refundOrOwing: money(refundOrOwing),
     netTaxOwing: money(netTaxOwing),
+    residentDays: residence.days,
+    daysInYear: residence.daysInYear,
+    partYearResident: residence.partYear,
+    residentShare: common.residentShare,
     instalmentsPaid: money(instalments),
     instalmentTotal: money(instalmentTotal),
     rrspFhsaTaxSavings: money(rrspFhsaTaxSavings),

@@ -6,6 +6,7 @@ import { investmentNumbers, readInvestments } from '@/lib/tax/investments';
 import { calculateWorkFromHome, readWorkFromHome } from '@/lib/tax/workFromHome';
 import { ontarioReductionChildren, readFamily } from '@/lib/tax/childBenefit';
 import { provenClaims } from '@/lib/tax/provenClaims';
+import { residenceNumbers } from '@/lib/tax/residence';
 
 const num = (v) => Number(v) || 0;
 
@@ -40,6 +41,7 @@ export function taxInputsFromDraft(draft = {}, taxYear) {
     ...incomeSlipNumbers(readIncomeSlips(d.incomeSlips)),
     ...businessNumbers(readBusiness(d.business)),
     ...creditNumbers(readCredits(d.credits)),
+    ...residenceNumbers(d.residence, taxYear),
     hasSpouse: Boolean(d.claimSpouse) || Boolean(readFamily(d.family).partner),
     ontarioChildren: ontarioReductionChildren(readFamily(d.family).children, taxYear),
   };

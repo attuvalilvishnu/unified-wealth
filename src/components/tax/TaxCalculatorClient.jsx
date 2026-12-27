@@ -57,6 +57,7 @@ import { childrenUnder19, groceriesBenefit } from '@/lib/tax/groceriesBenefit';
 import { childrenUnder18, ontarioBenefits } from '@/lib/tax/ontarioBenefits';
 import { earnedIncomeOf, provenInputsFromDraft, taxResultFromDraft } from '@/lib/tax/draftInputs';
 import { instalmentPlan } from '@/lib/tax/instalments';
+import { readResidence, residenceNumbers, residenceProblem } from '@/lib/tax/residence';
 import { CLAIM_OF_INPUT, DOCUMENTED, namesOnDocument, partCWeeks, readProof, readProofs, studyPeriodIn, tuitionTransferable, WEEKS_PER_MONTH } from '@/lib/tax/proofs';
 import { provenClaims } from '@/lib/tax/provenClaims';
 import { ProofList } from './ProofList';
@@ -415,6 +416,7 @@ const changedSinceFiled = (filed, payload) => {
     if (key === 'incomeSlips') return draftValue(readIncomeSlips(filed.amounts[key])) !== draftValue(readIncomeSlips(now[key]));
     if (key === 'business') return draftValue(readBusiness(filed.amounts[key])) !== draftValue(readBusiness(now[key]));
     if (key === 'credits') return draftValue(readCredits(filed.amounts[key])) !== draftValue(readCredits(now[key]));
+    if (key === 'residence') return draftValue(readResidence(filed.amounts[key])) !== draftValue(readResidence(now[key]));
     // The spouse's income is on the return only with the spouse amount claimed (it is also typed
     // for the child benefit, which is not on the return).
     if (key === 'spouseNetIncome' && !filed.amounts.claimSpouse && !now.claimSpouse) return false;
@@ -448,6 +450,7 @@ const FIELD_NAMES = {
   incomeSlips: 'pensions and benefits',
   business: 'rental and self-employment',
   credits: 'credits',
+  residence: 'dates of entry and departure',
   proofs: 'documents',
   claimSpouse: 'spouse amount',
   spouseNetIncome: "spouse's net income",
@@ -466,6 +469,7 @@ const BLANK_INVESTMENTS = draftValue(readInvestments());
 const BLANK_INCOME_SLIPS = draftValue(readIncomeSlips());
 const BLANK_BUSINESS = draftValue(readBusiness());
 const BLANK_CREDITS = draftValue(readCredits());
+const BLANK_RESIDENCE = draftValue(readResidence());
 const BLANK_FAMILY = draftValue(readFamily());
 const BLANK_PROOFS = draftValue(readProofs());
 const isBlankDraftValue = (v) =>
@@ -480,6 +484,7 @@ const isBlankDraftValue = (v) =>
   draftValue(v) === BLANK_INCOME_SLIPS ||
   draftValue(v) === BLANK_BUSINESS ||
   draftValue(v) === BLANK_CREDITS ||
+  draftValue(v) === BLANK_RESIDENCE ||
   draftValue(v) === BLANK_FAMILY ||
   draftValue(v) === BLANK_PROOFS;
 
@@ -853,6 +858,8 @@ function TaxCalculator({
   );
   // Rental (T776) and self-employment (T2125)
   const [business, setBusiness] = useState(() => readBusiness(initialDraft?.business));
+  // Part-year residents: the dates of entry and departure (T1, page 1)
+  const [residence, setResidence] = useState(() => readResidence(initialDraft?.residence));
   const setBusinessField = (key) => (value) => setBusiness((before) => ({ ...before, [key]: value }));
   // Medical, disability, tuition, the eligible dependant and the like (Phase 4)
   const [credits, setCredits] = useState(() => readCredits(initialDraft?.credits));
@@ -902,6 +909,7 @@ function TaxCalculator({
       investments,
       incomeSlips: slipsNow,
       business,
+      residence,
       credits,
       proofs,
       family,
@@ -939,6 +947,7 @@ function TaxCalculator({
       investments,
       slipsNow,
       business,
+      residence,
       credits,
       proofs,
       family,
@@ -995,6 +1004,7 @@ function TaxCalculator({
       setInvestments(readInvestments(saved.investments));
       setIncomeSlips(readIncomeSlips(saved.incomeSlips));
       setBusiness(readBusiness(saved.business));
+      setResidence(readResidence(saved.residence));
       setCredits(readCredits(saved.credits));
       setProofs(readProofs(saved.proofs));
       setFamily(readFamily(saved.family));
@@ -1036,6 +1046,7 @@ function TaxCalculator({
     setInvestments(readInvestments());
     setIncomeSlips(readIncomeSlips());
     setBusiness(readBusiness());
+    setResidence(readResidence());
     setCredits(readCredits());
     setProofs(readProofs());
     // The children are the same from one year to the next; the spouse's income is not.
@@ -1154,6 +1165,7 @@ function TaxCalculator({
     setInvestments(readInvestments());
     setIncomeSlips(readIncomeSlips());
     setBusiness(readBusiness());
+    setResidence(readResidence());
     setCredits(readCredits());
     setProofs(readProofs());
     setFamily(readFamily());
@@ -1381,6 +1393,7 @@ function TaxCalculator({
         ...incomeSlipNumbers(slipsNow),
         ...businessNumbers(business),
         ...creditNumbers(credits),
+        ...residenceNumbers(residence, taxYear),
         pensionSplitInEligible: splitToMeEligible,
         hasSpouse: Boolean(linkedSpouse) || claimSpouse || Boolean(family.partner),
         ontarioChildren: ontarioReductionChildren(familyNow.children, taxYear),
@@ -1390,6 +1403,7 @@ function TaxCalculator({
       slipsNow,
       splitToMeEligible,
       business,
+      residence,
       credits,
       linkedSpouse,
       family,
@@ -1652,6 +1666,7 @@ function TaxCalculator({
     setInvestments(readInvestments(a.investments));
     setIncomeSlips(readIncomeSlips(a.incomeSlips));
     setBusiness(readBusiness(a.business));
+    setResidence(readResidence(a.residence));
     setCredits(readCredits(a.credits));
     setClaimSpouse(Boolean(a.claimSpouse));
     setSpouseNetIncome(text(a.spouseNetIncome));
@@ -1710,6 +1725,7 @@ function TaxCalculator({
     ...incomeSlipNumbers(slipsNow),
     ...businessNumbers(business),
     ...creditNumbers(credits),
+    ...residenceNumbers(residence, taxYear),
     ...proven.inputs,
     fhsaContribution: proven.inputs.fhsaContribution + extraFhsa,
     // For the forms: a spouse at the year's end (LIFT, low-income reductions) and children under 19
@@ -2656,6 +2672,71 @@ function TaxCalculator({
                 </div>
               );
             })}
+          </section>
+
+          <section
+            className={styles.sheetSection}
+            aria-label="Moved to or from Canada"
+            hidden={sheetTab !== 'income'}
+          >
+            <h3 className={styles.sheetHeading}>
+              <FileText size={15} aria-hidden="true" />
+              Moved to or from Canada in {taxYear}
+            </h3>
+            <p className={styles.sectionNote}>
+              Only if you became or stopped being a resident of Canada in {taxYear} (T1, page 1). Then enter your world
+              income while you were resident, and only Canadian income for the rest of the year.
+            </p>
+            <div className={styles.fieldsGrid}>
+              {[
+                ['enteredOn', 'Date of entry into Canada'],
+                ['leftOn', 'Date of departure from Canada'],
+              ].map(([key, label]) => (
+                <label key={key} className={styles.field}>
+                  <span className={styles.fieldLabel}>
+                    <span>{label}</span>
+                  </span>
+                  <div className={styles.inputWrap}>
+                    <input
+                      type="date"
+                      className={`${styles.numberInput} tabular-nums`}
+                      min={`${taxYear}-01-01`}
+                      max={`${taxYear}-12-31`}
+                      value={residence[key]}
+                      onChange={(e) => setResidence((before) => ({ ...before, [key]: e.target.value }))}
+                    />
+                  </div>
+                </label>
+              ))}
+            </div>
+            {(residence.enteredOn || residence.leftOn) && (
+              <label className={styles.checkRow}>
+                <input
+                  type="checkbox"
+                  checked={residence.mostlyCanadian}
+                  onChange={(e) => setResidence((before) => ({ ...before, mostlyCanadian: e.target.checked }))}
+                />
+                <span>
+                  While not resident, 90% or more of my net world income was Canadian income on this return (attach a
+                  note with that net world income)
+                </span>
+              </label>
+            )}
+            {residenceProblem(residence, taxYear) ? (
+              <p className={styles.provinceNote} role="alert">
+                {residenceProblem(residence, taxYear)}
+              </p>
+            ) : (
+              taxResult.partYearResident && (
+                <p className={styles.sectionNote} role="status">
+                  Resident {taxResult.residentDays} of {taxResult.daysInYear} days.{' '}
+                  {taxResult.residentShare < 1
+                    ? `The basic personal, age, spouse, eligible dependant, disability and transferred tuition amounts are claimed for those days (${(taxResult.residentShare * 100).toFixed(1)}%), federal and provincial.`
+                    : 'Those amounts are claimed in full.'}{' '}
+                  No Canada workers benefit: it is for residents of Canada throughout the year.
+                </p>
+              )
+            )}
           </section>
 
           <section

@@ -139,6 +139,10 @@ function step1Fields({ personal = {}, province, values = {} }) {
       text('Identification[0].NumericField_Comb9_CaptionTop[0].NumericField_Comb9_CaptionTop_Field[0]', personal.sin),
     personal.birthDate && text('Identification[0].DateBirth_Comb_BordersAll[0].DateBirth_Comb[0]', personal.birthDate.replaceAll('-', '')),
     { field: 'Residence_Info[0].Prov_DropDown-Residence[0]', value: province, kind: 'choice' },
+    values.enteredCanadaOn &&
+      text('Residence_Info[0].Date_Entry[0].DateMMDD_Comb_BordersAll_Std[0].DateMMDD_Comb[0]', values.enteredCanadaOn.slice(5).replace('-', '')),
+    values.leftCanadaOn &&
+      text('Residence_Info[0].Date_Departure[0].DateMMDD_Comb_BordersAll_Std[0].DateMMDD_Comb[0]', values.leftCanadaOn.slice(5).replace('-', '')),
   ];
   const box = MARITAL_STATUSES.indexOf(personal.maritalStatus);
   if (box >= 0) out.push({ field: `Identification[0].MaritalStatus_Checkbox[0].MaritalStatus[${box}]`, value: true, kind: 'check' });

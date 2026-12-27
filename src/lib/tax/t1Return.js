@@ -312,6 +312,9 @@ export function buildT1({ taxYear, province, values, result, personal = {} }) {
         value: maritalBox(personal.maritalStatus) || (v.claimSpouse ? '1 Married or 2 Living common-law' : null),
       },
       { label: `Your province or territory of residence on December 31, ${taxYear}`, value: provinceName },
+      // Newcomers and emigrants: the month and day they became or stopped being resident
+      ...(v.enteredCanadaOn ? [{ label: 'If you became a resident of Canada in the year, give the date of entry (Month/Day)', value: v.enteredCanadaOn.slice(5).replace('-', '/') }] : []),
+      ...(v.leftCanadaOn ? [{ label: 'If you ceased to be a resident of Canada in the year, give the date of departure (Month/Day)', value: v.leftCanadaOn.slice(5).replace('-', '/') }] : []),
       // Whenever married or common-law, not only with the spouse amount.
       ...(v.claimSpouse || hasPartner(personal.maritalStatus) || personal.spouseFirstName
         ? [
