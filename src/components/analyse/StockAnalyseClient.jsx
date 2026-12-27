@@ -393,23 +393,64 @@ export function StockAnalyseClient({
   }, [picks, marketBySymbol, positionByTicker]);
 
   // Aligned performance comparison series — use shortest common history so 10Y/MAX only show if all compared tickers have data
-  const visibleAnalyseRanges = useMemo(() => {
+  // The ranges every compared ticker has prices for, from the one whose history starts last. A
+  // longer one that only some have stays on the row, turned off, saying which ticker is too young.
+  const { visibleAnalyseRanges, shortRanges, youngest } = useMemo(() => {
     let commonHistory = null;
+    let youngestInst = null;
     for (const inst of resolvedInstruments) {
       if (Array.isArray(inst?.history) && inst.history.length >= 2) {
-        if (!commonHistory || inst.history.length < commonHistory.length) {
+        if (!commonHistory || inst.history[0].date > commonHistory[0].date) {
           commonHistory = inst.history;
+          youngestInst = inst;
         }
       }
     }
     const hasIntraday = resolvedInstruments.some(
       (inst) => Array.isArray(inst?.intradayHistory) && inst.intradayHistory.length >= 2
     );
-    return getAvailableChartRanges(ANALYSE_RANGES, commonHistory || [], {
+    const visible = getAvailableChartRanges(ANALYSE_RANGES, commonHistory || [], {
       dateField: 'date',
       hasIntraday,
     });
+    const longest = Math.max(0, ...visible.map((r) => r.days || 0));
+    const short =
+      resolvedInstruments.length > 1 && commonHistory
+        ? ANALYSE_RANGES.filter(
+            (r) =>
+              r.days > longest &&
+              !visible.some((v) => v.value === r.value) &&
+              resolvedInstruments.some(
+                (inst) =>
+                  Array.isArray(inst?.history) &&
+                  inst.history.length >= 2 &&
+                  getAvailableChartRanges([r], inst.history, { hasIntraday: false }).length > 0
+              )
+          )
+        : [];
+    return {
+      visibleAnalyseRanges: visible,
+      shortRanges: short,
+      youngest: youngestInst
+        ? { symbol: youngestInst.displaySymbol, since: commonHistory[0].date }
+        : null,
+    };
   }, [resolvedInstruments]);
+  const youngestSince = youngest
+    ? new Intl.DateTimeFormat('en-CA', { month: 'short', year: 'numeric', timeZone: 'UTC' }).format(
+        new Date(`${youngest.since}T00:00:00Z`)
+      )
+    : '';
+  const shortRangeNote =
+    shortRanges.length && youngest
+      ? `${shortRanges.map((r) => r.label).join(' and ')} need${shortRanges.length > 1 ? '' : 's'} prices for every ticker compared: ${youngest.symbol} has them only since ${youngestSince}.`
+      : '';
+  // MAX goes back as far as all of them have prices: the date the youngest one starts.
+  const rangeButtons = [
+    ...visibleAnalyseRanges.filter((r) => r.days != null),
+    ...shortRanges,
+    ...visibleAnalyseRanges.filter((r) => r.days == null),
+  ];
 
   const effectiveChartRange = visibleAnalyseRanges.some((r) => r.value === chartRange)
     ? chartRange
@@ -1094,10 +1135,12 @@ export function StockAnalyseClient({
             )}
 
             <div className={styles.rangeRow} role="group" aria-label="Comparison timeframe">
-              {visibleAnalyseRanges.map((range) => (
+              {rangeButtons.map((range) => (
                 <button
                   key={range.value}
                   type="button"
+                  disabled={shortRanges.includes(range)}
+                  title={shortRanges.includes(range) ? shortRangeNote : undefined}
                   aria-pressed={effectiveChartRange === range.value}
                   className={`${styles.rangeBtn} ${
                     effectiveChartRange === range.value ? styles.rangeBtnActive : ''
@@ -1111,6 +1154,7 @@ export function StockAnalyseClient({
                 </button>
               ))}
             </div>
+            {shortRangeNote && <p className={styles.note}>{shortRangeNote}</p>}
             {currencies.size > 1 && (
               <p className={`${styles.note} ${styles.currencyNote}`}>
                 Each return is in the security’s own currency, so exchange rate changes are not

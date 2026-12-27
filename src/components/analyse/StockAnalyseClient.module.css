@@ -296,8 +296,13 @@
   cursor: pointer;
 }
 
-.rangeBtn:hover {
+.rangeBtn:hover:not(:disabled) {
   color: var(--text-primary);
+}
+
+.rangeBtn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
 }
 
 .rangeBtnActive {
