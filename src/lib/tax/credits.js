@@ -19,6 +19,7 @@ export const CREDIT_FIELDS = [
   ['supportPaid', 'Support payments you paid', 'Line 22000'],
   ['onRent', 'Rent paid in Ontario', 'ON-BEN, line 61120'],
   ['onPropertyTax', 'Property tax paid in Ontario', 'ON-BEN, line 61140'],
+  ['instalmentsPaid', 'Tax paid by instalments', 'Line 47600'],
 ];
 
 /** Yes-or-no questions: [key, label]. */
@@ -36,6 +37,7 @@ export const CREDIT_GROUPS = [
   ['School', ['tuition', 'tuitionCarryForward', 'studentLoanInterest'], []],
   ['Family & home', ['dependantNetIncome'], ['claimDependant', 'homeBuyers']],
   ['Other deductions', ['movingExpenses', 'supportPaid'], []],
+  ['Payments to CRA', ['instalmentsPaid'], []],
   ['Ontario Trillium Benefit (ON-BEN)', ['onRent', 'onPropertyTax'], ['onNorthern', 'onStudentResidence'], 'ON'],
 ];
 
@@ -50,6 +52,7 @@ export const CREDIT_HINTS = {
   movingExpenses: 'Moving at least 40 km closer to a new job or school. Only up to what you earned at the new place.',
   supportPaid: 'Periodic spousal support under a court order or written agreement. Child support is not deductible.',
   onRent: 'For your home in Ontario during the year, with your spouse’s share. Keep the receipts: CRA can ask for them.',
+  instalmentsPaid: 'What you paid CRA in instalments for the year, from your instalment statement or My Account.',
   onPropertyTax: 'For a home you owned and lived in. Not the part paid as rent or for a home office claimed as an expense.',
 };
 

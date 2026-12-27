@@ -251,7 +251,8 @@ export function buildT1({ taxYear, province, values, result, personal = {} }) {
     abatement +
     amountOf(r.cppOverpayment) +
     amountOf(r.eiOverpayment) +
-    amountOf(r.canadaWorkersBenefit);
+    amountOf(r.canadaWorkersBenefit) +
+    amountOf(r.instalmentsPaid);
   const difference = totalCredits - totalPayable;
   const refund = [
     line('42000', 'Net federal tax (from line 42000)', netFederal),
@@ -279,7 +280,7 @@ export function buildT1({ taxYear, province, values, result, personal = {} }) {
           ? 'An estimate: for 19 or older, not a full-time student for more than 13 weeks. Check Schedule 6.'
           : undefined,
     }),
-    line('47555', 'Tax paid by instalments'),
+    line('47600', 'Tax paid by instalments', some(r.instalmentsPaid)),
     line('48200', 'Total credits', totalCredits, { total: true }),
     difference >= 0
       ? line('48400', 'Refund', difference, { total: true })

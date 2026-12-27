@@ -462,6 +462,7 @@ export function calculateCanadianTax({
   employmentIncome = 0, // T4 box 14
   otherIncome = 0,
   taxDeducted = 0, // T4 box 22, plus tax withheld on other slips
+  instalmentsPaid = 0, // line 47600
   cppPaid = 0, // T4 box 16 + 16A
   eiPaid = 0, // T4 box 18
   rppContributions = 0, // T4 box 20
@@ -678,8 +679,15 @@ export function calculateCanadianTax({
   const canadaWorkersBenefit =
     province === 'QC' ? 0 : Math.max(0, cwbPhaseIn - CWB_RATE.phaseOut * Math.max(0, familyNet - cwbFrom));
   // Quebec's abatement is paid back as a credit (line 44000): it is in federalTax already.
-  const totalCredits = deducted + cppOverpayment + eiOverpayment + canadaWorkersBenefit;
+  const instalments = amount(instalmentsPaid);
+  const totalCredits = deducted + cppOverpayment + eiOverpayment + canadaWorkersBenefit + instalments;
   const refundOrOwing = totalCredits - totalTax; // positive = refund, negative = owing
+  // Net tax owing, as CRA's calculation chart for instalment payments has it (line 21): lines
+  // 42000, 42200 and 42800, less the tax deducted (43700) and the refundable credits (45300 here).
+  // The CPP and EI overpayments are not taken off; CPP on self-employment (42100) is added only
+  // to the amount due (line 24).
+  const netTaxOwing = withReg.totalTax + repayment.total - deducted - canadaWorkersBenefit;
+  const instalmentTotal = Math.max(0, netTaxOwing) + selfCpp.payable;
   const effectiveTaxRatePct = grossIncome > 0 ? (totalTax / grossIncome) * 100 : 0;
   const netAfterTaxIncome = Math.max(
     0,
@@ -759,6 +767,9 @@ export function calculateCanadianTax({
     totalTax: money(totalTax),
     taxDeducted: money(deducted),
     refundOrOwing: money(refundOrOwing),
+    netTaxOwing: money(netTaxOwing),
+    instalmentsPaid: money(instalments),
+    instalmentTotal: money(instalmentTotal),
     rrspFhsaTaxSavings: money(rrspFhsaTaxSavings),
     marginalRatePct: Number(withReg.marginalRatePct.toFixed(1)),
     minimumTax: { possible: minimumTax.possible, amount: money(minimumTax.minimumTax) },

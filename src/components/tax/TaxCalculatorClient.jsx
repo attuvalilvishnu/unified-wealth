@@ -56,6 +56,7 @@ import { familyFromSpouse, ontarioReductionChildren, readFamily } from '@/lib/ta
 import { childrenUnder19, groceriesBenefit } from '@/lib/tax/groceriesBenefit';
 import { childrenUnder18, ontarioBenefits } from '@/lib/tax/ontarioBenefits';
 import { earnedIncomeOf, provenInputsFromDraft, taxResultFromDraft } from '@/lib/tax/draftInputs';
+import { instalmentPlan } from '@/lib/tax/instalments';
 import { CLAIM_OF_INPUT, DOCUMENTED, namesOnDocument, partCWeeks, readProof, readProofs, studyPeriodIn, tuitionTransferable, WEEKS_PER_MONTH } from '@/lib/tax/proofs';
 import { provenClaims } from '@/lib/tax/provenClaims';
 import { ProofList } from './ProofList';
@@ -1796,6 +1797,24 @@ function TaxCalculator({
           northern: credits.onNorthern === true,
         })
       : null;
+  // Instalments: this year's net tax owing, and the 2 years before from their saved returns
+  const earlierOwing = useMemo(() => {
+    const out = {};
+    for (const y of [taxYear - 1, taxYear - 2]) {
+      try {
+        out[y] = taxResultFromDraft(savedDrafts[String(y)], y)?.netTaxOwing ?? null;
+      } catch {
+        out[y] = null;
+      }
+    }
+    return out;
+  }, [savedDrafts, taxYear]);
+  const instalments = instalmentPlan({
+    year: taxYear,
+    province,
+    owingByYear: { ...earlierOwing, [taxYear]: taxResult.netTaxOwing },
+    amountDue: taxResult.instalmentTotal,
+  });
   const isRefund = taxResult.refundOrOwing >= 0;
   const refundText = `${isRefund ? '+' : '-'}${formatCurrency(Math.abs(taxResult.refundOrOwing), 'CAD')}`;
 
@@ -1962,6 +1981,22 @@ function TaxCalculator({
                 <strong className={styles.positive}>{formatCurrency(ontario.ocbMonthly, 'CAD')}</strong> a month, paid with the
                 Canada Child Benefit
                 {ontario.estimate ? `, on ${ontario.tableYear}'s amounts until the ${taxYear} ones are out` : ''}.
+              </div>
+            )}
+            {instalments.nextYear && (
+              <div style={{ fontSize: 13, color: 'var(--text-secondary)' }} role="note" aria-label="Instalments">
+                Your net tax owing is {formatCurrency(taxResult.netTaxOwing, 'CAD')}, over{' '}
+                {formatCurrency(instalments.threshold, 'CAD')}
+                {instalments.thisYear
+                  ? `, as in ${taxYear - 1} or ${taxYear - 2}: tax for ${taxYear} was due by instalments, and CRA charges interest if it sent reminders that weren't paid`
+                  : instalments.thisYearUnknown
+                    ? `. If it was over ${formatCurrency(instalments.threshold, 'CAD')} in ${taxYear - 1} or ${taxYear - 2} too, tax for ${taxYear} was due by instalments`
+                    : ''}
+                . CRA may ask for instalments for {instalments.nextYear.year}: with this return (the prior-year option),{' '}
+                <strong>{formatCurrency(instalments.nextYear.payment, 'CAD')}</strong> on each of{' '}
+                {new Intl.ListFormat('en-CA').format(instalments.nextYear.dates)}, {instalments.nextYear.year}. They&apos;re only
+                owed if {instalments.nextYear.year}&apos;s net tax owing is over {formatCurrency(instalments.threshold, 'CAD')}{' '}
+                too; more tax deducted at source (Form TD1) avoids them.
               </div>
             )}
             {childBenefit && (
