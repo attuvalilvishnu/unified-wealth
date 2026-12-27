@@ -73,6 +73,9 @@ export function readBusiness(saved) {
       ])
     ),
     seKind: BUSINESS_KINDS.some(([kind]) => kind === source.seKind) ? source.seKind : 'business',
+    // Part of it earned at a permanent establishment outside the province of residence: Form
+    // T2203 then, instead of Form 428
+    otherJurisdictions: source.otherJurisdictions === true,
   };
 }
 
@@ -119,6 +122,7 @@ export function businessNumbers(business) {
     selfEmploymentGross: se.gross,
     selfEmploymentIncome: se.net,
     selfEmploymentKind: se.kind,
+    otherJurisdictions: Boolean(business?.otherJurisdictions) && se.gross > 0,
   };
 }
 

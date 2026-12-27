@@ -260,8 +260,9 @@ export function buildT1({ taxYear, province, values, result, personal = {} }) {
     line('42120', 'Employment insurance premiums payable on self-employment and other eligible earnings'),
     line('42200', 'Social benefits repayment (from line 23500)', some(repayment)),
     line('42800', quebec ? 'Provincial tax (Quebec: filed on the TP-1 with Revenu Québec)' : `Provincial or territorial tax (Form 428, ${provinceName})`, provincialTax, {
-      note:
-        amountOf(r.healthPremium) > 0
+      note: v.otherJurisdictions
+        ? `Not final: with business income earned at a permanent establishment outside ${provinceName}, Form T2203 replaces Form 428. This amount takes all of it as earned in ${provinceName}.`
+        : amountOf(r.healthPremium) > 0
           ? `Includes the Ontario health premium of ${cents(r.healthPremium).toFixed(2)}.`
           : quebec
             ? 'Estimate only: Quebec tax is not on the federal T1.'

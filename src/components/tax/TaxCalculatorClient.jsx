@@ -2704,6 +2704,24 @@ function TaxCalculator({
                     </p>
                   )}
                   {se && se.gross > 0 && (
+                    <label className={styles.checkRow}>
+                      <input
+                        type="checkbox"
+                        checked={business.otherJurisdictions}
+                        onChange={(e) => setBusiness((before) => ({ ...before, otherJurisdictions: e.target.checked }))}
+                      />
+                      <span>Some of it was earned at a permanent establishment outside {provinceName(province)} or Canada</span>
+                    </label>
+                  )}
+                  {se && se.gross > 0 && business.otherJurisdictions && (
+                    <p className={styles.provinceNote} role="note" aria-label="Form T2203">
+                      Then the provincial tax is worked out on Form T2203, Provincial and Territorial Taxes for Multiple
+                      Jurisdictions, instead of Form {province}428: each province&apos;s tax on all your income, shared by the
+                      income allocated to it. This page doesn&apos;t do T2203: its provincial tax, and the CRA form, take all of
+                      it as earned in {provinceName(province)}.
+                    </p>
+                  )}
+                  {se && se.gross > 0 && (
                     <p className={styles.sectionNote} role="status">
                       Net {se.kind} income (line {se.netLine}): <strong>{formatCurrency(se.net, 'CAD')}</strong>.
                       {se.homeOfficeCarried > 0

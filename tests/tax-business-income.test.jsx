@@ -69,6 +69,15 @@ describe('self-employment (T2125) and CPP on it (Schedule 8)', () => {
     expect(r.selfEmployedCppPayable).toBeCloseTo(496, 1);
   });
 
+  it('says Form T2203 replaces Form 428 when some of it was earned outside the province', () => {
+    const numbers = businessNumbers(readBusiness({ seGross: '40000', seExpenses: '5000', otherJurisdictions: true }));
+    expect(numbers.otherJurisdictions).toBe(true);
+    const t1 = buildT1({ taxYear: 2025, province: 'ON', values: numbers, result: tax({ ...numbers }) });
+    expect(lineOf(t1, '42800').note).toMatch(/Form T2203 replaces Form 428/);
+    // Without self-employment income it means nothing
+    expect(businessNumbers(readBusiness({ otherJurisdictions: true })).otherJurisdictions).toBe(false);
+  });
+
   it('puts the lines for the kind of income on the T1', () => {
     const numbers = businessNumbers(readBusiness({ seKind: 'professional', seGross: '40000', seExpenses: '5000' }));
     const r = tax({ ...numbers });
