@@ -72,15 +72,14 @@
 .summaryMixes {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 14px;
   min-width: 0;
 }
 
 .summaryMix {
   display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 2px 12px;
+  flex-direction: column;
+  gap: 6px;
   font-size: 14px;
 }
 
@@ -952,4 +951,124 @@
   color: var(--text-muted);
   font-size: 13px;
   line-height: 1.5;
+}
+
+.resultTabs {
+  align-self: flex-start;
+}
+
+.foldBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0;
+  border: 0;
+  color: inherit;
+  background: transparent;
+  font: inherit;
+  cursor: pointer;
+}
+
+.foldBtn svg {
+  color: var(--text-muted);
+  transition: transform 0.15s ease;
+}
+
+.foldBtn .foldOpen {
+  transform: rotate(180deg);
+}
+
+.panelHead.panelHeadFolded {
+  margin-bottom: 0;
+}
+
+.dragHandle {
+  display: inline-flex;
+  margin-right: 4px;
+  color: var(--text-muted);
+  cursor: grab;
+  touch-action: none;
+}
+
+.dragHandle:active {
+  cursor: grabbing;
+}
+
+.dropTarget {
+  outline: 2px dashed var(--border-strong);
+  outline-offset: 2px;
+}
+
+.moveBtns {
+  display: inline-flex;
+  gap: 4px;
+  margin-left: auto;
+  order: 2;
+}
+
+.moveBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border: 1px solid var(--border-default);
+  border-radius: 50%;
+  color: var(--text-secondary);
+  background: transparent;
+  cursor: pointer;
+}
+
+.moveBtn:hover:not(:disabled) {
+  color: var(--text-primary);
+  background: var(--bg-surface-elevated);
+}
+
+.moveBtn:disabled {
+  opacity: 0.3;
+  cursor: default;
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.chip,
+.chipMore {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  padding: 3px 8px;
+  border: 1px solid var(--border-subtle);
+  border-left: 3px solid var(--mix-color, var(--border-default));
+  border-radius: 8px;
+  background: var(--bg-surface-elevated);
+  font-size: 12px;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
+.chipSymbol {
+  color: var(--text-primary);
+  font-weight: 700;
+  letter-spacing: 0.01em;
+}
+
+.chipWeight {
+  color: var(--text-muted);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.chipMore {
+  border-left-width: 1px;
+  color: var(--text-muted);
+  font-weight: 600;
+}
+
+.chipsEmpty {
+  color: var(--text-muted);
+  font-size: 13px;
 }

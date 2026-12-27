@@ -1,7 +1,18 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Check, Plus, SlidersHorizontal, Trash2, Undo2, X } from 'lucide-react';
+import {
+  Check,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  GripVertical,
+  Plus,
+  SlidersHorizontal,
+  Trash2,
+  Undo2,
+  X,
+} from 'lucide-react';
 import { PlanSheet } from '@/components/calculator/PlanSheet';
 import { getInstrumentCatalogProfile } from '@/lib/market/etfCatalog';
 import { SERIES_COLORS } from '@/lib/market/analyseMetrics';
@@ -37,6 +48,21 @@ import { formatCurrency, formatEstimate } from '@/utils/format';
 import styles from './PortfolioMixCompare.module.css';
 
 const MIX_NAMES = ['Mix A', 'Mix B', 'Mix C'];
+
+/**
+ * Which letter and colour each mix has, by place: a mix keeps its own when moved. Unknown or
+ * repeated ones are dropped and the missing filled with the first free letters.
+ */
+export function fitTags(tags, count) {
+  const kept = [];
+  for (const t of Array.isArray(tags) ? tags : []) {
+    if (kept.length >= count) break;
+    if (Number.isInteger(t) && t >= 0 && t < MIX_NAMES.length && !kept.includes(t)) kept.push(t);
+  }
+  for (let t = 0; kept.length < count && t < MIX_NAMES.length; t += 1)
+    if (!kept.includes(t)) kept.push(t);
+  return kept;
+}
 const YEAR_CHOICES = [1, 3, 5, 10, 15, 20, 30];
 const DEFAULT_MIXES = [
   [
@@ -148,6 +174,9 @@ export function readSavedMixes() {
           ? raw.account
           : 'TFSA',
       scope: raw.scope === 'all' ? 'all' : 'account',
+      tab: raw.tab === 'past' ? 'past' : 'ahead',
+      tags: fitTags(raw.tags, mixes.length),
+      suggestOpen: raw.suggestOpen === true,
     };
   } catch {
     return null;
@@ -168,6 +197,44 @@ const mixLine = (rows) =>
     .filter((r) => String(r.symbol || '').trim() && Number(r.weight) > 0)
     .map((r) => `${+Number(r.weight).toFixed(2)}% ${r.symbol.trim().toUpperCase()}`)
     .join(' · ');
+
+/**
+ * A mix as small boxes, ticker and weight, largest first; past `max` the rest fold into "+N
+ * more". The plain line stays for screen readers.
+ */
+function MixChips({ rows, max = 8, empty = 'Nothing in it yet' }) {
+  const used = rows
+    .filter((r) => String(r.symbol || '').trim() && Number(r.weight) > 0)
+    .map((r) => ({ symbol: r.symbol.trim().toUpperCase(), weight: Number(r.weight) }))
+    .sort((a, b) => b.weight - a.weight);
+  if (!used.length) return <span className={styles.chipsEmpty}>{empty}</span>;
+  const shown = used.slice(0, max);
+  const more = used.length - shown.length;
+  return (
+    <>
+      <span className={styles.srOnly}>{mixLine(rows)}</span>
+      <span className={styles.chips} aria-hidden="true">
+        {shown.map((r, i) => (
+          <span key={i} className={styles.chip}>
+            <span className={styles.chipSymbol}>{r.symbol}</span>
+            <span className={styles.chipWeight}>{+r.weight.toFixed(2)}%</span>
+          </span>
+        ))}
+        {more > 0 && (
+          <span
+            className={styles.chipMore}
+            title={used
+              .slice(max)
+              .map((r) => r.symbol)
+              .join(', ')}
+          >
+            +{more} more
+          </span>
+        )}
+      </span>
+    </>
+  );
+}
 
 /** A mix's rows as one string: the same securities and weights give the same key. */
 const mixKey = (rows) =>
@@ -577,12 +644,37 @@ export function PortfolioMixCompare({ holdingOptions = [], catalog = [] }) {
   // What was last entered on this device, else your example to start from
   const [saved] = useState(readSavedMixes);
   const [mixes, setMixes] = useState(saved?.mixes || DEFAULT_MIXES);
+  const [tagState, setTags] = useState(saved?.tags || []);
+  const tags = useMemo(() => fitTags(tagState, mixes.length), [tagState, mixes.length]);
+  // Moves a mix earlier or later: the order the cards, charts and tables show them in
+  const moveMix = (from, to) => {
+    if (from === to || to < 0 || to >= mixes.length) return;
+    const moved = (list) => {
+      const next = [...list];
+      const [item] = next.splice(from, 1);
+      next.splice(to, 0, item);
+      return next;
+    };
+    setMixes(moved);
+    setTags(moved(tags));
+  };
+  const removeMix = (k) => {
+    setMixes((prev) => prev.filter((_, mk) => mk !== k));
+    setTags(tags.filter((_, mk) => mk !== k));
+  };
+  // A mix being dragged by its handle, and where from
+  const [dragArmed, setDragArmed] = useState(null);
+  const [dragFrom, setDragFrom] = useState(null);
   const [years, setYears] = useState(saved?.years || 10);
   const [start, setStart] = useState(saved?.start ?? '10000');
   const [monthly, setMonthly] = useState(saved?.monthly ?? '0');
   const [account, setAccount] = useState(saved?.account || 'TFSA');
   // My portfolio: the holdings in the kind of account picked, or every holding in every account
   const [scope, setScope] = useState(saved?.scope || 'account');
+  // The results come in two tabs, the years ahead and the past; the one last looked at is kept
+  const [resultTab, setResultTab] = useState(saved?.tab || 'ahead');
+  // The suggestions by risk fold to one line until opened
+  const [suggestOpen, setSuggestOpen] = useState(Boolean(saved?.suggestOpen));
   const allAccounts = scope === 'all';
   // All the accounts together sit in several kinds of account, so the US tax withheld is then
   // worked out as they are held; back to one kind of account, the account is a real one again
@@ -594,12 +686,22 @@ export function PortfolioMixCompare({ holdingOptions = [], catalog = [] }) {
     try {
       window.localStorage.setItem(
         MIX_STORAGE_KEY,
-        JSON.stringify({ mixes, years, start, monthly, account, scope }),
+        JSON.stringify({
+          mixes,
+          tags,
+          years,
+          start,
+          monthly,
+          account,
+          scope,
+          tab: resultTab,
+          suggestOpen,
+        }),
       );
     } catch {
       // Private browsing or a full store: the mixes just aren't remembered
     }
-  }, [mixes, years, start, monthly, account, scope]);
+  }, [mixes, tags, years, start, monthly, account, scope, resultTab, suggestOpen]);
   const [editOpen, setEditOpen] = useState(false);
   // The mix a security was just added to: its new first row gets the cursor once drawn
   const focusRow = useRef(null);
@@ -949,11 +1051,13 @@ export function PortfolioMixCompare({ holdingOptions = [], catalog = [] }) {
   // The mixes as they were before a suggestion took their place, to go back to
   const [mixesBefore, setMixesBefore] = useState(null);
   const trySuggested = (next) => {
-    setMixesBefore((before) => before || mixes);
+    setMixesBefore((before) => before || { mixes, tags });
     setMixes(next);
+    setTags([]);
   };
   const backToMixes = () => {
-    setMixes(mixesBefore);
+    setMixes(mixesBefore.mixes);
+    setTags(mixesBefore.tags);
     setMixesBefore(null);
   };
 
@@ -968,8 +1072,10 @@ export function PortfolioMixCompare({ holdingOptions = [], catalog = [] }) {
   const portfolioAt = portfolioRows.length
     ? mixes.findIndex((rows) => mixKey(rows) === portfolioKey)
     : -1;
-  const names = mixes.map((_, k) => (k === portfolioAt ? `Your ${accountWord}` : MIX_NAMES[k]));
-  const colors = mixes.map((_, k) => SERIES_COLORS[k]);
+  const names = mixes.map((_, k) =>
+    k === portfolioAt ? `Your ${accountWord}` : MIX_NAMES[tags[k]],
+  );
+  const colors = mixes.map((_, k) => SERIES_COLORS[tags[k]]);
   const ready = result.state === 'ready';
   const best = ready
     ? result.outcome.mixes.reduce(
@@ -1015,7 +1121,7 @@ export function PortfolioMixCompare({ holdingOptions = [], catalog = [] }) {
                 {names[k]}
               </span>
               <span className={styles.summaryRows}>
-                {mixLine(rows) || 'Nothing in it yet'}
+                <MixChips rows={rows} />
                 {Math.abs(parsed[k].total - 100) > 0.001 && (
                   <span className={styles.summaryOff}>
                     {' '}
@@ -1042,13 +1148,30 @@ export function PortfolioMixCompare({ holdingOptions = [], catalog = [] }) {
 
       {suggested && (
         <div className={styles.panel}>
-          <div className={styles.panelHead}>
+          <div className={`${styles.panelHead} ${suggestOpen ? '' : styles.panelHeadFolded}`}>
             <div>
-              <h3 className={styles.subTitle}>Suggestions from your {accountWord}</h3>
-              <p className={styles.note}>
-                Your holdings reweighted for less or more risk. Lower and medium add ZAG, a broad
-                Canadian bond fund. Worked out from past prices: an illustration, not advice.
-              </p>
+              <h3 className={styles.subTitle}>
+                <button
+                  type="button"
+                  className={styles.foldBtn}
+                  aria-expanded={suggestOpen}
+                  aria-controls="mix-suggestions"
+                  onClick={() => setSuggestOpen((open) => !open)}
+                >
+                  Suggestions from your {accountWord}
+                  <ChevronDown
+                    size={16}
+                    aria-hidden="true"
+                    className={suggestOpen ? styles.foldOpen : undefined}
+                  />
+                </button>
+              </h3>
+              {suggestOpen && (
+                <p className={styles.note}>
+                  Your holdings reweighted for less or more risk. Lower and medium add ZAG, a broad
+                  Canadian bond fund. Worked out from past prices: an illustration, not advice.
+                </p>
+              )}
             </div>
             <span className={styles.panelActions}>
               {mixesBefore && (
@@ -1056,7 +1179,7 @@ export function PortfolioMixCompare({ holdingOptions = [], catalog = [] }) {
                   <Undo2 size={14} aria-hidden="true" /> Back to your mixes
                 </button>
               )}
-              {suggested.state === 'ready' && (
+              {suggestOpen && suggested.state === 'ready' && (
                 <button
                   type="button"
                   className={styles.linkBtn}
@@ -1067,57 +1190,63 @@ export function PortfolioMixCompare({ holdingOptions = [], catalog = [] }) {
               )}
             </span>
           </div>
-          {suggested.state === 'loading' && (
-            <p className={styles.note}>Working them out from your holdings…</p>
-          )}
-          {suggested.state === 'none' && (
-            <p className={styles.note}>
-              There aren&rsquo;t enough prices for your holdings to suggest anything yet.
-            </p>
-          )}
-          {suggested.state === 'ready' && (
-            <>
-              <div className={styles.levels}>
-                {suggested.levels.map((level) => (
-                  <article key={level.key} className={styles.level} aria-label={level.label}>
-                    <p className={styles.levelName}>{level.label}</p>
-                    <p className={styles.levelRows}>{mixLine(level.rows)}</p>
-                    {level.stats && (
-                      <dl className={styles.levelFacts}>
-                        <div>
-                          <dt>Ups and downs</dt>
-                          <dd>{pct(level.stats.volatility, 1)} a year</dd>
-                        </div>
-                        <div>
-                          <dt>Return</dt>
-                          <dd>{pct(level.stats.annualReturn, 1, true)} a year</dd>
-                        </div>
-                      </dl>
-                    )}
-                    {level.key === 'current' && (
-                      <span className={styles.levelNow}>What you hold now</span>
-                    )}
-                    {level.key !== 'current' && (
-                      <button
-                        type="button"
-                        className={styles.linkBtn}
-                        aria-label={`Compare ${level.label.toLowerCase()} with your ${accountWord}`}
-                        onClick={() => trySuggested([suggested.levels[0].rows, level.rows])}
-                      >
-                        Compare with mine
-                      </button>
-                    )}
-                  </article>
-                ))}
-              </div>
-              <p className={styles.note}>
-                {suggested.months.length >= 12
-                  ? `Ups and downs and returns from ${monthLabel(suggested.months[0])} to ${monthLabel(suggested.months[suggested.months.length - 1])}, in Canadian dollars with dividends reinvested.`
-                  : 'Too few months of prices in common to show their ups and downs.'}
-                {suggested.left.length > 0 &&
-                  ` Left out, with no prices or under a year of them: ${suggested.left.join(', ')}.`}
-              </p>
-            </>
+          {suggestOpen && (
+            <div id="mix-suggestions">
+              {suggested.state === 'loading' && (
+                <p className={styles.note}>Working them out from your holdings…</p>
+              )}
+              {suggested.state === 'none' && (
+                <p className={styles.note}>
+                  There aren&rsquo;t enough prices for your holdings to suggest anything yet.
+                </p>
+              )}
+              {suggested.state === 'ready' && (
+                <>
+                  <div className={styles.levels}>
+                    {suggested.levels.map((level) => (
+                      <article key={level.key} className={styles.level} aria-label={level.label}>
+                        <p className={styles.levelName}>{level.label}</p>
+                        <p className={styles.levelRows}>
+                          <MixChips rows={level.rows} max={6} />
+                        </p>
+                        {level.stats && (
+                          <dl className={styles.levelFacts}>
+                            <div>
+                              <dt>Ups and downs</dt>
+                              <dd>{pct(level.stats.volatility, 1)} a year</dd>
+                            </div>
+                            <div>
+                              <dt>Return</dt>
+                              <dd>{pct(level.stats.annualReturn, 1, true)} a year</dd>
+                            </div>
+                          </dl>
+                        )}
+                        {level.key === 'current' && (
+                          <span className={styles.levelNow}>What you hold now</span>
+                        )}
+                        {level.key !== 'current' && (
+                          <button
+                            type="button"
+                            className={styles.linkBtn}
+                            aria-label={`Compare ${level.label.toLowerCase()} with your ${accountWord}`}
+                            onClick={() => trySuggested([suggested.levels[0].rows, level.rows])}
+                          >
+                            Compare with mine
+                          </button>
+                        )}
+                      </article>
+                    ))}
+                  </div>
+                  <p className={styles.note}>
+                    {suggested.months.length >= 12
+                      ? `Ups and downs and returns from ${monthLabel(suggested.months[0])} to ${monthLabel(suggested.months[suggested.months.length - 1])}, in Canadian dollars with dividends reinvested.`
+                      : 'Too few months of prices in common to show their ups and downs.'}
+                    {suggested.left.length > 0 &&
+                      ` Left out, with no prices or under a year of them: ${suggested.left.join(', ')}.`}
+                  </p>
+                </>
+              )}
+            </div>
           )}
         </div>
       )}
@@ -1244,166 +1373,190 @@ export function PortfolioMixCompare({ holdingOptions = [], catalog = [] }) {
             </p>
           </div>
 
-          <div className={styles.panel}>
-            <div className={styles.panelHead}>
-              <h3 className={styles.subTitle}>
-                The next {years} {years === 1 ? 'year' : 'years'}, typical
-              </h3>
-              <ChartViewSwitch value={chartView} onChange={setChartView} />
-            </div>
-            <AheadChart
-              outcome={result.outcome}
-              names={names}
-              colors={colors}
-              start={result.startAmount}
-              monthly={result.monthlyAmount}
-              view={chartView}
-            />
-            <p className={styles.chartNote}>
-              The middle of 2,000 replays of the past months for each year: half ended higher and
-              half lower.
-              {chartView === 'gain' ? ' Gain is the amount less the money put in by then.' : ''}
-            </p>
-          </div>
+          <PillSwitch
+            label="Results"
+            value={resultTab}
+            options={[
+              ['ahead', 'Years ahead'],
+              ['past', 'The past'],
+            ]}
+            onChange={setResultTab}
+            className={styles.resultTabs}
+          />
 
-          <div className={styles.panel}>
-            <h3 className={styles.subTitle}>The range after {years} years</h3>
-            <OutcomeRanges outcome={result.outcome} names={names} colors={colors} />
-          </div>
-
-          <div className={styles.panel}>
-            <h3 className={styles.subTitle}>Dividends year by year</h3>
-            <div className={styles.tableScroll}>
-              <table className={styles.table}>
-                <caption className={styles.srOnly}>
-                  The dividends each mix would pay in each year ahead, typical
-                </caption>
-                <thead>
-                  <tr>
-                    <th scope="col">Year</th>
-                    {names.map((name, k) => (
-                      <th key={name} scope="col" style={{ '--mix-color': colors[k] }}>
-                        <span className={styles.swatch} aria-hidden="true" />
-                        {name}
-                      </th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody>
-                  {shownYears(years).map((y) => (
-                    <tr key={y}>
-                      <th scope="row">Year {y}</th>
-                      {names.map((name, k) => {
-                        const paid = result.dividendYears[k].years[y - 1].paid;
-                        return (
-                          <td key={name} className="tabular-nums">
-                            {money(paid)} a year
-                            <span className={styles.perMonth}> · {money(paid / 12)} a month</span>
-                          </td>
-                        );
-                      })}
-                    </tr>
-                  ))}
-                  <tr className={styles.totalRow}>
-                    <th scope="row">Total over {years} years</th>
-                    {names.map((name, k) => (
-                      <td key={name} className="tabular-nums">
-                        {money(result.dividendYears[k].total)}
-                      </td>
-                    ))}
-                  </tr>
-                </tbody>
-              </table>
-            </div>
-            <p className={styles.note}>
-              The typical amount each year at today&rsquo;s yield, after any tax withheld. The
-              amount grows with the market and your deposits, so the dividends do too; the yield
-              itself can change.
-            </p>
-          </div>
-
-          <div className={styles.panel}>
-            <div className={styles.panelHead}>
-              <h3 className={styles.subTitle}>
-                What {money(Number(start) || 0)}
-                {Number(monthly) > 0 ? ` and ${money(Number(monthly))} a month` : ''} would have
-                done
-              </h3>
-              <ChartViewSwitch value={chartView} onChange={setChartView} />
-            </div>
-            {chartView === 'gain' ? (
-              <>
-                {/* The deposits are the same for every mix and dwarf what sets them apart, so
-                    the gain over them shows the difference */}
-                <PastChart
-                  months={[previousMonth(result.months[0]), ...result.months]}
-                  label="What each mix gained over the money put in"
-                  gain
-                  format={signedMoney}
-                  lines={result.past.map((values, k) => ({
-                    name: names[k],
-                    color: colors[k],
-                    values: values.map((v, i) => v - result.startAmount - result.monthlyAmount * i),
-                  }))}
+          {resultTab === 'ahead' && (
+            <>
+              <div className={styles.panel}>
+                <div className={styles.panelHead}>
+                  <h3 className={styles.subTitle}>
+                    The next {years} {years === 1 ? 'year' : 'years'}, typical
+                  </h3>
+                  <ChartViewSwitch value={chartView} onChange={setChartView} />
+                </div>
+                <AheadChart
+                  outcome={result.outcome}
+                  names={names}
+                  colors={colors}
+                  start={result.startAmount}
+                  monthly={result.monthlyAmount}
+                  view={chartView}
                 />
                 <p className={styles.chartNote}>
-                  Value less the money put in by that month. $0 is breaking even.
+                  The middle of 2,000 replays of the past months for each year: half ended higher
+                  and half lower.
+                  {chartView === 'gain' ? ' Gain is the amount less the money put in by then.' : ''}
                 </p>
-              </>
-            ) : (
-              <PastChart
-                months={[previousMonth(result.months[0]), ...result.months]}
-                label="What each mix would have grown to"
-                lines={result.past.map((values, k) => ({
-                  name: names[k],
-                  color: colors[k],
-                  values,
-                }))}
-              />
-            )}
-          </div>
+              </div>
 
-          <div className={styles.panel}>
-            <h3 className={styles.subTitle}>Side by side</h3>
-            <div className={styles.tableScroll}>
-              <table className={styles.table}>
-                <caption className={styles.srOnly}>The mixes side by side</caption>
-                <thead>
-                  <tr>
-                    <th scope="col" />
-                    {names.map((name, k) => (
-                      <th key={name} scope="col" style={{ '--mix-color': colors[k] }}>
-                        <span className={styles.swatch} aria-hidden="true" />
-                        {name}
-                      </th>
-                    ))}
-                  </tr>
-                </thead>
-                {TABLE_GROUPS(years).map(({ title, rows }) => (
-                  <tbody key={title}>
-                    <tr className={styles.groupRow}>
-                      <th scope="rowgroup" colSpan={names.length + 1}>
-                        {title}
-                      </th>
-                    </tr>
-                    {rows.map(([label, cell, indent], i) => (
-                      // Labels repeat across rows ('a month'), so the place in the group is the key
-                      <tr key={`${title}-${i}`}>
-                        <th scope="row" className={indent ? styles.indent : undefined}>
-                          {label}
-                        </th>
+              <div className={styles.panel}>
+                <h3 className={styles.subTitle}>The range after {years} years</h3>
+                <OutcomeRanges outcome={result.outcome} names={names} colors={colors} />
+              </div>
+
+              <div className={styles.panel}>
+                <h3 className={styles.subTitle}>Dividends year by year</h3>
+                <div className={styles.tableScroll}>
+                  <table className={styles.table}>
+                    <caption className={styles.srOnly}>
+                      The dividends each mix would pay in each year ahead, typical
+                    </caption>
+                    <thead>
+                      <tr>
+                        <th scope="col">Year</th>
+                        {names.map((name, k) => (
+                          <th key={name} scope="col" style={{ '--mix-color': colors[k] }}>
+                            <span className={styles.swatch} aria-hidden="true" />
+                            {name}
+                          </th>
+                        ))}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {shownYears(years).map((y) => (
+                        <tr key={y}>
+                          <th scope="row">Year {y}</th>
+                          {names.map((name, k) => {
+                            const paid = result.dividendYears[k].years[y - 1].paid;
+                            return (
+                              <td key={name} className="tabular-nums">
+                                {money(paid)} a year
+                                <span className={styles.perMonth}>
+                                  {' '}
+                                  · {money(paid / 12)} a month
+                                </span>
+                              </td>
+                            );
+                          })}
+                        </tr>
+                      ))}
+                      <tr className={styles.totalRow}>
+                        <th scope="row">Total over {years} years</th>
                         {names.map((name, k) => (
                           <td key={name} className="tabular-nums">
-                            {cell(result, k)}
+                            {money(result.dividendYears[k].total)}
                           </td>
                         ))}
                       </tr>
+                    </tbody>
+                  </table>
+                </div>
+                <p className={styles.note}>
+                  The typical amount each year at today&rsquo;s yield, after any tax withheld. The
+                  amount grows with the market and your deposits, so the dividends do too; the yield
+                  itself can change.
+                </p>
+              </div>
+            </>
+          )}
+
+          {resultTab === 'past' && (
+            <>
+              <div className={styles.panel}>
+                <div className={styles.panelHead}>
+                  <h3 className={styles.subTitle}>
+                    What {money(Number(start) || 0)}
+                    {Number(monthly) > 0 ? ` and ${money(Number(monthly))} a month` : ''} would have
+                    done
+                  </h3>
+                  <ChartViewSwitch value={chartView} onChange={setChartView} />
+                </div>
+                {chartView === 'gain' ? (
+                  <>
+                    {/* The deposits are the same for every mix and dwarf what sets them apart, so
+                    the gain over them shows the difference */}
+                    <PastChart
+                      months={[previousMonth(result.months[0]), ...result.months]}
+                      label="What each mix gained over the money put in"
+                      gain
+                      format={signedMoney}
+                      lines={result.past.map((values, k) => ({
+                        name: names[k],
+                        color: colors[k],
+                        values: values.map(
+                          (v, i) => v - result.startAmount - result.monthlyAmount * i,
+                        ),
+                      }))}
+                    />
+                    <p className={styles.chartNote}>
+                      Value less the money put in by that month. $0 is breaking even.
+                    </p>
+                  </>
+                ) : (
+                  <PastChart
+                    months={[previousMonth(result.months[0]), ...result.months]}
+                    label="What each mix would have grown to"
+                    lines={result.past.map((values, k) => ({
+                      name: names[k],
+                      color: colors[k],
+                      values,
+                    }))}
+                  />
+                )}
+              </div>
+
+              <div className={styles.panel}>
+                <h3 className={styles.subTitle}>Side by side</h3>
+                <div className={styles.tableScroll}>
+                  <table className={styles.table}>
+                    <caption className={styles.srOnly}>The mixes side by side</caption>
+                    <thead>
+                      <tr>
+                        <th scope="col" />
+                        {names.map((name, k) => (
+                          <th key={name} scope="col" style={{ '--mix-color': colors[k] }}>
+                            <span className={styles.swatch} aria-hidden="true" />
+                            {name}
+                          </th>
+                        ))}
+                      </tr>
+                    </thead>
+                    {TABLE_GROUPS(years).map(({ title, rows }) => (
+                      <tbody key={title}>
+                        <tr className={styles.groupRow}>
+                          <th scope="rowgroup" colSpan={names.length + 1}>
+                            {title}
+                          </th>
+                        </tr>
+                        {rows.map(([label, cell, indent], i) => (
+                          // Labels repeat across rows ('a month'), so the place in the group is the key
+                          <tr key={`${title}-${i}`}>
+                            <th scope="row" className={indent ? styles.indent : undefined}>
+                              {label}
+                            </th>
+                            {names.map((name, k) => (
+                              <td key={name} className="tabular-nums">
+                                {cell(result, k)}
+                              </td>
+                            ))}
+                          </tr>
+                        ))}
+                      </tbody>
                     ))}
-                  </tbody>
-                ))}
-              </table>
-            </div>
-          </div>
+                  </table>
+                </div>
+              </div>
+            </>
+          )}
 
           <ul className={styles.footnotes}>
             <li>
@@ -1551,14 +1704,43 @@ export function PortfolioMixCompare({ holdingOptions = [], catalog = [] }) {
               const off = Math.abs(total - 100) > 0.001;
               return (
                 <fieldset
-                  key={k}
-                  className={styles.mix}
+                  key={tags[k]}
+                  className={`${styles.mix} ${dragFrom !== null && dragFrom !== k ? styles.dropTarget : ''}`}
                   style={{ '--mix-color': colors[k] }}
                   aria-labelledby={`mix-name-${k}`}
+                  draggable={dragArmed === k}
+                  onDragStart={(e) => {
+                    e.dataTransfer.effectAllowed = 'move';
+                    setDragFrom(k);
+                  }}
+                  onDragOver={(e) => {
+                    if (dragFrom !== null) e.preventDefault();
+                  }}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    if (dragFrom !== null) moveMix(dragFrom, k);
+                    setDragFrom(null);
+                    setDragArmed(null);
+                  }}
+                  onDragEnd={() => {
+                    setDragFrom(null);
+                    setDragArmed(null);
+                  }}
                 >
                   <div className={styles.mixHead}>
                     <span className={styles.mixTitle}>
                       <span id={`mix-name-${k}`} className={styles.mixName}>
+                        {mixes.length > 1 && (
+                          <span
+                            className={styles.dragHandle}
+                            title="Drag to change the order"
+                            aria-hidden="true"
+                            onPointerDown={() => setDragArmed(k)}
+                            onPointerUp={() => setDragArmed(null)}
+                          >
+                            <GripVertical size={14} />
+                          </span>
+                        )}
                         <span className={styles.swatch} aria-hidden="true" />
                         {names[k]}
                       </span>
@@ -1591,7 +1773,7 @@ export function PortfolioMixCompare({ holdingOptions = [], catalog = [] }) {
                           className={styles.deleteMix}
                           aria-label={`Remove ${names[k]}`}
                           title={`Remove ${names[k]}`}
-                          onClick={() => setMixes((prev) => prev.filter((_, mk) => mk !== k))}
+                          onClick={() => removeMix(k)}
                         >
                           <Trash2 size={15} aria-hidden="true" />
                         </button>
@@ -1662,6 +1844,30 @@ export function PortfolioMixCompare({ holdingOptions = [], catalog = [] }) {
                     ))}
                   </div>
                   <div className={styles.mixFoot}>
+                    {mixes.length > 1 && (
+                      <span className={styles.moveBtns}>
+                        <button
+                          type="button"
+                          className={styles.moveBtn}
+                          aria-label={`Move ${names[k]} earlier`}
+                          title="Move earlier"
+                          disabled={k === 0}
+                          onClick={() => moveMix(k, k - 1)}
+                        >
+                          <ChevronLeft size={15} aria-hidden="true" />
+                        </button>
+                        <button
+                          type="button"
+                          className={styles.moveBtn}
+                          aria-label={`Move ${names[k]} later`}
+                          title="Move later"
+                          disabled={k === mixes.length - 1}
+                          onClick={() => moveMix(k, k + 1)}
+                        >
+                          <ChevronRight size={15} aria-hidden="true" />
+                        </button>
+                      </span>
+                    )}
                     {holdingOptions.length > 0 && (
                       <button
                         type="button"

@@ -1,7 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { PreferencesProvider } from '@/components/layout/PreferencesContext';
-import { PortfolioMixCompare, clearMarketCache } from '@/components/analyse/PortfolioMixCompare';
+import {
+  PortfolioMixCompare,
+  clearMarketCache,
+  fitTags,
+} from '@/components/analyse/PortfolioMixCompare';
 import { StockAnalyseClient } from '@/components/analyse/StockAnalyseClient';
 import {
   niceTicks,
@@ -134,29 +138,17 @@ describe('comparing portfolio mixes', () => {
     expect(
       screen.getByRole('img', { name: 'Range of amounts after 10 years' }),
     ).toBeInTheDocument();
-    // The past run shows the gain over the money put in first: the deposits, the same for every
-    // mix, would hide what sets them apart; the value is one click away
-    const gainChart = screen.getByRole('img', {
-      name: 'What each mix gained over the money put in',
-    });
-    expect(gainChart.parentElement).toHaveTextContent(/Mix A [+-]?\$[\d,]+/);
-    // And the years ahead, the typical amount for each, year by year up to the years picked
+    // The years ahead come first: the typical amount for each, year by year up to the years picked
+    expect(screen.getByRole('button', { name: 'Years ahead' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
     const ahead = screen.getByRole('img', {
       name: 'Typical gain over the money put in, year by year',
     });
     expect(ahead.parentElement).toHaveTextContent('In 10 years, typical');
     expect(ahead).toHaveTextContent('Now');
     expect(ahead).toHaveTextContent('10y');
-    fireEvent.click(screen.getAllByRole('button', { name: 'Value' })[0]);
-    expect(
-      screen.getByRole('img', { name: 'What each mix would have grown to' }),
-    ).toBeInTheDocument();
-
-    // The result cards round the amounts to read at a glance ($23.4K), exact on hover
-    const card = screen.getByRole('article', { name: 'Mix A' });
-    expect(card).toHaveTextContent(/Typical in 10 years\$\d+(\.\d+)?[KM]/);
-    expect(within(card).getByTitle(/^\$[\d,]+$/)).toBeInTheDocument();
-    const table = screen.getByRole('table', { name: 'The mixes side by side' });
     // What each mix pays in each year between now and then, and the total
     const byYear = screen.getByRole('table', { name: /each year ahead/ });
     const yearRows = within(byYear)
@@ -173,6 +165,26 @@ describe('comparing portfolio mixes', () => {
       'Total over 10 years',
     ]);
     expect(yearRows[1]).toMatch(/\$[\d,]+ a year · \$[\d,]+ a month/);
+    expect(screen.queryByRole('table', { name: 'The mixes side by side' })).toBeNull();
+
+    // The result cards round the amounts to read at a glance ($23.4K), exact on hover; they stay
+    // above the tabs
+    const card = screen.getByRole('article', { name: 'Mix A' });
+    expect(card).toHaveTextContent(/Typical in 10 years\$\d+(\.\d+)?[KM]/);
+    expect(within(card).getByTitle(/^\$[\d,]+$/)).toBeInTheDocument();
+
+    // The past tab: the past run shows the gain over the money put in first, as the deposits, the
+    // same for every mix, would hide what sets them apart; the value is one click away
+    fireEvent.click(screen.getByRole('button', { name: 'The past' }));
+    const gainChart = screen.getByRole('img', {
+      name: 'What each mix gained over the money put in',
+    });
+    expect(gainChart.parentElement).toHaveTextContent(/Mix A [+-]?\$[\d,]+/);
+    fireEvent.click(screen.getByRole('button', { name: 'Value' }));
+    expect(
+      screen.getByRole('img', { name: 'What each mix would have grown to' }),
+    ).toBeInTheDocument();
+    const table = screen.getByRole('table', { name: 'The mixes side by side' });
     const row = (name) => within(table).getByRole('row', { name: new RegExp(`^${name}`) });
     // 0.5 × 0.09% + 0.3 × 0.20% + 0.2 × 0 (a stock) = 0.105%
     expect(row('Expense ratio')).toHaveTextContent('0.105%');
@@ -335,7 +347,8 @@ describe('comparing portfolio mixes', () => {
     await waitFor(() => expect(screen.getByText(/ended highest in/)).toBeInTheDocument(), {
       timeout: 3000,
     });
-    fireEvent.click(screen.getAllByRole('button', { name: 'Value' })[0]);
+    fireEvent.click(screen.getByRole('button', { name: 'The past' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Value' }));
     expect(
       screen.getAllByText(/Mix B lies on top of Mix A: they grew almost the same/)[0],
     ).toBeInTheDocument();
@@ -408,6 +421,33 @@ describe('comparing portfolio mixes', () => {
     letThrough();
     await waitFor(() => expect(screen.queryByText(/Still loading/)).toBeNull(), { timeout: 3000 });
     expect(screen.getByText(/ended highest in/)).toBeInTheDocument();
+  });
+
+  it('moves a mix earlier, and everything follows the new order with its name and colour', async () => {
+    open();
+    await waitFor(() => expect(screen.getByText(/ended highest in/)).toBeInTheDocument(), {
+      timeout: 3000,
+    });
+    const cardNames = () => screen.getAllByRole('article').map((a) => a.getAttribute('aria-label'));
+    expect(cardNames()).toEqual(['Mix A', 'Mix B']);
+    const colourOf = (name) => screen.getByRole('article', { name }).getAttribute('style');
+    const colourB = colourOf('Mix B');
+
+    fireEvent.click(screen.getByRole('button', { name: /Edit mixes/ }));
+    expect(screen.getByRole('button', { name: 'Move Mix A earlier' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Move Mix B earlier' }));
+    // The cards, the summary and the sheet: Mix B first, still called Mix B, in its own colour
+    expect(cardNames()).toEqual(['Mix B', 'Mix A']);
+    expect(colourOf('Mix B')).toBe(colourB);
+    expect(screen.getByRole('button', { name: /Edit mixes/ }).textContent).toMatch(/^Mix B.*Mix A/);
+    expect(JSON.parse(window.localStorage.getItem('uw_analyse_mixes_v1')).tags).toEqual([1, 0]);
+  });
+
+  it('keeps each mix its letter, dropping unknown or repeated ones and filling the gaps', () => {
+    expect(fitTags([1, 0], 2)).toEqual([1, 0]);
+    expect(fitTags([2, 2, 'x'], 3)).toEqual([2, 0, 1]);
+    expect(fitTags(null, 2)).toEqual([0, 1]);
+    expect(fitTags([0, 1, 2], 2)).toEqual([0, 1]);
   });
 
   it('remembers the mixes and amounts entered last, and ignores a saved value that does not read', () => {
@@ -585,6 +625,12 @@ describe('comparing portfolio mixes', () => {
         <PortfolioMixCompare holdingOptions={holdingOptions} catalog={[]} />
       </PreferencesProvider>,
     );
+    // Folded to one line until opened
+    const fold = screen.getByRole('button', { name: 'Suggestions from your TFSA' });
+    expect(fold).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByRole('article', { name: 'Lower risk' })).toBeNull();
+    fireEvent.click(fold);
+    expect(fold).toHaveAttribute('aria-expanded', 'true');
     await waitFor(
       () => expect(screen.getByRole('article', { name: 'Lower risk' })).toBeInTheDocument(),
       {
