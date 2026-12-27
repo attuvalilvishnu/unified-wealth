@@ -1,0 +1,205 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
+import { PreferencesProvider } from "@/components/layout/PreferencesContext";
+import { StockAnalyseClient } from "@/components/analyse/StockAnalyseClient";
+import { weightsFromHoldings } from "@/components/analyse/PortfolioMixCompare";
+
+// Made-up prices: four years of month-end closes, each security growing at its own pace
+const months = Array.from({ length: 49 }, (_, i) => {
+  const d = new Date(Date.UTC(2022, 11 + i + 1, 0));
+  return d.toISOString().slice(0, 10);
+});
+const series = (start, monthly, wobble) =>
+  months.map((date, i) => ({
+    date,
+    close: +(
+      start *
+      (1 + monthly) ** i *
+      (1 + (i % 3 === 0 ? wobble : 0))
+    ).toFixed(4),
+  }));
+const quarterly = (amount) =>
+  months.filter((_, i) => i % 3 === 1).map((date) => ({ date, amount }));
+const DATA = {
+  "VFV.TO": {
+    currency: "CAD",
+    history: series(100, 0.01, -0.02),
+    dividends: quarterly(0.4),
+    merPct: 0.09,
+    type: "ETF",
+  },
+  "XEQT.TO": {
+    currency: "CAD",
+    history: series(25, 0.008, -0.03),
+    dividends: quarterly(0.15),
+    merPct: 0.2,
+    type: "ETF",
+  },
+  AAPL: {
+    currency: "USD",
+    history: series(150, 0.015, -0.05),
+    dividends: quarterly(0.25),
+    merPct: null,
+    type: "EQUITY",
+  },
+  QQQM: {
+    currency: "USD",
+    history: series(130, 0.013, -0.04),
+    dividends: quarterly(0.3),
+    merPct: 0.15,
+    type: "ETF",
+  },
+};
+const usdCad = Object.fromEntries(
+  months.map((d, i) => [d.slice(0, 7), 1.3 + (i % 4) * 0.01]),
+);
+
+beforeEach(() => {
+  window.localStorage.clear();
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url) => {
+      const u = decodeURIComponent(String(url));
+      if (u.includes("/api/fx/usdcad"))
+        return { ok: true, json: async () => ({ rates: usdCad }) };
+      const symbol = u.split("/api/instruments/")[1];
+      const d = DATA[symbol];
+      if (!d)
+        return {
+          ok: true,
+          json: async () => ({ symbol, history: [], dividends: [] }),
+        };
+      return {
+        ok: true,
+        json: async () => ({
+          symbol,
+          liveAvailable: true,
+          quote: {
+            price: d.history.at(-1).close,
+            currency: d.currency,
+            instrumentType: d.type,
+          },
+          history: d.history,
+          dividends: d.dividends,
+          intradayHistory: [],
+          fundamentals: { merPct: d.merPct },
+        }),
+      };
+    }),
+  );
+});
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+const open = () => {
+  render(
+    <PreferencesProvider initialCurrency="CAD" initialTheme="dark">
+      <StockAnalyseClient holdings={[]} accounts={[]} fxRate={null} />
+    </PreferencesProvider>,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Portfolio mixes" }));
+};
+
+describe("comparing portfolio mixes", () => {
+  it("compares 50% VFV + 30% XEQT + 20% AAPL with 80% VFV + 20% QQQM over the same months", async () => {
+    open();
+    expect(
+      screen.getByRole("heading", { name: "Compare portfolio mixes" }),
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText("Mix A ticker 3")).toHaveValue("AAPL");
+    expect(screen.getByLabelText("Mix B weight 1 in percent")).toHaveValue(
+      "80",
+    );
+
+    await waitFor(
+      () => expect(screen.getByText(/ended highest in/)).toBeInTheDocument(),
+      { timeout: 3000 },
+    );
+    // 49 month-ends give 48 months of returns, Jan 2023 to Dec 2026
+    expect(
+      screen.getByText(/Based on Jan 2023 to Dec 2026 \(4 years\)/),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/less than 5 years/)).toBeInTheDocument();
+    expect(
+      screen.getByRole("img", { name: "Range of amounts after 10 years" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("img", { name: "What each mix would have grown to" }),
+    ).toBeInTheDocument();
+
+    const table = screen.getByRole("table");
+    const row = (name) =>
+      within(table).getByRole("row", { name: new RegExp(`^${name}`) });
+    // 0.5 × 0.09% + 0.3 × 0.20% + 0.2 × 0 (a stock) = 0.105%
+    expect(row("Expense ratio")).toHaveTextContent("0.105%");
+    expect(row("Expense ratio")).toHaveTextContent("0.102%"); // 0.8 × 0.09% + 0.2 × 0.15%
+    expect(row("Ended highest")).toBeInTheDocument();
+
+    // In a TFSA the US tax withheld on AAPL and QQQM's dividends is lost
+    expect(
+      screen.getByText(
+        /15% US tax withheld on the dividends of AAPL, QQQM is lost/,
+      ),
+    ).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Account"), {
+      target: { value: "RRSP" },
+    });
+    expect(
+      screen.getByText(
+        /In an RRSP or RRIF, US dividends have no US tax withheld/,
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("asks for weights that add up to 100%", async () => {
+    open();
+    fireEvent.change(screen.getByLabelText("Mix B weight 1 in percent"), {
+      target: { value: "70" },
+    });
+    expect(screen.getByText("Total 90%: add 10%")).toBeInTheDocument();
+    expect(
+      screen.getByText(/weights need to add up to 100%/),
+    ).toBeInTheDocument();
+  });
+
+  it("says which ticker has no prices", async () => {
+    open();
+    fireEvent.change(screen.getByLabelText("Mix B ticker 2"), {
+      target: { value: "ZZZZ" },
+    });
+    await waitFor(
+      () =>
+        expect(screen.getByRole("alert")).toHaveTextContent(
+          "No prices found for ZZZZ",
+        ),
+      { timeout: 3000 },
+    );
+  });
+
+  it("takes a mix from the portfolio, in whole percents adding up to 100", () => {
+    const w = weightsFromHoldings([
+      { bare: "XEQT", marketValueDisplay: 500 },
+      { bare: "VFV", marketValueDisplay: 250 },
+      { bare: "AAPL", marketValueDisplay: 250 },
+      { bare: "CASHX", marketValueDisplay: 0 },
+    ]);
+    expect(w).toEqual([
+      { symbol: "XEQT", weight: "50" },
+      { symbol: "VFV", weight: "25" },
+      { symbol: "AAPL", weight: "25" },
+    ]);
+    const thirds = weightsFromHoldings(
+      [1, 1, 1].map((v, i) => ({ bare: `S${i}`, marketValueDisplay: v })),
+    );
+    expect(thirds.reduce((s, r) => s + Number(r.weight), 0)).toBe(100);
+  });
+});

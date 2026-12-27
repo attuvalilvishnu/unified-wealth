@@ -284,7 +284,7 @@ async function fetchYahooChart(yahooSymbol, auth = null, retried = false) {
     const host = retried ? 'query2.finance.yahoo.com' : 'query1.finance.yahoo.com';
     const url = `https://${host}/v8/finance/chart/${encodeURIComponent(
       yahooSymbol
-    )}?range=10y&interval=1d`;
+    )}?range=10y&interval=1d&events=div`;
 
     const headers = {
       'User-Agent': UA,
@@ -365,6 +365,7 @@ async function fetchYahooChart(yahooSymbol, auth = null, retried = false) {
         instrumentType: meta.instrumentType || null,
       },
       history,
+      dividends: parseYahooDividends(result),
     };
   } catch {
     return null;
@@ -607,7 +608,7 @@ async function fetchYahooMaxHistory(yahooSymbol, auth = null, retried = false) {
     const host = retried ? 'query2.finance.yahoo.com' : 'query1.finance.yahoo.com';
     const url = `https://${host}/v8/finance/chart/${encodeURIComponent(
       yahooSymbol
-    )}?range=max&interval=1wk`;
+    )}?range=max&interval=1wk&events=div`;
 
     const headers = {
       'User-Agent': UA,
@@ -645,14 +646,44 @@ async function fetchYahooMaxHistory(yahooSymbol, auth = null, retried = false) {
       byDate.set(dateStr, Number(closeVal.toFixed(4)));
     }
 
-    return Array.from(byDate.entries())
+    const weekly = Array.from(byDate.entries())
       .sort(([a], [b]) => a.localeCompare(b))
       .map(([date, close]) => ({ date, close }));
+    // The dividends ride along on the list, so its callers keep treating it as the closes
+    weekly.dividends = parseYahooDividends(result);
+    return weekly;
   } catch {
     return [];
   } finally {
     clearTimeout(timer);
   }
+}
+
+/**
+ * The dividends paid per share, from the chart's dividend events: [{ date, amount }], oldest first.
+ * Like the closes, they are adjusted for splits.
+ */
+export function parseYahooDividends(result) {
+  const events = result?.events?.dividends;
+  if (!events || typeof events !== 'object') return [];
+  const byDate = new Map();
+  for (const event of Object.values(events)) {
+    const ts = Number(event?.date);
+    const amount = Number(event?.amount);
+    if (!Number.isFinite(ts) || !(amount > 0)) continue;
+    byDate.set(new Date(ts * 1000).toISOString().slice(0, 10), Number(amount.toFixed(6)));
+  }
+  return Array.from(byDate.entries())
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([date, amount]) => ({ date, amount }));
+}
+
+function mergeDividends(...lists) {
+  const byDate = new Map();
+  for (const list of lists) for (const d of list || []) if (!byDate.has(d.date)) byDate.set(d.date, d.amount);
+  return Array.from(byDate.entries())
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([date, amount]) => ({ date, amount }));
 }
 
 function mergeMaxAndDailyHistory(maxHist = [], dailyHist = []) {
@@ -760,6 +791,7 @@ export async function fetchInstrumentMarketData(rawSymbol) {
     fundamentalsLive: Boolean(fundamentals),
     quote: resolvedQuote,
     history: mergedHistory,
+    dividends: mergeDividends(parsedChart?.dividends, maxHist?.dividends),
     intradayHistory: intraday?.intradayHistory || [],
     fundamentals: fundamentals || null,
   };

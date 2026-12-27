@@ -221,3 +221,49 @@ export async function fetchUsdCadHistory(start, end, { fetchImpl = fetch, timeou
     clearTimeout(timer);
   }
 }
+
+let monthEndCache = null;
+// The noon rate ended on April 28, 2017; the daily average rate started on January 3, 2017.
+const NOON_SERIES = 'IEXE0101';
+const DAILY_SERIES = 'FXUSDCAD';
+const DAILY_STARTS = '2017-01-03';
+
+/**
+ * Bank of Canada USD/CAD rates on the last market day of each month, as `{ 'YYYY-MM': rate }`:
+ * the noon rate (series IEXE0101, which the bank's Valet service has from May 2007) before 2017, then the daily average rate (FXUSDCAD).
+ * Kept for 6 hours. Never throws: `{}` when the bank can't be reached.
+ * https://www.bankofcanada.ca/valet/observations/IEXE0101/json
+ * https://www.bankofcanada.ca/valet/observations/FXUSDCAD/json
+ */
+export async function fetchUsdCadMonthEnds({ fetchImpl = fetch, timeoutMs = 12000, now = Date.now() } = {}) {
+  if (monthEndCache && now - monthEndCache.at < 6 * 3600_000) return monthEndCache.rates;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  const series = async (name, start, end) => {
+    const range = `start_date=${start}${end ? `&end_date=${end}` : ''}`;
+    const res = await fetchImpl(`https://www.bankofcanada.ca/valet/observations/${name}/json?${range}`, {
+      signal: controller.signal,
+      headers: { Accept: 'application/json' },
+    });
+    if (!res?.ok) return [];
+    const json = await res.json();
+    return (Array.isArray(json?.observations) ? json.observations : [])
+      .map((obs) => [obs?.d, Number(obs?.[name]?.v)])
+      .filter(([d, rate]) => typeof d === 'string' && ISO_DAY.test(d) && rate > 0);
+  };
+  try {
+    const [noon, daily] = await Promise.all([
+      series(NOON_SERIES, '2007-05-01', '2016-12-31'),
+      series(DAILY_SERIES, DAILY_STARTS),
+    ]);
+    const rates = {};
+    // Oldest first, so each month keeps its last day's rate
+    for (const [d, rate] of [...noon, ...daily].sort(([a], [b]) => a.localeCompare(b))) rates[d.slice(0, 7)] = rate;
+    if (Object.keys(rates).length) monthEndCache = { rates, at: now };
+    return rates;
+  } catch {
+    return {};
+  } finally {
+    clearTimeout(timer);
+  }
+}

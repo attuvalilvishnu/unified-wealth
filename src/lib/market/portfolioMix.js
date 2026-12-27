@@ -1,0 +1,331 @@
+/**
+ * Comparing portfolio mixes (for example 50% VFV + 30% XEQT + 20% AAPL against 80% VFV + 20%
+ * QQQM) on the Analyse page: what each did over the months all their securities have prices for,
+ * and a range of outcomes for the years ahead, from those same months replayed in random order.
+ *
+ * Everything is in Canadian dollars, with the dividends reinvested. ETF prices already have the
+ * fund's expense ratio taken out, so it is shown but never subtracted again. The past is no
+ * forecast: the ranges only say what the same months would do in another order.
+ */
+
+/**
+ * The 15% US tax withheld on dividends paid to Canadians (Canada–US tax convention, Article X).
+ * Article XXI exempts trusts for retirement income (RRSP, RRIF, LIRA); the TFSA, FHSA and RESP
+ * aren't exempt, so the tax is lost there. In a taxable account it comes back as the foreign tax
+ * credit (T2209), so it isn't lost. A Canadian-listed fund holding US stocks (VFV, XEQT) has it
+ * withheld inside the fund in every account: its prices and dividends already show it.
+ * https://www.canada.ca/en/department-finance/programs/tax-policy/tax-treaties/country/united-states-america-convention-consolidated-1980-1983-1984-1995-1997-2007.html
+ */
+export const US_WITHHOLDING_RATE = 0.15;
+
+export const MIX_ACCOUNTS = [
+  { value: "TFSA", label: "TFSA", usWithholding: US_WITHHOLDING_RATE },
+  { value: "RRSP", label: "RRSP or RRIF", usWithholding: 0 },
+  { value: "FHSA", label: "FHSA", usWithholding: US_WITHHOLDING_RATE },
+  { value: "RESP", label: "RESP", usWithholding: US_WITHHOLDING_RATE },
+  { value: "TAXABLE", label: "Non-registered", usWithholding: 0 },
+];
+
+export const MAX_MIXES = 3;
+export const MAX_MIX_ROWS = 8;
+export const MIX_RUNS = 2000;
+
+const CANADIAN_SUFFIXES = [".TO", ".V", ".NE", ".CN"];
+
+/** Listed in the US: a dividend from it has the US tax withheld at the source. */
+export function isUsListed(symbol, currency) {
+  const upper = String(symbol || "").toUpperCase();
+  if (String(currency || "").toUpperCase() !== "USD") return false;
+  if (upper.includes("-")) return false; // crypto pairs such as BTC-USD pay no dividends
+  return !CANADIAN_SUFFIXES.some((suffix) => upper.endsWith(suffix));
+}
+
+/** The share of a dividend lost to tax withheld, for a security in this kind of account. */
+export function withholdingFor(symbol, currency, account) {
+  if (!isUsListed(symbol, currency)) return 0;
+  return MIX_ACCOUNTS.find((a) => a.value === account)?.usWithholding ?? 0;
+}
+
+const monthOf = (date) => String(date || "").slice(0, 7);
+
+/** The month before a 'YYYY-MM' month. */
+export function previousMonth(month) {
+  const [y, m] = month.split("-").map(Number);
+  return m === 1 ? `${y - 1}-12` : `${y}-${String(m - 1).padStart(2, "0")}`;
+}
+
+/**
+ * Each month's return in Canadian dollars, from the last close of the month before to the last
+ * close of the month: `{ total, price }` by 'YYYY-MM' (total counts the dividends with an ex-date
+ * in the month, less tax withheld, reinvested at the month's close). A month still under way is
+ * left out. USD prices are turned into CAD at the Bank of Canada month-end rate.
+ */
+export function monthlyReturns({
+  history = [],
+  dividends = [],
+  currency = "CAD",
+  withholding = 0,
+  usdCad = {},
+}) {
+  const closes = new Map();
+  let lastDate = "";
+  for (const point of history) {
+    const close = Number(point?.close);
+    if (!point?.date || !(close > 0)) continue;
+    closes.set(monthOf(point.date), close);
+    if (point.date > lastDate) lastDate = point.date;
+  }
+  // The month of the last price is still under way unless it is at its very end
+  if (lastDate && Number(lastDate.slice(8, 10)) < 28)
+    closes.delete(monthOf(lastDate));
+  const paid = new Map();
+  for (const d of dividends) {
+    const amount = Number(d?.amount);
+    if (!d?.date || !(amount > 0)) continue;
+    paid.set(
+      monthOf(d.date),
+      (paid.get(monthOf(d.date)) || 0) + amount * (1 - withholding),
+    );
+  }
+  const usd = String(currency).toUpperCase() === "USD";
+  const out = new Map();
+  for (const [month, close] of closes) {
+    const before = previousMonth(month);
+    const prior = closes.get(before);
+    if (!prior) continue;
+    let fx = 1;
+    if (usd) {
+      if (!(usdCad[month] > 0) || !(usdCad[before] > 0)) continue;
+      fx = usdCad[month] / usdCad[before];
+    }
+    out.set(month, {
+      price: (close / prior) * fx - 1,
+      total: ((close + (paid.get(month) || 0)) / prior) * fx - 1,
+    });
+  }
+  return out;
+}
+
+/** The mix's rows with a ticker and a weight above zero, the weights as shares of 1. */
+export function mixWeights(rows = []) {
+  const used = rows
+    .map((row) => ({
+      symbol: String(row?.symbol || "")
+        .trim()
+        .toUpperCase(),
+      weight: Number(row?.weight) || 0,
+    }))
+    .filter((row) => row.symbol && row.weight > 0);
+  const total = used.reduce((sum, row) => sum + row.weight, 0);
+  return {
+    total,
+    weights: used.map((row) => ({
+      symbol: row.symbol,
+      share: row.weight / 100,
+    })),
+  };
+}
+
+/**
+ * The longest run of months, ending at the latest, in which every security has a return: the
+ * same months for every mix, so they are compared over the same markets.
+ */
+export function commonMonths(returnsBySymbol, symbols) {
+  if (!symbols.length) return [];
+  const maps = symbols.map((s) => returnsBySymbol[s]);
+  if (maps.some((m) => !m || m.size === 0)) return [];
+  const shared = [...maps[0].keys()]
+    .filter((month) => maps.every((m) => m.has(month)))
+    .sort();
+  const run = [];
+  for (let i = shared.length - 1; i >= 0; i -= 1) {
+    if (run.length && previousMonth(run[0]) !== shared[i]) break;
+    run.unshift(shared[i]);
+  }
+  return run;
+}
+
+/** The mix's return each month, rebalanced to its weights every month: `{ total, price }[]`. */
+export function mixMonthlyReturns(weights, returnsBySymbol, months) {
+  return months.map((month) =>
+    weights.reduce(
+      (acc, { symbol, share }) => {
+        const r = returnsBySymbol[symbol].get(month);
+        return {
+          total: acc.total + share * r.total,
+          price: acc.price + share * r.price,
+        };
+      },
+      { total: 0, price: 0 },
+    ),
+  );
+}
+
+/** What the money would have grown to, month by month: the start, then each month's deposit. */
+export function growth(returns, { start = 0, monthly = 0 } = {}) {
+  const values = [start];
+  let value = start;
+  for (const r of returns) {
+    value = value * (1 + r) + monthly;
+    values.push(value);
+  }
+  return values;
+}
+
+/** The yearly return, ups and downs, deepest fall and worst 12 months of a run of monthly returns. */
+export function mixStats(series) {
+  const n = series.length;
+  if (n === 0) return null;
+  const totals = series.map((r) => r.total);
+  const index = growth(totals, { start: 1 });
+  const priceIndex = growth(
+    series.map((r) => r.price),
+    { start: 1 },
+  );
+  const years = n / 12;
+  const annualReturn = index[n] ** (1 / years) - 1;
+  const priceAnnualReturn = priceIndex[n] ** (1 / years) - 1;
+  const mean = totals.reduce((a, b) => a + b, 0) / n;
+  const variance =
+    n > 1 ? totals.reduce((a, r) => a + (r - mean) ** 2, 0) / (n - 1) : 0;
+  let peak = index[0];
+  let maxDrawdown = 0;
+  for (const v of index) {
+    if (v > peak) peak = v;
+    maxDrawdown = Math.min(maxDrawdown, v / peak - 1);
+  }
+  let worstYear = null;
+  let bestYear = null;
+  for (let i = 12; i <= n; i += 1) {
+    const r = index[i] / index[i - 12] - 1;
+    if (worstYear === null || r < worstYear) worstYear = r;
+    if (bestYear === null || r > bestYear) bestYear = r;
+  }
+  return {
+    months: n,
+    annualReturn,
+    priceAnnualReturn,
+    // What the dividends added a year, on top of the price
+    dividendAnnualReturn: annualReturn - priceAnnualReturn,
+    volatility: Math.sqrt(variance) * Math.sqrt(12),
+    maxDrawdown,
+    worstYear,
+    bestYear,
+  };
+}
+
+/** A small seeded random number generator (mulberry32), so the same inputs give the same ranges. */
+function randomFrom(seed) {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+const percentile = (sorted, p) => {
+  if (!sorted.length) return null;
+  const pos = (sorted.length - 1) * p;
+  const lo = Math.floor(pos);
+  const hi = Math.ceil(pos);
+  return sorted[lo] + (sorted[hi] - sorted[lo]) * (pos - lo);
+};
+
+/**
+ * The years ahead, `runs` times: each run strings together 12-month stretches of the past months,
+ * starting at random (wrapping round at the end), and takes the same stretches for every mix, so a
+ * bad year for the market is bad for all of them at once. Returns, per mix, the low (10th
+ * percentile), typical (median) and high (90th) amounts at the end and at each year's end, the
+ * chance of ending with less than was put in, and the share of runs each mix ended highest.
+ */
+export function simulateMixes(
+  mixReturns,
+  { years = 10, start = 10000, monthly = 0, runs = MIX_RUNS, seed = 1 } = {},
+) {
+  const n = mixReturns[0]?.length || 0;
+  if (!n || mixReturns.some((r) => r.length !== n)) return null;
+  const months = Math.max(1, Math.round(years)) * 12;
+  const block = Math.min(12, n);
+  const random = randomFrom(seed);
+  const deposited = start + monthly * months;
+  const yearEnds = mixReturns.map(() =>
+    Array.from({ length: years }, () => new Float64Array(runs)),
+  );
+  const finals = mixReturns.map(() => new Float64Array(runs));
+  const highest = mixReturns.map(() => 0);
+  const values = new Float64Array(mixReturns.length);
+  for (let run = 0; run < runs; run += 1) {
+    values.fill(start);
+    let at = 0;
+    for (let m = 0; m < months; m += 1) {
+      if (m % block === 0) at = Math.floor(random() * n);
+      const idx = (at + (m % block)) % n;
+      for (let k = 0; k < mixReturns.length; k += 1)
+        values[k] = values[k] * (1 + mixReturns[k][idx]) + monthly;
+      if ((m + 1) % 12 === 0)
+        for (let k = 0; k < mixReturns.length; k += 1)
+          yearEnds[k][(m + 1) / 12 - 1][run] = values[k];
+    }
+    let best = 0;
+    for (let k = 0; k < mixReturns.length; k += 1) {
+      finals[k][run] = values[k];
+      if (values[k] > values[best]) best = k;
+    }
+    highest[best] += 1;
+  }
+  return {
+    years,
+    runs,
+    deposited,
+    mixes: finals.map((final, k) => {
+      const sorted = Array.from(final).sort((a, b) => a - b);
+      return {
+        low: percentile(sorted, 0.1),
+        typical: percentile(sorted, 0.5),
+        high: percentile(sorted, 0.9),
+        belowDeposits: sorted.filter((v) => v < deposited).length / runs,
+        endedHighest: highest[k] / runs,
+        byYear: yearEnds[k].map((ends) => {
+          const s = Array.from(ends).sort((a, b) => a - b);
+          return {
+            low: percentile(s, 0.1),
+            typical: percentile(s, 0.5),
+            high: percentile(s, 0.9),
+          };
+        }),
+      };
+    }),
+  };
+}
+
+/** The dividends paid over the last 12 months as a share of the price, less tax withheld. */
+export function trailingYield({
+  dividends = [],
+  price,
+  withholding = 0,
+  asOf,
+}) {
+  if (!(price > 0) || !asOf) return null;
+  const from = new Date(`${asOf}T00:00:00Z`);
+  from.setUTCFullYear(from.getUTCFullYear() - 1);
+  const since = from.toISOString().slice(0, 10);
+  const paid = dividends
+    .filter((d) => d.date > since && d.date <= asOf)
+    .reduce((sum, d) => sum + Number(d.amount || 0), 0);
+  return (paid * (1 - withholding)) / price;
+}
+
+/** A weighted figure for a mix, and the weight it couldn't count (a missing figure). */
+export function weighted(weights, valueOf) {
+  let value = 0;
+  let missing = 0;
+  for (const { symbol, share } of weights) {
+    const v = valueOf(symbol);
+    if (v === null || v === undefined || !Number.isFinite(v)) missing += share;
+    else value += share * v;
+  }
+  return { value, missing };
+}

@@ -4,6 +4,8 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { Plus, Search, X } from 'lucide-react';
 import { PageHeader } from '@/components/common/PageHeader';
+import { PillSwitch } from '@/components/common/PillSwitch';
+import { PortfolioMixCompare } from '@/components/analyse/PortfolioMixCompare';
 import { CurrencySwitch } from '@/components/common/CurrencySwitch';
 import { Badge } from '@/components/common/Badge';
 import { Card } from '@/components/common/Card';
@@ -171,6 +173,7 @@ export function StockAnalyseClient({
 
   const [picks, setPicks] = useState(() => toPicks(defaultTickers));
   const selectedTickers = useMemo(() => picks.map((pick) => pick.ticker), [picks]);
+  const [view, setView] = useState('securities'); // 'securities' | 'mixes'
   const [sectorView, setSectorView] = useState('compare'); // 'compare' | 'rings'
   const [chartRange, setChartRange] = useState('1Y');
   const [chartMode, setChartMode] = useState('pct'); // 'pct' | 'growth'
@@ -756,6 +759,21 @@ export function StockAnalyseClient({
         <CurrencySwitch value={displayCurrency} onChange={setDisplayCurrency} />
       </PageHeader>
 
+      <PillSwitch
+        label="What to compare"
+        value={view}
+        options={[
+          ['securities', 'Securities'],
+          ['mixes', 'Portfolio mixes'],
+        ]}
+        onChange={setView}
+        className={styles.viewSwitch}
+      />
+
+      {view === 'mixes' ? (
+        <PortfolioMixCompare holdingOptions={userHoldingOptions} catalog={catalogList} />
+      ) : (
+      <>
       <section className={styles.picker} aria-label="Select securities to compare">
         <div className={styles.addControlWrap} ref={pickerRef}>
           <form
@@ -1327,6 +1345,8 @@ export function StockAnalyseClient({
             </section>
           )}
         </>
+      )}
+      </>
       )}
     </div>
   );

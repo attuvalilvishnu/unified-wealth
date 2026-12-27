@@ -607,3 +607,7 @@
     display: none;
   }
 }
+
+.viewSwitch {
+  align-self: flex-start;
+}

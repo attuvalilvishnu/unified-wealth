@@ -1,0 +1,403 @@
+/* Comparing portfolio mixes on the Analyse page, in the page's plain style */
+.wrap {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+}
+
+.title {
+  color: var(--text-primary);
+  font-size: 18px;
+  font-weight: 700;
+}
+
+.subTitle {
+  margin-bottom: 10px;
+  color: var(--text-primary);
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.note {
+  margin-top: 4px;
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.swatch {
+  display: inline-block;
+  flex-shrink: 0;
+  width: 10px;
+  height: 10px;
+  margin-right: 6px;
+  border-radius: 50%;
+  vertical-align: baseline;
+}
+
+/* The mixes */
+.mixes {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 12px;
+}
+
+.mix {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  margin: 0;
+  padding: 14px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+  background: var(--bg-surface);
+}
+
+.mixName {
+  display: flex;
+  align-items: center;
+  padding: 0 4px;
+  color: var(--text-primary);
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.removeMix {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.symbol,
+.weight,
+.settings input,
+.settings select {
+  min-height: 36px;
+  padding: 6px 10px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  color: var(--text-primary);
+  background: var(--bg-canvas);
+  font: inherit;
+  font-size: 14px;
+}
+
+.symbol {
+  flex: 1 1 auto;
+  min-width: 0;
+  text-transform: uppercase;
+}
+
+.weightWrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--text-muted);
+  font-size: 13px;
+}
+
+.weight {
+  width: 64px;
+  text-align: right;
+}
+
+.iconBtn,
+.removeMix {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: 50%;
+  color: var(--text-muted);
+  background: transparent;
+  cursor: pointer;
+}
+
+.iconBtn:hover:not(:disabled),
+.removeMix:hover {
+  color: var(--text-primary);
+  background: var(--bg-surface-elevated);
+}
+
+.iconBtn:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.mixFoot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin-top: 2px;
+}
+
+.linkBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 0;
+  border: 0;
+  color: var(--accent-blue-text);
+  background: transparent;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.linkBtn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.total,
+.totalOff {
+  margin-left: auto;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.total {
+  color: var(--text-muted);
+}
+
+.totalOff {
+  color: var(--accent-red-text);
+}
+
+.addMix {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 120px;
+  border: 1px dashed var(--border-subtle);
+  border-radius: var(--radius-lg);
+  color: var(--text-muted);
+  background: transparent;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.addMix:hover {
+  color: var(--text-primary);
+  border-color: var(--border-strong);
+}
+
+/* Years, amounts and account */
+.settings {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.settings label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.settings input {
+  width: 130px;
+}
+
+.notice {
+  padding: 24px 16px;
+  border: 1px dashed var(--border-subtle);
+  border-radius: var(--radius-lg);
+  color: var(--text-muted);
+  font-size: 13px;
+  text-align: center;
+}
+
+.headline p:first-child {
+  color: var(--text-primary);
+  font-size: 16px;
+  line-height: 1.45;
+}
+
+/* The range after the years ahead */
+.ranges {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.rangeRow {
+  display: grid;
+  grid-template-columns: 80px minmax(120px, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+}
+
+.rangeName {
+  display: flex;
+  align-items: center;
+  color: var(--text-primary);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.rangeTrack {
+  position: relative;
+  height: 14px;
+  border-radius: 7px;
+  background: var(--bg-surface);
+}
+
+.rangeBar {
+  position: absolute;
+  top: 3px;
+  height: 8px;
+  border-radius: 4px;
+  opacity: 0.55;
+}
+
+.rangeDot {
+  position: absolute;
+  top: 50%;
+  width: 12px;
+  height: 12px;
+  border: 3px solid;
+  border-radius: 50%;
+  background: var(--bg-canvas);
+  transform: translate(-50%, -50%);
+}
+
+.deposited {
+  position: absolute;
+  top: -3px;
+  bottom: -3px;
+  width: 2px;
+  background: var(--text-muted);
+  transform: translateX(-1px);
+}
+
+.rangeValues {
+  color: var(--text-muted);
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.rangeValues strong {
+  color: var(--text-primary);
+}
+
+/* What the past did */
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  margin: 0 0 8px;
+  padding: 0;
+  color: var(--text-muted);
+  font-size: 13px;
+  list-style: none;
+}
+
+.legend li {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.legend strong {
+  color: var(--text-primary);
+}
+
+.legendDate {
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+.chartSvg {
+  display: block;
+  width: 100%;
+  height: auto;
+  overflow: visible;
+  cursor: crosshair;
+  touch-action: pan-y;
+}
+
+/* Side by side */
+.tableScroll {
+  overflow-x: auto;
+}
+
+.table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.table th,
+.table td {
+  padding: 11px 12px 11px 0;
+  color: var(--text-primary);
+  font-size: 14px;
+  font-weight: 600;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.table thead th {
+  font-size: 13px;
+}
+
+.table tbody tr {
+  border-top: 1px solid var(--border-subtle);
+}
+
+.table tbody th {
+  color: var(--text-muted);
+  font-size: 13px;
+  font-weight: 500;
+  white-space: normal;
+}
+
+.table tbody th.indent {
+  padding-left: 14px;
+}
+
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+.footnotes {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding-left: 18px;
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+@media (max-width: 640px) {
+  .rangeRow {
+    grid-template-columns: 64px 1fr;
+  }
+
+  .rangeValues {
+    grid-column: 1 / -1;
+  }
+}
