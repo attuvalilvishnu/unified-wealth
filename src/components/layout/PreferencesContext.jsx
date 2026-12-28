@@ -55,6 +55,8 @@ const PreferencesContext = createContext({
   brokerageLabels: {},
   setBrokerageLabels: async () => {},
   brokerageLabel: (name) => name,
+  hiddenBrokerages: [],
+  setHiddenBrokerages: async () => {},
   showAiButton: false,
   setShowAiButton: async () => {},
   saveProfile: async () => {},
@@ -114,6 +116,9 @@ export function PreferencesProvider({
   const [targetMix, setTargetMixState] = useState(initialUser?.targetMix || []);
   const [recurringStatus, setRecurringStatusState] = useState(initialUser?.recurringStatus || {});
   const [brokerageLabels, setBrokerageLabelsState] = useState(initialUser?.brokerageLabels || {});
+  const [hiddenBrokerages, setHiddenBrokeragesState] = useState(
+    initialUser?.hiddenBrokerages || []
+  );
   const [showAiButton, setShowAiButtonState] = useState(initialUser?.showAiButton === true);
   // Kept here so Settings still shows the request after it is closed and opened again.
   const [deletionRequestedAt, setDeletionRequestedAt] = useState(
@@ -405,6 +410,15 @@ export function PreferencesProvider({
     const data = await sendJson('/api/profile', 'PATCH', { brokerageLabels: cleaned });
     setBrokerageLabelsState(data.brokerageLabels);
   };
+  /** The brokerages left out of every page, by real name. Throws when not saved. */
+  const setHiddenBrokerages = async (names) => {
+    if (!initialUser?.id) {
+      setHiddenBrokeragesState(names);
+      return;
+    }
+    const data = await sendJson('/api/profile', 'PATCH', { hiddenBrokerages: names });
+    setHiddenBrokeragesState(data.hiddenBrokerages);
+  };
   // The name to show for a brokerage; filters and the like keep the real name.
   const brokerageLabel = useCallback(
     (name) => labelBrokerage(brokerageLabels, name),
@@ -499,6 +513,8 @@ export function PreferencesProvider({
         brokerageLabels,
         setBrokerageLabels,
         brokerageLabel,
+        hiddenBrokerages,
+        setHiddenBrokerages,
         showAiButton,
         setShowAiButton,
         saveProfile,

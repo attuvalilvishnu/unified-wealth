@@ -1,18 +1,47 @@
 'use client';
 
+import { useState } from 'react';
 import { Badge } from '@/components/common/Badge';
 import { RelativeTime } from '@/components/common/RelativeTime';
 import { usePreferences } from '@/components/layout/PreferencesContext';
+import { useRefreshPages } from '@/lib/hooks/useRefreshPages';
 import { isWaitingForAccounts, WAITING_FOR_ACCOUNTS_NOTE } from '@/lib/portfolio/brokerages';
 import { BrokerageNameField } from './BrokerageNameField';
 import styles from './BrokerageConnectionRow.module.css';
 
-/** One linked brokerage in Settings: its name, how it syncs, and the name it is shown as. */
+const PROVIDERS = {
+  snaptrade: 'SnapTrade',
+  statements: 'From statements',
+  manual: 'Added by hand',
+};
+
+/**
+ * One linked brokerage in Settings: its name, how it syncs, the name it is shown as, and
+ * whether it is hidden from every other page.
+ */
 export function BrokerageConnectionRow({ connection }) {
-  const { brokerageLabel } = usePreferences();
+  const { brokerageLabel, hiddenBrokerages, setHiddenBrokerages } = usePreferences();
+  const refreshPages = useRefreshPages();
+  const [hideState, setHideState] = useState('idle');
   const name = connection.brokerageName;
   const shown = brokerageLabel(name);
   const connected = connection.connectionStatus === 'connected';
+  // From statements or added by hand: nothing to sync
+  const imported = connection.connectionStatus === 'imported';
+  const isHidden = hiddenBrokerages.includes(name);
+  const toggleHidden = async () => {
+    setHideState('saving');
+    try {
+      await setHiddenBrokerages(
+        isHidden ? hiddenBrokerages.filter((n) => n !== name) : [...hiddenBrokerages, name],
+      );
+      setHideState('idle');
+      // Every page loaded ahead shows it as it is now
+      refreshPages();
+    } catch {
+      setHideState('failed');
+    }
+  };
 
   return (
     <div className={styles.row}>
@@ -27,17 +56,45 @@ export function BrokerageConnectionRow({ connection }) {
               WAITING_FOR_ACCOUNTS_NOTE
             ) : (
               <>
-                {connection.provider === 'snaptrade' ? 'SnapTrade' : connection.provider} · Synced{' '}
+                {PROVIDERS[connection.provider] || connection.provider} ·{' '}
+                {connection.provider === 'snaptrade' ? 'Synced' : 'Updated'}{' '}
                 <RelativeTime date={connection.lastSyncedAt} />
               </>
             )}
           </div>
         </div>
-        <Badge tone={connected ? 'emerald' : 'neutral'} dot>
-          {connected ? 'Connected' : connection.connectionStatus}
-        </Badge>
+        <span className={styles.badges}>
+          {isHidden && <Badge tone="amber">Hidden</Badge>}
+          {imported ? (
+            <Badge tone="neutral">
+              {connection.provider === 'manual' ? 'Manual' : 'Statements'}
+            </Badge>
+          ) : (
+            <Badge tone={connected ? 'emerald' : 'neutral'} dot>
+              {connected ? 'Connected' : connection.connectionStatus}
+            </Badge>
+          )}
+        </span>
       </div>
       <BrokerageNameField name={name} />
+      <label className={styles.hide}>
+        <input
+          type="checkbox"
+          checked={isHidden}
+          disabled={hideState === 'saving'}
+          onChange={toggleHidden}
+        />
+        <span>
+          Hide from all pages
+          <small className={styles.hideNote}>
+            {hideState === 'failed'
+              ? 'Could not save. Try again.'
+              : isHidden
+                ? 'Its accounts, holdings and trades are left out everywhere; it still syncs or imports.'
+                : 'Leaves its accounts, holdings and trades out of every page; it still syncs or imports.'}
+          </small>
+        </span>
+      </label>
     </div>
   );
 }

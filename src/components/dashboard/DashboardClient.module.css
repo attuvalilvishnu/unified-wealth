@@ -507,3 +507,10 @@ a.holdingLink[href]:active {
     animation: none;
   }
 }
+
+/* Under the value chart, while a hidden brokerage is still in the older values */
+.hiddenNote {
+  margin: 8px 4px 0;
+  color: var(--text-muted);
+  font-size: 12px;
+}

@@ -105,6 +105,7 @@ export function DashboardClient({
   syncWarnings = [],
 }) {
   const brokerageLabel = useBrokerageLabel();
+  const { hiddenBrokerages = [] } = usePreferences();
   const { 
     displayCurrency, 
     setDisplayCurrency, 
@@ -459,7 +460,19 @@ export function DashboardClient({
     </Card>
   );
 
+  // A brokerage hidden in Settings is still in the values recorded before they were split
+  const hiddenNote =
+    hiddenBrokerages.length > 0 && snapshots.some((s) => !s.split)
+      ? (() => {
+          const from = snapshots.find((s) => s.split)?.snapshotDate;
+          const names = hiddenBrokerages.map(brokerageLabel).join(', ');
+          return from
+            ? `Values before ${from} still include ${names}: they were not kept per brokerage then.`
+            : `Past values still include ${names}: they were not kept per brokerage then.`;
+        })()
+      : null;
   const chartCard = (id) => (
+    <>
       <PortfolioValueChart
         key={`${id}-${optionsFor(id).range}`}
         defaultRange={optionsFor(id).range}
@@ -471,6 +484,8 @@ export function DashboardClient({
         currency={displayCurrency}
         isSample={isSample}
       />
+      {hiddenNote && <p className={styles.hiddenNote}>{hiddenNote}</p>}
+    </>
   );
   const kpisCard = (id) =>
     transactionsLoading ? (

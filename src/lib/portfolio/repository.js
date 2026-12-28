@@ -1,5 +1,6 @@
 import { getLatestUsdToCadRate } from '@/lib/currency/fx';
 import { sortByBrokerage } from '@/lib/portfolio/brokerages';
+import { readHiddenBrokerages, withoutHidden } from './hiddenBrokerages';
 import {
   SAMPLE_ACCOUNTS,
   SAMPLE_CONNECTIONS,
@@ -94,6 +95,7 @@ async function fetchAllUserTransactions(
   return allRows;
 }
 
+
 const SAMPLE_DATA = {
   isSample: true,
   connections: SAMPLE_CONNECTIONS,
@@ -131,7 +133,10 @@ export function startPortalPortfolioLoad(
     ? fetchAllUserTransactions(supabase, user.id).catch(() => [])
     : Promise.resolve([]);
   const mappedTransactions = Promise.all([core, rawTransactions]).then(
-    ([{ accountMap }, rows]) => rows.map((t) => mapTransactionRow(t, accountMap)),
+    ([{ accountMap, hiddenAccountIds }, rows]) =>
+      rows
+        .filter((t) => !hiddenAccountIds.has(t.account_id))
+        .map((t) => mapTransactionRow(t, accountMap)),
     () => []
   );
   return {
@@ -262,15 +267,23 @@ async function loadCore(supabase, user, { snapshots, csvHistory, contributionEnt
     ...(rawHoldings || []).map((h) => mapHoldingRow(h, accountMap)),
     ...manualHoldings,
   ];
+  // Brokerages the member hid in Settings are left out of every page
+  const hidden = readHiddenBrokerages(user);
+  const shown = withoutHidden(
+    { accounts: allAccounts, holdings, snapshots: (rawSnapshots || []).map(mapSnapshotRow) },
+    hidden
+  );
   const data = {
     isSample: false,
-    connections,
-    accounts: allAccounts,
-    holdings,
-    snapshots: (rawSnapshots || []).map(mapSnapshotRow),
+    connections: connections.filter((c) => !hidden.includes(c.brokerageName)),
+    accounts: shown.accounts,
+    holdings: shown.holdings,
+    snapshots: shown.snapshots,
+    hiddenBrokerages: shown.hiddenBrokerages,
+    historyIncludesHidden: shown.historyIncludesHidden,
     csvHistory: (rawCsvHistory || []).map(mapCsvImportRow),
     contributionEntries: (rawContributionEntries || []).map(mapContributionEntryRow),
     fxRate,
   };
-  return { data, accountMap };
+  return { data, accountMap, hiddenAccountIds: shown.hiddenAccountIds };
 }

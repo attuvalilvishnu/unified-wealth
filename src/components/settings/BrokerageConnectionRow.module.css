@@ -44,3 +44,34 @@
   font-size: 12px;
   color: var(--text-muted);
 }
+
+.badges {
+  display: inline-flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+/* Hide from all pages: a checkbox with a line on what it does */
+.hide {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  cursor: pointer;
+}
+
+.hide input {
+  margin-top: 2px;
+  accent-color: var(--accent-emerald);
+}
+
+.hide > span {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.hideNote {
+  color: var(--text-muted);
+  font-size: 12px;
+}

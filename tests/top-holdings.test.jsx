@@ -52,12 +52,13 @@ describe('Top holdings returns', () => {
   });
   afterEach(() => vi.unstubAllGlobals());
 
-  it('shows the return today and for all time, and only changes from the same day', async () => {
+  it('shows the return today and for all time, and the last market day of one not priced today, named', async () => {
     renderDashboard();
     expect(await screen.findByRole('columnheader', { name: 'Today' })).toBeInTheDocument();
     const cells = (symbol) => within(rowOf(symbol)).getAllByRole('cell').map((c) => c.textContent);
     expect(cells('XEQT')).toEqual(['-$9.68-0.8%', '+$200.00+20.0%', '$1,200.00']);
-    expect(cells('VFV')).toEqual(['—', '-$100.00-10.0%', '$900.00']);
+    expect(cells('VFV')[0]).toMatch(/^\+\$10\.67\+1\.2%.*Jan.*6$/);
+    expect(cells('VFV').slice(1)).toEqual(['-$100.00-10.0%', '$900.00']);
   });
 
   it('leaves the day out when there are no prices', async () => {

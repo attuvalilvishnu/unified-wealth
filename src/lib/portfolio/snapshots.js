@@ -6,6 +6,7 @@ import {
 import { maskAccountNumber } from './accountNumber';
 import { refreshRebuiltHistory } from './rebuildHistory';
 import { milestoneMessage, milestonesNewlyPassed } from './valueMilestones';
+import { byBrokerageParts } from './hiddenBrokerages';
 import { sendPushToUser } from '@/lib/push/sendPush';
 import { getAccountDisplayName } from '@/utils/format';
 
@@ -159,7 +160,43 @@ export function mapSnapshotRow(row) {
         ? Number(row.fx_rate_used)
         : null,
     snapshotSource: row.snapshot_source || 'computed',
+    // Each brokerage's part, from when values were first split so (to hide one); else null
+    byBrokerage:
+      row.by_brokerage && typeof row.by_brokerage === 'object' ? row.by_brokerage : null,
   };
+}
+
+/** Each brokerage's part of today's totals, by its real name (see hiddenBrokerages). */
+function partsByBrokerage({ accounts, holdings, transactions, fxRate }) {
+  const names = new Set([
+    ...accounts.map((a) => a.brokerageName),
+    ...holdings.map((h) => h.brokerageName),
+  ]);
+  const parts = {};
+  for (const name of names) {
+    if (!name) continue;
+    const ids = new Set(accounts.filter((a) => a.brokerageName === name).map((a) => a.id));
+    const own = holdings.filter((h) => ids.has(h.accountId) || h.brokerageName === name);
+    const summary = buildPortfolioSummary({
+      holdings: own,
+      accounts: accounts.filter((a) => ids.has(a.id)),
+      fxRate,
+      displayCurrency: 'CAD',
+    });
+    const deposits = computeNetDepositsInCurrency(
+      transactions.filter((t) => ids.has(t.accountId)),
+      'CAD',
+      fxRate?.rate || null
+    );
+    parts[name] = {
+      valueCad: summary.totals.totalPortfolioCad,
+      valueUsd: summary.totals.totalPortfolioUsd,
+      investedCad: summary.totals.investedDisplay,
+      cashCad: summary.totals.totalCashCad,
+      netDepositsCad: deposits.netDeposits,
+    };
+  }
+  return byBrokerageParts(parts);
 }
 
 /** The database returns at most 1000 rows at a time. */
@@ -256,6 +293,7 @@ export async function recordPortfolioSnapshot({
     fx_rate_used: resolvedFx?.rate ? Number(resolvedFx.rate.toFixed(6)) : null,
     snapshot_source: snapshotSource,
     snapshot_date: today,
+    by_brokerage: partsByBrokerage({ accounts, holdings, transactions, fxRate: resolvedFx }),
   };
 
   // The highest value recorded before this one, today's earlier ones included, to tell a
@@ -269,11 +307,18 @@ export async function recordPortfolioSnapshot({
     .order('total_value_cad', { ascending: false })
     .limit(1);
 
-  const { data, error } = await supabase
-    .from('portfolio_snapshots')
-    .upsert(payload, { onConflict: 'user_id,snapshot_date' })
-    .select('*')
-    .single();
+  const save = (row) =>
+    supabase
+      .from('portfolio_snapshots')
+      .upsert(row, { onConflict: 'user_id,snapshot_date' })
+      .select('*')
+      .single();
+  let { data, error } = await save(payload);
+  // Before the by_brokerage column is added (migration 0023), the totals alone
+  if (error && /by_brokerage/.test(String(error.message || ''))) {
+    const { by_brokerage: _parts, ...totals } = payload;
+    ({ data, error } = await save(totals));
+  }
 
   if (error) {
     return null;

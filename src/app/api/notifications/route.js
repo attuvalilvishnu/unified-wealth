@@ -8,6 +8,7 @@ import { readUserSetting, saveUserSetting } from '@/lib/supabase/userSettings';
 import { SAMPLE_CONNECTIONS, SAMPLE_TRANSACTIONS } from '@/lib/sample/portfolioSample';
 import { mergeReadStates, normalizeReadState } from '@/lib/notifications/readState';
 import { mapAccountRow } from '@/lib/portfolio/snapshots';
+import { readHiddenBrokerages } from '@/lib/portfolio/hiddenBrokerages';
 import { isClearedMessage } from '@/lib/community/clearedChats';
 import { normalizePlan, PLAN_ALERT_ID, usesPlanRate } from '@/lib/portfolio/wealthsimplePlan';
 import {
@@ -215,7 +216,13 @@ export async function GET() {
       });
     }
 
+    // A brokerage hidden in Settings: none of its alerts or trades
+    const hidden = new Set(readHiddenBrokerages(user));
+    const hiddenAccounts = new Set(
+      (accountRows || []).filter((row) => hidden.has(row.brokerage_name)).map((row) => row.id)
+    );
     for (const c of connections || []) {
+      if (hidden.has(c.brokerage_name)) continue;
       const isAlert = c.connection_status === 'needs_reauth' || c.connection_status === 'error';
       if (!isAlert) continue;
       items.push({
@@ -293,6 +300,7 @@ export async function GET() {
     );
     const activityById = new Map();
     for (const tx of transactions || []) {
+      if (hiddenAccounts.has(tx.account_id)) continue;
       const item = buildTransactionNotification({
         ...tx,
         accountName: accountNames.get(tx.account_id),

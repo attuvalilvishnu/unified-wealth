@@ -15,6 +15,7 @@ import { readPriceAlerts } from '@/lib/portfolio/priceAlerts';
 import { normalizeTargetMix } from '@/lib/portfolio/targetMix';
 import { readRecurringStatus } from '@/lib/portfolio/recurringPurchases';
 import { normalizeBrokerageLabels } from '@/lib/portfolio/brokerageLabels';
+import { readHiddenBrokerages } from '@/lib/portfolio/hiddenBrokerages';
 import { readWatchlist } from '@/lib/portfolio/watchlist';
 import { isAdmin } from '@/lib/admin/access';
 import { deletionRequestOf } from '@/lib/account/deleteAccount';
@@ -58,6 +59,7 @@ async function PortalSessionShell({ children }) {
         targetMix: normalizeTargetMix(ctx.user.user_metadata?.target_mix) || [],
         recurringStatus: readRecurringStatus(ctx.user.user_metadata?.recurring_status),
         brokerageLabels: normalizeBrokerageLabels(ctx.user.user_metadata?.brokerage_labels),
+        hiddenBrokerages: readHiddenBrokerages(ctx.user),
         sharePortfolioPct: ctx.profile?.share_portfolio_pct !== false,
         sharePortfolioValue: ctx.user.user_metadata?.share_portfolio_value === true,
         shareFinancesWithSpouse: ctx.user.user_metadata?.share_finances_with_spouse !== false,

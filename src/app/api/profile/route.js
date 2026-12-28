@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { normalizeBrokerageLabels } from '@/lib/portfolio/brokerageLabels';
+import { normalizeHiddenBrokerages } from '@/lib/portfolio/hiddenBrokerages';
 import { loadCachedWealthsimpleRates } from '@/lib/market/cachedWealthsimpleRates';
 import { normalizePlan, ratesKeyOf } from '@/lib/portfolio/wealthsimplePlan';
 import { withAlert } from '@/lib/push/alertKinds';
@@ -202,6 +203,18 @@ export async function PATCH(request) {
       return NextResponse.json({ error: 'Failed to save the names' }, { status: 500 });
     }
     return NextResponse.json({ brokerageLabels });
+  }
+
+  // Also kept with the login: the brokerages left out of every page, by real name
+  if (body.hiddenBrokerages !== undefined) {
+    const hiddenBrokerages = normalizeHiddenBrokerages(body.hiddenBrokerages);
+    const { error } = await ctx.supabase.auth.updateUser({
+      data: { hidden_brokerages: hiddenBrokerages },
+    });
+    if (error) {
+      return NextResponse.json({ error: 'Failed to save the hidden brokerages' }, { status: 500 });
+    }
+    return NextResponse.json({ hiddenBrokerages });
   }
 
   // Also kept with the login and saved on its own. An empty list removes it.
