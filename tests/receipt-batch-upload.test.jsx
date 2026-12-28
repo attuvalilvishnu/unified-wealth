@@ -79,3 +79,29 @@ describe('the spousal box', () => {
     expect(body.entries[0].description).toMatch(/^Spousal RRSP/);
   });
 });
+
+describe('ticking the spousal box after the receipts are read', () => {
+  const realFetch = globalThis.fetch;
+  afterEach(() => {
+    globalThis.fetch = realFetch;
+  });
+
+  it('changes the rows in the preview, and unticking gives them back', async () => {
+    globalThis.fetch = vi.fn(async () =>
+      Response.json({ documentLabel: 'RRSP tax receipt', rows: [receiptRow(222.11)] }),
+    );
+    render(<ContributionUploadModal open kind="receipt" onClose={() => {}} savedEntries={[]} />);
+    fireEvent.change(document.querySelector('input[type="file"]'), {
+      target: { files: [new File(['a'], 'one.pdf', { type: 'application/pdf' })] },
+    });
+    expect(await screen.findAllByText(/Example Life · RRSP · First 60 days/)).not.toHaveLength(0);
+
+    fireEvent.click(screen.getByRole('checkbox', { name: /Spousal RRSP/ }));
+    expect(screen.getAllByText(/Example Life · Spousal RRSP · First 60 days/)).not.toHaveLength(0);
+    expect(screen.queryAllByText(/Example Life · RRSP · First 60 days/)).toHaveLength(0);
+
+    fireEvent.click(screen.getByRole('checkbox', { name: /Spousal RRSP/ }));
+    expect(screen.getAllByText(/Example Life · RRSP · First 60 days/)).not.toHaveLength(0);
+    expect(screen.queryAllByText(/Spousal RRSP · First 60 days/)).toHaveLength(0);
+  });
+});

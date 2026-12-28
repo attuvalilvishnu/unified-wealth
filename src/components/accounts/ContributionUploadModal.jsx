@@ -192,19 +192,32 @@ export function ContributionUploadModal({
   // A document of a spousal RRSP (one you pay into for your spouse) that may not say so: its
   // RRSP rows named spousal. They count toward your room all the same
   const [spousalUpload, setSpousalUpload] = useState(false);
-  const asSpousal = (rows) =>
-    spousalUpload
-      ? rows.map((r) =>
-          r.accountType === 'RRSP' && !/\bspousal\b/i.test(r.description || '')
-            ? {
-                ...r,
-                description: r.description
-                  ? r.description.replace(/^RRSP\b/, 'Spousal RRSP')
-                  : 'Spousal RRSP',
-              }
-            : r
-        )
-      : rows;
+  // Rows the box named spousal keep what they said before (_ownDescription), so unticking it
+  // gives them back
+  const markSpousal = (rows, on) =>
+    rows.map((r) => {
+      if (!on) {
+        if (!('_ownDescription' in r)) return r;
+        const { _ownDescription, ...rest } = r;
+        return { ...rest, description: _ownDescription };
+      }
+      // Only what a file gave: a row typed in says its own kind
+      if (r.accountType !== 'RRSP' || r.source === 'manual') return r;
+      if (/\bspousal\b/i.test(r.description || '')) return r;
+      return {
+        ...r,
+        _ownDescription: r.description || '',
+        description: r.description
+          ? r.description.replace(/^RRSP\b/, 'Spousal RRSP')
+          : 'Spousal RRSP',
+      };
+    });
+  const asSpousal = (rows) => markSpousal(rows, spousalUpload);
+  // Ticked or unticked once the files are read: the rows in the preview follow
+  const changeSpousalUpload = (on) => {
+    setSpousalUpload(on);
+    setCandidateRows((rows) => markSpousal(rows, on));
+  };
   // How far a screenshot has been read, 0-100, while it is
   const [photoProgress, setPhotoProgress] = useState(null);
   // One file read on this device or on the server: its rows, warnings and what else it gives
@@ -590,7 +603,7 @@ export function ContributionUploadModal({
               <input
                 type="checkbox"
                 checked={spousalUpload}
-                onChange={(e) => setSpousalUpload(e.target.checked)}
+                onChange={(e) => changeSpousalUpload(e.target.checked)}
               />
               <span>
                 Spousal RRSP: a receipt or screenshot of the RRSP you pay into for your spouse.
