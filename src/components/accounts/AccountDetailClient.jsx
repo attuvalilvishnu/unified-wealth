@@ -800,9 +800,42 @@ export function AccountDetailClient({
     transferOverrides,
   ]);
 
+  // A pension plan (RPP) has no room: its contributions by year are the member's own, as saved
+  // from receipts or the plan's app (a total for the year wins over the parts of it)
+  const pensionView =
+    !isTypeView && String(targetAccount?.accountType || '').toUpperCase() === 'RPP';
+  const pensionContribution = useMemo(() => {
+    if (!pensionView) return null;
+    const broker = String(targetAccount?.brokerageName || '').trim().toLowerCase();
+    const ofPlan = (contributionEntries || []).filter(
+      (e) =>
+        String(e.accountType || '').toUpperCase() === 'RPP' &&
+        (!e.institution || String(e.institution).trim().toLowerCase() === broker)
+    );
+    const byYearMap = {};
+    for (const year of [...new Set(ofPlan.map((e) => String(e.taxYear)))]) {
+      const entries = ofPlan.filter((e) => String(e.taxYear) === year);
+      const totals = entries
+        .filter((e) => e.mode === 'override')
+        .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+      const amount = totals.length
+        ? Number(totals[0].amount || 0)
+        : entries.reduce((sum, e) => sum + Number(e.amount || 0), 0);
+      byYearMap[year] = { year, contributions: amount, withdrawals: 0, grants: 0, manualEntries: [] };
+    }
+    const byYear = Object.values(byYearMap).sort((a, b) => Number(b.year) - Number(a.year));
+    return {
+      byYear,
+      byYearMap,
+      accounts: [],
+      totalContributions: byYear.reduce((sum, yr) => sum + yr.contributions, 0),
+    };
+  }, [pensionView, targetAccount, contributionEntries]);
+
   // A single account shows its own contributions, and a combined page those of the chosen
   // brokerage. The room always covers every account of the type.
   const shownContribution = useMemo(() => {
+    if (pensionView) return pensionContribution;
     if (!isTypeView) return accountContribution;
     if (brokerFilter === 'ALL' || !typeContribution) return typeContribution;
     const scoped = scopeContributionsToBrokerage(
@@ -810,7 +843,7 @@ export function AccountDetailClient({
       brokerFilter
     );
     return scoped.byType[0] || null;
-  }, [isTypeView, accountContribution, typeContribution, brokerFilter]);
+  }, [isTypeView, accountContribution, typeContribution, brokerFilter, pensionView, pensionContribution]);
 
   // Years that only contain transfers or grants are left out.
   const contributionYears = useMemo(() => {
@@ -1142,10 +1175,10 @@ export function AccountDetailClient({
   const contributedThisYear =
     shownContribution?.byYearMap?.[String(contributionYear)]?.contributions ?? 0;
   const stockContributionCard =
-    showsContributions && registeredType && accountContribution ? (
+    showsContributions && ((registeredType && accountContribution) || pensionContribution) ? (
       <section className={styles.stockContributionCard} aria-labelledby="stock-contribution-title">
         <div className={styles.stockContributionHeader}>
-          <h2 id="stock-contribution-title">{registeredType} contributions</h2>
+          <h2 id="stock-contribution-title">{pensionView ? 'RPP' : registeredType} contributions</h2>
           <span>{contributionYear}</span>
         </div>
         <div className={styles.stockContributionValues}>
@@ -1169,7 +1202,7 @@ export function AccountDetailClient({
               </strong>
             </div>
           )}
-          {!(registeredType === 'RESP' && respBeneficiary.beneficiary) && (
+          {!(registeredType === 'RESP' && respBeneficiary.beneficiary) && !pensionView && (
           <div>
             <span>
               {registeredType === 'RESP'
@@ -1335,7 +1368,9 @@ export function AccountDetailClient({
           </div>
         )}
         <p className={styles.stockContributionFootnote}>
-          {!isTypeView
+          {pensionView
+            ? 'Your own contributions, as saved from receipts or the plan. Your employer’s are not counted: they are not yours to deduct.'
+            : !isTypeView
             ? `Contributions to this account only. Room covers all your ${registeredType} accounts.`
             : brokerFilter === 'ALL'
               ? `Combined across all ${registeredType} accounts and brokerages`

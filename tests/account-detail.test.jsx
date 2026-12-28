@@ -303,6 +303,44 @@ describe('Account detail page', () => {
     expect(holdings).not.toHaveTextContent('GROUP-RRSP');
   });
 
+  it('shows a pension plan’s contributions by year in the same card, without room', () => {
+    const year = new Date().getFullYear();
+    const account = {
+      id: 'manual:Example Life:Pension (RPP)', brokerageName: 'Example Life',
+      accountName: 'Pension (RPP)', accountType: 'RPP', currency: 'CAD', cashBalance: 0,
+      totalBalance: 100,
+    };
+    const entry = (id, taxYear, amount, mode, createdAt) => ({
+      id, accountType: 'RPP', taxYear, amount, mode, source: 'screenshot',
+      institution: 'Example Life', currency: 'CAD', createdAt,
+    });
+    render(
+      <PreferencesProvider initialCurrency="CAD" initialTheme="dark">
+        <AccountDetailClient
+          accountId={account.id}
+          accounts={[account]}
+          holdings={[]}
+          transactions={[]}
+          contributionEntries={[
+            entry('a', year, 900, 'override', '2026-01-01T00:00:00Z'),
+            entry('b', year, 1200, 'override', '2026-06-01T00:00:00Z'),
+            entry('c', year - 1, 1000, 'override', '2026-01-01T00:00:00Z'),
+          ]}
+          fxRate={SAMPLE_FX_RATE}
+        />
+      </PreferencesProvider>
+    );
+    const card = screen.getByRole('region', { name: 'RPP contributions' });
+    const value = (label) => within(card).getByText(label).parentElement;
+    expect(value('Contributed this year')).toHaveTextContent('$1,200.00');
+    expect(value('Total contributed so far')).toHaveTextContent('$2,200.00');
+    expect(card).not.toHaveTextContent('Room remaining');
+    expect(within(card).getAllByRole('listitem').map((row) => row.textContent)).toEqual([
+      `${year}$1,200.00`,
+      `${year - 1}$1,000.00`,
+    ]);
+  });
+
   it.each(['TFSA', 'acct-qt-tfsa'])('puts contributions above the holdings on %s', (accountId) => {
     renderAccountPage(accountId);
     const isBefore = (a, b) =>
