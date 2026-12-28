@@ -71,6 +71,9 @@ describe('loanSchedule', () => {
       interest: 100,
       principal: 400,
       balance: 19600,
+      lump: 0,
+      regular: 500,
+      extra: 0,
     });
     expect(rows[1].interest).toBe(98);
     expect(rows.at(-1).balance).toBe(0);

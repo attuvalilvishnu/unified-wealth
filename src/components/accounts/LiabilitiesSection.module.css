@@ -637,3 +637,49 @@
 .table thead .interestInk {
   white-space: nowrap;
 }
+
+.extraRow td {
+  background: var(--accent-emerald-bg, rgba(16, 185, 129, 0.08));
+}
+
+.extraProgress {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.extraProgressHead {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 8px 16px;
+}
+
+.extraProgressValue {
+  display: block;
+  margin-top: 4px;
+  font-size: 22px;
+  font-weight: 700;
+  color: var(--accent-emerald-bright);
+}
+
+.extraProgressOf {
+  color: var(--text-secondary);
+  font-size: 15px;
+  font-weight: 500;
+}
+
+.extraProgressSide {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+}
+
+.extraProgressSide strong {
+  font-size: 18px;
+}
+
+.extraTrack {
+  height: 10px;
+}

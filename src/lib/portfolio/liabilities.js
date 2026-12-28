@@ -312,11 +312,30 @@ export function loanSchedule(
     due = nextDue(today, loan.paymentFrequency);
   }
   const rows = [];
+  const regular = Number(loan.payment) || 0;
   for (let i = 0; i < 1000 && balance > 0.005; i += 1) {
+    let lump = 0;
     while (later.length && String(later[0].date) <= due) {
-      balance = Math.max(0, balance - Number(later.shift().amount));
+      const amount = Math.min(balance, Number(later.shift().amount));
+      lump += amount;
+      balance = Math.max(0, balance - amount);
     }
-    if (balance <= 0.005) break;
+    if (balance <= 0.005) {
+      // A lump sum that clears what is left: its own last row
+      if (lump > 0) {
+        rows.push({
+          date: due,
+          payment: 0,
+          interest: 0,
+          principal: 0,
+          balance: 0,
+          lump: round2(lump),
+          regular: 0,
+          extra: round2(lump),
+        });
+      }
+      break;
+    }
     const interest = balance * rate;
     const paid = Math.min(payment, balance + interest);
     const principal = paid - interest;
@@ -327,6 +346,10 @@ export function loanSchedule(
       interest: round2(interest),
       principal: round2(principal),
       balance: round2(balance),
+      // The regular payment in it, and what is extra: a lump sum before it and any extra on it
+      lump: round2(lump),
+      regular: round2(Math.min(paid, regular)),
+      extra: round2(lump + Math.max(0, paid - regular)),
     });
     due = nextDue(due, loan.paymentFrequency);
   }
@@ -661,4 +684,18 @@ export function targetProgress(loan, today = new Date().toISOString().slice(0, 1
     totalPlanned,
     totalPaid,
   };
+}
+
+/**
+ * The extra a saved target still plans from today: its extra on each payment, and its lump sums
+ * not yet recorded as paid (any whose day has passed counted as paid today).
+ */
+export function targetExtra(loan, today = new Date().toISOString().slice(0, 10)) {
+  const progress = targetProgress(loan, today);
+  if (!progress) return null;
+  const lumps = progress.years
+    .flatMap((y) => y.due || [])
+    .filter((d) => !d.paidOn)
+    .map((d) => ({ date: d.date < today ? today : d.date, amount: d.amount }));
+  return { extraEach: Number(loan.target.extraEach) || 0, lumps };
 }

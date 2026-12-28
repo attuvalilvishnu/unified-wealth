@@ -5,6 +5,7 @@ import { Check, Goal, HandCoins, ListOrdered, Pencil, Plus, Trash2 } from 'lucid
 import { Button } from '@/components/common/Button';
 import { PlanSheet } from '@/components/calculator/PlanSheet';
 import { Card } from '@/components/common/Card';
+import { PillSwitch } from '@/components/common/PillSwitch';
 import { PageHeader } from '@/components/common/PageHeader';
 import { Modal } from '@/components/common/Modal';
 import { usePreferences } from '@/components/layout/PreferencesContext';
@@ -15,6 +16,7 @@ import {
   loanPayoff,
   loanSchedule,
   loanTargetPlan,
+  targetExtra,
   threePaydayDates,
   buildTarget,
   targetProgress,
@@ -113,6 +115,7 @@ function LoanPlan({ loan, money, showAll, onClose, onSaveTarget, onRemoveTarget,
   const [extraPaycheque, setExtraPaycheque] = useState('');
   const [payday, setPayday] = useState('');
   const [target, setTarget] = useState(''); // the day to have it paid off by
+  const [view, setView] = useState('now'); // every payment: 'now' or 'target'
   const [choice, setChoice] = useState('each'); // how to reach that day: 'each', 'yearly' or 'lump'
   const closePlan = useCallback(() => setPlanOpen(false), []);
   // The popup opens on the saved target, if there is one: its day and the way chosen to reach it
@@ -150,7 +153,14 @@ function LoanPlan({ loan, money, showAll, onClose, onSaveTarget, onRemoveTarget,
   const plan = loanPayoff(loan, day, extra);
   if (!plan) return null;
   const faster = plan.withExtra;
-  const rows = showAll ? loanSchedule(loan, day, extra) : [];
+  // Every payment: as it stands, or with the saved target's extra
+  const showTarget = view === 'target' && Boolean(loan.target);
+  const shown = showAll
+    ? loanSchedule(loan, day, showTarget ? targetExtra(loan, day) || {} : {})
+    : [];
+  const shownEnd = shown.at(-1);
+  const shownInterest = shown.reduce((sum, r) => sum + r.interest, 0);
+  const shownExtra = shown.reduce((sum, r) => sum + r.extra, 0);
   const goal = target ? loanTargetPlan(loan, day, target) : null;
   const { next } = plan;
   const principalPct = next.payment > 0 ? Math.round((next.principal / next.payment) * 100) : 0;
@@ -460,26 +470,46 @@ function LoanPlan({ loan, money, showAll, onClose, onSaveTarget, onRemoveTarget,
         title={`Every payment · ${loan.name}`}
         closeLabel="Close the payments"
         wide
+        action={
+          loan.target ? (
+            <PillSwitch
+              label="Which payments"
+              value={view}
+              options={[
+                ['now', 'As it stands'],
+                ['target', 'With your target'],
+              ]}
+              onChange={setView}
+            />
+          ) : null
+        }
         live={
           <p className={`${styles.sheetLive} tabular-nums`}>
-            Paid off <strong>{statementDate((faster || plan).paidOffOn)}</strong> after{' '}
-            {(faster || plan).payments} payments, with{' '}
-            <strong className={styles.interestAmount}>{money((faster || plan).interest)}</strong>{' '}
-            interest
-            {faster ? ', with the extra you typed in' : ''}.
+            Paid off <strong>{statementDate(shownEnd?.date || plan.paidOffOn)}</strong> after{' '}
+            {shown.filter((r) => r.payment > 0).length} payments, with{' '}
+            <strong className={styles.interestAmount}>{money(shownInterest)}</strong> interest
+            {showTarget
+              ? ` · ${money(shownExtra)} extra, ${monthsText(
+                  monthsSooner(shownEnd?.date, plan.paidOffOn),
+                )} sooner than as it stands`
+              : ''}
+            .
           </p>
         }
       >
         <div className={styles.sheetTable}>
           <p className={styles.muted}>
-            {faster ? 'With the extra in your plan. ' : ''}About: the lender’s own figures may
-            differ by a few cents.
+            {showTarget
+              ? 'With your target: its extra on each payment, and its lump sums not yet recorded. '
+              : 'With the regular payments only. '}
+            About: the lender’s own figures may differ by a few cents.
           </p>
           <table className={`${styles.table} tabular-nums`}>
             <thead>
               <tr>
                 <th scope="col">Date</th>
                 <th scope="col">Payment</th>
+                {showTarget && <th scope="col">Extra</th>}
                 <th scope="col">
                   <span className={styles.interestInk}>Interest</span>
                 </th>
@@ -490,12 +520,18 @@ function LoanPlan({ loan, money, showAll, onClose, onSaveTarget, onRemoveTarget,
               </tr>
             </thead>
             <tbody>
-              {rows.map((r) => (
-                <tr key={r.date}>
+              {shown.map((r) => (
+                <tr
+                  key={r.date}
+                  className={r.extra > 0 && showTarget ? styles.extraRow : undefined}
+                >
                   <td>{statementDate(r.date)}</td>
-                  <td>{money(r.payment)}</td>
+                  <td>{money(showTarget ? r.regular : r.payment)}</td>
+                  {showTarget && <td>{r.extra > 0 ? money(r.extra) : '—'}</td>}
                   <td className={styles.interestAmount}>{money(r.interest)}</td>
-                  <td className={styles.principalAmount}>{money(r.principal)}</td>
+                  <td className={styles.principalAmount}>
+                    {money(r.principal + (showTarget ? r.lump : 0))}
+                  </td>
                   <td>{money(r.balance)}</td>
                 </tr>
               ))}
@@ -514,6 +550,16 @@ function LoanPlan({ loan, money, showAll, onClose, onSaveTarget, onRemoveTarget,
 function TargetProgress({ loan, money, saving, onRemove, onRecord }) {
   const progress = targetProgress(loan, today());
   if (!progress) return null;
+  // The plan against the regular payments alone: interest still to pay, and how much sooner
+  const regularRows = loanSchedule(loan, today());
+  const planRows = loanSchedule(loan, today(), targetExtra(loan, today()) || {});
+  const interestOf = (rows) => rows.reduce((sum, r) => sum + r.interest, 0);
+  const planInterest = interestOf(planRows);
+  const interestSaved = interestOf(regularRows) - planInterest;
+  const planEnd = planRows.at(-1)?.date;
+  const regularEnd = regularRows.at(-1)?.date;
+  const sooner = monthsSooner(planEnd, regularEnd);
+  const extraPaidInterest = extraPaidSoFar(loan, today())?.interestPaid ?? null;
   const ahead = progress.ahead >= -1;
   const totalPct =
     progress.totalPlanned > 0
@@ -556,18 +602,69 @@ function TargetProgress({ loan, money, saving, onRemove, onRecord }) {
         </div>
       </div>
 
+      {planEnd && (
+        <dl className={`${styles.stats} tabular-nums`}>
+          <div className={`${styles.highlight} ${styles.highlightGood}`}>
+            <dt>Paid off with this plan</dt>
+            <dd>{statementDate(planEnd)}</dd>
+            <span className={styles.statNote}>
+              {sooner > 0
+                ? `${monthsText(sooner)} sooner than ${statementDate(regularEnd)}`
+                : 'No sooner than the regular payments'}
+            </span>
+          </div>
+          <div className={`${styles.highlight} ${styles.highlightGood}`}>
+            <dt>Interest saved</dt>
+            <dd>{money(Math.max(0, interestSaved))}</dd>
+            <span className={styles.statNote}>Against the regular payments alone</span>
+          </div>
+          <div className={`${styles.highlight} ${styles.highlightWarn}`}>
+            <dt>Interest still to pay with it</dt>
+            <dd>{money(planInterest)}</dd>
+            <span className={styles.statNote}>
+              Instead of {money(planInterest + Math.max(0, interestSaved))}
+            </span>
+          </div>
+          {extraPaidInterest !== null && (
+            <div className={`${styles.highlight} ${styles.highlightWarn}`}>
+              <dt>Total interest over the loan (about)</dt>
+              <dd>{money(extraPaidInterest + planInterest)}</dd>
+              <span className={styles.statNote}>
+                {money(extraPaidInterest)} paid so far + {money(planInterest)} to come
+              </span>
+            </div>
+          )}
+        </dl>
+      )}
+
       {totalPct !== null && (
-        <div className={styles.progress}>
+        <div className={styles.extraProgress}>
+          <div className={styles.extraProgressHead}>
+            <div>
+              <span className={styles.panelLabel}>Extra paid so far</span>
+              <strong className={`${styles.extraProgressValue} tabular-nums`}>
+                {money(progress.totalPaid)}{' '}
+                <span className={styles.extraProgressOf}>
+                  of {money(progress.totalPlanned)} target
+                </span>
+              </strong>
+            </div>
+            <div className={`${styles.extraProgressSide} tabular-nums`}>
+              <strong>{Math.round(totalPct)}%</strong>
+              <span className={styles.statNote}>
+                {progress.totalPaid >= progress.totalPlanned
+                  ? 'All the extra is paid'
+                  : `${money(progress.totalPlanned - progress.totalPaid)} still to pay`}
+              </span>
+            </div>
+          </div>
           <div
-            className={styles.track}
+            className={`${styles.track} ${styles.extraTrack}`}
             role="img"
             aria-label={`${Math.round(totalPct)}% of the extra paid`}
           >
             <div className={styles.fill} style={{ width: `${totalPct}%` }} />
           </div>
-          <span className={`${styles.muted} tabular-nums`}>
-            {money(progress.totalPaid)} of {money(progress.totalPlanned)} extra paid so far
-          </span>
         </div>
       )}
 

@@ -245,4 +245,41 @@ describe('LiabilitiesSection', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Take it off the balance' }));
     await vi.waitFor(() => expect(screen.getByTitle('Paid Dec 18, 2026')).toBeInTheDocument());
   });
+
+  it('shows every payment as it stands, or with the target', async () => {
+    const goal = {
+      date: '3000-01-01',
+      setOn: '2026-12-01',
+      mode: 'paycheque',
+      extraEach: 0,
+      lumpNow: 0,
+      startBalance: 15000,
+      firstPayment: '2999-01-01',
+      payment: 500,
+      interestRate: 6,
+      paymentFrequency: 'monthly',
+      payday: '2999-01-01',
+      lumps: [{ date: '2999-03-15', amount: 3000 }],
+      years: [{ year: 2999, extra: 3000, endBalance: 9000 }],
+    };
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => ({
+        ok: true,
+        json: async () => ({ liabilities: [{ ...loan, target: goal, extraPayments: [] }] }),
+      })),
+    );
+    render(<LiabilitiesSection />);
+    fireEvent.click(await screen.findByRole('button', { name: 'See every payment' }));
+    const panel = await screen.findByRole('dialog', { name: /Every payment/ });
+    const asItStands = panel.querySelectorAll('tbody tr').length;
+    fireEvent.click(screen.getByRole('button', { name: 'With your target' }));
+    expect(panel.querySelectorAll('tbody tr').length).toBeLessThan(asItStands);
+    expect(panel).toHaveTextContent('$3,000.00');
+    expect(panel).toHaveTextContent(/sooner than as it stands/);
+    const target = screen.getByRole('region', { name: 'Payoff target' });
+    expect(target).toHaveTextContent('Paid off with this plan');
+    expect(target).toHaveTextContent(/months? sooner than/);
+    expect(target).toHaveTextContent('Interest saved');
+  });
 });
