@@ -106,22 +106,17 @@ export function ContributionUploadModal({
   // The files just picked, to look at again here: kept in this window only, never uploaded
   const [fileViews, setFileViews] = useState([]);
   const [viewing, setViewing] = useState(null);
-  const fileViewsRef = useRef([]);
-  useEffect(() => () => fileViewsRef.current.forEach((view) => URL.revokeObjectURL(view.url)), []);
   const showFiles = (files) => {
-    fileViewsRef.current.forEach((view) => URL.revokeObjectURL(view.url));
-    const views =
-      typeof URL.createObjectURL === 'function'
-        ? files.map((file) => ({
-            name: file.name,
-            url: URL.createObjectURL(file),
-            image: isPhotoFile(file),
-          }))
-        : [];
-    fileViewsRef.current = views;
-    setFileViews(views);
+    setFileViews(files.map((file) => ({ name: file.name, file, image: isPhotoFile(file) })));
     setViewing(null);
   };
+  // A link to the file looked at, made when it is opened and let go when it is closed
+  const viewFile = fileViews[viewing]?.file || null;
+  const viewUrl = useMemo(
+    () => (viewFile && typeof URL.createObjectURL === 'function' ? URL.createObjectURL(viewFile) : null),
+    [viewFile]
+  );
+  useEffect(() => () => viewUrl && URL.revokeObjectURL(viewUrl), [viewUrl]);
   const [roomLimits, setRoomLimits] = useState([]);
   const [warnings, setWarnings] = useState([]);
   const [previewLines, setPreviewLines] = useState([]);
@@ -820,7 +815,7 @@ export function ContributionUploadModal({
           <div className={styles.fileViews}>
             {fileViews.map((view, i) => (
               <button
-                key={view.url}
+                key={`${i}-${view.name}`}
                 type="button"
                 className={`${styles.fileViewBtn} ${viewing === i ? styles.fileViewOn : ''}`}
                 aria-pressed={viewing === i}
@@ -832,12 +827,12 @@ export function ContributionUploadModal({
             ))}
           </div>
         )}
-        {docMeta && fileViews[viewing] && (
+        {docMeta && fileViews[viewing] && viewUrl && (
           <div className={styles.fileViewer}>
             <div className={styles.rowBetween}>
               <span className={styles.fileViewerName}>{fileViews[viewing].name}</span>
               <span className={styles.fileViewerLinks}>
-                <a href={fileViews[viewing].url} target="_blank" rel="noreferrer">
+                <a href={viewUrl} target="_blank" rel="noreferrer">
                   Open in a new tab
                 </a>
                 <button type="button" onClick={() => setViewing(null)}>
@@ -847,9 +842,9 @@ export function ContributionUploadModal({
             </div>
             {fileViews[viewing].image ? (
               // eslint-disable-next-line @next/next/no-img-element
-              <img src={fileViews[viewing].url} alt={`Receipt ${fileViews[viewing].name}`} />
+              <img src={viewUrl} alt={`Receipt ${fileViews[viewing].name}`} />
             ) : (
-              <iframe src={fileViews[viewing].url} title={`Receipt ${fileViews[viewing].name}`} />
+              <iframe src={viewUrl} title={`Receipt ${fileViews[viewing].name}`} />
             )}
           </div>
         )}
