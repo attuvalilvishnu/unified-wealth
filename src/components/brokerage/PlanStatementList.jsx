@@ -239,7 +239,17 @@ export function PlanStatementList({ items = [], onUpdated }) {
               {state?.state === 'saved' ? (
                 <Badge tone="emerald">Updated</Badge>
               ) : already?.same ? (
-                <Badge tone="emerald">Up to date</Badge>
+                <>
+                  <Badge tone="emerald">Up to date</Badge>
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    disabled={saving}
+                    onClick={() => updateMany([index])}
+                  >
+                    Update again
+                  </Button>
+                </>
               ) : (
                 <Button
                   variant="primary"

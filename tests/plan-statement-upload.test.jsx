@@ -121,6 +121,9 @@ describe('plan statements in the brokerage statement window', () => {
     expect(screen.getByText(/already from a later statement, of Sep 30, 2026/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Update account' })).toBeDisabled();
     expect(screen.queryByRole('button', { name: /Update all/ })).not.toBeInTheDocument();
+    // A statement already saved can still be applied again, by hand
+    fireEvent.click(screen.getByRole('button', { name: 'Update again' }));
+    expect(await screen.findByText('Updated')).toBeInTheDocument();
   });
 
   it('knows what each account holds, and lists a held statement with no record in history', () => {
