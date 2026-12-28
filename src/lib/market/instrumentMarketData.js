@@ -1056,6 +1056,7 @@ export async function fetchInstrumentProfiles(symbols = []) {
           type,
           category: (type === 'ETF' && (summary?.category || catalog?.category)) || null,
           sector,
+          merPct: summary?.merPct ?? catalog?.merPct ?? null,
         };
         out[sym] = value;
         // A failed lookup is tried again next time

@@ -555,3 +555,8 @@ a.row[href]:active,
     display: none;
   }
 }
+
+/* A fund that does the same job for less, under the fees */
+.twinNote {
+  margin-top: 12px;
+}

@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import { usePreferences } from '@/components/layout/PreferencesContext';
 import { useMarketRefresh } from '@/lib/hooks/useMarketRefresh';
+import { cheaperTwin, twinSymbols } from '@/lib/market/fundTwins';
 import { marketDayName, marketDayOf, quoteSymbolOf } from '@/lib/portfolio/dayChange';
 
 export async function loadQuotes(symbols) {
@@ -12,7 +13,7 @@ export async function loadQuotes(symbols) {
   return (response.ok && (await response.json()).quotes) || {};
 }
 
-/** What each security is (type, category, sector), to group the list by. */
+/** What each security is (type, category, sector, MER), to group the list by. */
 export async function loadProfiles(symbols) {
   const response = await fetch(
     `/api/instruments/profiles?symbols=${encodeURIComponent(symbols.join(','))}`
@@ -22,7 +23,8 @@ export async function loadProfiles(symbols) {
 
 /**
  * The watchlist, the last added first, with live prices. Without one, a holding shows its last
- * price. With `withProfiles`, each row also says what it is: type, category and sector.
+ * price. With `withProfiles`, each row also says what it is: type, category and sector, and
+ * `twin`, a fund that does the same job for less (see fundTwins).
  */
 export function useWatchlistRows(holdings, { withProfiles = false } = {}) {
   const { watchlist, priceAlerts } = usePreferences();
@@ -36,7 +38,9 @@ export function useWatchlistRows(holdings, { withProfiles = false } = {}) {
   useEffect(() => {
     if (!withProfiles || !symbolKey) return undefined;
     let active = true;
-    loadProfiles(symbolKey.split(','))
+    const list = symbolKey.split(',');
+    // The twins too, for their fees
+    loadProfiles([...new Set([...list, ...twinSymbols(list)])])
       .then((loaded) => {
         if (active) setProfiles((before) => ({ ...before, ...loaded }));
       })
@@ -69,6 +73,11 @@ export function useWatchlistRows(holdings, { withProfiles = false } = {}) {
       holding,
       alerts,
       profile: profiles[symbol] || null,
+      twin: withProfiles
+        ? cheaperTwin(symbol, (s) => profiles[s.toUpperCase()]?.merPct ?? null, {
+            amount: holding?.marketValue,
+          })
+        : null,
       href: `/positions/${encodeURIComponent(holding?.ticker || symbol)}`,
       price: Number(quote?.price || holding?.currentPrice) || null,
       name: holding?.securityName || quote?.name || '',

@@ -7,6 +7,7 @@ import { CurrencySwitch } from '@/components/common/CurrencySwitch';
 import { ActivityFeed } from '@/components/common/ActivityFeed';
 import { Badge } from '@/components/common/Badge';
 import { Card } from '@/components/common/Card';
+import { CheaperTwinNote } from '@/components/common/CheaperTwinNote';
 import { EmptyState } from '@/components/common/EmptyState';
 import { InstrumentLogo } from '@/components/common/InstrumentLogo';
 import { SectorPieChart } from '@/components/charts/SectorPieChart';
@@ -16,6 +17,8 @@ import { usePreferences, useBrokerageLabel } from '@/components/layout/Preferenc
 import { useCompactViewport } from '@/lib/hooks/useCompactViewport';
 import { getAvailableChartRanges } from '@/lib/market/analyseMetrics';
 import { getInstrumentCatalogProfile } from '@/lib/market/etfCatalog';
+import { cheaperTwin, twinSymbols } from '@/lib/market/fundTwins';
+import { loadProfiles } from '@/components/watchlist/useWatchlistRows';
 import { buildPortfolioSummary, convertCurrency } from '@/lib/portfolio/calculator';
 import { isDividendTransaction } from '@/lib/portfolio/dividends';
 import {
@@ -381,6 +384,30 @@ export function HoldingDetailClient({
     catalogProfile,
     fullSummary.totals.totalPortfolioDisplay,
   ]);
+
+  // The fees of the funds that do the same job, for a cheaper twin
+  const [twinFees, setTwinFees] = useState({});
+  useEffect(() => {
+    const twins = twinSymbols([targetUpper]);
+    if (!twins.length) return undefined;
+    let active = true;
+    loadProfiles(twins)
+      .then((loaded) => {
+        if (active) setTwinFees(loaded);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [targetUpper]);
+  const twin = cheaperTwin(
+    targetUpper,
+    (s) =>
+      formatSymbol(s) === targetBareUpper && Number.isFinite(effectiveProfile?.merPct)
+        ? effectiveProfile.merPct
+        : (twinFees[s.toUpperCase()]?.merPct ?? null),
+    { amount: hideBalances ? null : positionTotals?.totalMvDisplay }
+  );
 
   // Filter symbol dividends & trade transactions
   const {
@@ -1117,6 +1144,16 @@ export function HoldingDetailClient({
             </span>
           </div>
         </div>
+        {twin && (
+          <div className={styles.twinNote}>
+            <CheaperTwinNote
+              twin={twin}
+              symbol={targetUpper}
+              held={matchedPositions.length > 0}
+              currency={displayCurrency}
+            />
+          </div>
+        )}
         {(issuerLabel ||
           effectiveProfile?.description ||
           effectiveProfile?.highlights?.length > 0) && (

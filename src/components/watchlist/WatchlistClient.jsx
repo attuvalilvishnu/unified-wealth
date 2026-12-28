@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { Briefcase, Search, Star } from 'lucide-react';
 import { Badge } from '@/components/common/Badge';
 import { Card } from '@/components/common/Card';
+import { CheaperTwinNote } from '@/components/common/CheaperTwinNote';
 import { EmptyState } from '@/components/common/EmptyState';
 import { FilterPillDropdown } from '@/components/common/FilterPillDropdown';
 import { InstrumentLogo } from '@/components/common/InstrumentLogo';
@@ -244,7 +245,12 @@ export function WatchlistClient({ holdings }) {
                           {/* On a phone the mark of one held sits on the logo, to keep the
                               row's room for the symbol and the price */}
                           {row.holding && (
-                            <span className={styles.ownedMark} role="img" aria-label="In your portfolio" title="In your portfolio">
+                            <span
+                              className={styles.ownedMark}
+                              role="img"
+                              aria-label="In your portfolio"
+                              title="In your portfolio"
+                            >
                               <Briefcase size={9} aria-hidden="true" />
                             </span>
                           )}
@@ -295,6 +301,16 @@ export function WatchlistClient({ holdings }) {
                               <span className={styles.away}>{row.alertPct.toFixed(1)}% away</span>
                             )}
                           </PriceAlertTags>
+                        </div>
+                      )}
+                      {row.twin && (
+                        <div className={styles.alerts}>
+                          <CheaperTwinNote
+                            twin={row.twin}
+                            symbol={row.symbol}
+                            held={Boolean(row.holding)}
+                            currency={row.currency}
+                          />
                         </div>
                       )}
                     </li>

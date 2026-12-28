@@ -29,6 +29,8 @@ beforeEach(() => {
     'XEQT.TO': { type: 'ETF', category: 'Global Equity', sector: 'Broad market' },
     AAPL: { type: 'Stock', category: null, sector: 'Information Technology' },
     MSFT: { type: 'Stock', category: null, sector: 'Information Technology' },
+    QQQ: { type: 'ETF', category: 'Large Growth', sector: 'Information Technology', merPct: 0.2 },
+    QQQM: { type: 'ETF', category: 'Large Growth', sector: 'Information Technology', merPct: 0.15 },
   };
   vi.stubGlobal('fetch', async (url, options) => {
     if (url === '/api/portfolio') return Response.json({ holdings: [held] });
@@ -218,4 +220,18 @@ it('says which are in your portfolio, and shows only those or only the others', 
   expect(screen.getByText('Nothing on your list matches these filters.')).toBeInTheDocument();
   pick('All', 'Show');
   pick('All');
+});
+
+it('points out a fund that does the same job for less', async () => {
+  window.localStorage.removeItem('uw_watchlist_group_v1');
+  window.localStorage.removeItem('uw_watchlist_kind_v1');
+  window.localStorage.removeItem('uw_watchlist_owned_v1');
+  show({ watchlist: ['AAPL', 'QQQ'], priceAlerts: [] });
+  const note = await screen.findByText(/Cheaper twin: QQQM/);
+  expect(note.closest('p')).toHaveTextContent(
+    'Cheaper twin: QQQM follows the same Nasdaq-100, in USD for 0.15% a year, not 0.20% for QQQ.'
+  );
+  // Not owned: nothing about selling to switch
+  expect(note.closest('p')).not.toHaveTextContent('Selling');
+  expect(rows()[1]).not.toHaveTextContent('Cheaper twin');
 });

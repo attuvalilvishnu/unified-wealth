@@ -1,0 +1,30 @@
+.note {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 6px 8px;
+  margin: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 10px;
+  background: var(--bg-surface-subtle);
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.note > span {
+  flex: 1 1 200px;
+  min-width: 0;
+}
+
+.note strong {
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+.icon {
+  flex: none;
+  margin-top: 1px;
+  color: var(--accent-emerald-bright);
+}

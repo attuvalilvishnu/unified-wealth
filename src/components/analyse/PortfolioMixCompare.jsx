@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowUpRight,
   Bookmark,
@@ -60,6 +60,9 @@ import styles from './PortfolioMixCompare.module.css';
 // The amount boxes look as they do on My plan
 import calc from '@/components/calculator/CalculatorView.module.css';
 import { standInFor, standInName } from '@/lib/market/standIns';
+import { cheaperTwin, twinSymbols } from '@/lib/market/fundTwins';
+import { CheaperTwinNote } from '@/components/common/CheaperTwinNote';
+import { loadProfiles } from '@/components/watchlist/useWatchlistRows';
 
 const MIX_NAMES = ['Mix A', 'Mix B', 'Mix C', 'Mix D', 'Mix E'];
 // A long mix shows its first holdings, so the others can be seen without scrolling far
@@ -1455,6 +1458,28 @@ export function PortfolioMixCompare({
     setMixesBefore(null);
   };
 
+  // The fees of the funds in the mixes and of their twins, to point out a cheaper twin
+  const [twinFees, setTwinFees] = useState({});
+  const twinKey = twinSymbols(mixes.flat().map((r) => String(r.symbol || '').trim()))
+    .sort()
+    .join(',');
+  useEffect(() => {
+    if (!twinKey) return undefined;
+    let active = true;
+    loadProfiles(twinKey.split(','))
+      .then((loaded) => {
+        if (active) setTwinFees((before) => ({ ...before, ...loaded }));
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [twinKey]);
+  const twinOf = (symbol) =>
+    String(symbol || '').trim()
+      ? cheaperTwin(symbol.trim(), (s) => twinFees[s.toUpperCase()]?.merPct ?? null)
+      : null;
+
   const setRow = (k, i, patch) =>
     setMixes((prev) =>
       prev.map((rows, mk) =>
@@ -2735,43 +2760,62 @@ export function PortfolioMixCompare({
                       ? rows.slice(0, FOLD_AT)
                       : rows
                     ).map((row, i) => (
-                      <div key={i} className={styles.row}>
-                        <input
-                          id={`mix-${k}-ticker-${i}`}
-                          className={styles.symbol}
-                          list="mix-symbols"
-                          value={row.symbol}
-                          placeholder="Ticker"
-                          aria-label={`${names[k]} ticker ${i + 1}`}
-                          autoCapitalize="characters"
-                          spellCheck={false}
-                          onChange={(e) => setRow(k, i, { symbol: e.target.value.toUpperCase() })}
-                        />
-                        <span className={styles.weightWrap}>
+                      <Fragment key={i}>
+                        <div className={styles.row}>
                           <input
-                            className={styles.weight}
-                            inputMode="decimal"
-                            value={row.weight}
-                            placeholder="0"
-                            aria-label={`${names[k]} weight ${i + 1} in percent`}
-                            onChange={(e) => setRow(k, i, { weight: amountTyped(e.target.value) })}
+                            id={`mix-${k}-ticker-${i}`}
+                            className={styles.symbol}
+                            list="mix-symbols"
+                            value={row.symbol}
+                            placeholder="Ticker"
+                            aria-label={`${names[k]} ticker ${i + 1}`}
+                            autoCapitalize="characters"
+                            spellCheck={false}
+                            onChange={(e) => setRow(k, i, { symbol: e.target.value.toUpperCase() })}
                           />
-                          <span aria-hidden="true">%</span>
-                        </span>
-                        <button
-                          type="button"
-                          className={styles.iconBtn}
-                          aria-label={`Remove ${row.symbol || 'row'} from ${names[k]}`}
-                          disabled={rows.length <= 1}
-                          onClick={() =>
-                            setMixes((prev) =>
-                              prev.map((r, mk) => (mk !== k ? r : r.filter((_, ri) => ri !== i))),
-                            )
-                          }
-                        >
-                          <X size={15} aria-hidden="true" />
-                        </button>
-                      </div>
+                          <span className={styles.weightWrap}>
+                            <input
+                              className={styles.weight}
+                              inputMode="decimal"
+                              value={row.weight}
+                              placeholder="0"
+                              aria-label={`${names[k]} weight ${i + 1} in percent`}
+                              onChange={(e) =>
+                                setRow(k, i, { weight: amountTyped(e.target.value) })
+                              }
+                            />
+                            <span aria-hidden="true">%</span>
+                          </span>
+                          <button
+                            type="button"
+                            className={styles.iconBtn}
+                            aria-label={`Remove ${row.symbol || 'row'} from ${names[k]}`}
+                            disabled={rows.length <= 1}
+                            onClick={() =>
+                              setMixes((prev) =>
+                                prev.map((r, mk) => (mk !== k ? r : r.filter((_, ri) => ri !== i))),
+                              )
+                            }
+                          >
+                            <X size={15} aria-hidden="true" />
+                          </button>
+                        </div>
+                        {twinOf(row.symbol) && (
+                          <CheaperTwinNote
+                            twin={twinOf(row.symbol)}
+                            symbol={row.symbol}
+                            action={
+                              <button
+                                type="button"
+                                className={styles.linkBtn}
+                                onClick={() => setRow(k, i, { symbol: twinOf(row.symbol).symbol })}
+                              >
+                                Use {twinOf(row.symbol).symbol.replace(/\.TO$/, '')} instead
+                              </button>
+                            }
+                          />
+                        )}
+                      </Fragment>
                     ))}
                     {rows.length > FOLD_AT + 1 && (
                       <button
