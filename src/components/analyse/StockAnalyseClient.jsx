@@ -35,7 +35,12 @@ import {
   HIDDEN_AMOUNT,
 } from '@/utils/format';
 import { depositsByMonth, mixAccountOf } from '@/lib/market/portfolioMix';
-import { computeNetExternalFlows } from '@/lib/portfolio/calculator';
+import {
+  computeNetExternalFlows,
+  excludeOwnTransfers,
+  fillTransferAmounts,
+} from '@/lib/portfolio/calculator';
+import { getAccountCategory, getInvestedAccountIds } from '@/lib/portfolio/accountLabel';
 import styles from './StockAnalyseClient.module.css';
 
 const QUICK_PRESETS = [
@@ -193,15 +198,26 @@ export function StockAnalyseClient({
     };
   }, [holdings, accounts, fxRate, displayCurrency]);
 
-  // Real money in and out each month, in CAD, for the past of Compare mixes
+  // Real money in and out each month, in CAD, for the past of Compare mixes: counted as the
+  // portfolio's return is, so the figures agree. Money in a cash account is not invested, and a
+  // move between one's own accounts is not new money: left out for all accounts together, and
+  // given both its sides for one kind of account
   const mixDeposits = useMemo(() => {
     if (!transactions.length) return null;
     const rate = Number(fxRate?.rate) || null;
-    return depositsByMonth(transactions, accounts, (tx) => {
+    const investedIds = getInvestedAccountIds(holdings);
+    const cashIds = new Set(
+      accounts.filter((a) => getAccountCategory(a, investedIds) === 'Cash').map((a) => a.id),
+    );
+    const invested = transactions.filter((tx) => !cashIds.has(tx.accountId));
+    const flowOf = (tx) => {
       const { netFlows, flowCount, fxMissing } = computeNetExternalFlows([tx], 'CAD', rate);
       return flowCount && !fxMissing ? netFlows : null;
-    });
-  }, [transactions, accounts, fxRate]);
+    };
+    const byKind = depositsByMonth(fillTransferAmounts(invested), accounts, flowOf);
+    const together = depositsByMonth(excludeOwnTransfers(invested), accounts, flowOf);
+    return { ...byKind, ALL: together.ALL };
+  }, [transactions, accounts, holdings, fxRate]);
 
   const [picks, setPicks] = useState(() => toPicks(defaultTickers));
   const selectedTickers = useMemo(() => picks.map((pick) => pick.ticker), [picks]);

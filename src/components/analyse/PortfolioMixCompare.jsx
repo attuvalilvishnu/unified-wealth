@@ -1197,10 +1197,20 @@ export function PortfolioMixCompare({
     // The past: your real money in and out, month by month, in these accounts, if asked and known
     const real =
       pastMoney === 'real' ? realDeposits(deposits?.[allAccounts ? 'ALL' : account], months) : null;
+    // With real money, the past starts at the first month any went in, not with months of nothing
+    const firstIn =
+      real && real.start <= 0
+        ? Math.max(
+            0,
+            real.each.findIndex((d) => d > 0),
+          )
+        : 0;
+    const pastMonths = months.slice(firstIn);
+    const pastSeries = series.map((s) => s.slice(firstIn));
     const pastStart = real ? real.start : startAmount;
-    const pastDeposits = real ? real.each : null;
+    const pastDeposits = real ? real.each.slice(firstIn) : null;
     const pastMoneyIn = [pastStart];
-    months.forEach((_, i) =>
+    pastMonths.forEach((_, i) =>
       pastMoneyIn.push(pastMoneyIn[i] + (pastDeposits ? pastDeposits[i] : monthlyAmount)),
     );
     const outcome = simulateMixes(
@@ -1217,7 +1227,8 @@ export function PortfolioMixCompare({
       pastReal: Boolean(real),
       pastStart,
       pastMoneyIn,
-      past: series.map((s) =>
+      pastMonths,
+      past: pastSeries.map((s) =>
         growth(
           s.map((r) => r.total),
           { start: pastStart, monthly: monthlyAmount, deposits: pastDeposits },
@@ -1228,11 +1239,11 @@ export function PortfolioMixCompare({
       dividendYears: outcome.mixes.map((m, k) =>
         dividendsByYear(m.byYear, { start: startAmount, yieldRate: yields[k].value }),
       ),
-      dividends: series.map((s) =>
+      dividends: pastSeries.map((s) =>
         pastDividends(s, { start: pastStart, monthly: monthlyAmount, deposits: pastDeposits }),
       ),
-      pastYears: series.map((s) =>
-        pastByYear(s, months, {
+      pastYears: pastSeries.map((s) =>
+        pastByYear(s, pastMonths, {
           start: pastStart,
           monthly: monthlyAmount,
           deposits: pastDeposits,
@@ -1991,7 +2002,7 @@ export function PortfolioMixCompare({
                     {/* The deposits are the same for every mix and dwarf what sets them apart, so
                     the gain over them shows the difference */}
                     <PastChart
-                      months={[previousMonth(result.months[0]), ...result.months]}
+                      months={[previousMonth(result.pastMonths[0]), ...result.pastMonths]}
                       label="What each mix gained over the money put in"
                       gain
                       format={signedMoney}
@@ -2007,7 +2018,7 @@ export function PortfolioMixCompare({
                   </>
                 ) : (
                   <PastChart
-                    months={[previousMonth(result.months[0]), ...result.months]}
+                    months={[previousMonth(result.pastMonths[0]), ...result.pastMonths]}
                     label="What each mix would have grown to"
                     lines={result.past.map((values, k) => ({
                       name: names[k],
@@ -2081,7 +2092,7 @@ export function PortfolioMixCompare({
                 </div>
                 <p className={styles.chartNote}>
                   {result.pastReal
-                    ? `Your real money: ${money(result.pastStart)} put in before ${monthLabel(result.months[0])}, then each month's deposits less withdrawals, as if each mix had held it.`
+                    ? `Your real money: ${result.pastStart > 0 ? `${money(result.pastStart)} put in before ${monthLabel(result.pastMonths[0])}, then` : `from your first deposit, in ${monthLabel(result.pastMonths[0])},`} each month's deposits less withdrawals, as if each mix had held it.`
                     : `Not what you put in: the amounts in Edit mixes (${money(result.startAmount)} at the start${result.monthlyAmount > 0 ? `, then ${addedText}` : ''}), as if put into each mix back then.`}{' '}
                   Each year shows the mix&rsquo;s value at its end, its own return that year
                   (dividends in, deposits aside), and the dividends it paid. The yearly return,

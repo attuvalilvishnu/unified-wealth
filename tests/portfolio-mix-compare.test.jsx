@@ -692,7 +692,7 @@ describe('comparing portfolio mixes', () => {
   it('shows the past with your real deposits, or with the amounts in Edit mixes', async () => {
     const deposits = depositsByMonth(
       [
-        { accountId: 't', transactionDate: months[0].slice(0, 7) + '-05', amount: 1000 },
+        { accountId: 't', transactionDate: months[5].slice(0, 7) + '-05', amount: 1000 },
         { accountId: 't', transactionDate: months[10].slice(0, 7) + '-05', amount: 2000 },
       ],
       [{ id: 't', accountType: 'TFSA' }],
@@ -715,6 +715,9 @@ describe('comparing portfolio mixes', () => {
     ).getAllByRole('row');
     // Money in: the $3,000 of real deposits, never the amounts typed
     expect(rows.at(-1)).toHaveTextContent('$3,000');
+    // It starts at the first deposit: no row of months with nothing in
+    expect(rows[1]).not.toHaveTextContent(/^\S+ \d{4} – \S+ \d{4}(\d+ months)?\$0/);
+    expect(screen.getByText(/from your first deposit, in/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Amounts in Edit mixes' }));
     expect(screen.getByRole('heading', { name: /^What \$10,000/ })).toBeInTheDocument();
   });
