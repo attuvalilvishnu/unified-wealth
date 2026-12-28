@@ -226,9 +226,9 @@ describe('spousal RRSP contributions', () => {
     ].join('\n');
     const { rows } = parseCraDocumentText(text, { sourceKind: 'cra_text' });
     expect(rows.map((r) => [r.accountType, r.taxYear, r.amount, r.description])).toEqual([
-      ['RRSP', 2026, 462.5, 'RRSP'],
-      ['RRSP', 2026, 300, 'Spousal RRSP'],
-      ['RRSP', 2026, 462.5, 'RRSP'],
+      ['RRSP', 2026, 462.5, 'RRSP · Mar–Dec 2026'],
+      ['RRSP', 2026, 300, 'Spousal RRSP · Mar–Dec 2026'],
+      ['RRSP', 2026, 462.5, 'RRSP · Mar–Dec 2026'],
     ]);
   });
 });

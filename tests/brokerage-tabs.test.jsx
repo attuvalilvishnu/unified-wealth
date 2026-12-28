@@ -166,6 +166,11 @@ describe('brokerage tabs', () => {
     };
     pickAction(/Import a brokerage statement/);
     expect(props.onOpenCsvModal).toHaveBeenCalledOnce();
+    // A tax receipt, a screenshot and a CRA document each open the window for that kind
+    pickAction(/Upload a tax receipt/);
+    expect(screen.getByRole('dialog', { name: 'Upload a tax receipt' })).toBeInTheDocument();
+    pickAction(/Add a contribution screenshot/);
+    expect(screen.getByRole('dialog', { name: 'Add a contribution screenshot' })).toBeInTheDocument();
     pickAction(/Upload a CRA document/);
     expect(screen.getByRole('dialog', { name: 'Upload a CRA document' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Add' }));
@@ -187,7 +192,7 @@ describe('brokerage tabs', () => {
       expect(tfsa.getByText(`${year} updated from CRA`)).toBeInTheDocument();
       expect(tfsa.queryByRole('button')).not.toBeInTheDocument();
       const rrsp = within(screen.getByLabelText('RRSP contribution summary'));
-      expect(rrsp.getByRole('button', { name: 'Add CRA document' })).toBeInTheDocument();
+      expect(rrsp.getByRole('button', { name: 'Add contribution document' })).toBeInTheDocument();
     } finally {
       window.localStorage.clear();
     }

@@ -10,6 +10,8 @@ import {
   ChevronRight,
   ChevronUp,
   FileText,
+  Image as ImageIcon,
+  Landmark,
   Link2,
   RefreshCw,
   Settings,
@@ -148,6 +150,12 @@ export function AccountsView({
   const [accountDetailsId, setAccountDetailsId] = useState(null);
   const [savedEntries, setSavedEntries] = useState(contributionEntries);
   const [contribModalOpen, setContribModalOpen] = useState(initialCraUploadOpen);
+  // Which kind of document the window is opened for: a tax receipt, a screenshot, a CRA one
+  const [contribKind, setContribKind] = useState('any');
+  const openContrib = (kind) => {
+    setContribKind(kind);
+    setContribModalOpen(true);
+  };
   const [contribTableCollapsed, setContribTableCollapsed] = useState(false);
   const [collapsedCategories, setCollapsedCategories] = useState({});
   const [activeTab, setActiveTab] = useState(() =>
@@ -601,9 +609,9 @@ export function AccountsView({
                   type="button"
                   className={styles.roomInlineBtn}
                   title={room.note}
-                  onClick={() => setContribModalOpen(true)}
+                  onClick={() => openContrib('any')}
                 >
-                  Add CRA document
+                  Add contribution document
                 </button>
               )}
             </div>
@@ -689,10 +697,22 @@ export function AccountsView({
                 onSelect: onOpenCsvModal,
               },
               {
-                label: 'Upload a CRA document',
-                detail: 'PDF with your contributions',
+                label: 'Upload a tax receipt',
+                detail: 'RRSP, spousal RRSP or FHSA receipt from your brokerage or plan (PDF)',
                 icon: FileText,
-                onSelect: () => setContribModalOpen(true),
+                onSelect: () => openContrib('receipt'),
+              },
+              {
+                label: 'Add a contribution screenshot',
+                detail: 'Contributions without a receipt yet (PNG or JPEG), not verified until it comes',
+                icon: ImageIcon,
+                onSelect: () => openContrib('screenshot'),
+              },
+              {
+                label: 'Upload a CRA document',
+                detail: 'Notice of Assessment, or a TFSA or RRSP summary from CRA My Account (PDF)',
+                icon: Landmark,
+                onSelect: () => openContrib('cra'),
               },
             ].filter(Boolean)}
           />
@@ -841,7 +861,7 @@ export function AccountsView({
         <RoomLeft
           room={contributionRoom}
           accounts={accounts}
-          onAddDocument={() => setContribModalOpen(true)}
+          onAddDocument={() => openContrib('any')}
         />
       )}
 
@@ -1474,6 +1494,7 @@ export function AccountsView({
 
       <ContributionUploadModal
         open={contribModalOpen}
+        kind={contribKind}
         onClose={() => setContribModalOpen(false)}
         autoContributions={autoOnlyContributions}
         savedEntries={savedEntries}

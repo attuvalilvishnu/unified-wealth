@@ -1149,7 +1149,7 @@ export function AccountDetailClient({
             ) : (
               <strong>
                 <Link href="/accounts?action=cra" className={styles.roomLink}>
-                  Add CRA document
+                  Add contribution document
                 </Link>
               </strong>
             )}

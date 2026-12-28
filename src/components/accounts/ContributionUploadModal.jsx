@@ -14,15 +14,15 @@ import { Button } from '@/components/common/Button';
 import { Modal } from '@/components/common/Modal';
 import { parseCraDocumentText } from '@/lib/portfolio/craParser';
 import { isPhotoFile, isReadablePhoto, readPhotoText } from '@/lib/tax/readPhoto';
-import { isCraFinalEntry } from '@/lib/portfolio/contributions';
+import { isCraFinalEntry, isVerifiedEntry, needsReceipt } from '@/lib/portfolio/contributions';
 import { getRoomOverridesSnapshot, setRoomOverride } from '@/lib/portfolio/contributionLimits';
-import { reconcileContributionRows } from '@/lib/portfolio/contributionImport';
+import { candidateKey, reconcileContributionRows } from '@/lib/portfolio/contributionImport';
 import { formatCurrency, formatShortDate } from '@/utils/format';
 import styles from './ContributionUploadModal.module.css';
 
 const TABS = [
-  { id: 'cra_pdf', label: 'CRA document (PDF)', icon: FileText },
-  { id: 'cra_text', label: 'Paste CRA text', icon: FileText },
+  { id: 'cra_pdf', label: 'Receipt, statement or screenshot', icon: FileText },
+  { id: 'cra_text', label: 'Paste text', icon: FileText },
   { id: 'manual', label: 'Manual entry', icon: Plus },
   { id: 'history', label: 'Upload history', icon: Clock },
 ];
@@ -32,7 +32,21 @@ const SOURCE_LABELS = {
   cra_text: 'CRA Text',
   csv: 'Brokerage file',
   manual: 'Manual',
+  screenshot: 'Screenshot',
 };
+
+/**
+ * An RRSP or RPP entry is verified once it comes from a tax receipt (or CRA document) PDF; one
+ * typed in or read from a screenshot still counts, as not verified until the receipt comes.
+ */
+function ProofBadge({ entry }) {
+  if (!needsReceipt(entry)) return null;
+  return isVerifiedEntry(entry) ? (
+    <Badge tone="emerald">Verified</Badge>
+  ) : (
+    <Badge tone="amber">Not verified</Badge>
+  );
+}
 
 function statusBadge({ status, alreadySaved }) {
   if (alreadySaved) return { tone: 'emerald', label: 'Updated' };
@@ -41,8 +55,36 @@ function statusBadge({ status, alreadySaved }) {
   return { tone: 'blue', label: 'New / prior year' };
 }
 
+// What the window says and takes, by the kind of document it was opened for
+const KINDS = {
+  any: {
+    title: 'Add a contribution document',
+    drop: 'Drop a tax receipt, a plan statement, a screenshot or a CRA PDF here',
+    accept: '.pdf,.txt,.png,.jpg,.jpeg,.webp,application/pdf,text/plain,image/png,image/jpeg,image/webp',
+  },
+  receipt: {
+    title: 'Upload a tax receipt',
+    drop: 'Drop an RRSP, spousal RRSP or FHSA tax receipt here (PDF)',
+    note: 'The receipt from your brokerage or group plan (such as Manulife). It verifies the contributions it covers, and replaces what you typed in or read from a screenshot for its period.',
+    accept: '.pdf,application/pdf',
+  },
+  screenshot: {
+    title: 'Add a contribution screenshot',
+    drop: 'Drop a screenshot of your contributions here (PNG or JPEG)',
+    note: 'For contributions with no receipt yet, such as March to December of this year. They count toward your room and show as not verified until you upload the receipt. A page with your RRSP and pension plan (RPP) together is read part by part.',
+    accept: '.png,.jpg,.jpeg,.webp,image/png,image/jpeg,image/webp',
+  },
+  cra: {
+    title: 'Upload a CRA document',
+    drop: 'Drop a CRA document here (PDF)',
+    note: 'From CRA My Account: your Notice of Assessment, or the TFSA or RRSP summary. A total the CRA states is final for its year.',
+    accept: '.pdf,.txt,application/pdf,text/plain',
+  },
+};
+
 export function ContributionUploadModal({
   open,
+  kind = 'any',
   onClose,
   autoContributions,
   savedEntries = [],
@@ -125,6 +167,22 @@ export function ContributionUploadModal({
     setUpdatedRows([]);
   };
 
+  // A document of a spousal RRSP (one you pay into for your spouse) that may not say so: its
+  // RRSP rows named spousal. They count toward your room all the same
+  const [spousalUpload, setSpousalUpload] = useState(false);
+  const asSpousal = (rows) =>
+    spousalUpload
+      ? rows.map((r) =>
+          r.accountType === 'RRSP' && !/\bspousal\b/i.test(r.description || '')
+            ? {
+                ...r,
+                description: r.description
+                  ? r.description.replace(/^RRSP\b/, 'Spousal RRSP')
+                  : 'Spousal RRSP',
+              }
+            : r
+        )
+      : rows;
   // How far a screenshot has been read, 0-100, while it is
   const [photoProgress, setPhotoProgress] = useState(null);
   const handlePdfSelect = async (file) => {
@@ -136,7 +194,7 @@ export function ContributionUploadModal({
 
     try {
       if (isSample && file.name.toLowerCase().endsWith('.pdf')) {
-        throw new Error('Sign in to upload binary PDFs, or use Paste CRA text in preview mode.');
+        throw new Error('Sign in to upload binary PDFs, or use Paste text in preview mode.');
       }
 
       // A screenshot or photo (a plan's contribution history, a receipt): read on this device
@@ -146,13 +204,19 @@ export function ContributionUploadModal({
         }
         setPhotoProgress(0);
         const text = await readPhotoText(file, { onProgress: setPhotoProgress });
-        const parsed = parseCraDocumentText(text, { fileName: file.name, sourceKind: 'cra_text' });
+        const parsed = parseCraDocumentText(text, { fileName: file.name, sourceKind: 'screenshot' });
+        const soFar = parsed.rows.some((r) => /\bso far\b/i.test(r.description || ''));
         applyParsedCandidates(
-          parsed.rows,
+          asSpousal(parsed.rows),
           { label: `${parsed.documentLabel} (screenshot)`, fileName: file.name },
           [
             ...parsed.warnings,
-            'Read from a screenshot: check each amount and year against it before saving.',
+            'Read from a screenshot: check each amount and year against it before saving. It counts toward your room, and shows as not verified until you upload the tax receipt.',
+            ...(soFar
+              ? [
+                  'A total so far includes January and February, which count for the year before and are on its first-60-days receipt. If you upload that receipt, change the amount here to what went in from March.',
+                ]
+              : []),
           ],
           parsed.previewLines,
           parsed.roomLimits
@@ -185,7 +249,7 @@ export function ContributionUploadModal({
       }
 
       applyParsedCandidates(
-        json.rows || [],
+        asSpousal(json.rows || []),
         { label: json.documentLabel, fileName: file.name, pageCount: json.pageCount },
         json.warnings || [],
         json.previewLines || [],
@@ -264,18 +328,14 @@ export function ContributionUploadModal({
 
   const updateRowField = (rowKey, field, value) => {
     setCandidateRows((prev) => {
-      const [oldType, oldYrStr] = rowKey.split('::');
-      const oldYr = Number(oldYrStr);
+      const oldYr = Number(rowKey.split('::')[1]);
       // Coalesce any existing candidates matching the group into updated row values
-      const inGroup = prev.filter(
-        (c) => c.accountType === oldType && Number(c.taxYear) === oldYr
-      );
+      const inRow = (c) => candidateKey(c) === rowKey || candidateKey(c, false) === rowKey;
+      const inGroup = prev.filter(inRow);
       const matching = inGroup.some((c) => c.craFinal)
         ? inGroup.filter((c) => c.craFinal)
         : inGroup;
-      const others = prev.filter(
-        (c) => !(c.accountType === oldType && Number(c.taxYear) === oldYr)
-      );
+      const others = prev.filter((c) => !inRow(c));
       if (matching.length === 0) return prev;
 
       const template = matching[0];
@@ -298,10 +358,8 @@ export function ContributionUploadModal({
   };
 
   const removeCandidateGroup = (rowKey) => {
-    const [regType, yrStr] = rowKey.split('::');
-    const yr = Number(yrStr);
     setCandidateRows((prev) =>
-      prev.filter((c) => !(c.accountType === regType && Number(c.taxYear) === yr))
+      prev.filter((c) => candidateKey(c) !== rowKey && candidateKey(c, false) !== rowKey)
     );
   };
 
@@ -327,7 +385,7 @@ export function ContributionUploadModal({
       mode: r.action === 'override' ? 'override' : 'additive',
       // Only a total the CRA states is saved as a CRA replacement, since that one always wins.
       source:
-        !r.craFinal && r.action === 'override' && r.source !== 'manual'
+        !r.craFinal && r.action === 'override' && r.source !== 'manual' && r.source !== 'screenshot'
           ? 'csv'
           : r.source || 'manual',
       institution: r.institution || null,
@@ -419,7 +477,7 @@ export function ContributionUploadModal({
     <Modal
       open={open}
       onClose={onClose}
-      title="Upload a CRA document"
+      title={(KINDS[kind] || KINDS.any).title}
       wide
     >
       <div className={styles.wrap}>
@@ -458,6 +516,21 @@ export function ContributionUploadModal({
               </span>
             </div>
 
+            {KINDS[kind]?.note && <p className={styles.kindNote}>{KINDS[kind].note}</p>}
+            {kind !== 'cra' && (
+            <label className={styles.spousalToggle}>
+              <input
+                type="checkbox"
+                checked={spousalUpload}
+                onChange={(e) => setSpousalUpload(e.target.checked)}
+              />
+              <span>
+                Spousal RRSP: a receipt or screenshot of the RRSP you pay into for your spouse.
+                It counts toward your room.
+              </span>
+            </label>
+            )}
+
             <div
               className={styles.dropzone}
               role="button"
@@ -478,8 +551,8 @@ export function ContributionUploadModal({
                 {photoProgress !== null
                   ? `Reading screenshot… ${Math.round(photoProgress)}%`
                   : busy
-                    ? 'Parsing CRA PDF...'
-                    : 'Drop a CRA PDF, a tax receipt or a screenshot here'}
+                    ? 'Reading the PDF...'
+                    : (KINDS[kind] || KINDS.any).drop}
               </div>
               <div className={styles.dropSub}>
                 Supports CRA Notice of Assessment (NOA), CRA TFSA Transaction Summary, CRA RRSP
@@ -491,7 +564,7 @@ export function ContributionUploadModal({
               <input
                 ref={pdfInputRef}
                 type="file"
-                accept=".pdf,.txt,.png,.jpg,.jpeg,.webp,application/pdf,text/plain,image/png,image/jpeg,image/webp"
+                accept={(KINDS[kind] || KINDS.any).accept}
                 className={styles.fileInput}
                 onChange={(e) => {
                   const file = e.target.files?.[0];
@@ -781,6 +854,7 @@ export function ContributionUploadModal({
                             <option value="FHSA">FHSA</option>
                             <option value="RRSP">RRSP</option>
                             <option value="RESP">RESP</option>
+                            <option value="RPP">RPP (pension plan)</option>
                           </select>
                         </td>
                         <td>
@@ -1019,7 +1093,7 @@ export function ContributionUploadModal({
             </div>
             {savedEntries.length === 0 ? (
               <div className={styles.warningBanner}>
-                No CRA documents or manual contribution entries saved yet.
+                No documents or manual contribution entries saved yet.
               </div>
             ) : (
               <>
@@ -1055,7 +1129,10 @@ export function ContributionUploadModal({
                               {isCraFinalEntry(entry) ? 'CRA total' : entry.mode === 'override' ? 'Replace auto' : 'Add to auto'}
                             </Badge>
                           </td>
-                          <td>{SOURCE_LABELS[entry.source] || entry.source}</td>
+                          <td>
+                            {SOURCE_LABELS[entry.source] || entry.source}
+                            <ProofBadge entry={entry} />
+                          </td>
                           <td>{entry.description || entry.institution || '—'}</td>
                           <td>
                             <button
@@ -1095,6 +1172,7 @@ export function ContributionUploadModal({
                       <div className={styles.historyCardBottom}>
                         <div className={styles.historyCardMeta}>
                           <span>{SOURCE_LABELS[entry.source] || entry.source}</span>
+                          <ProofBadge entry={entry} />
                           <span>·</span>
                           <span className="tabular-nums">
                             {entry.createdAt ? formatShortDate(entry.createdAt) : '—'}

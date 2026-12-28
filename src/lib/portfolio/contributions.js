@@ -45,9 +45,7 @@ export function toggleExcludedTransferId(txId) {
   if (typeof window === 'undefined' || !txId) return;
   const idStr = String(txId);
   const current = getExcludedTransferIdsSnapshot();
-  const next = current.includes(idStr)
-    ? current.filter((x) => x !== idStr)
-    : [...current, idStr];
+  const next = current.includes(idStr) ? current.filter((x) => x !== idStr) : [...current, idStr];
   try {
     window.localStorage.setItem(EXCLUDED_TRANSFER_STORAGE_KEY, JSON.stringify(next));
     window.dispatchEvent(new Event('uw-excluded-transfers-changed'));
@@ -64,12 +62,15 @@ const INSTITUTIONAL_TRANSFER_RE =
  * contributions on their own return. By account type (SnapTrade's SRRSP), name or description.
  */
 export function isSpousalRrsp(item) {
-  const text = `${item?.accountType || ''} ${item?.accountName || ''} ${item?.description || ''}`.toUpperCase();
+  const text =
+    `${item?.accountType || ''} ${item?.accountName || ''} ${item?.description || ''}`.toUpperCase();
   return /SPOUS|\bSRRSP\b|\bSRSP\b/.test(text);
 }
 
 export function normalizeRegisteredType(accountType) {
-  const upper = String(accountType || '').trim().toUpperCase();
+  const upper = String(accountType || '')
+    .trim()
+    .toUpperCase();
   if (!upper) return null;
   if (REGISTERED_ACCOUNT_TYPES.includes(upper)) return upper;
   if (/\b(SPOUSAL\s+RRSP|SRSP|RRSP)\b/.test(upper)) return 'RRSP';
@@ -103,9 +104,7 @@ export function getRrspDeadlineForTaxYear(taxYear) {
  */
 /** A saved total that a CRA document states. It wins over every other figure for its year. */
 export function isCraFinalEntry(entry) {
-  return (
-    entry?.mode === 'override' && (entry.source === 'cra_pdf' || entry.source === 'cra_text')
-  );
+  return entry?.mode === 'override' && (entry.source === 'cra_pdf' || entry.source === 'cra_text');
 }
 
 const CRA_DOCUMENT_NAMES = [
@@ -133,10 +132,12 @@ export function listCraImports(entries = []) {
     .map(([createdAt, rows]) => {
       const yearsByType = new Map();
       for (const { accountType, taxYear } of rows) {
-        yearsByType.set(accountType, [...new Set([...(yearsByType.get(accountType) || []), taxYear])]);
+        yearsByType.set(accountType, [
+          ...new Set([...(yearsByType.get(accountType) || []), taxYear]),
+        ]);
       }
       const name = CRA_DOCUMENT_NAMES.find(([pattern]) =>
-        rows.some((row) => pattern.test(row.description || ''))
+        rows.some((row) => pattern.test(row.description || '')),
       );
       return {
         id: `cra-${createdAt}`,
@@ -177,16 +178,15 @@ const RESP_GRANT_TEXT =
 
 export function classifyCashflowTransaction(tx) {
   if (!tx) return null;
-  const type = String(tx.transactionType || '').trim().toUpperCase();
+  const type = String(tx.transactionType || '')
+    .trim()
+    .toUpperCase();
   const desc = String(tx.description || '').trim();
   const amount = Number(tx.totalAmount || 0);
   const hasTicker = Boolean(String(tx.ticker || '').trim());
   const hasQty = Math.abs(Number(tx.quantity || 0)) > 0;
 
-  if (
-    RESP_GRANT_TYPES.has(type) ||
-    RESP_GRANT_TEXT.test(desc)
-  ) {
+  if (RESP_GRANT_TYPES.has(type) || RESP_GRANT_TEXT.test(desc)) {
     return amount !== 0 ? 'grant' : null;
   }
 
@@ -238,11 +238,7 @@ export function classifyCashflowTransaction(tx) {
     return amount > 0 ? 'contribution' : 'withdrawal';
   }
 
-  if (
-    type === 'WITHDRAWAL' ||
-    type === 'INTERNAL_CASH_TRANSFER_OUT' ||
-    type === 'TRANSFER_OUT'
-  ) {
+  if (type === 'WITHDRAWAL' || type === 'INTERNAL_CASH_TRANSFER_OUT' || type === 'TRANSFER_OUT') {
     if (!Number.isFinite(amount) || amount === 0) return null;
     return 'withdrawal';
   }
@@ -265,13 +261,16 @@ const LATE_GRANT_MONTHS = 4;
 export function attributeGrantsToContributionYears(entries) {
   const byAccount = new Map();
   for (const entry of entries) {
-    if (entry.accountType !== 'RESP' || (entry.kind !== 'grant' && entry.kind !== 'contribution')) continue;
+    if (entry.accountType !== 'RESP' || (entry.kind !== 'grant' && entry.kind !== 'contribution'))
+      continue;
     if (!byAccount.has(entry.accountId)) byAccount.set(entry.accountId, []);
     byAccount.get(entry.accountId).push(entry);
   }
   for (const list of byAccount.values()) {
     const contributions = list.filter((e) => e.kind === 'contribution');
-    const grants = list.filter((e) => e.kind === 'grant').sort((a, b) => a.dateStr.localeCompare(b.dateStr));
+    const grants = list
+      .filter((e) => e.kind === 'grant')
+      .sort((a, b) => a.dateStr.localeCompare(b.dateStr));
     const grantedByYear = new Map();
     for (const grant of grants) {
       const year = grant.dateStr.slice(0, 4);
@@ -281,7 +280,9 @@ export function attributeGrantsToContributionYears(entries) {
           .filter((c) => c.dateStr.slice(0, 4) === year && c.dateStr < monthStart)
           .reduce((sum, c) => sum + c.amount, 0) * CESG_RATE;
       const room = Math.max(0, earnedBefore - (grantedByYear.get(year) || 0));
-      const lastYearHad = contributions.some((c) => c.dateStr.slice(0, 4) === String(Number(year) - 1));
+      const lastYearHad = contributions.some(
+        (c) => c.dateStr.slice(0, 4) === String(Number(year) - 1),
+      );
       const early = lastYearHad && Number(grant.dateStr.slice(5, 7)) <= LATE_GRANT_MONTHS;
       const thisYear = early ? Math.min(grant.amount, room) : grant.amount;
       const lastYear = grant.amount - thisYear;
@@ -292,7 +293,10 @@ export function attributeGrantsToContributionYears(entries) {
       grantedByYear.set(year, (grantedByYear.get(year) || 0) + thisYear);
       grant.parts = parts;
       grant.receivedYear = year;
-      grant.year = parts.reduce((best, part) => (part.amount > best.amount ? part : best), parts[0]).year;
+      grant.year = parts.reduce(
+        (best, part) => (part.amount > best.amount ? part : best),
+        parts[0],
+      ).year;
     }
   }
   return entries;
@@ -428,7 +432,7 @@ export function buildRegisteredContributions({
 
     const txId = tx?.id ? String(tx.id) : null;
     const hasOverride = Boolean(
-      txId && excludedOverrides && Object.prototype.hasOwnProperty.call(excludedOverrides, txId)
+      txId && excludedOverrides && Object.prototype.hasOwnProperty.call(excludedOverrides, txId),
     );
     const isExcludedFlag = hasOverride
       ? Boolean(excludedOverrides[txId])
@@ -461,10 +465,10 @@ export function buildRegisteredContributions({
   // Pass 2: Automatically match same-type account-to-account cash transfer pairs (e.g. RRSP A -> RRSP B)
   for (const regType of REGISTERED_ACCOUNT_TYPES) {
     const typeWithdrawals = entries.filter(
-      (e) => e.accountType === regType && e.kind === 'withdrawal' && e.dateStr
+      (e) => e.accountType === regType && e.kind === 'withdrawal' && e.dateStr,
     );
     const typeContributions = entries.filter(
-      (e) => e.accountType === regType && e.kind === 'contribution' && e.dateStr
+      (e) => e.accountType === regType && e.kind === 'contribution' && e.dateStr,
     );
     const usedContribs = new Set();
 
@@ -520,8 +524,10 @@ export function buildRegisteredContributions({
     const acctEntry = target.account;
     const typeGroup = typeGroups.get(entry.accountType);
 
-    if (!acctEntry.yearMap[entry.year]) acctEntry.yearMap[entry.year] = makeEmptyYearBucket(entry.year);
-    if (!typeGroup.yearMap[entry.year]) typeGroup.yearMap[entry.year] = makeEmptyYearBucket(entry.year);
+    if (!acctEntry.yearMap[entry.year])
+      acctEntry.yearMap[entry.year] = makeEmptyYearBucket(entry.year);
+    if (!typeGroup.yearMap[entry.year])
+      typeGroup.yearMap[entry.year] = makeEmptyYearBucket(entry.year);
     if (!totalsYearMap[entry.year]) totalsYearMap[entry.year] = makeEmptyYearBucket(entry.year);
 
     if (entry.kind === 'contribution') {
@@ -602,13 +608,13 @@ export function buildRegisteredContributions({
       Math.max(0, Number(rawEntry.amount || 0)),
       rawEntry.currency || 'CAD',
       currency,
-      rate
+      rate,
     );
     const withdrawals = convertCurrency(
       Math.max(0, Number(rawEntry.withdrawals || 0)),
       rawEntry.currency || 'CAD',
       currency,
-      rate
+      rate,
     );
 
     const bucketKey = `${regType}::${taxYear}`;
@@ -697,7 +703,7 @@ export function buildRegisteredContributions({
       manualContribSum += addContrib;
       if (overrideEntries.length === 0) {
         const hasCra = additiveEntries.some(
-          (e) => e.source === 'cra_pdf' || e.source === 'cra_text'
+          (e) => e.source === 'cra_pdf' || e.source === 'cra_text',
         );
         sourceMode = autoContrib > 0 ? 'combined' : hasCra ? 'cra' : 'manual';
       }
@@ -783,7 +789,7 @@ export function buildRegisteredContributions({
       .sort((a, b) => b.totalContributions - a.totalContributions);
 
     group.transactions.sort((a, b) =>
-      String(b.transactionDate).localeCompare(String(a.transactionDate))
+      String(b.transactionDate).localeCompare(String(a.transactionDate)),
     );
 
     byType.push({
@@ -867,7 +873,49 @@ export function scopeContributionsToBrokerage(contributions, brokerageName) {
     totals,
     years: Object.keys(totals.byYearMap).sort((a, b) => Number(b) - Number(a)),
     cashflowTransactions: contributions.cashflowTransactions.filter(
-      (tx) => tx.brokerageName === brokerageName
+      (tx) => tx.brokerageName === brokerageName,
     ),
   };
+}
+
+/**
+ * RRSP and RPP contributions are proved by a tax receipt or a CRA document, uploaded as a PDF.
+ * One typed in, pasted or read from a screenshot still counts toward the room, but is not
+ * verified until such a receipt replaces it (replacedByReceipt).
+ */
+export function isVerifiedEntry(entry) {
+  return entry?.source === 'cra_pdf';
+}
+
+/** Whether an entry is one the member is asked to verify: RRSP and RPP ones. */
+export function needsReceipt(entry) {
+  return entry?.accountType === 'RRSP' || entry?.accountType === 'RPP';
+}
+
+/** The period an RRSP entry names: 'first60' (First 60 days of …), 'rest' (Mar–Dec …) or ''. */
+export function entryPeriod(entry) {
+  const text = String(entry?.description || '');
+  if (/first\s+60\s+days/i.test(text)) return 'first60';
+  if (/\bmar(?:ch)?\b.{0,6}\bdec/i.test(text) || /remainder\s+of/i.test(text)) return 'rest';
+  return '';
+}
+
+const isSpousalEntry = (entry) => /\bspousal\b/i.test(String(entry?.description || ''));
+
+/**
+ * The saved entries a new RRSP receipt replaces: the unverified ones of the same tax year and
+ * kind (own or spousal) for its period. One without a period is taken as March to December,
+ * which is what is typed in before the year's receipt comes.
+ */
+export function replacedByReceipt(receipt, saved = []) {
+  if (!isVerifiedEntry(receipt) || receipt.accountType !== 'RRSP') return [];
+  const period = entryPeriod(receipt);
+  return saved.filter((entry) => {
+    if (entry.accountType !== 'RRSP' || isVerifiedEntry(entry) || isCraFinalEntry(entry))
+      return false;
+    if (Number(entry.taxYear) !== Number(receipt.taxYear)) return false;
+    if (isSpousalEntry(entry) !== isSpousalEntry(receipt)) return false;
+    const own = entryPeriod(entry) || 'rest';
+    return !period || own === period;
+  });
 }

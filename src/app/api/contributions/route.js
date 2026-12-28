@@ -1,10 +1,17 @@
 import { NextResponse } from 'next/server';
 import { getAuthenticatedContext } from '@/lib/supabase/server';
 import { mapContributionEntryRow } from '@/lib/portfolio/repository';
-import { isCraFinalEntry, normalizeRegisteredType } from '@/lib/portfolio/contributions';
+import {
+  isCraFinalEntry,
+  normalizeRegisteredType,
+  replacedByReceipt,
+} from '@/lib/portfolio/contributions';
 
 const ALLOWED_MODES = new Set(['override', 'additive']);
-const ALLOWED_SOURCES = new Set(['manual', 'csv', 'cra_pdf', 'cra_text']);
+// 'screenshot': read from a photo on the device (migration 0024)
+const ALLOWED_SOURCES = new Set(['manual', 'csv', 'cra_pdf', 'cra_text', 'screenshot']);
+// Read from the member's own documents, as opposed to typed in
+const DOCUMENT_SOURCES = ['cra_pdf', 'cra_text', 'screenshot'];
 
 async function fetchUserEntries(supabase, userId) {
   const { data, error } = await supabase
@@ -34,7 +41,7 @@ export async function GET() {
     console.error('[api/contributions] GET error:', err);
     return NextResponse.json(
       { error: err?.message || 'Could not load contribution entries.' },
-      { status: 500 }
+      { status: 500 },
     );
   }
 }
@@ -52,38 +59,52 @@ export async function POST(request) {
     if (rawEntries.length === 0) {
       return NextResponse.json(
         { error: 'Please include at least one contribution entry to save.' },
-        { status: 400 }
+        { status: 400 },
       );
     }
 
     const validated = [];
     for (const item of rawEntries) {
-      const accountType = normalizeRegisteredType(item?.accountType);
+      // RPP: an employer pension plan's contributions so far, kept beside the room (not in it)
+      const accountType =
+        String(item?.accountType || '')
+          .trim()
+          .toUpperCase() === 'RPP'
+          ? 'RPP'
+          : normalizeRegisteredType(item?.accountType);
       const taxYear = Number.parseInt(item?.taxYear, 10);
       const amount = Number(item?.amount || 0);
       const withdrawals = Number(item?.withdrawals || 0);
       const currency = String(item?.currency || 'CAD').toUpperCase() === 'USD' ? 'USD' : 'CAD';
       const mode = ALLOWED_MODES.has(item?.mode) ? item.mode : 'additive';
       const source = ALLOWED_SOURCES.has(item?.source) ? item.source : 'manual';
-      const institution = String(item?.institution || '').trim().slice(0, 120) || null;
-      const description = String(item?.description || '').trim().slice(0, 240) || null;
+      const institution =
+        String(item?.institution || '')
+          .trim()
+          .slice(0, 120) || null;
+      const description =
+        String(item?.description || '')
+          .trim()
+          .slice(0, 240) || null;
 
       if (!accountType) {
         return NextResponse.json(
           { error: `Invalid account type: ${item?.accountType || 'unknown'}` },
-          { status: 400 }
+          { status: 400 },
         );
       }
       if (!Number.isFinite(taxYear) || taxYear < 1990 || taxYear > 2100) {
-        return NextResponse.json(
-          { error: `Invalid tax year: ${item?.taxYear}` },
-          { status: 400 }
-        );
+        return NextResponse.json({ error: `Invalid tax year: ${item?.taxYear}` }, { status: 400 });
       }
-      if (!Number.isFinite(amount) || amount < 0 || !Number.isFinite(withdrawals) || withdrawals < 0) {
+      if (
+        !Number.isFinite(amount) ||
+        amount < 0 ||
+        !Number.isFinite(withdrawals) ||
+        withdrawals < 0
+      ) {
         return NextResponse.json(
           { error: 'Contribution and withdrawal amounts must be non-negative numbers.' },
-          { status: 400 }
+          { status: 400 },
         );
       }
 
@@ -107,8 +128,53 @@ export async function POST(request) {
     //    so re-uploading the same NOA/TFSA/CSV never creates duplicate additive rows.
     //    A saved CRA total is only replaced by another CRA total.
     // 3. Exact manual duplicates (same account_type, tax_year, mode, amount) replace the identical prior row.
+    // 4. An RRSP receipt (or a screenshot of one) replaces only itself when uploaded again, so
+    //    several receipts for one year (Mar–Dec, the first 60 days, a spousal one) all stay.
+    //    A receipt PDF also replaces the unverified entries it proves (replacedByReceipt).
+    const saved = await fetchUserEntries(supabase, user.id);
+    const replaced = new Set();
+    for (const row of validated) {
+      if (row.account_type !== 'RRSP' || row.mode !== 'additive') continue;
+      if (!DOCUMENT_SOURCES.includes(row.source)) continue;
+      const receipt = {
+        accountType: row.account_type,
+        taxYear: row.tax_year,
+        source: row.source,
+        mode: row.mode,
+        description: row.description,
+      };
+      for (const entry of saved) {
+        const sameReceipt =
+          entry.accountType === 'RRSP' &&
+          entry.mode === 'additive' &&
+          entry.source === row.source &&
+          Number(entry.taxYear) === row.tax_year &&
+          (entry.description || null) === row.description &&
+          (entry.institution || null) === row.institution &&
+          Number(entry.amount) === row.amount;
+        if (sameReceipt) replaced.add(entry.id);
+      }
+      for (const entry of replacedByReceipt(receipt, saved)) replaced.add(entry.id);
+    }
+    if (replaced.size > 0) {
+      const { error: delReplacedError } = await supabase
+        .from('contribution_entries')
+        .delete()
+        .eq('user_id', user.id)
+        .in('id', [...replaced]);
+      if (delReplacedError) throw delReplacedError;
+    }
+
     const seenKeys = new Set();
     for (const row of validated) {
+      // Done above, receipt by receipt
+      if (
+        row.account_type === 'RRSP' &&
+        row.mode === 'additive' &&
+        DOCUMENT_SOURCES.includes(row.source)
+      ) {
+        continue;
+      }
       const key = `${row.account_type}::${row.tax_year}::${row.mode}::${row.source}`;
       if (seenKeys.has(key)) continue;
       seenKeys.add(key);
@@ -123,12 +189,14 @@ export async function POST(request) {
           .eq('account_type', row.account_type)
           .eq('tax_year', row.tax_year)
           .eq('mode', 'override');
-        if (!isCraFinal) deletion = deletion.in('source', ['manual', 'csv']);
+        if (!isCraFinal) deletion = deletion.in('source', ['manual', 'csv', 'screenshot']);
         const { error: delError } = await deletion;
         if (delError) throw delError;
       }
 
-      if (row.source === 'cra_pdf' || row.source === 'cra_text' || row.source === 'csv') {
+      if (row.source === 'screenshot') {
+        // An RPP total so far (an override) was replaced above; nothing else to do
+      } else if (row.source === 'cra_pdf' || row.source === 'cra_text' || row.source === 'csv') {
         let deletion = supabase
           .from('contribution_entries')
           .delete()
@@ -152,7 +220,17 @@ export async function POST(request) {
       }
     }
 
-    const { error: insertError } = await supabase.from('contribution_entries').insert(validated);
+    let { error: insertError } = await supabase.from('contribution_entries').insert(validated);
+    // Before migration 0024: a screenshot is kept as read text, the closest source there is
+    if (insertError && /source_check/.test(String(insertError.message || ''))) {
+      ({ error: insertError } = await supabase
+        .from('contribution_entries')
+        .insert(
+          validated.map((row) =>
+            row.source === 'screenshot' ? { ...row, source: 'cra_text' } : row,
+          ),
+        ));
+    }
     if (insertError) {
       throw insertError;
     }
@@ -166,7 +244,7 @@ export async function POST(request) {
     console.error('[api/contributions] POST error:', err);
     return NextResponse.json(
       { error: err?.message || 'Could not save contribution entries.' },
-      { status: 500 }
+      { status: 500 },
     );
   }
 }
@@ -209,7 +287,7 @@ export async function DELETE(request) {
     console.error('[api/contributions] DELETE error:', err);
     return NextResponse.json(
       { error: err?.message || 'Could not delete contribution entry.' },
-      { status: 500 }
+      { status: 500 },
     );
   }
 }

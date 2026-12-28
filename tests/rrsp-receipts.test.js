@@ -1,0 +1,83 @@
+import { describe, expect, it } from 'vitest';
+import { parseCraDocumentText } from '@/lib/portfolio/craParser';
+import { isVerifiedEntry, replacedByReceipt } from '@/lib/portfolio/contributions';
+import { candidateKey, reconcileContributionRows } from '@/lib/portfolio/contributionImport';
+
+const entry = (over) => ({
+  id: over.id,
+  accountType: 'RRSP',
+  taxYear: 2026,
+  mode: 'additive',
+  source: 'screenshot',
+  description: 'RRSP · Mar–Dec 2026',
+  amount: 100,
+  ...over,
+});
+
+describe('RRSP receipts prove what was typed in or read from a screenshot', () => {
+  const saved = [
+    entry({ id: 'own-rest' }),
+    entry({ id: 'own-typed', source: 'manual', description: 'Manulife' }),
+    entry({ id: 'spousal', description: 'Spousal RRSP · Mar–Dec 2026' }),
+    entry({ id: 'own-first60', taxYear: 2025, description: 'RRSP · First 60 days of 2026' }),
+    entry({ id: 'proved', source: 'cra_pdf' }),
+  ];
+  const receipt = (over) => entry({ id: 'new', source: 'cra_pdf', ...over });
+
+  it('a Mar–Dec receipt replaces the unverified own ones of its year, typed in ones too', () => {
+    expect(replacedByReceipt(receipt({}), saved).map((e) => e.id)).toEqual([
+      'own-rest',
+      'own-typed',
+    ]);
+  });
+
+  it('a spousal receipt replaces only spousal ones; a first-60-days one only its period', () => {
+    const spousal = receipt({ description: 'Spousal RRSP · Mar–Dec 2026' });
+    expect(replacedByReceipt(spousal, saved).map((e) => e.id)).toEqual(['spousal']);
+    const first60 = receipt({ taxYear: 2025, description: 'RRSP · First 60 days of 2026' });
+    expect(replacedByReceipt(first60, saved).map((e) => e.id)).toEqual(['own-first60']);
+  });
+
+  it('a screenshot replaces nothing, and is not verified', () => {
+    expect(replacedByReceipt(entry({ id: 'x' }), saved)).toEqual([]);
+    expect(isVerifiedEntry(entry({ id: 'x' }))).toBe(false);
+    expect(isVerifiedEntry(receipt({}))).toBe(true);
+  });
+});
+
+describe('a group plan page with an RRSP and a pension plan (RPP)', () => {
+  const text = [
+    'Manulife',
+    'Your plans as of Dec 15, 2026',
+    'Group RRSP',
+    'Your contributions year to date $4,625.00',
+    'Employer contributions year to date $2,312.50',
+    'Registered Pension Plan (RPP)',
+    'Required employee contributions $3,100.00',
+    'Employer contributions $3,100.00',
+  ].join('\n');
+
+  it('reads the RRSP part as RRSP (the employer’s too) and only your RPP part as RPP', () => {
+    const { rows } = parseCraDocumentText(text, { sourceKind: 'screenshot' });
+    expect(rows.map((r) => [r.accountType, r.taxYear, r.amount, r.mode || 'additive'])).toEqual([
+      ['RRSP', 2026, 4625, 'additive'],
+      ['RRSP', 2026, 2312.5, 'additive'],
+      ['RPP', 2026, 3100, 'override'],
+    ]);
+  });
+
+  it('keeps own, spousal and RPP rows apart in the preview, RPP as the total so far', () => {
+    const { rows } = parseCraDocumentText(text, { sourceKind: 'screenshot' });
+    const spousal = { ...rows[0], description: 'Spousal RRSP · Mar–Dec 2026' };
+    const { rows: preview } = reconcileContributionRows({
+      candidateRows: [...rows, spousal],
+      today: new Date('2026-12-28'),
+    });
+    expect(preview.map((r) => [r.key, r.amount, r.action]).sort()).toEqual([
+      ['RPP::2026', 3100, 'override'],
+      ['RRSP::2026::own', 6937.5, 'additive'],
+      ['RRSP::2026::spousal:rest', 4625, 'additive'],
+    ]);
+    expect(candidateKey(spousal)).toBe('RRSP::2026::spousal:rest');
+  });
+});

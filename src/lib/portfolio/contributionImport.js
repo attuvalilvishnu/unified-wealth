@@ -2,6 +2,7 @@ import Papa from 'papaparse';
 import { convertCurrency } from './calculator';
 import {
   classifyCashflowTransaction,
+  entryPeriod,
   getContributionYear,
   isCraFinalEntry,
   normalizeRegisteredType,
@@ -69,7 +70,10 @@ export function parseContributionCsv(csvText) {
   const parsed = Papa.parse(text, {
     header: true,
     skipEmptyLines: true,
-    transformHeader: (h) => String(h || '').trim().toLowerCase(),
+    transformHeader: (h) =>
+      String(h || '')
+        .trim()
+        .toLowerCase(),
   });
 
   if (parsed.errors?.length > 0 && (!parsed.data || parsed.data.length === 0)) {
@@ -99,14 +103,11 @@ export function parseContributionCsv(csvText) {
     const rows = [];
     rawRows.forEach((raw, idx) => {
       const regType = normalizeRegisteredType(
-        getField(raw, ['account_type', 'account type', 'registered_type', 'plan'])
+        getField(raw, ['account_type', 'account type', 'registered_type', 'plan']),
       );
-      const yr = Number.parseInt(
-        getField(raw, ['tax_year', 'year', 'contribution_year']),
-        10
-      );
+      const yr = Number.parseInt(getField(raw, ['tax_year', 'year', 'contribution_year']), 10);
       const amount = Math.abs(
-        cleanNumber(getField(raw, ['amount', 'contributions', 'contribution', 'total']))
+        cleanNumber(getField(raw, ['amount', 'contributions', 'contribution', 'total'])),
       );
       const withdrawals = Math.abs(cleanNumber(getField(raw, ['withdrawals', 'withdrawal'])));
       const currencyRaw = getField(raw, ['currency', 'ccy']).toUpperCase();
@@ -159,7 +160,13 @@ export function parseContributionCsv(csvText) {
     if (!regType) return;
 
     const dateStr = parseDateIso(
-      getField(raw, ['date', 'transaction_date', 'transaction date', 'trade date', 'settlement date'])
+      getField(raw, [
+        'date',
+        'transaction_date',
+        'transaction date',
+        'trade date',
+        'settlement date',
+      ]),
     );
     if (!dateStr) return;
 
@@ -212,7 +219,7 @@ export function parseContributionCsv(csvText) {
 
   if (matchedActivityCount === 0) {
     errors.push(
-      'Could not find registered contribution rows. Expected columns like account_type,tax_year,amount or brokerage activity columns (date, account, type/description, amount).'
+      'Could not find registered contribution rows. Expected columns like account_type,tax_year,amount or brokerage activity columns (date, account, type/description, amount).',
     );
   }
 
@@ -225,6 +232,19 @@ export function parseContributionCsv(csvText) {
     .sort((a, b) => b.taxYear - a.taxYear || a.accountType.localeCompare(b.accountType));
 
   return { format: 'activity', rows, errors, warnings };
+}
+
+/**
+ * The preview row a candidate belongs to: its type and year, and for RRSP rows that are not a
+ * CRA total, its kind (own or spousal) and period, each to be proved by its own receipt.
+ */
+export function candidateKey(item, craFinal = Boolean(item?.craFinal)) {
+  const regType = item?.accountType === 'RPP' ? 'RPP' : normalizeRegisteredType(item?.accountType);
+  const baseKey = `${regType}::${Number(item?.taxYear)}`;
+  if (regType !== 'RRSP' || craFinal) return baseKey;
+  const kind = /\bspousal\b/i.test(item?.description || '') ? 'spousal' : 'own';
+  const period = entryPeriod(item);
+  return `${baseKey}::${kind}${period ? `:${period}` : ''}`;
 }
 
 /**
@@ -245,8 +265,7 @@ export function reconcileContributionRows({
 
   // A CRA total is final once its year is over. Until then new contributions still sync.
   const isFinal = (item, regType) =>
-    Boolean(item.craFinal) &&
-    Number(item.taxYear) < Number(getContributionYear(todayStr, regType));
+    Boolean(item.craFinal) && Number(item.taxYear) < Number(getContributionYear(todayStr, regType));
   const savedCraTotals = new Map();
   for (const entry of (existingManualEntries || []).filter(isCraFinalEntry)) {
     const key = `${normalizeRegisteredType(entry.accountType)}::${Number(entry.taxYear)}`;
@@ -254,7 +273,7 @@ export function reconcileContributionRows({
       Number(entry.amount || 0),
       entry.currency || 'CAD',
       currency,
-      rate
+      rate,
     );
     savedCraTotals.set(key, (savedCraTotals.get(key) || 0) + amount);
   }
@@ -275,40 +294,41 @@ export function reconcileContributionRows({
     const taxYear = Number(entry?.taxYear);
     if (!regType || !Number.isFinite(taxYear)) continue;
     const key = `${regType}::${taxYear}`;
-    const amt = convertCurrency(
-      Number(entry.amount || 0),
-      entry.currency || 'CAD',
-      currency,
-      rate
-    );
+    const amt = convertCurrency(Number(entry.amount || 0), entry.currency || 'CAD', currency, rate);
     existingManualLookup.set(key, (existingManualLookup.get(key) || 0) + amt);
   }
 
   const grouped = new Map();
   for (const item of candidateRows || []) {
-    const regType = normalizeRegisteredType(item?.accountType);
+    // RPP: a pension plan's total so far, kept beside the room
+    const regType =
+      item?.accountType === 'RPP' ? 'RPP' : normalizeRegisteredType(item?.accountType);
     const taxYear = Number(item?.taxYear);
     if (!regType || !Number.isFinite(taxYear)) continue;
 
-    const amt = convertCurrency(
-      Number(item.amount || 0),
-      item.currency || 'CAD',
-      currency,
-      rate
-    );
+    const amt = convertCurrency(Number(item.amount || 0), item.currency || 'CAD', currency, rate);
     const wds = convertCurrency(
       Number(item.withdrawals || 0),
       item.currency || 'CAD',
       currency,
-      rate
+      rate,
     );
-    const key = `${regType}::${taxYear}`;
+    const baseKey = `${regType}::${taxYear}`;
     const craFinal = isFinal(item, regType);
+    // RRSP receipts stay apart by kind (own or spousal) and period, each to be proved by its own
+    // receipt; a CRA total stands for the whole year
+    const key = candidateKey(item, craFinal);
     // Other rows for the same year are not added to the total the CRA states.
-    if (grouped.get(key)?.craFinal && !craFinal) continue;
-    if (craFinal && grouped.has(key) && !grouped.get(key).craFinal) grouped.delete(key);
+    if (grouped.get(baseKey)?.craFinal && !craFinal) continue;
+    if (craFinal) {
+      for (const k of [...grouped.keys()]) {
+        if ((k === baseKey || k.startsWith(`${baseKey}::`)) && !grouped.get(k).craFinal)
+          grouped.delete(k);
+      }
+    }
     const current = grouped.get(key) || {
       key,
+      baseKey,
       accountType: regType,
       taxYear,
       amount: 0,
@@ -318,7 +338,7 @@ export function reconcileContributionRows({
       description: item.description || '',
       source: item.source || 'manual',
       confidence: item.confidence || 'high',
-      explicitAction: item.action || null,
+      explicitAction: item.action || (item.mode === 'override' ? 'override' : null),
       craFinal,
     };
 
@@ -340,10 +360,10 @@ export function reconcileContributionRows({
   let totalCandidateAmount = 0;
 
   for (const row of grouped.values()) {
-    const autoBucket = autoLookup.get(row.key) || { contributions: 0, withdrawals: 0 };
+    const autoBucket = autoLookup.get(row.baseKey) || { contributions: 0, withdrawals: 0 };
     const autoAmount = Number(autoBucket.contributions || 0);
     const autoWithdrawals = Number(autoBucket.withdrawals || 0);
-    const existingManualAmount = Number(existingManualLookup.get(row.key) || 0);
+    const existingManualAmount = Number(existingManualLookup.get(row.baseKey) || 0);
     const candidateAmount = Number(row.amount.toFixed(2));
     const diff = Number((candidateAmount - autoAmount).toFixed(2));
 
@@ -364,9 +384,11 @@ export function reconcileContributionRows({
       newCount += 1;
     }
 
-    const savedCraTotal = savedCraTotals.get(row.key);
+    const savedCraTotal = savedCraTotals.get(row.baseKey);
     const alreadySaved =
-      row.craFinal && savedCraTotal !== undefined && Math.abs(savedCraTotal - candidateAmount) < 0.01;
+      row.craFinal &&
+      savedCraTotal !== undefined &&
+      Math.abs(savedCraTotal - candidateAmount) < 0.01;
     const lockedAction =
       alreadySaved || (!row.craFinal && savedCraTotal !== undefined)
         ? 'skip'

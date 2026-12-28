@@ -424,3 +424,26 @@
   padding-left: 18px;
   line-height: 1.6;
 }
+
+/* Spousal RRSP: a document of the plan you pay into for your spouse */
+.spousalToggle {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 10px 0;
+  color: var(--text-secondary);
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.spousalToggle input {
+  margin-top: 2px;
+  accent-color: var(--accent-emerald);
+}
+
+.kindNote {
+  margin: 10px 0 0;
+  color: var(--text-secondary);
+  font-size: 13px;
+  line-height: 1.45;
+}

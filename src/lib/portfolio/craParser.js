@@ -6,6 +6,7 @@ export const DOCUMENT_TYPE_LABELS = {
   CRA_NOA: 'CRA Notice of Assessment',
   CRA_FHSA_SUMMARY: 'CRA FHSA / T4FHSA Statement',
   BROKERAGE_RECEIPT: 'Brokerage Contribution Receipt',
+  RPP_STATEMENT: 'Pension plan (RPP) contributions',
   CRA_GENERIC: 'CRA / Tax Document',
 };
 
@@ -100,6 +101,16 @@ export function detectCraDocumentType(text) {
     return 'CRA_FHSA_SUMMARY';
   }
 
+  // An employer pension plan's statement, with no RRSP on it
+  if (
+    (/\bregistered\s+pension\s+plan\b/i.test(src) ||
+      /\bRPP\b/.test(src) ||
+      /\bpension\s+plan\b/i.test(src)) &&
+    !/\b(?:rrsp|retirement\s+savings\s+plan)\b/i.test(src)
+  ) {
+    return 'RPP_STATEMENT';
+  }
+
   if (
     /\brrsp\s+contribution\s+receipt/i.test(src) ||
     /\bfirst\s+60\s+days\b/i.test(src) ||
@@ -172,7 +183,7 @@ function parseIsoOrMonthDate(line) {
   }
 
   const textDateMatch = line.match(
-    /\b(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\.?\s+(\d{1,2}),?\s+((?:19|20)\d{2})\b/i
+    /\b(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\.?\s+(\d{1,2}),?\s+((?:19|20)\d{2})\b/i,
   );
   if (textDateMatch) {
     const monthNum = MONTH_MAP[textDateMatch[1].toLowerCase()];
@@ -205,7 +216,7 @@ function parseTfsaSummary(lines, defaultInstitution, sourceKind) {
 
     // Sentence form: "Total contributions made in 2024: $7,000.00" or "2024 TFSA contributions ... $7,000.00"
     const sentenceMatch = line.match(
-      /\b(?:total\s+)?contributions?(?:\s+made)?\s+(?:in|for)\s+((?:19|20)\d{2})\b/i
+      /\b(?:total\s+)?contributions?(?:\s+made)?\s+(?:in|for)\s+((?:19|20)\d{2})\b/i,
     );
     if (sentenceMatch) {
       const yr = Number(sentenceMatch[1]);
@@ -222,7 +233,7 @@ function parseTfsaSummary(lines, defaultInstitution, sourceKind) {
     }
 
     const wdSentenceMatch = line.match(
-      /\b(?:total\s+)?withdrawals?(?:\s+made)?\s+(?:in|for)\s+((?:19|20)\d{2})\b/i
+      /\b(?:total\s+)?withdrawals?(?:\s+made)?\s+(?:in|for)\s+((?:19|20)\d{2})\b/i,
     );
     if (wdSentenceMatch) {
       const yr = Number(wdSentenceMatch[1]);
@@ -237,9 +248,7 @@ function parseTfsaSummary(lines, defaultInstitution, sourceKind) {
 
     // Dated or year transaction detail row (e.g. "2024 | WEALTHSIMPLE | Contribution | $7,000.00")
     const dateStr = parseIsoOrMonthDate(line);
-    const txYearMatch = dateStr
-      ? [dateStr.slice(0, 4)]
-      : line.match(/^\s*((?:20\d{2}))\b/);
+    const txYearMatch = dateStr ? [dateStr.slice(0, 4)] : line.match(/^\s*((?:20\d{2}))\b/);
 
     if (txYearMatch && /\b(contribution|deposit|withdrawal|redemption)\b/i.test(line)) {
       const yr = Number(txYearMatch[1]);
@@ -317,9 +326,7 @@ function extractNoaAmount(line) {
   const strict = extractMoneyNumbers(cleaned);
   if (strict.length > 0) return strict;
 
-  const trailingMatch = cleaned.match(
-    /(?:\(\s*|-\s*|\$\s*)?(\d[\d,]*(?:\.\d{1,2})?)\s*\)?$/
-  );
+  const trailingMatch = cleaned.match(/(?:\(\s*|-\s*|\$\s*)?(\d[\d,]*(?:\.\d{1,2})?)\s*\)?$/);
   if (trailingMatch) {
     const val = Number.parseFloat(trailingMatch[1].replace(/,/g, ''));
     if (Number.isFinite(val)) return [val];
@@ -338,7 +345,7 @@ function parseStatedRoom(lines) {
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
     const match = line.match(
-      /\b(?:(?:19|20)\d{2}\s+)?(tfsa|fhsa)\s+(?:contribution|participation)\s+room\b(.*)$/i
+      /\b(?:(?:19|20)\d{2}\s+)?(tfsa|fhsa)\s+(?:contribution|participation)\s+room\b(.*)$/i,
     );
     if (!match || /\b(?:unused|end\s+of|minus|december)\b/i.test(line)) continue;
     const year = line.match(/\b((?:19|20)\d{2})\b/)?.[1];
@@ -372,7 +379,9 @@ function parseNoaDocument(lines, fullText, defaultInstitution, sourceKind) {
     fullText.match(/\b((?:19|20)\d{2})\s+notice\s+of\s+(?:re)?assessment\b/i) ||
     fullText.match(/\bfor\s+the\s+((?:19|20)\d{2})\s+tax\s+year\b/i) ||
     fullText.match(/\bassessed\s+your\s+((?:19|20)\d{2})\s+(?:income\s+tax|return|t1)\b/i) ||
-    fullText.match(/\ballowable\s+rrsp(?:\/prpp)?\s+contributions\s+deducted\s+for\s+((?:19|20)\d{2})\b/i) ||
+    fullText.match(
+      /\ballowable\s+rrsp(?:\/prpp)?\s+contributions\s+deducted\s+for\s+((?:19|20)\d{2})\b/i,
+    ) ||
     fullText.match(/\bfhsa\s+contributions\s+made\s+in\s+((?:19|20)\d{2})\b/i);
 
   if (explicitYearMatch) {
@@ -380,7 +389,9 @@ function parseNoaDocument(lines, fullText, defaultInstitution, sourceKind) {
   } else {
     const limitYearMatch =
       fullText.match(/\b((?:19|20)\d{2})\s+rrsp(?:\/prpp)?\s+deduction\s+limit\b/i) ||
-      fullText.match(/\brrsp(?:\/prpp)?\s+deduction\s+limit\s+(?:statement\s+)?for\s+((?:19|20)\d{2})\b/i);
+      fullText.match(
+        /\brrsp(?:\/prpp)?\s+deduction\s+limit\s+(?:statement\s+)?for\s+((?:19|20)\d{2})\b/i,
+      );
     if (limitYearMatch) {
       assessedYear = Number(limitYearMatch[1]) - 1;
     }
@@ -400,7 +411,7 @@ function parseNoaDocument(lines, fullText, defaultInstitution, sourceKind) {
 
     // Priority 1: "Your available RRSP contribution room for 2026   34,792"
     const availMatch = line.match(
-      /\bavailable\s+(?:rrsp(?:\/prpp)?\s+)?contribution\s+room\s+(?:for\s+)?((?:19|20)\d{2})\b/i
+      /\bavailable\s+(?:rrsp(?:\/prpp)?\s+)?contribution\s+room\s+(?:for\s+)?((?:19|20)\d{2})\b/i,
     );
     if (availMatch) {
       const limitYr = Number(availMatch[1]);
@@ -447,9 +458,7 @@ function parseNoaDocument(lines, fullText, defaultInstitution, sourceKind) {
     // Priority 1: "Minus: Allowable RRSP contributions deducted for 2024"
     if (
       rrspPriority1 === null &&
-      /\b(?:minus[:\s]*)?allowable\s+rrsp(?:\/prpp)?\s+(?:contributions\s+)?deducted\b/i.test(
-        line
-      )
+      /\b(?:minus[:\s]*)?allowable\s+rrsp(?:\/prpp)?\s+(?:contributions\s+)?deducted\b/i.test(line)
     ) {
       let nums = extractNoaAmount(line);
       if (nums.length === 0 && i + 1 < lines.length && !IGNORED_LINE_RE.test(lines[i + 1])) {
@@ -482,7 +491,7 @@ function parseNoaDocument(lines, fullText, defaultInstitution, sourceKind) {
       !/\b(?:participation\s+room|unused|available|limit|carry)\b/i.test(line) &&
       (/\b20805\b.*\bfhsa\b/i.test(line) ||
         /\b(?:minus[:\s]*)?(?:total\s+|allowable\s+)?fhsa\s+(?:contributions(?:\s+made|\s+deducted)?|deduction)\b/i.test(
-          line
+          line,
         ))
     ) {
       let nums = extractNoaAmount(line);
@@ -511,7 +520,7 @@ function parseNoaDocument(lines, fullText, defaultInstitution, sourceKind) {
       confidence: assessedYear ? 'high' : 'medium',
     });
     warnings.push(
-      `Notice of Assessment shows RRSP contributions deducted for ${targetYear}. The app's total for that year is checked against it.`
+      `Notice of Assessment shows RRSP contributions deducted for ${targetYear}. The app's total for that year is checked against it.`,
     );
   }
 
@@ -521,7 +530,7 @@ function parseNoaDocument(lines, fullText, defaultInstitution, sourceKind) {
       maximumFractionDigits: 2,
     });
     warnings.push(
-      `Your NOA also lists $${formattedUnused} in unused RRSP contributions available to deduct. If part of that was contributed in ${targetYear}, add it to the RRSP amount below.`
+      `Your NOA also lists $${formattedUnused} in unused RRSP contributions available to deduct. If part of that was contributed in ${targetYear}, add it to the RRSP amount below.`,
     );
   }
 
@@ -540,7 +549,7 @@ function parseNoaDocument(lines, fullText, defaultInstitution, sourceKind) {
   }
 
   warnings.push(
-    'CRA Notices of Assessment cover RRSP and FHSA figures only. Your TFSA room is on CRA My Account: copy that line into Paste CRA text. For TFSA contribution history, upload your CRA TFSA Transaction Summary PDF.'
+    'CRA Notices of Assessment cover RRSP and FHSA figures only. Your TFSA room is on CRA My Account: copy that line into Paste CRA text. For TFSA contribution history, upload your CRA TFSA Transaction Summary PDF.',
   );
 
   const mergedRoomByYear = new Map(rrspRoomByYear);
@@ -568,6 +577,8 @@ const TOTAL_RE = /\b(?:total|year\s+to\s+date|ytd|balance)\b/i;
 function parseRrspReceipts(lines, defaultInstitution, sourceKind) {
   const rows = [];
   const listing = lines.some((line) => LISTING_RE.test(line));
+  // A page of totals so far ("as of Dec 15, 2026") gives its lines that year
+  const asOf = listing ? null : lines.map(parseIsoOrMonthDate).filter(Boolean).sort().at(-1);
   let contextYear = null;
   let contextPeriodLabel = '';
   let contextSpousal = false;
@@ -591,16 +602,18 @@ function parseRrspReceipts(lines, defaultInstitution, sourceKind) {
     const first60Match =
       line.match(/\bfirst\s+60\s+days(?:\s+of)?\s+((?:19|20)\d{2})\b/i) ||
       line.match(
-        /\bjan(?:uary)?\.?\s*1,?\s*((?:19|20)\d{2})\s*(?:to|-|–)\s*mar(?:ch)?\.?\s*[123],?\s*(?:19|20)\d{2}\b/i
+        /\bjan(?:uary)?\.?\s*1,?\s*((?:19|20)\d{2})\s*(?:to|-|–)\s*mar(?:ch)?\.?\s*[123],?\s*(?:19|20)\d{2}\b/i,
       );
 
     // Check Remainder / March 2 - Dec 31 YYYY (maps to taxYear = YYYY)
     const remainderMatch =
       line.match(
-        /\bmar(?:ch)?\.?\s*[234],?\s*((?:19|20)\d{2})\s*(?:to|-|–)\s*dec(?:ember)?\.?\s*31,?\s*(?:19|20)\d{2}\b/i
+        /\bmar(?:ch)?\.?\s*[234],?\s*((?:19|20)\d{2})\s*(?:to|-|–)\s*dec(?:ember)?\.?\s*31,?\s*(?:19|20)\d{2}\b/i,
       ) || line.match(/\bremainder\s+of\s+((?:19|20)\d{2})\b/i);
 
-    const taxYearKeywordMatch = line.match(/\b(?:tax|contribution)\s+year[:\s]+((?:19|20)\d{2})\b/i);
+    const taxYearKeywordMatch = line.match(
+      /\b(?:tax|contribution)\s+year[:\s]+((?:19|20)\d{2})\b/i,
+    );
     const dateStr = parseIsoOrMonthDate(line);
 
     let lineYear = null;
@@ -621,8 +634,12 @@ function parseRrspReceipts(lines, defaultInstitution, sourceKind) {
       lineYear = Number(taxYearKeywordMatch[1]);
       contextYear = lineYear;
     } else if (dateStr) {
-      // A date in the first 60 days counts for the year before
+      // A date in the first 60 days counts for the year before, and says which receipt it is on
       lineYear = Number(getContributionYear(dateStr, 'RRSP')) || null;
+      const calYear = Number(dateStr.slice(0, 4));
+      if (listing && lineYear) {
+        periodDesc = lineYear < calYear ? `First 60 days of ${calYear}` : `Mar–Dec ${calYear}`;
+      }
     }
 
     const isTotal = TOTAL_RE.test(line);
@@ -644,8 +661,10 @@ function parseRrspReceipts(lines, defaultInstitution, sourceKind) {
       nums = extractMoneyNumbers(lines[i + 1]);
     }
 
-    if (nums.length > 0 && (lineYear || contextYear) && hasContributionKeyword) {
-      const targetYear = lineYear || contextYear;
+    const soFar = !lineYear && !contextYear && asOf && !dateStr;
+    if (nums.length > 0 && (lineYear || contextYear || soFar) && hasContributionKeyword) {
+      const targetYear = lineYear || contextYear || Number(asOf.slice(0, 4));
+      if (soFar) periodDesc = `So far in ${asOf.slice(0, 4)}, as of ${asOf}`;
       const amt = nums[nums.length - 1];
       if (amt <= 0) continue;
 
@@ -684,11 +703,91 @@ function parseRrspReceipts(lines, defaultInstitution, sourceKind) {
   const totalled = new Set(rows.filter((r) => r.isTotal).map((r) => r.taxYear));
   const named = new Map();
   for (const r of rows) {
-    if (r.description.length > (named.get(r.taxYear) || '').length) named.set(r.taxYear, r.description);
+    if (r.description.length > (named.get(r.taxYear) || '').length)
+      named.set(r.taxYear, r.description);
   }
   return rows
     .filter((r) => r.isTotal || !totalled.has(r.taxYear))
     .map(({ isTotal, ...r }) => (isTotal ? { ...r, description: named.get(r.taxYear) } : r));
+}
+
+const PENSION_RE = /\b(?:RPP|registered\s+pension|pension\s+plan|DCPP|DBPP)\b/i;
+const RRSP_RE = /\b(?:RRSP|retirement\s+savings\s+plan|SRSP)\b/i;
+
+/**
+ * The lines of a page that shows an RRSP and a pension plan, split: a line naming one belongs
+ * to it, and the lines under a heading naming one (with no amount) belong to that heading.
+ */
+function splitPensionLines(lines) {
+  const rrspLines = [];
+  const rppLines = [];
+  let section = 'rrsp';
+  for (const line of lines) {
+    const pension = PENSION_RE.test(line);
+    const rrsp = RRSP_RE.test(line);
+    const hasMoney = extractMoneyNumbers(line).length > 0;
+    if (pension && !rrsp) {
+      if (!hasMoney) section = 'rpp';
+      rppLines.push(line);
+    } else if (rrsp && !pension) {
+      if (!hasMoney) section = 'rrsp';
+      rrspLines.push(line);
+    } else if (section === 'rpp' && hasMoney) {
+      rppLines.push(line);
+    } else {
+      rrspLines.push(line);
+    }
+  }
+  return { rrspLines, rppLines };
+}
+
+/**
+ * An employer pension plan's contributions so far this year: your own (employee, member,
+ * required and voluntary), as these are what you deduct; the employer's are left out. One row,
+ * the total so far, replacing the one before (mode override). The year is the statement's
+ * latest date, else this year.
+ */
+function parseRppStatement(lines, defaultInstitution, sourceKind, allLines = lines) {
+  // The date from anywhere on the page: a combined one puts it above both parts
+  const dates = allLines.map(parseIsoOrMonthDate).filter(Boolean).sort();
+  const asOf = dates.at(-1) || null;
+  const taxYear = asOf ? Number(asOf.slice(0, 4)) : new Date().getFullYear();
+  const own = /\b(?:your|employee|member|my|required|voluntary)\b[^$\d]{0,40}contributions?\b/i;
+  const employer = /\b(?:employer|company|matching)\b/i;
+  const total =
+    /\btotal\b[^$\d]{0,30}contributions?\b|\bcontributions?\b[^$\d]{0,30}\b(?:to\s+date|year\s+to\s+date|ytd|so\s+far)\b/i;
+  const pick = (test) => {
+    const amounts = [];
+    for (const line of lines) {
+      if (!test(line)) continue;
+      const nums = extractMoneyNumbers(line).filter((n) => n > 0);
+      if (nums.length) amounts.push(nums.at(-1));
+    }
+    return amounts;
+  };
+  const ownAmounts = pick((line) => own.test(line) && !employer.test(line));
+  // Required and voluntary on lines of their own add up; one line stating your total is the total
+  const ownTotal = pick((line) => own.test(line) && total.test(line) && !employer.test(line));
+  const amount = ownTotal.length
+    ? ownTotal.at(-1)
+    : ownAmounts.length
+      ? ownAmounts.reduce((sum, n) => sum + n, 0)
+      : pick((line) => total.test(line) && !employer.test(line)).at(-1);
+  if (!amount) return [];
+  return [
+    {
+      accountType: 'RPP',
+      taxYear,
+      amount: Number(amount.toFixed(2)),
+      withdrawals: 0,
+      currency: 'CAD',
+      mode: 'override',
+      institution: defaultInstitution || 'Pension plan',
+      description: `Your RPP contributions so far${asOf ? `, as of ${asOf}` : ''}`,
+      source: sourceKind,
+      confidence: 'medium',
+    },
+  ];
 }
 
 function parseFhsaDocument(lines, defaultInstitution, sourceKind) {
@@ -705,7 +804,9 @@ function parseFhsaDocument(lines, defaultInstitution, sourceKind) {
     if (IGNORED_LINE_RE.test(line)) continue;
 
     const isBox18 = /\bbox\s*18\b/i.test(line);
-    const isFhsaContrib = /\bfhsa\s+contributions?\b/i.test(line) || /\bcontributions?\s+to\s+(?:a|an)\s+fhsa\b/i.test(line);
+    const isFhsaContrib =
+      /\bfhsa\s+contributions?\b/i.test(line) ||
+      /\bcontributions?\s+to\s+(?:a|an)\s+fhsa\b/i.test(line);
 
     if (isBox18 || isFhsaContrib) {
       let nums = extractMoneyNumbers(line);
@@ -793,7 +894,8 @@ function parseGenericLines(lines, defaultInstitution, sourceKind) {
 function statesCraTotal(row, documentType, text, warnings) {
   if (documentType === 'CRA_NOA') {
     return (
-      row.accountType !== 'RRSP' || !warnings.some((w) => w.includes('in unused RRSP contributions'))
+      row.accountType !== 'RRSP' ||
+      !warnings.some((w) => w.includes('in unused RRSP contributions'))
     );
   }
   if (!/\bcanada\s+revenue\s+agency\b/i.test(text)) return false;
@@ -827,8 +929,18 @@ export function parseCraDocumentText(rawText, { fileName = '', sourceKind = 'cra
     warnings.push(...noaResult.warnings);
   } else if (documentType === 'CRA_FHSA_SUMMARY') {
     rows = parseFhsaDocument(lines, defaultInstitution, sourceKind);
+  } else if (documentType === 'RPP_STATEMENT') {
+    rows = parseRppStatement(lines, defaultInstitution, sourceKind);
   } else if (documentType === 'CRA_RRSP_RECEIPTS' || documentType === 'BROKERAGE_RECEIPT') {
-    rows = parseRrspReceipts(lines, defaultInstitution, sourceKind);
+    // A group plan's page can show its RRSP and its pension plan (RPP) together: each part
+    // read on its own, so no RPP amount counts as an RRSP one
+    const { rrspLines, rppLines } = splitPensionLines(lines);
+    rows = [
+      ...parseRrspReceipts(rrspLines, defaultInstitution, sourceKind),
+      ...(rppLines.length
+        ? parseRppStatement(rppLines, defaultInstitution, sourceKind, lines)
+        : []),
+    ];
     if (rows.length === 0 && /\btfsa\b/i.test(redactedText)) {
       rows = parseTfsaSummary(lines, defaultInstitution, sourceKind);
     }
@@ -856,7 +968,7 @@ export function parseCraDocumentText(rawText, { fileName = '', sourceKind = 'cra
 
   if (rows.length === 0 && roomLimits.length === 0) {
     warnings.push(
-      'No contribution amounts could be automatically extracted from this document. You can inspect the extracted text preview below or add the year/amount manually.'
+      'No contribution amounts could be automatically extracted from this document. You can inspect the extracted text preview below or add the year/amount manually.',
     );
   }
 
@@ -865,7 +977,9 @@ export function parseCraDocumentText(rawText, { fileName = '', sourceKind = 'cra
       (line) =>
         /\b((?:19|20)\d{2})\b/.test(line) ||
         /\$/.test(line) ||
-        /\b(tfsa|rrsp|fhsa|resp|contribution|withdrawal|deducted|receipt|deduction\s+limit|available\s+.*room)\b/i.test(line)
+        /\b(tfsa|rrsp|fhsa|resp|contribution|withdrawal|deducted|receipt|deduction\s+limit|available\s+.*room)\b/i.test(
+          line,
+        ),
     )
     .slice(0, 40);
 

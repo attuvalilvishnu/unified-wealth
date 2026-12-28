@@ -31,7 +31,7 @@ describe('Uploading a CRA document', () => {
       />
     );
     const { rerender } = render(modal());
-    fireEvent.click(screen.getByRole('tab', { name: /Paste CRA text/ }));
+    fireEvent.click(screen.getByRole('tab', { name: /Paste text/ }));
     fireEvent.change(screen.getByRole('textbox'), {
       target: {
         value:
@@ -107,14 +107,16 @@ describe('Uploading a CRA document', () => {
     };
 
     const [manual] = await save({ mode: 'override', source: 'manual' });
-    expect(manual).toContainEqual(['in', 'source', ['manual', 'csv']]);
+    expect(manual).toContainEqual(['in', 'source', ['manual', 'csv', 'screenshot']]);
 
-    const [receipt] = await save({ mode: 'additive', source: 'cra_pdf' });
-    expect(receipt).toContainEqual(['or', 'mode.eq.additive,source.eq.csv']);
+    // An RRSP receipt replaces only itself (and what it proves), so a year's other receipts stay
+    expect(await save({ mode: 'additive', source: 'cra_pdf' })).toEqual([]);
+    const [tfsa] = await save({ accountType: 'TFSA', mode: 'additive', source: 'cra_pdf' });
+    expect(tfsa).toContainEqual(['or', 'mode.eq.additive,source.eq.csv']);
 
     const cra = await save({ mode: 'override', source: 'cra_pdf' });
     expect(cra).toHaveLength(2);
     expect(cra.flat().some(([name]) => name === 'or')).toBe(false);
-    expect(cra.flat()).not.toContainEqual(['in', 'source', ['manual', 'csv']]);
+    expect(cra.flat()).not.toContainEqual(['in', 'source', ['manual', 'csv', 'screenshot']]);
   });
 });
