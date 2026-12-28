@@ -48,7 +48,7 @@ export function KpiGrid({
   // Which figures to show, from the Dashboard layout.
   show = ['investments', 'dividends', 'cash'],
 }) {
-  const { hideBalances } = usePreferences();
+  const { hideBalances, brokerageLabel } = usePreferences();
   const [dividendPeriod, setDividendPeriod] = useState('ALL');
   const { totals, displayCurrency, holdings = [] } = summary;
   const money = (value, currency = displayCurrency) =>
@@ -66,7 +66,7 @@ export function KpiGrid({
     holdings.map((h) => formatSymbol(h.ticker)).filter((s) => s && s !== '—')
   ).size;
 
-  const { estimate, status, since, mayMissOlderDeposits } = investmentReturn;
+  const { estimate, status, since, mayMissOlderDeposits, leftOut = [] } = investmentReturn;
   const holdingsLabel = `${holdingsCount} ${holdingsCount === 1 ? 'holding' : 'holdings'}`;
   const needsTransferMark = status === 'unmarked-transfer';
 
@@ -94,6 +94,10 @@ export function KpiGrid({
             mayMissOlderDeposits
               ? 'Older deposits may be missing from the return'
               : 'Return includes sales and dividends'
+          }${
+            leftOut.length > 0
+              ? ` · ${leftOut.map((name) => brokerageLabel(name)).join(', ')} left out: added by hand, its value is money put in`
+              : ''
           }`
         : needsTransferMark
           ? null

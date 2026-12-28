@@ -200,6 +200,7 @@ describe('Portfolio calculation engine', () => {
       expect(computeInvestmentReturn(moved(false))).toEqual({
         estimate: null,
         status: 'unmarked-transfer',
+        leftOut: [],
       });
       expect(computeInvestmentReturn(moved(true)).estimate.totalReturnValue).toBeCloseTo(100, 2);
       const [oldAccount, newAccount] = computeEstimatedAccountReturns(moved(true));

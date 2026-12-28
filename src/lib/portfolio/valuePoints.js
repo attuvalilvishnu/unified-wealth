@@ -19,6 +19,7 @@ export function recordedPoints(snapshots = [], currency = 'CAD') {
       netDeposits:
         currency === 'USD' ? Number(s.netDepositsCad) / Number(s.fxRateUsed) : Number(s.netDepositsCad),
       value: Number(currency === 'USD' ? s.totalValueUsd : s.totalValueCad),
+      byBrokerage: s.byBrokerage || null,
     }))
     .filter((p) => Number.isFinite(p.time) && p.value > 0)
     .sort((a, b) => a.time - b.time);
@@ -30,13 +31,35 @@ export function pointsWithin(points, days) {
   return days && last ? points.filter((p) => p.time >= last.time - days * DAY_MS) : points;
 }
 
-/** Returns a function giving the net deposits between two of the points, or null if unknown. */
-export function createFlowBetween({ points, transactions, currency, usdToCadRate }) {
+/**
+ * Brokers whose holdings were all added by hand (a group plan such as Manulife's): they have no
+ * deposits on record, so what they hold counts as money put in, not as a gain.
+ */
+export function handAddedBrokerages(holdings = []) {
+  const manual = new Set();
+  const other = new Set();
+  for (const h of holdings) {
+    if (!h?.brokerageName) continue;
+    (h.source === 'manual' ? manual : other).add(h.brokerageName);
+  }
+  return [...manual].filter((name) => !other.has(name));
+}
+
+/**
+ * Returns a function giving the net deposits between two of the points, or null if unknown.
+ * The value of brokers added by hand (`handAdded`) counts as put in when it comes or changes:
+ * from each day's split by broker, none before it was recorded.
+ */
+export function createFlowBetween({ points, transactions, currency, usdToCadRate, handAdded = [] }) {
   const flows = excludeOwnTransfers(transactions);
+  const valueKey = currency === 'USD' ? 'valueUsd' : 'valueCad';
+  const handAddedValue = (point) =>
+    handAdded.reduce((sum, name) => sum + (Number(point?.byBrokerage?.[name]?.[valueKey]) || 0), 0);
+  const handAddedFlow = (from, to) => handAddedValue(to) - handAddedValue(from);
   const lastRebuiltPoint = points.filter((p) => p.isRebuilt).at(-1);
   return (from, to) => {
     // Rebuilt values also count holdings that were moved in or were there from the start.
-    if (from.isRebuilt && to.isRebuilt) return to.netDeposits - from.netDeposits;
+    if (from.isRebuilt && to.isRebuilt) return to.netDeposits - from.netDeposits + handAddedFlow(from, to);
     const lastRebuilt = from.isRebuilt && lastRebuiltPoint;
     const counted = lastRebuilt ? lastRebuilt.netDeposits - from.netDeposits : 0;
     const start = (lastRebuilt || from).date;
@@ -48,7 +71,7 @@ export function createFlowBetween({ points, transactions, currency, usdToCadRate
       currency,
       usdToCadRate
     );
-    return fxMissing ? null : counted + netFlows;
+    return fxMissing ? null : counted + netFlows + handAddedFlow(from, to);
   };
 }
 
@@ -56,12 +79,19 @@ export function createFlowBetween({ points, transactions, currency, usdToCadRate
  * What the market and dividends added over the last `days` days, without deposits. The percentage
  * is measured against the money that was invested, each deposit counting for the time it was there.
  */
-export function computePeriodReturn({ snapshots, transactions, currency, usdToCadRate, days }) {
+export function computePeriodReturn({
+  snapshots,
+  transactions,
+  currency,
+  usdToCadRate,
+  days,
+  handAdded = [],
+}) {
   const points = pointsWithin(recordedPoints(snapshots, currency), days);
   if (points.length < 2) return null;
   const first = points[0];
   const last = points[points.length - 1];
-  const flowBetween = createFlowBetween({ points, transactions, currency, usdToCadRate });
+  const flowBetween = createFlowBetween({ points, transactions, currency, usdToCadRate, handAdded });
   const deposits = flowBetween(first, last);
   if (deposits === null) return null;
 

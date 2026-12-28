@@ -5,7 +5,13 @@ import { Card } from '@/components/common/Card';
 import { FilterPillDropdown } from '@/components/common/FilterPillDropdown';
 import { usePreferences } from '@/components/layout/PreferencesContext';
 import { getAvailableChartRanges } from '@/lib/market/analyseMetrics';
-import { createFlowBetween, dayOf, pointsWithin, recordedPoints } from '@/lib/portfolio/valuePoints';
+import {
+  createFlowBetween,
+  dayOf,
+  handAddedBrokerages,
+  pointsWithin,
+  recordedPoints,
+} from '@/lib/portfolio/valuePoints';
 import { formatCurrency, formatPercent, formatShortDate, formatSignedCurrency, HIDDEN_AMOUNT } from '@/utils/format';
 import { PeriodMovesModal, useHistories } from './PeriodMovesModal';
 import { periodMoves, symbolsToLoad } from '@/lib/portfolio/periodMoves';
@@ -213,6 +219,8 @@ export function PortfolioValueChart({
     transactions: shownTransactions,
     currency,
     usdToCadRate: fxRate?.rate || null,
+    // A group plan added by hand: its value is money put in, not a gain
+    handAdded: handAddedBrokerages(holdings),
   });
 
   // ALL from the first brokerage record: that day's value is the first deposit (nothing was there

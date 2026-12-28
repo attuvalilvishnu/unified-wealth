@@ -44,7 +44,7 @@ import {
   formatPayoutCount,
 } from '@/lib/portfolio/dividends';
 import { buildFocusBreakdown } from '@/lib/portfolio/focus';
-import { computePeriodReturn } from '@/lib/portfolio/valuePoints';
+import { computePeriodReturn, handAddedBrokerages } from '@/lib/portfolio/valuePoints';
 import { analyzeTaxLocation } from '@/lib/portfolio/taxLocation';
 import {
   formatCurrency,
@@ -381,6 +381,8 @@ export function PortfolioBreakdownView({
       currency: displayCurrency,
       usdToCadRate: fxRate?.rate || null,
       days: PERIOD_OPTIONS.find((opt) => opt.value === returnPeriod)?.days,
+      // A group plan added by hand: its value is money put in, not a gain
+      handAdded: handAddedBrokerages(holdings),
     });
     return result
       ? { ...result, note: `since ${formatShortDate(result.since)}` }
@@ -394,6 +396,7 @@ export function PortfolioBreakdownView({
     transactions,
     displayCurrency,
     fxRate,
+    holdings,
   ]);
 
   // Consolidate holdings by normalized symbol with BOTH Today's Return and All-Time Return

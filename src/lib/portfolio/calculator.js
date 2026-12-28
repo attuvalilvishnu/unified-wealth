@@ -363,10 +363,26 @@ export function computeInvestmentReturn({
   const cashIds = new Set(
     accounts.filter((a) => getAccountCategory(a, investedIds) === 'Cash').map((a) => a.id)
   );
-  const investmentAccounts = accounts.filter((a) => !cashIds.has(a.id));
+  // Accounts added by hand (a group plan such as Manulife's) have no deposits on record: what
+  // they hold is money put in, not a gain, so they are left out of the return
+  const withTransactions = new Set(transactions.map((tx) => tx.accountId));
+  const handAddedIds = new Set(
+    accounts
+      .filter(
+        (a) =>
+          !withTransactions.has(a.id) &&
+          holdings.some((h) => h.accountId === a.id) &&
+          holdings.filter((h) => h.accountId === a.id).every((h) => h.source === 'manual')
+      )
+      .map((a) => a.id)
+  );
+  const leftOut = [
+    ...new Set(accounts.filter((a) => handAddedIds.has(a.id)).map((a) => a.brokerageName)),
+  ].filter(Boolean);
+  const investmentAccounts = accounts.filter((a) => !cashIds.has(a.id) && !handAddedIds.has(a.id));
   const investmentTransactions = transactions.filter((tx) => !cashIds.has(tx.accountId));
   const summary = buildPortfolioSummary({
-    holdings: holdings.filter((h) => !cashIds.has(h.accountId)),
+    holdings: holdings.filter((h) => !cashIds.has(h.accountId) && !handAddedIds.has(h.accountId)),
     accounts: investmentAccounts,
     fxRate,
     displayCurrency,
@@ -378,20 +394,21 @@ export function computeInvestmentReturn({
     usdToCadRate: fxRate?.rate || null,
   });
   if (hasUnmarkedTransfer(investmentTransactions)) {
-    return { estimate: null, status: 'unmarked-transfer' };
+    return { estimate: null, status: 'unmarked-transfer', leftOut };
   }
-  if (!estimate) return { estimate: null, status: 'no-history' };
+  if (!estimate) return { estimate: null, status: 'no-history', leftOut };
   const isComplete = hasCompleteDepositHistory({
     summary,
     estimate,
     accounts: investmentAccounts,
     transactions: investmentTransactions,
   });
-  if (!isComplete) return { estimate: null, status: 'missing-deposits' };
+  if (!isComplete) return { estimate: null, status: 'missing-deposits', leftOut };
   const dates = investmentTransactions.map((tx) => tx.transactionDate).filter(Boolean).sort();
   return {
     estimate,
     status: 'ok',
+    leftOut,
     since: dates[0] ? String(dates[0]).slice(0, 10) : null,
     mayMissOlderDeposits: startsWithOlderHoldings(investmentTransactions),
     yearlyPct: computeYearlyReturnPct({
