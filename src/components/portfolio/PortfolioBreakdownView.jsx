@@ -67,6 +67,7 @@ const ACCOUNT_TYPE_OPTIONS = [
   { value: 'RRSP', label: 'RRSP' },
   { value: 'FHSA', label: 'FHSA' },
   { value: 'RESP', label: 'RESP' },
+  { value: 'RPP', label: 'Pension (RPP)' },
   { value: 'Others', label: 'Others' },
 ];
 
@@ -99,6 +100,7 @@ function getAccountCategory(accountType) {
   if (upper === 'TFSA' || upper === 'RRSP' || upper === 'FHSA' || upper === 'RESP') {
     return upper;
   }
+  if (upper === 'RPP') return 'RPP';
   return 'Others';
 }
 

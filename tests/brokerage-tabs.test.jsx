@@ -307,7 +307,7 @@ describe('the accounts page total', () => {
 });
 
 describe('A broker named only by tax receipts', () => {
-  it('gets its own tab on Accounts, with its contributions and a note on its balance', () => {
+  it('gets its own tab on Accounts, with its contributions and a form to add its accounts', () => {
     open(AccountsView, {
       contributionEntries: [
         {
@@ -318,7 +318,8 @@ describe('A broker named only by tax receipts', () => {
       ],
     });
     pick('Example Life');
-    expect(screen.getByText('Example Life: no balance yet')).toBeInTheDocument();
+    expect(screen.getByText('Add your Example Life accounts')).toBeInTheDocument();
+    expect(screen.getByLabelText('Spousal RRSP balance')).toBeInTheDocument();
     expect(screen.getByText(/Contribution history \(1 yrs\)/)).toBeInTheDocument();
   });
 });

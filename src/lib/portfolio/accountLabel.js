@@ -53,6 +53,8 @@ export function getAccountCategory(acct, investedAccountIds) {
   if (upper === 'TFSA' || upper === 'RRSP' || upper === 'FHSA' || upper === 'RESP') {
     return upper;
   }
+  // An employer's pension plan
+  if (upper === 'RPP') return 'RPP';
   if (upper === 'CRYPTO') return 'Crypto';
   if (upper === 'MSB' || !investedAccountIds.has(acct.id)) return 'Cash';
   return 'Others';

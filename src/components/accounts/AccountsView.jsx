@@ -31,6 +31,7 @@ import { FilterPillDropdown } from '@/components/common/FilterPillDropdown';
 import { Modal } from '@/components/common/Modal';
 import { RelativeTime } from '@/components/common/RelativeTime';
 import { AccountSettingsForm } from './AccountSettingsForm';
+import { PlanBalancesForm } from './PlanBalancesForm';
 import { usePreferences, useBrokerageLabel } from '@/components/layout/PreferencesContext';
 import {
   REGISTERED_ACCOUNT_TYPES,
@@ -105,7 +106,7 @@ function statusTone(status) {
   return 'neutral';
 }
 
-const ACCOUNT_CATEGORY_ORDER = ['TFSA', 'RRSP', 'FHSA', 'RESP', 'Crypto', 'Cash', 'Others'];
+const ACCOUNT_CATEGORY_ORDER = ['TFSA', 'RRSP', 'FHSA', 'RESP', 'RPP', 'Crypto', 'Cash', 'Others'];
 const NO_TRANSACTIONS = [];
 
 export function AccountsView({
@@ -1321,10 +1322,7 @@ export function AccountsView({
         {filteredAccounts.length === 0 ? (
           <Card>
             {receiptsOnly ? (
-              <EmptyState
-                title={`${brokerageLabel(brokerageFilter)}: no balance yet`}
-                description={`Its contributions come from your tax receipts, and count toward your room. Its balance is not in your portfolio until you add it: on Holdings, add a holding with ${brokerageFilter} as the brokerage.`}
-              />
+              <PlanBalancesForm brokerage={brokerageFilter} />
             ) : (
               <EmptyState
                 title="No investment accounts"
