@@ -768,7 +768,8 @@ export function AccountDetailClient({
     return {
       accountContribution: isTypeView
         ? res.byType.find((t) => t.accountType === registeredType) || null
-        : res.byAccountId[targetAccount.id] || null,
+        : // Worked out with every account and saved receipt, so a receipt of its broker counts here
+          allTypeRes.byAccountId[targetAccount.id] || res.byAccountId[targetAccount.id] || null,
       accountCashflows: res.cashflowTransactions || [],
       typeContribution: allTypeRes.byType.find((t) => t.accountType === registeredType) || null,
       typeRoom: roomList.find((r) => r.accountType === registeredType) || null,

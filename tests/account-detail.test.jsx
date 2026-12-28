@@ -243,6 +243,38 @@ describe('Account detail page', () => {
     expect(screen.queryByRole('tablist', { name: 'Brokerage' })).not.toBeInTheDocument();
   });
 
+  it('counts a saved receipt of its broker in the account it went into, own or spousal', () => {
+    const year = new Date().getFullYear();
+    const account = (name) => ({
+      id: `manual:Example Life:${name}`, brokerageName: 'Example Life', accountName: name,
+      accountType: 'RRSP', currency: 'CAD', cashBalance: 0, totalBalance: 100,
+    });
+    const receipt = (id, amount, description, taxYear = year) => ({
+      id, accountType: 'RRSP', taxYear, amount, currency: 'CAD', mode: 'additive',
+      source: 'cra_pdf', institution: 'Example Life', description,
+    });
+    render(
+      <PreferencesProvider initialCurrency="CAD" initialTheme="dark">
+        <AccountDetailClient
+          accountId="manual:Example Life:Group RRSP"
+          accounts={[account('Group RRSP'), account('Spousal RRSP')]}
+          holdings={[]}
+          transactions={[]}
+          contributionEntries={[
+            receipt('a', 600, `RRSP · Mar–Dec ${year}`),
+            receipt('b', 400, `RRSP · Mar–Dec ${year - 1}`, year - 1),
+            receipt('c', 250, `Spousal RRSP · Mar–Dec ${year}`),
+          ]}
+          fxRate={SAMPLE_FX_RATE}
+        />
+      </PreferencesProvider>
+    );
+    const card = screen.getByRole('region', { name: 'RRSP contributions' });
+    const value = (label) => within(card).getByText(label).parentElement;
+    expect(value('Contributed this year')).toHaveTextContent('$600.00');
+    expect(value('Total contributed so far')).toHaveTextContent('$1,000.00');
+  });
+
   it.each(['TFSA', 'acct-qt-tfsa'])('puts contributions above the holdings on %s', (accountId) => {
     renderAccountPage(accountId);
     const isBefore = (a, b) =>
