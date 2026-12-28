@@ -6,6 +6,7 @@ import { Button } from '@/components/common/Button';
 import { PlanSheet } from '@/components/calculator/PlanSheet';
 import { Card } from '@/components/common/Card';
 import { PillSwitch } from '@/components/common/PillSwitch';
+import { LoanExport } from './LoanExport';
 import { PageHeader } from '@/components/common/PageHeader';
 import { Modal } from '@/components/common/Modal';
 import { usePreferences } from '@/components/layout/PreferencesContext';
@@ -246,7 +247,7 @@ function LoanPlan({ loan, money, showAll, onClose, onSaveTarget, onRemoveTarget,
           <p className={styles.whatIfResult}>
             {loan.target
               ? 'Your target is below. Plan again to change it.'
-              : 'See what paying extra does, or how much it takes to close the loan by a day you pick, and save it as your target.'}
+              : 'See what paying extra does, or what it takes to close the loan by a day you pick.'}
           </p>
           <Button size="sm" variant="primary" onClick={openPlan} aria-haspopup="dialog">
             <Goal size={14} aria-hidden="true" /> {loan.target ? 'Change the target' : 'Plan it'}
@@ -587,6 +588,7 @@ function TargetProgress({ loan, money, saving, onRemove, onRecord }) {
           </span>
         </div>
         <div className={styles.targetStatus}>
+          <LoanExport loan={loan} initial="years" />
           <span
             className={`${styles.statusPill} ${ahead ? styles.statusGood : styles.statusBehind}`}
           >
@@ -626,7 +628,7 @@ function TargetProgress({ loan, money, saving, onRemove, onRecord }) {
             </span>
           </div>
           {extraPaidInterest !== null && (
-            <div className={`${styles.highlight} ${styles.highlightWarn}`}>
+            <div className={`${styles.highlight} ${styles.highlightWarn} ${styles.phoneHide}`}>
               <dt>Total interest over the loan (about)</dt>
               <dd>{money(extraPaidInterest + planInterest)}</dd>
               <span className={styles.statNote}>
@@ -674,8 +676,10 @@ function TargetProgress({ loan, money, saving, onRemove, onRecord }) {
             <th scope="col">Year</th>
             <th scope="col">Extra to pay</th>
             <th scope="col">Extra paid</th>
-            <th scope="col" aria-label="Progress" />
-            <th scope="col">Owed at year end (plan)</th>
+            <th scope="col" aria-label="Progress" className={styles.phoneHide} />
+            <th scope="col" className={styles.phoneHide}>
+              Owed at year end (plan)
+            </th>
           </tr>
         </thead>
         <tbody>
@@ -716,7 +720,7 @@ function TargetProgress({ loan, money, saving, onRemove, onRecord }) {
                 )}
               </td>
               <td>{money(y.paid)}</td>
-              <td className={styles.yearBarCell}>
+              <td className={`${styles.yearBarCell} ${styles.phoneHide}`}>
                 {y.pct !== null && (
                   <div
                     className={styles.track}
@@ -730,7 +734,7 @@ function TargetProgress({ loan, money, saving, onRemove, onRecord }) {
                   </div>
                 )}
               </td>
-              <td>{money(y.endBalance)}</td>
+              <td className={styles.phoneHide}>{money(y.endBalance)}</td>
             </tr>
           ))}
         </tbody>
@@ -1095,6 +1099,7 @@ export function LiabilitiesSection() {
         >
           <Plus size={14} aria-hidden="true" /> Add
         </Button>
+        {loans?.length > 0 && <LoanExport loans={loans} withLabel />}
       </PageHeader>
       {error && (
         <p className={styles.error} role="alert">
@@ -1222,7 +1227,7 @@ export function LiabilitiesSection() {
               )}
               <dl className={`${styles.stats} tabular-nums`}>
                 {loan.payment !== null && (
-                  <div>
+                  <div className={styles.phoneHide}>
                     <dt>Payment</dt>
                     <dd>
                       {money(loan.payment)} {frequencyLabel(loan.paymentFrequency)}
@@ -1239,7 +1244,7 @@ export function LiabilitiesSection() {
                   </div>
                 )}
                 {loan.payment !== null && (
-                  <div>
+                  <div className={styles.phoneHide}>
                     <dt>End with no extra paid</dt>
                     {loan.endDate ? (
                       <>
@@ -1275,7 +1280,9 @@ export function LiabilitiesSection() {
                   </div>
                 )}
                 {extraPaid && extraPaid.interestPaid > 0 && (
-                  <div className={`${styles.highlight} ${styles.highlightWarn}`}>
+                  <div
+                    className={`${styles.highlight} ${styles.highlightWarn} ${styles.phoneHide}`}
+                  >
                     <dt>Interest paid so far (about)</dt>
                     <dd>{money(extraPaid.interestPaid)}</dd>
                     <span className={styles.statNote}>

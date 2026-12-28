@@ -683,3 +683,252 @@
 .extraTrack {
   height: 10px;
 }
+
+.exportBody {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.exportChoices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 16px;
+}
+
+.exportPreview {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.paper {
+  max-height: min(70vh, 640px);
+  overflow: auto;
+  padding: 28px 32px;
+  border-radius: 10px;
+  background: #fff;
+  color: #1e1e1e;
+  font-family: Helvetica, Arial, sans-serif;
+}
+
+.paper h3 {
+  margin: 0 0 8px;
+  font-size: 20px;
+  color: #000;
+}
+
+.paper h4 {
+  margin: 16px 0 6px;
+  font-size: 14px;
+  color: #1e1e1e;
+}
+
+.paperNote {
+  margin: 0;
+  font-size: 12px;
+  color: #6e6e6e;
+}
+
+.paperDetails {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px 32px;
+  margin: 0;
+  font-size: 12px;
+}
+
+.paperDetails div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 12px;
+}
+
+.paperDetails dt {
+  color: #6e6e6e;
+}
+
+.paperDetails dd {
+  margin: 0;
+  font-weight: 700;
+}
+
+.paperTable {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 11px;
+}
+
+.paperTable th {
+  background: #10b981;
+  color: #fff;
+  font-weight: 700;
+  text-align: left;
+  padding: 5px 6px;
+}
+
+.paperTable td {
+  padding: 5px 6px;
+}
+
+.paperTable tbody tr:nth-child(odd) {
+  background: #f5f7f6;
+}
+
+.paperTable [data-align="right"] {
+  text-align: right;
+}
+
+@media (max-width: 640px) {
+  .paper {
+    padding: 16px;
+  }
+
+  .paperDetails {
+    grid-template-columns: 1fr;
+  }
+}
+
+.exportPreview .tableWrap {
+  max-height: min(60vh, 520px);
+}
+
+/* Phones: the essentials only, in two columns, with less room around them */
+@media (max-width: 640px) {
+  .phoneHide {
+    display: none !important;
+  }
+
+  .totals {
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+  }
+
+  .totals > div {
+    padding: 12px;
+  }
+
+  .totals dd {
+    font-size: 16px;
+  }
+
+  .loan {
+    gap: 14px;
+  }
+
+  .balanceRow strong {
+    font-size: 24px;
+  }
+
+  .stats {
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+  }
+
+  .stats > div {
+    padding: 8px 10px;
+  }
+
+  .stats .highlight dd {
+    font-size: 16px;
+  }
+
+  .statNote {
+    font-size: 11px;
+  }
+
+  .panels {
+    grid-template-columns: 1fr;
+  }
+
+  .panel {
+    padding: 14px;
+  }
+
+  .target {
+    padding: 14px;
+    gap: 12px;
+  }
+
+  .targetHead {
+    flex-wrap: nowrap;
+  }
+
+  .targetDate {
+    font-size: 16px;
+  }
+
+  .targetStatus .statNote {
+    display: none;
+  }
+
+  .extraProgressValue {
+    font-size: 18px;
+  }
+
+  .yearTable th,
+  .yearTable td {
+    padding: 8px 6px;
+  }
+
+  .dueList {
+    justify-content: flex-start;
+  }
+
+  .whatIfInputs {
+    grid-template-columns: 1fr;
+  }
+
+  .table {
+    font-size: 12px;
+  }
+
+  .table th,
+  .table td {
+    padding: 6px 4px;
+  }
+}
+
+.exportTop {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 14px;
+  border-radius: 999px;
+  border: 1px solid var(--border-subtle, rgba(255, 255, 255, 0.15));
+  background: transparent;
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.exportTop:hover,
+.exportTop:focus-visible {
+  background: var(--surface-raised, rgba(255, 255, 255, 0.06));
+}
+
+.exportDetails {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 4px 20px;
+  margin: 0 0 12px;
+  font-size: 13px;
+}
+
+.exportDetails div {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.exportDetails dt {
+  color: var(--text-secondary);
+}
+
+.exportDetails dd {
+  margin: 0;
+  font-weight: 600;
+}

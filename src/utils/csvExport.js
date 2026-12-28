@@ -14,14 +14,16 @@ export function escapeCsvCell(value) {
 }
 
 /**
- * Serializes rows to CSV and triggers a browser file download.
+ * Serializes rows to CSV and triggers a browser file download. `lead` is optional lines (arrays
+ * of cells) written before the table, such as the details of what it is about.
  */
-export function downloadCsv(filename, headers, rows) {
+export function downloadCsv(filename, headers, rows, lead = []) {
   const headerLine = headers.map((h) => escapeCsvCell(h.label)).join(',');
   const bodyLines = rows.map((row) =>
     headers.map((h) => escapeCsvCell(typeof h.value === 'function' ? h.value(row) : row[h.key])).join(',')
   );
-  const csv = [headerLine, ...bodyLines].join('\n');
+  const leadLines = lead.map((cells) => cells.map(escapeCsvCell).join(','));
+  const csv = [...leadLines, headerLine, ...bodyLines].join('\n');
 
   if (typeof window === 'undefined' || typeof Blob === 'undefined') return csv;
 
