@@ -248,7 +248,42 @@ export function candidateKey(item, craFinal = Boolean(item?.craFinal)) {
   const from = String(item?.institution || '')
     .trim()
     .toLowerCase();
-  return `${baseKey}::${kind}${period ? `:${period}` : ''}${from ? `@${from}` : ''}`;
+  // Several files uploaded at once: each receipt its own row, even of the same period
+  const file = Number.isInteger(item?.fileIndex) ? `#${item.fileIndex}` : '';
+  return `${baseKey}::${kind}${period ? `:${period}` : ''}${from ? `@${from}` : ''}${file}`;
+}
+
+const isSpousal = (entry) => /\bspousal\b/i.test(String(entry?.description || ''));
+const withoutSpousal = (text) =>
+  String(text || '')
+    .replace(/^spousal\s+/i, '')
+    .trim()
+    .toLowerCase();
+const RECEIPT_SOURCES = new Set(['cra_pdf', 'cra_text', 'screenshot']);
+
+/**
+ * The saved entry an uploaded RRSP receipt was saved as before: the same broker, tax year,
+ * period and amount, whether it was marked own or spousal.
+ */
+export function findSavedReceipt(row, saved = []) {
+  if (row?.accountType !== 'RRSP' || !RECEIPT_SOURCES.has(row.source)) return null;
+  const from = String(row.institution || '')
+    .trim()
+    .toLowerCase();
+  return (
+    (saved || []).find(
+      (entry) =>
+        entry.accountType === 'RRSP' &&
+        RECEIPT_SOURCES.has(entry.source) &&
+        !isCraFinalEntry(entry) &&
+        Number(entry.taxYear) === Number(row.taxYear) &&
+        Math.abs(Number(entry.amount || 0) - Number(row.amount || 0)) < 0.01 &&
+        String(entry.institution || '')
+          .trim()
+          .toLowerCase() === from &&
+        withoutSpousal(entry.description) === withoutSpousal(row.description),
+    ) || null
+  );
 }
 
 /**
@@ -363,6 +398,7 @@ export function reconcileContributionRows({
       confidence: item.confidence || 'high',
       explicitAction: item.action || (item.mode === 'override' ? 'override' : null),
       craFinal,
+      fileIndex: Number.isInteger(item.fileIndex) ? item.fileIndex : null,
     };
 
     current.amount += amt;
@@ -412,10 +448,19 @@ export function reconcileContributionRows({
     }
 
     const savedCraTotal = savedCraTotals.get(row.baseKey);
+    // A receipt saved before (the same broker, year, period and amount): not added again. One
+    // saved as the other kind (own or spousal) is that receipt too, and is replaced on save.
+    const savedCopy = row.craFinal ? null : findSavedReceipt(row, existingManualEntries);
+    const duplicate = Boolean(savedCopy) && isSpousal(savedCopy) === isSpousal(row);
     const alreadySaved =
-      row.craFinal &&
-      savedCraTotal !== undefined &&
-      Math.abs(savedCraTotal - candidateAmount) < 0.01;
+      duplicate ||
+      (row.craFinal &&
+        savedCraTotal !== undefined &&
+        Math.abs(savedCraTotal - candidateAmount) < 0.01);
+    if (duplicate) {
+      status = 'matched';
+      defaultAction = 'skip';
+    }
     // An RRSP receipt for a year the CRA already gave the total for: saved as a record of where
     // it went (and proof), while the CRA total keeps setting the room
     const recordOnly = !row.craFinal && savedCraTotal !== undefined && row.accountType === 'RRSP';
@@ -454,6 +499,10 @@ export function reconcileContributionRows({
       defaultAction,
       craFinal: row.craFinal,
       alreadySaved,
+      duplicate,
+      fileIndex: row.fileIndex,
+      // The kind a saved copy of this receipt was marked as, when it is to be changed
+      replacesKind: savedCopy && !duplicate ? (isSpousal(savedCopy) ? 'spousal' : 'own') : null,
       lockedAction,
       recordOnly,
       action: lockedAction || row.explicitAction || defaultAction,

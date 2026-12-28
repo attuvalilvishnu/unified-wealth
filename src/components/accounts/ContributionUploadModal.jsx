@@ -1,8 +1,9 @@
 'use client';
 
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Clock,
+  Eye,
   FileText,
   Plus,
   ShieldCheck,
@@ -101,6 +102,25 @@ export function ContributionUploadModal({
   const [rowActions, setRowActions] = useState({});
   const [craTextDraft, setCraTextDraft] = useState('');
   const [docMeta, setDocMeta] = useState(null);
+  // The files just picked, to look at again here: kept in this window only, never uploaded
+  const [fileViews, setFileViews] = useState([]);
+  const [viewing, setViewing] = useState(null);
+  const fileViewsRef = useRef([]);
+  useEffect(() => () => fileViewsRef.current.forEach((view) => URL.revokeObjectURL(view.url)), []);
+  const showFiles = (files) => {
+    fileViewsRef.current.forEach((view) => URL.revokeObjectURL(view.url));
+    const views =
+      typeof URL.createObjectURL === 'function'
+        ? files.map((file) => ({
+            name: file.name,
+            url: URL.createObjectURL(file),
+            image: isPhotoFile(file),
+          }))
+        : [];
+    fileViewsRef.current = views;
+    setFileViews(views);
+    setViewing(null);
+  };
   const [roomLimits, setRoomLimits] = useState([]);
   const [warnings, setWarnings] = useState([]);
   const [previewLines, setPreviewLines] = useState([]);
@@ -186,75 +206,117 @@ export function ContributionUploadModal({
       : rows;
   // How far a screenshot has been read, 0-100, while it is
   const [photoProgress, setPhotoProgress] = useState(null);
-  const handlePdfSelect = async (file) => {
-    if (!file) return;
+  // One file read on this device or on the server: its rows, warnings and what else it gives
+  const readOneFile = async (file) => {
+    if (isSample && file.name.toLowerCase().endsWith('.pdf')) {
+      throw new Error('Sign in to upload binary PDFs, or use Paste text in preview mode.');
+    }
+
+    // A screenshot or photo (a plan's contribution history, a receipt): read on this device
+    if (isPhotoFile(file)) {
+      if (!isReadablePhoto(file)) {
+        throw new Error('This photo type cannot be read here. Save it as a PNG or JPEG and try again.');
+      }
+      setPhotoProgress(0);
+      const text = await readPhotoText(file, { onProgress: setPhotoProgress });
+      setPhotoProgress(null);
+      const parsed = parseCraDocumentText(text, { fileName: file.name, sourceKind: 'screenshot' });
+      const soFar = parsed.rows.some((r) => /\bso far\b/i.test(r.description || ''));
+      return {
+        rows: asSpousal(parsed.rows),
+        label: `${parsed.documentLabel} (screenshot)`,
+        warnings: [
+          ...parsed.warnings,
+          'Read from a screenshot: check each amount and year against it before saving. It counts toward your room, and shows as not verified until you upload the tax receipt.',
+          ...(soFar
+            ? [
+                'A total so far includes January and February, which count for the year before and are on its first-60-days receipt. If you upload that receipt, change the amount here to what went in from March.',
+              ]
+            : []),
+        ],
+        previewLines: parsed.previewLines,
+        roomLimits: parsed.roomLimits,
+      };
+    }
+
+    if (file.name.toLowerCase().endsWith('.txt')) {
+      const text = await file.text();
+      const parsed = parseCraDocumentText(text, { fileName: file.name, sourceKind: 'cra_text' });
+      return {
+        rows: parsed.rows,
+        label: parsed.documentLabel,
+        warnings: parsed.warnings,
+        previewLines: parsed.previewLines,
+        roomLimits: parsed.roomLimits,
+      };
+    }
+
+    const formData = new FormData();
+    formData.append('file', file);
+    const res = await fetch('/api/contributions/parse-document', {
+      method: 'POST',
+      body: formData,
+    });
+    const json = await res.json();
+    if (!res.ok) {
+      throw new Error(json?.error || 'Could not parse CRA PDF.');
+    }
+    return {
+      rows: asSpousal(json.rows || []),
+      label: json.documentLabel,
+      pageCount: json.pageCount,
+      warnings: json.warnings || [],
+      previewLines: json.previewLines || [],
+      roomLimits: json.roomLimits || [],
+    };
+  };
+
+  // One file or several (receipts of a year, say), shown together in one preview
+  const handlePdfSelect = async (input) => {
+    const files = (Array.isArray(input) ? input : [input]).filter(Boolean);
+    if (files.length === 0) return;
+    showFiles(files);
     setBusy(true);
     setErrorMsg('');
     setSuccessMsg('');
     setUpdatedRows([]);
 
     try {
-      if (isSample && file.name.toLowerCase().endsWith('.pdf')) {
-        throw new Error('Sign in to upload binary PDFs, or use Paste text in preview mode.');
+      if (files.length === 1) {
+        const one = await readOneFile(files[0]);
+        applyParsedCandidates(
+          one.rows,
+          { label: one.label, fileName: files[0].name, pageCount: one.pageCount },
+          one.warnings,
+          one.previewLines,
+          one.roomLimits
+        );
+        return;
       }
-
-      // A screenshot or photo (a plan's contribution history, a receipt): read on this device
-      if (isPhotoFile(file)) {
-        if (!isReadablePhoto(file)) {
-          throw new Error('This photo type cannot be read here. Save it as a PNG or JPEG and try again.');
+      const read = [];
+      const failed = [];
+      for (const file of files) {
+        try {
+          read.push({ file, ...(await readOneFile(file)) });
+        } catch (err) {
+          failed.push(`${file.name}: ${err?.message || 'could not be read'}`);
         }
-        setPhotoProgress(0);
-        const text = await readPhotoText(file, { onProgress: setPhotoProgress });
-        const parsed = parseCraDocumentText(text, { fileName: file.name, sourceKind: 'screenshot' });
-        const soFar = parsed.rows.some((r) => /\bso far\b/i.test(r.description || ''));
-        applyParsedCandidates(
-          asSpousal(parsed.rows),
-          { label: `${parsed.documentLabel} (screenshot)`, fileName: file.name },
-          [
-            ...parsed.warnings,
-            'Read from a screenshot: check each amount and year against it before saving. It counts toward your room, and shows as not verified until you upload the tax receipt.',
-            ...(soFar
-              ? [
-                  'A total so far includes January and February, which count for the year before and are on its first-60-days receipt. If you upload that receipt, change the amount here to what went in from March.',
-                ]
-              : []),
-          ],
-          parsed.previewLines,
-          parsed.roomLimits
-        );
-        return;
       }
-
-      if (file.name.toLowerCase().endsWith('.txt')) {
-        const text = await file.text();
-        const parsed = parseCraDocumentText(text, { fileName: file.name, sourceKind: 'cra_text' });
-        applyParsedCandidates(
-          parsed.rows,
-          { label: parsed.documentLabel, fileName: file.name },
-          parsed.warnings,
-          parsed.previewLines,
-          parsed.roomLimits
-        );
-        return;
-      }
-
-      const formData = new FormData();
-      formData.append('file', file);
-      const res = await fetch('/api/contributions/parse-document', {
-        method: 'POST',
-        body: formData,
-      });
-      const json = await res.json();
-      if (!res.ok) {
-        throw new Error(json?.error || 'Could not parse CRA PDF.');
-      }
-
+      if (read.length === 0) throw new Error(failed.join(' '));
       applyParsedCandidates(
-        asSpousal(json.rows || []),
-        { label: json.documentLabel, fileName: file.name, pageCount: json.pageCount },
-        json.warnings || [],
-        json.previewLines || [],
-        json.roomLimits || []
+        read.flatMap((one, fileIndex) =>
+          (one.rows || []).map((row) => ({ ...row, fileIndex }))
+        ),
+        {
+          label: [...new Set(read.map((one) => one.label).filter(Boolean))].join(', '),
+          fileName: `${read.length} files`,
+        },
+        [
+          ...failed.map((note) => `Not read: ${note}`),
+          ...new Set(read.flatMap((one) => one.warnings || [])),
+        ],
+        read.flatMap((one) => one.previewLines || []),
+        read.flatMap((one) => one.roomLimits || [])
       );
     } catch (err) {
       setErrorMsg(err?.message || 'Could not process CRA file.');
@@ -411,6 +473,7 @@ export function ContributionUploadModal({
         onEntriesChange?.([...fakeSaved, ...retained]);
         setCandidateRows([]);
         setUpdatedRows(craRows);
+        setSpousalUpload(false);
         setSuccessMsg(`Updated ${fakeSaved.length} contribution ${fakeSaved.length === 1 ? 'entry' : 'entries'} in preview.`);
         return;
       }
@@ -436,6 +499,9 @@ export function ContributionUploadModal({
       setWarnings([]);
       setPreviewLines([]);
       setUpdatedRows(craRows);
+      // The next upload is taken as your own again until the box is ticked for it
+      setSpousalUpload(false);
+      showFiles([]);
       setSuccessMsg(
         `Saved ${json.insertedCount} contribution ${json.insertedCount === 1 ? 'entry' : 'entries'} and updated your totals.`
       );
@@ -543,8 +609,7 @@ export function ContributionUploadModal({
               onDragOver={(e) => e.preventDefault()}
               onDrop={(e) => {
                 e.preventDefault();
-                const file = e.dataTransfer?.files?.[0];
-                if (file) handlePdfSelect(file);
+                handlePdfSelect([...(e.dataTransfer?.files || [])]);
               }}
             >
               <Upload size={22} />
@@ -565,11 +630,11 @@ export function ContributionUploadModal({
               <input
                 ref={pdfInputRef}
                 type="file"
+                multiple
                 accept={(KINDS[kind] || KINDS.any).accept}
                 className={styles.fileInput}
                 onChange={(e) => {
-                  const file = e.target.files?.[0];
-                  if (file) handlePdfSelect(file);
+                  handlePdfSelect([...(e.target.files || [])]);
                   e.target.value = '';
                 }}
               />
@@ -737,6 +802,44 @@ export function ContributionUploadModal({
           </div>
         )}
 
+        {docMeta && fileViews.length > 0 && (
+          <div className={styles.fileViews}>
+            {fileViews.map((view, i) => (
+              <button
+                key={view.url}
+                type="button"
+                className={`${styles.fileViewBtn} ${viewing === i ? styles.fileViewOn : ''}`}
+                aria-pressed={viewing === i}
+                onClick={() => setViewing(viewing === i ? null : i)}
+              >
+                <Eye size={13} />
+                {fileViews.length > 1 ? `${i + 1}. ${view.name}` : `View ${view.name}`}
+              </button>
+            ))}
+          </div>
+        )}
+        {docMeta && fileViews[viewing] && (
+          <div className={styles.fileViewer}>
+            <div className={styles.rowBetween}>
+              <span className={styles.fileViewerName}>{fileViews[viewing].name}</span>
+              <span className={styles.fileViewerLinks}>
+                <a href={fileViews[viewing].url} target="_blank" rel="noreferrer">
+                  Open in a new tab
+                </a>
+                <button type="button" onClick={() => setViewing(null)}>
+                  Close
+                </button>
+              </span>
+            </div>
+            {fileViews[viewing].image ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={fileViews[viewing].url} alt={`Receipt ${fileViews[viewing].name}`} />
+            ) : (
+              <iframe src={fileViews[viewing].url} title={`Receipt ${fileViews[viewing].name}`} />
+            )}
+          </div>
+        )}
+
         {roomLimits.map((lim) => (
           <div key={`lim-${lim.accountType}-${lim.year}`} className={styles.successBanner}>
             <div className={styles.rowBetween}>
@@ -823,6 +926,25 @@ export function ContributionUploadModal({
                 </div>
               ))}
 
+            {/* A receipt saved before: not added twice */}
+            {reconciliation.rows.some((row) => row.duplicate) && (
+              <div className={styles.infoBanner}>
+                {reconciliation.rows.filter((row) => row.duplicate).length === 1
+                  ? 'One receipt here is already saved, so it is not added again.'
+                  : `${reconciliation.rows.filter((row) => row.duplicate).length} receipts here are already saved, so they are not added again.`}
+              </div>
+            )}
+            {reconciliation.rows
+              .filter((row) => row.replacesKind)
+              .map((row) => (
+                <div key={`kind-${row.key}`} className={styles.infoBanner}>
+                  {formatCurrency(row.amount, displayCurrency)} {row.taxYear} was saved before as{' '}
+                  {row.replacesKind === 'spousal' ? 'a spousal RRSP' : 'your own RRSP'}. Saving
+                  changes it to {row.replacesKind === 'spousal' ? 'your own RRSP' : 'a spousal RRSP'}
+                  , without counting it twice.
+                </div>
+              ))}
+
             {/* A year the CRA already gave the total for: a receipt changes nothing there */}
             {[
               ...new Set(
@@ -878,6 +1000,15 @@ export function ContributionUploadModal({
                               {[row.institution, row.description].filter(Boolean).join(' · ')}
                             </span>
                           )}
+                          {fileViews.length > 1 && fileViews[row.fileIndex] && (
+                            <button
+                              type="button"
+                              className={styles.rowViewBtn}
+                              onClick={() => setViewing(row.fileIndex)}
+                            >
+                              <Eye size={12} /> Receipt {row.fileIndex + 1}
+                            </button>
+                          )}
                         </td>
                         <td>
                           <input
@@ -919,7 +1050,9 @@ export function ContributionUploadModal({
                         <td>
                           {row.lockedAction ? (
                             <span className={styles.craAction}>
-                              {row.alreadySaved
+                              {row.duplicate
+                                ? 'Already saved'
+                                : row.alreadySaved
                                 ? 'Already updated'
                                 : row.recordOnly
                                   ? 'Save as a record'
@@ -1026,7 +1159,9 @@ export function ContributionUploadModal({
                         <span className={styles.stagedFieldLabel}>Action</span>
                         {row.lockedAction ? (
                           <span className={styles.craAction}>
-                            {row.alreadySaved
+                            {row.duplicate
+                                ? 'Already saved'
+                                : row.alreadySaved
                                 ? 'Already updated'
                                 : row.recordOnly
                                   ? 'Save as a record'
@@ -1092,7 +1227,9 @@ export function ContributionUploadModal({
                 {busy
                   ? 'Saving...'
                   : actionableCount === 0 && reconciliation.rows.every((r) => r.alreadySaved)
-                    ? 'Already up to date'
+                    ? reconciliation.rows.every((r) => r.duplicate)
+                      ? 'Already saved'
+                      : 'Already up to date'
                     : reconciliation.rows.every((r) => r.recordOnly || r.alreadySaved)
                     ? `Save as a record (${actionableCount})`
                     : reconciliation.rows.some((r) => r.craFinal)
