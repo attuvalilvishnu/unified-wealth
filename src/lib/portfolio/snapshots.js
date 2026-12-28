@@ -93,10 +93,15 @@ export function mapManualHoldingRow(row) {
       ? Number(row.current_price)
       : avgCost;
 
+  // The name given to an account added by hand is its own, shown in place of its type's
+  const nickname =
+    row.account_name && row.account_name !== 'Manual Account' ? row.account_name : null;
   return {
     id: row.id,
     accountId: `manual:${row.brokerage || 'Manual'}:${row.account_name || 'Manual Account'}`,
+    nickname,
     accountName: getAccountDisplayName({
+      nickname,
       accountType: row.account_type,
       accountName: row.account_name || 'Manual Account',
     }),

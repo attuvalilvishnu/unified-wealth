@@ -43,3 +43,23 @@ describe("a group plan's accounts", () => {
     expect(getAccountCategory({ id: 'a', accountType: 'RPP' }, new Set(['a']))).toBe('RPP');
   });
 });
+
+describe('an account added by hand', () => {
+  it('is shown by the name given to it, not only its type', async () => {
+    const { mapManualHoldingRow } = await import('@/lib/portfolio/snapshots');
+    const row = (account_name) =>
+      mapManualHoldingRow({
+        id: 'h',
+        brokerage: 'Example Life',
+        account_name,
+        account_type: 'RRSP',
+        ticker: 'GROUP-RRSP',
+        quantity: 1,
+        current_price: 100,
+        currency: 'CAD',
+      });
+    expect(row('Spousal RRSP').accountName).toBe('Spousal RRSP');
+    expect(row('Spousal RRSP').nickname).toBe('Spousal RRSP');
+    expect(row('Manual Account').accountName).toBe('RRSP');
+  });
+});

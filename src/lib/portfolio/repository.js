@@ -251,6 +251,7 @@ async function loadCore(supabase, user, { snapshots, csvHistory, contributionEnt
         id: mh.accountId,
         brokerageName: mh.brokerageName,
         accountName: mh.accountName,
+        nickname: mh.nickname,
         accountType: mh.accountType || 'Manual',
         currency: mh.currency,
         cashBalance: 0,
