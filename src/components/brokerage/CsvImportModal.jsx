@@ -118,7 +118,7 @@ export function CsvImportModal({ open, onClose, onImported, accounts = [] }) {
       if (statement.planStatement) {
         setPlanStatements((prev) => ({
           batch: prev.batch + 1,
-          items: [{ file, fileName: file.name, statement: statement.planStatement }],
+          items: [{ file, fileName: file.name, statement: statement.planStatement, saved: statement.saved || {} }],
         }));
         return;
       }
@@ -151,7 +151,7 @@ export function CsvImportModal({ open, onClose, onImported, accounts = [] }) {
       try {
         const statement = await readStatement(file);
         if (statement.planStatement) {
-          items.push({ file, fileName: file.name, statement: statement.planStatement });
+          items.push({ file, fileName: file.name, statement: statement.planStatement, saved: statement.saved || {} });
         } else {
           notes.push(
             `${file.name}: a brokerage's activity statement. Choose it on its own to import it.`

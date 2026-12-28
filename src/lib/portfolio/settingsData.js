@@ -1,5 +1,6 @@
 import { SAMPLE_CONNECTIONS } from '@/lib/sample/portfolioSample';
 import { contributionBrokerages, listCraImports } from './contributions';
+import { PLAN_ACCOUNTS, savedPlanStatements } from './planAccounts';
 import { mapConnectionRow, mapContributionEntryRow, mapCsvImportRow } from './repository';
 
 /** The brokerages and imports for Settings, without the rest of the portfolio, so it opens quickly. */
@@ -40,7 +41,7 @@ export async function loadSettingsData({ supabase, user }) {
     // Brokerages added by hand
     supabase
       .from('manual_holdings')
-      .select('brokerage, updated_at, created_at')
+      .select('brokerage, ticker, security_name, quantity, current_price, updated_at, created_at')
       .eq('user_id', user.id)
       .then(
         ({ data }) => data || [],
@@ -57,7 +58,7 @@ export async function loadSettingsData({ supabase, user }) {
       ...connections.map((row) => mapConnectionRow(row, accountCounts)),
       ...otherBrokerages(connections, accounts, manual, entries.map(mapContributionEntryRow)),
     ],
-    csvHistory: imports.map(mapCsvImportRow),
+    csvHistory: withHeldStatements(imports.map(mapCsvImportRow), manual),
     craImports: listCraImports(entries.map(mapContributionEntryRow)),
   };
 }
@@ -112,4 +113,50 @@ export function otherBrokerages(connections, accounts, manual, entries = []) {
     });
   }
   return [...found.values()];
+}
+
+/**
+ * Import history with the statements a group plan's accounts were updated from that have no
+ * record of their own (updated before records were kept): one each, from its holdings.
+ */
+export function withHeldStatements(history, manual = []) {
+  const recorded = new Set(
+    history
+      .filter((item) => item.statement)
+      .map((item) => `${item.brokerage}|${item.statement.plan}|${item.statement.asOf}`),
+  );
+  const brokerages = [...new Set(manual.map((row) => row.brokerage).filter(Boolean))];
+  const held = [];
+  for (const brokerage of brokerages) {
+    const rows = manual.filter((row) => row.brokerage === brokerage);
+    for (const [plan, saved] of Object.entries(savedPlanStatements(rows))) {
+      if (!saved.asOf || recorded.has(`${brokerage}|${plan}|${saved.asOf}`)) continue;
+      const account = PLAN_ACCOUNTS.find((a) => a.key === plan);
+      const own = rows.filter((row) => String(row.ticker || '').startsWith(account.ticker));
+      const updatedAt =
+        own
+          .map((row) => row.updated_at || row.created_at)
+          .sort()
+          .at(-1) || null;
+      held.push({
+        id: `held-${brokerage}-${plan}`,
+        filename: `${account.label} statement`,
+        brokerage,
+        importType: 'holdings',
+        importStatus: 'completed',
+        importedRows: own.length,
+        duplicateRows: 0,
+        rejectedRows: 0,
+        statement: {
+          kind: 'plan_statement',
+          plan,
+          label: account.label,
+          value: saved.value,
+          asOf: saved.asOf,
+        },
+        createdAt: updatedAt,
+      });
+    }
+  }
+  return [...history, ...held];
 }

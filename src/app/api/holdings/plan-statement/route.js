@@ -104,5 +104,28 @@ export async function POST(request) {
   await recordPortfolioSnapshot({ supabase, userId: user.id, snapshotSource: 'manual_holding' });
   // Other pages show it when next opened
   revalidatePath('/', 'layout');
+  // Shown in Import history. The file itself is not kept: only its name, plan, value and date
+  const fileName =
+    String(body?.fileName || '')
+      .replace(/[\u0000-\u001f]/g, '')
+      .trim()
+      .slice(0, 160) || `${account.label} statement`;
+  await supabase
+    .from('csv_imports')
+    .insert({
+      user_id: user.id,
+      filename: fileName,
+      brokerage,
+      import_type: 'holdings',
+      import_status: 'completed',
+      imported_rows: rows.length,
+      error_summary: [
+        { kind: 'plan_statement', plan: account.key, label: account.label, value, asOf },
+      ],
+    })
+    .then(
+      () => null,
+      () => null,
+    );
   return NextResponse.json({ accountName, value, added: oldIds.length === 0 });
 }

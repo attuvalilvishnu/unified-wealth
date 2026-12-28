@@ -32,7 +32,8 @@ import {
   unsubscribeFromPush,
 } from '@/lib/push/client';
 import { WEALTHSIMPLE_RATES_DATE } from '@/lib/portfolio/wealthsimplePlan';
-import { formatShortDate } from '@/utils/format';
+import { formatCurrency, formatShortDate } from '@/utils/format';
+import { statementDate } from '@/lib/portfolio/planAccounts';
 import { previousPage } from '@/lib/hooks/usePreviousPage';
 import { BrokerageConnectionRow } from './BrokerageConnectionRow';
 import { DeleteAccountCard } from './DeleteAccountCard';
@@ -399,9 +400,20 @@ export function SettingsView({
   const importHistory = [
     ...csvHistory.map((item) => ({
       id: item.id,
-      title: item.filename,
-      detail: `${item.brokerage} (${item.importType})`,
-      result: `${item.importedRows} imported · ${item.rejectedRows} rejected`,
+      title: item.statement
+        ? `${item.brokerage} ${item.statement.label} statement`
+        : item.filename,
+      detail: item.statement
+        ? [
+            item.filename,
+            `${formatCurrency(item.statement.value, 'CAD')}${
+              statementDate(item.statement.asOf) ? ` as of ${statementDate(item.statement.asOf)}` : ''
+            }`,
+          ].join(' · ')
+        : `${item.brokerage} (${item.importType})`,
+      result: item.statement
+        ? 'Account updated'
+        : `${item.importedRows} imported · ${item.rejectedRows} rejected`,
       status: item.importStatus,
       createdAt: item.createdAt,
     })),

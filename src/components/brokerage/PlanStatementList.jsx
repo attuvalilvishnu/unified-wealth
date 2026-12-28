@@ -47,9 +47,18 @@ export function PlanStatementList({ items = [], onUpdated }) {
     );
     return later >= 0 ? later : null;
   };
+  // The account as saved: this statement already, or a later one
+  const savedState = (index) => {
+    const saved = items[index].saved?.[plans[index]];
+    const { asOf, value } = items[index].statement;
+    if (!saved?.asOf || !asOf) return null;
+    if (saved.asOf > asOf) return { later: true, asOf: saved.asOf };
+    if (saved.asOf === asOf && Math.abs(saved.value - value) < 0.01) return { same: true };
+    return null;
+  };
   const usable = items
     .map((_, index) => index)
-    .filter((index) => plans[index] && supersededBy(index) === null);
+    .filter((index) => plans[index] && supersededBy(index) === null && !savedState(index));
   const pending = usable.filter((index) => status[index]?.state !== 'saved');
   const saving = status.some((s) => s?.state === 'saving');
 
@@ -67,6 +76,7 @@ export function PlanStatementList({ items = [], onUpdated }) {
           brokerage: statement.brokerage,
           value: statement.value,
           asOf: statement.asOf,
+          fileName: items[index].fileName,
           funds: statement.funds,
         }),
       });
@@ -112,6 +122,7 @@ export function PlanStatementList({ items = [], onUpdated }) {
         const later = supersededBy(index);
         const state = status[index];
         const account = planAccount(plans[index]);
+        const already = state?.state === 'saved' ? null : savedState(index);
         return (
           <div key={`${item.fileName}-${index}`} className={styles.card}>
             <div className={styles.cardHead}>
@@ -176,6 +187,12 @@ export function PlanStatementList({ items = [], onUpdated }) {
                 Left out: {items[later].fileName} is a later statement of this plan.
               </div>
             )}
+            {already?.later && (
+              <div className={styles.meta}>
+                Left out: the account is already from a later statement, of{' '}
+                {statementDate(already.asOf)}.
+              </div>
+            )}
             {state?.message && (
               <div
                 className={state.state === 'error' ? styles.error : styles.saved}
@@ -196,11 +213,13 @@ export function PlanStatementList({ items = [], onUpdated }) {
               </Button>
               {state?.state === 'saved' ? (
                 <Badge tone="emerald">Updated</Badge>
+              ) : already?.same ? (
+                <Badge tone="emerald">Up to date</Badge>
               ) : (
                 <Button
                   variant="primary"
                   size="sm"
-                  disabled={saving || !plans[index] || later !== null}
+                  disabled={saving || !plans[index] || later !== null || Boolean(already)}
                   onClick={() => updateMany([index])}
                 >
                   {state?.state === 'saving' ? 'Updating…' : 'Update account'}

@@ -40,6 +40,11 @@ export function mapCsvImportRow(row) {
     importedRows: row.imported_rows || 0,
     duplicateRows: row.duplicate_rows || 0,
     rejectedRows: row.rejected_rows || 0,
+    // A group plan's statement: its plan, value and date
+    statement:
+      Array.isArray(row.error_summary) && row.error_summary[0]?.kind === 'plan_statement'
+        ? row.error_summary[0]
+        : null,
     createdAt: row.created_at,
   };
 }

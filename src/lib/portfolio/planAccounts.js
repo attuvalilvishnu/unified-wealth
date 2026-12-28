@@ -61,3 +61,37 @@ export function planStatementHoldings(account, { funds = [], value, asOf = null 
     price: f.price,
   }));
 }
+
+/** "2026-09-30" from a holding named "… (statement of Sep 30, 2026)" (null when it is not). */
+export function statementDateOfName(name) {
+  const m = String(name || '').match(/\(statement of ([A-Z][a-z]{2}) (\d{1,2}), (\d{4})\)\s*$/);
+  const month = m ? MONTH_NAMES.indexOf(m[1]) + 1 : 0;
+  return month ? `${m[3]}-${String(month).padStart(2, '0')}-${m[2].padStart(2, '0')}` : null;
+}
+
+/**
+ * What each plan's account holds now, from its holdings: { rrsp: { asOf, value }, ... }. `asOf` is
+ * the date of the statement it was last updated from (null when it was typed in).
+ */
+export function savedPlanStatements(rows = []) {
+  const saved = {};
+  for (const account of PLAN_ACCOUNTS) {
+    const own = rows.filter(
+      (row) =>
+        row.ticker === account.ticker || String(row.ticker || '').startsWith(`${account.ticker}-`),
+    );
+    if (own.length === 0) continue;
+    const dates = own.map((row) => statementDateOfName(row.security_name));
+    saved[account.key] = {
+      asOf: dates.every((d) => d && d === dates[0]) ? dates[0] : null,
+      value:
+        Math.round(
+          own.reduce(
+            (sum, row) => sum + Number(row.quantity || 0) * Number(row.current_price || 0),
+            0,
+          ) * 100,
+        ) / 100,
+    };
+  }
+  return saved;
+}

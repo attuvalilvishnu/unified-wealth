@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { parseStatementText, statementToCsv } from '@/lib/csv/statement';
 import { isPdf, readPdfLines } from '@/lib/pdf/lines';
+import { savedPlanStatements } from '@/lib/portfolio/planAccounts';
 import { parsePlanStatement } from '@/lib/portfolio/planStatement';
 import { getAuthenticatedContext } from '@/lib/supabase/server';
 import { checkRateLimit } from '@/lib/validation/rateLimit';
@@ -18,7 +19,7 @@ export async function POST(request) {
   if (!rl.allowed) {
     return NextResponse.json(
       { error: 'Too many files. Please wait a moment.' },
-      { status: 429, headers: { 'Retry-After': String(rl.retryAfterSec) } }
+      { status: 429, headers: { 'Retry-After': String(rl.retryAfterSec) } },
     );
   }
 
@@ -40,13 +41,22 @@ export async function POST(request) {
 
   // A group plan's statement (Manulife): what its account holds on the last day, not activity
   const planStatement = parsePlanStatement(text);
-  if (planStatement) return NextResponse.json({ planStatement });
+  if (planStatement) {
+    // What its accounts hold now, so a statement already saved is not offered again
+    const { data: rows } = await ctx.supabase
+      .from('manual_holdings')
+      .select('ticker, security_name, quantity, current_price')
+      .eq('user_id', ctx.user.id)
+      .eq('brokerage', planStatement.brokerage)
+      .like('ticker', 'GROUP-%');
+    return NextResponse.json({ planStatement, saved: savedPlanStatements(rows || []) });
+  }
 
   const statement = parseStatementText(text);
   if (!statement) {
     return fail(
       'No activity found. This reads Wealthsimple and Questrade account statements, Questrade trade confirmations and Manulife group plan statements. For anything else, use a CSV file.',
-      422
+      422,
     );
   }
   return NextResponse.json({
