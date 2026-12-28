@@ -409,7 +409,9 @@ export function SettingsView({
       id: item.id,
       title: item.pasted ? `${item.name} (pasted text)` : item.name,
       detail: item.covers,
-      result: `${item.savedCount} ${item.savedCount === 1 ? 'total' : 'totals'} saved`,
+      result: item.broker
+        ? `${item.savedCount} ${item.savedCount === 1 ? 'contribution' : 'contributions'} saved`
+        : `${item.savedCount} ${item.savedCount === 1 ? 'total' : 'totals'} saved`,
       status: 'completed',
       createdAt: item.createdAt,
     })),

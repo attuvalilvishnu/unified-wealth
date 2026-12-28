@@ -113,23 +113,74 @@ const CRA_DOCUMENT_NAMES = [
   [/FHSA/i, 'CRA FHSA statement'],
 ];
 
+const isCraDescription = (entry) => /^(CRA |T4FHSA)/.test(entry?.description || '');
+
+/** A broker's tax receipt or contribution screenshot (not a CRA document). */
+function isBrokerDocument(entry) {
+  if (isCraDescription(entry) || isCraFinalEntry(entry)) return false;
+  if (entry.source === 'screenshot') return true;
+  return (
+    entry.source === 'cra_pdf' && (entry.accountType === 'RRSP' || entry.accountType === 'RPP')
+  );
+}
+
+const money = (n) => Number(n || 0).toLocaleString('en-CA', { style: 'currency', currency: 'CAD' });
+
+function brokerDocumentCovers(rows) {
+  return rows
+    .map((row) => {
+      const spousal = /\bspousal\b/i.test(row.description || '');
+      const period = entryPeriod(row);
+      return [
+        `${spousal ? 'Spousal RRSP' : row.accountType} ${row.taxYear}`,
+        period === 'first60' ? 'First 60 days' : period === 'rest' ? 'Mar–Dec' : '',
+        money(row.amount),
+      ]
+        .filter(Boolean)
+        .join(' · ');
+    })
+    .join(' · ');
+}
+
+function brokerDocumentName(rows) {
+  const institution = rows.find((row) => row.institution)?.institution || 'Broker';
+  if (rows.every((row) => row.source === 'screenshot'))
+    return `${institution} contribution screenshot`;
+  if (rows.every((row) => row.accountType === 'RPP')) return `${institution} pension statement`;
+  const spousal = rows.every((row) => /\bspousal\b/i.test(row.description || ''));
+  return `${institution} ${spousal ? 'spousal RRSP' : 'RRSP'} tax receipt`;
+}
+
 /**
- * The CRA documents behind the saved contribution entries, newest first. Entries of one upload
- * are saved together and so share their saved time; a newer upload replaces the same years.
+ * The documents behind the saved contribution entries, newest first: CRA documents, broker tax
+ * receipts and contribution screenshots. Entries of one upload are saved together and so share
+ * their saved time; a newer upload replaces the same years.
  */
 export function listCraImports(entries = []) {
   const uploads = new Map();
   for (const entry of entries) {
     // Receipts that are not a final CRA total are saved as 'csv' but keep their CRA description.
-    const isCra =
+    const isDocument =
       entry.source === 'cra_pdf' ||
       entry.source === 'cra_text' ||
-      (entry.source === 'csv' && /^(CRA |T4FHSA)/.test(entry.description || ''));
-    if (!isCra || !entry.createdAt) continue;
+      entry.source === 'screenshot' ||
+      (entry.source === 'csv' && isCraDescription(entry));
+    if (!isDocument || !entry.createdAt) continue;
     uploads.set(entry.createdAt, [...(uploads.get(entry.createdAt) || []), entry]);
   }
   return [...uploads]
     .map(([createdAt, rows]) => {
+      if (rows.every(isBrokerDocument)) {
+        return {
+          id: `cra-${createdAt}`,
+          name: brokerDocumentName(rows),
+          pasted: false,
+          broker: true,
+          covers: brokerDocumentCovers(rows),
+          savedCount: rows.length,
+          createdAt,
+        };
+      }
       const yearsByType = new Map();
       for (const { accountType, taxYear } of rows) {
         yearsByType.set(accountType, [
