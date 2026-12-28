@@ -177,3 +177,58 @@ describe('CRA document parser', () => {
     });
   });
 });
+
+describe('group RRSP receipts and contribution history', () => {
+  it('takes a receipt’s total, not its employee and employer parts as well', () => {
+    const text = [
+      'Manulife',
+      'Group Retirement Savings Plan',
+      'RRSP Contribution Receipt',
+      'Contributions made in the first 60 days of 2026',
+      'Employee contributions $1,850.00',
+      'Employer contributions $925.00',
+      'Total contributions $2,775.00',
+    ].join('\n');
+    const { rows } = parseCraDocumentText(text, { sourceKind: 'cra_text' });
+    expect(rows.map((r) => [r.taxYear, r.amount, r.description])).toEqual([
+      [2025, 2775, 'RRSP · First 60 days of 2026'],
+    ]);
+  });
+
+  it('reads each dated contribution of a history, the first 60 days for the year before', () => {
+    const text = [
+      'Manulife Group Retirement',
+      'Contribution history',
+      'Date Source Amount',
+      'Feb 15, 2026 Employee $462.50',
+      'Mar 15, 2026 Employee $462.50',
+      'Mar 15, 2026 Employer $231.25',
+      'Total year to date $1,156.25',
+    ].join('\n');
+    const { rows } = parseCraDocumentText(text, { sourceKind: 'cra_text' });
+    expect(rows.map((r) => [r.taxYear, r.amount])).toEqual([
+      [2025, 462.5],
+      [2026, 462.5],
+      [2026, 231.25],
+    ]);
+  });
+});
+
+describe('spousal RRSP contributions', () => {
+  it('count toward your own room with your RRSP ones, each one named', () => {
+    const text = [
+      'Manulife Group Retirement',
+      'Contribution history',
+      'Date Plan Amount',
+      'Mar 15, 2026 Group RRSP $462.50',
+      'Mar 15, 2026 Spousal RRSP $300.00',
+      'Apr 15, 2026 Group RRSP $462.50',
+    ].join('\n');
+    const { rows } = parseCraDocumentText(text, { sourceKind: 'cra_text' });
+    expect(rows.map((r) => [r.accountType, r.taxYear, r.amount, r.description])).toEqual([
+      ['RRSP', 2026, 462.5, 'RRSP'],
+      ['RRSP', 2026, 300, 'Spousal RRSP'],
+      ['RRSP', 2026, 462.5, 'RRSP'],
+    ]);
+  });
+});

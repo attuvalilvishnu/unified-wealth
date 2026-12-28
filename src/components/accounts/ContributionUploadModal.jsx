@@ -13,6 +13,7 @@ import { Badge } from '@/components/common/Badge';
 import { Button } from '@/components/common/Button';
 import { Modal } from '@/components/common/Modal';
 import { parseCraDocumentText } from '@/lib/portfolio/craParser';
+import { isPhotoFile, isReadablePhoto, readPhotoText } from '@/lib/tax/readPhoto';
 import { isCraFinalEntry } from '@/lib/portfolio/contributions';
 import { getRoomOverridesSnapshot, setRoomOverride } from '@/lib/portfolio/contributionLimits';
 import { reconcileContributionRows } from '@/lib/portfolio/contributionImport';
@@ -124,6 +125,8 @@ export function ContributionUploadModal({
     setUpdatedRows([]);
   };
 
+  // How far a screenshot has been read, 0-100, while it is
+  const [photoProgress, setPhotoProgress] = useState(null);
   const handlePdfSelect = async (file) => {
     if (!file) return;
     setBusy(true);
@@ -134,6 +137,27 @@ export function ContributionUploadModal({
     try {
       if (isSample && file.name.toLowerCase().endsWith('.pdf')) {
         throw new Error('Sign in to upload binary PDFs, or use Paste CRA text in preview mode.');
+      }
+
+      // A screenshot or photo (a plan's contribution history, a receipt): read on this device
+      if (isPhotoFile(file)) {
+        if (!isReadablePhoto(file)) {
+          throw new Error('This photo type cannot be read here. Save it as a PNG or JPEG and try again.');
+        }
+        setPhotoProgress(0);
+        const text = await readPhotoText(file, { onProgress: setPhotoProgress });
+        const parsed = parseCraDocumentText(text, { fileName: file.name, sourceKind: 'cra_text' });
+        applyParsedCandidates(
+          parsed.rows,
+          { label: `${parsed.documentLabel} (screenshot)`, fileName: file.name },
+          [
+            ...parsed.warnings,
+            'Read from a screenshot: check each amount and year against it before saving.',
+          ],
+          parsed.previewLines,
+          parsed.roomLimits
+        );
+        return;
       }
 
       if (file.name.toLowerCase().endsWith('.txt')) {
@@ -171,6 +195,7 @@ export function ContributionUploadModal({
       setErrorMsg(err?.message || 'Could not process CRA file.');
     } finally {
       setBusy(false);
+      setPhotoProgress(null);
     }
   };
 
@@ -428,8 +453,8 @@ export function ContributionUploadModal({
               <ShieldCheck size={16} />
               <span>
                 Your PDF is parsed strictly in memory to extract TFSA, FHSA, RRSP &amp; RESP
-                contribution totals. Any 9-digit SIN is redacted automatically and the PDF file is
-                never stored.
+                contribution totals. A screenshot is read on this device and never sent. Any
+                9-digit SIN is redacted automatically and the file is never stored.
               </span>
             </div>
 
@@ -450,17 +475,23 @@ export function ContributionUploadModal({
             >
               <Upload size={22} />
               <div className={styles.dropTitle}>
-                {busy ? 'Parsing CRA PDF...' : 'Drop CRA PDF or Brokerage Tax Receipt here'}
+                {photoProgress !== null
+                  ? `Reading screenshot… ${Math.round(photoProgress)}%`
+                  : busy
+                    ? 'Parsing CRA PDF...'
+                    : 'Drop a CRA PDF, a tax receipt or a screenshot here'}
               </div>
               <div className={styles.dropSub}>
                 Supports CRA Notice of Assessment (NOA), CRA TFSA Transaction Summary, CRA RRSP
                 Contribution Receipts (incl. First 60 Days), T4FHSA / FHSA Statements, and
-                Wealthsimple / Questrade tax receipts (.pdf or .txt, max 5 MB).
+                Wealthsimple / Questrade / group RRSP (such as Manulife) tax receipts (.pdf or
+                .txt, max 5 MB), and screenshots of a receipt or of a plan&apos;s contribution
+                history (.png or .jpg).
               </div>
               <input
                 ref={pdfInputRef}
                 type="file"
-                accept=".pdf,.txt,application/pdf,text/plain"
+                accept=".pdf,.txt,.png,.jpg,.jpeg,.webp,application/pdf,text/plain,image/png,image/jpeg,image/webp"
                 className={styles.fileInput}
                 onChange={(e) => {
                   const file = e.target.files?.[0];

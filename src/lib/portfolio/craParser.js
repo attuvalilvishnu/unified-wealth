@@ -559,8 +559,15 @@ function parseNoaDocument(lines, fullText, defaultInstitution, sourceKind) {
   return { rows, warnings, roomLimits };
 }
 
+// A list of contributions by date (a plan's contribution history, such as a group RRSP at
+// Manulife or Sun Life): each dated amount is one contribution, the totals are left out
+const LISTING_RE =
+  /\b(?:contribution|transaction|deposit)s?\s+(?:history|activity|details|summary)\b|\bactivity\s+(?:history|details)\b/i;
+const TOTAL_RE = /\b(?:total|year\s+to\s+date|ytd|balance)\b/i;
+
 function parseRrspReceipts(lines, defaultInstitution, sourceKind) {
   const rows = [];
+  const listing = lines.some((line) => LISTING_RE.test(line));
   let contextYear = null;
   let contextPeriodLabel = '';
   let contextSpousal = false;
@@ -575,6 +582,9 @@ function parseRrspReceipts(lines, defaultInstitution, sourceKind) {
 
     if (/\bspous(?:al|e\s+or\s+common-law)\b/i.test(line)) {
       contextSpousal = true;
+    } else if (listing && /\brrsp\b/i.test(line) && !parseIsoOrMonthDate(line)) {
+      // A heading for the member's own RRSP, after a spousal one
+      contextSpousal = false;
     }
 
     // Check First 60 days of YYYY (maps to taxYear = YYYY - 1)
@@ -611,12 +621,16 @@ function parseRrspReceipts(lines, defaultInstitution, sourceKind) {
       lineYear = Number(taxYearKeywordMatch[1]);
       contextYear = lineYear;
     } else if (dateStr) {
-      lineYear = getContributionYear(dateStr, 'RRSP');
+      // A date in the first 60 days counts for the year before
+      lineYear = Number(getContributionYear(dateStr, 'RRSP')) || null;
     }
 
+    const isTotal = TOTAL_RE.test(line);
+    if (listing && isTotal) continue;
     const hasContributionKeyword =
-      /\b(contribution|receipt|amount\s+contributed|rrsp|spousal)\b/i.test(line) ||
-      Boolean(first60Match || remainderMatch);
+      /\b(contributions?|receipt|amount\s+contributed|rrsp|spousal)\b/i.test(line) ||
+      Boolean(first60Match || remainderMatch) ||
+      Boolean(listing && dateStr);
 
     if (!hasContributionKeyword && !contextYear) continue;
 
@@ -635,8 +649,13 @@ function parseRrspReceipts(lines, defaultInstitution, sourceKind) {
       const amt = nums[nums.length - 1];
       if (amt <= 0) continue;
 
-      const spousalTag =
-        contextSpousal || /\bspous(?:al|e)\b/i.test(line) ? 'Spousal RRSP' : 'RRSP';
+      // In a list, each row by itself (or by its section heading); on a receipt, by the whole
+      const ownSpousal = /\bspous(?:al|e)\b/i.test(line);
+      const spousal =
+        listing && dateStr
+          ? ownSpousal || (contextSpousal && !/\brrsp\b/i.test(line))
+          : contextSpousal || ownSpousal;
+      const spousalTag = spousal ? 'Spousal RRSP' : 'RRSP';
       const labelParts = [spousalTag];
       if (periodDesc || contextPeriodLabel) labelParts.push(periodDesc || contextPeriodLabel);
 
@@ -650,6 +669,8 @@ function parseRrspReceipts(lines, defaultInstitution, sourceKind) {
         description: labelParts.join(' · '),
         source: sourceKind,
         confidence: lineYear ? 'high' : 'medium',
+        // A receipt's total, kept over its parts (employee and employer) below
+        ...(isTotal && !listing ? { isTotal: true } : {}),
       });
 
       if (first60Match || remainderMatch) {
@@ -658,7 +679,16 @@ function parseRrspReceipts(lines, defaultInstitution, sourceKind) {
     }
   }
 
-  return rows;
+  // A receipt with a total: the total for its year, not its parts as well, named with the
+  // period its parts gave (First 60 days of 2026)
+  const totalled = new Set(rows.filter((r) => r.isTotal).map((r) => r.taxYear));
+  const named = new Map();
+  for (const r of rows) {
+    if (r.description.length > (named.get(r.taxYear) || '').length) named.set(r.taxYear, r.description);
+  }
+  return rows
+    .filter((r) => r.isTotal || !totalled.has(r.taxYear))
+    .map(({ isTotal, ...r }) => (isTotal ? { ...r, description: named.get(r.taxYear) } : r));
 }
 
 function parseFhsaDocument(lines, defaultInstitution, sourceKind) {
