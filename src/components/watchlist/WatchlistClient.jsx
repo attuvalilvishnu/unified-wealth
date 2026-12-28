@@ -1,12 +1,14 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useSyncExternalStore } from 'react';
 import Link from 'next/link';
 import { Search, Star } from 'lucide-react';
 import { Card } from '@/components/common/Card';
 import { EmptyState } from '@/components/common/EmptyState';
+import { FilterPillDropdown } from '@/components/common/FilterPillDropdown';
 import { InstrumentLogo } from '@/components/common/InstrumentLogo';
 import { PageHeader } from '@/components/common/PageHeader';
+import { PillSwitch } from '@/components/common/PillSwitch';
 import { PriceAlertButton, PriceAlertTags } from '@/components/holdings/PriceAlertButton';
 import { usePreferences } from '@/components/layout/PreferencesContext';
 import { SymbolSearchModal } from '@/components/layout/SymbolSearchModal';
@@ -18,16 +20,87 @@ import { RemoveFromWatchlist } from './RemoveFromWatchlist';
 import { loadQuotes, useWatchlistRows } from './useWatchlistRows';
 import styles from './WatchlistClient.module.css';
 
+const GROUP_KEY = 'uw_watchlist_group_v1';
+const GROUPS = [
+  ['none', 'Newest'],
+  ['category', 'Category'],
+  ['sector', 'Sector'],
+];
+const KIND_KEY = 'uw_watchlist_kind_v1';
+// Which to show, whatever the grouping
+const KINDS = [
+  ['all', 'All'],
+  ['Stock', 'Stocks'],
+  ['ETF', 'ETFs'],
+];
+const TYPE_NAMES = { ETF: 'ETFs', Stock: 'Stocks', Crypto: 'Crypto' };
+
+// A choice kept in the browser for the next visit; on the server, the first
+const choiceListeners = new Set();
+function subscribeChoice(listener) {
+  choiceListeners.add(listener);
+  window.addEventListener('storage', listener);
+  return () => {
+    choiceListeners.delete(listener);
+    window.removeEventListener('storage', listener);
+  };
+}
+function useStoredChoice(key, choices) {
+  const value = useSyncExternalStore(
+    subscribeChoice,
+    () => {
+      const saved = window.localStorage.getItem(key);
+      return choices.some(([choice]) => choice === saved) ? saved : choices[0][0];
+    },
+    () => choices[0][0]
+  );
+  const pick = (choice) => {
+    window.localStorage.setItem(key, choice);
+    choiceListeners.forEach((listener) => listener());
+  };
+  return [value, pick];
+}
+
+/**
+ * The rows in groups, each group keeping the rows' order (the last added first), the groups in
+ * the order of their newest row. Not known yet, or not known at all: 'Other', last.
+ */
+export function groupRows(rows, by) {
+  if (by === 'none') return [{ name: null, rows }];
+  const nameOf = (row) => {
+    const p = row.profile;
+    if (!p) return null;
+    if (by === 'category') {
+      if (p.type === 'ETF') return p.category || 'Other ETFs';
+      return TYPE_NAMES[p.type] || null;
+    }
+    return p.sector || (p.type === 'Crypto' ? 'Crypto' : null);
+  };
+  const groups = new Map();
+  for (const row of rows) {
+    const name = nameOf(row) || 'Other';
+    if (!groups.has(name)) groups.set(name, []);
+    groups.get(name).push(row);
+  }
+  const list = [...groups].map(([name, grouped]) => ({ name, rows: grouped }));
+  return [...list.filter((g) => g.name !== 'Other'), ...list.filter((g) => g.name === 'Other')];
+}
+
 /** The investments with a star, held or not, with their price alerts. */
 export function WatchlistClient({ holdings }) {
   const { watchlist, setWatched } = usePreferences();
   const [isSearching, setIsSearching] = useState(false);
   const [status, setStatus] = useState(null);
+  const [groupBy, pickGroup] = useStoredChoice(GROUP_KEY, GROUPS);
+  const [kind, pickKind] = useStoredChoice(KIND_KEY, KINDS);
 
-  const rows = useWatchlistRows(holdings).map((row) => ({
+  const rows = useWatchlistRows(holdings, { withProfiles: true }).map((row) => ({
     ...row,
     alertPct: nearestAlertPct(row.alerts, row.price),
   }));
+  // One not known yet shows only under All
+  const shown = kind === 'all' ? rows : rows.filter((row) => row.profile?.type === kind);
+  const groups = groupRows(shown, groupBy);
 
   const showError = (text) => setStatus(text ? { text, isError: true } : null);
 
@@ -54,7 +127,10 @@ export function WatchlistClient({ holdings }) {
 
   return (
     <div className={styles.page}>
-      <PageHeader title="Watchlist" subtitle="Stocks and ETFs you follow, with their price alerts" />
+      <PageHeader
+        title="Watchlist"
+        subtitle="Stocks and ETFs you follow, with their price alerts"
+      />
 
       <div>
         <SymbolSearchModal
@@ -86,6 +162,19 @@ export function WatchlistClient({ holdings }) {
         )}
       </div>
 
+      {rows.length > 0 && (
+        <div className={styles.kindRow}>
+          <FilterPillDropdown
+            prefix="Show:"
+            ariaLabel="Show"
+            value={kind}
+            options={KINDS.map(([value, label]) => ({ value, label }))}
+            onChange={pickKind}
+            isActive={kind !== 'all'}
+          />
+        </div>
+      )}
+
       {rows.length === 0 ? (
         <Card>
           <EmptyState
@@ -96,65 +185,84 @@ export function WatchlistClient({ holdings }) {
         </Card>
       ) : (
         <Card>
-          <ul className={styles.list} aria-label="Watchlist">
-            {rows.map((row) => (
-              <li key={row.symbol} className={styles.row}>
-                <Link
-                  href={row.href}
-                  className={styles.identity}
-                >
-                  <InstrumentLogo
-                    symbol={row.holding?.ticker || row.symbol}
-                    assetType={row.holding?.assetType}
-                    securityName={row.name}
-                    size={32}
-                  />
-                  <span className={styles.names}>
-                    <span className={styles.symbol}>{formatSymbol(row.symbol)}</span>
-                    <span className={styles.name}>{row.name}</span>
-                  </span>
-                </Link>
-                <div className={`${styles.price} tabular-nums`}>
-                  <span className={styles.now}>
-                    {row.price ? formatCurrency(row.price, row.currency) : '—'}{' '}
-                    <small>{row.price ? row.currency : ''}</small>
-                  </span>
-                  {row.dayPct !== null && (
-                    <span className={styles.day}>
-                      <span className={row.dayPct < 0 ? styles.down : styles.up}>
-                        {formatPercent(row.dayPct, { signed: true })}
-                      </span>{' '}
-                      {row.day === 'Today' ? 'today' : row.day}
-                    </span>
-                  )}
-                </div>
-                <div className={styles.buttons}>
-                  <RemoveAlertsButton symbol={row.symbol} onError={showError} />
-                  {row.price && (
-                    <PriceAlertButton
-                      compact
-                      symbol={row.symbol}
-                      currency={row.currency}
-                      price={row.price}
-                    />
-                  )}
-                  <RemoveFromWatchlist
-                    symbol={row.symbol}
-                    onError={showError}
-                  />
-                </div>
-                {row.alerts.length > 0 && (
-                  <div className={styles.alerts}>
-                    <PriceAlertTags alerts={row.alerts} price={row.price}>
-                      {row.alertPct !== null && (
-                        <span className={styles.away}>{row.alertPct.toFixed(1)}% away</span>
-                      )}
-                    </PriceAlertTags>
-                  </div>
+          <div className={styles.groupSwitch}>
+            <PillSwitch label="Group by" value={groupBy} options={GROUPS} onChange={pickGroup} />
+          </div>
+          {shown.length === 0 && (
+            <p className={styles.status}>
+              No {kind === 'ETF' ? 'ETFs' : 'stocks'} on your list yet.
+            </p>
+          )}
+          {shown.length > 0 &&
+            groups.map((group) => (
+              <section
+                key={group.name || 'all'}
+                className={styles.group}
+                aria-label={group.name || undefined}
+              >
+                {group.name && (
+                  <h2 className={styles.groupTitle}>
+                    {group.name} <span className={styles.groupCount}>{group.rows.length}</span>
+                  </h2>
                 )}
-              </li>
+                <ul
+                  className={styles.list}
+                  aria-label={group.name ? `Watchlist: ${group.name}` : 'Watchlist'}
+                >
+                  {group.rows.map((row) => (
+                    <li key={row.symbol} className={styles.row}>
+                      <Link href={row.href} className={styles.identity}>
+                        <InstrumentLogo
+                          symbol={row.holding?.ticker || row.symbol}
+                          assetType={row.holding?.assetType}
+                          securityName={row.name}
+                          size={32}
+                        />
+                        <span className={styles.names}>
+                          <span className={styles.symbol}>{formatSymbol(row.symbol)}</span>
+                          <span className={styles.name}>{row.name}</span>
+                        </span>
+                      </Link>
+                      <div className={`${styles.price} tabular-nums`}>
+                        <span className={styles.now}>
+                          {row.price ? formatCurrency(row.price, row.currency) : '—'}{' '}
+                          <small>{row.price ? row.currency : ''}</small>
+                        </span>
+                        {row.dayPct !== null && (
+                          <span className={styles.day}>
+                            <span className={row.dayPct < 0 ? styles.down : styles.up}>
+                              {formatPercent(row.dayPct, { signed: true })}
+                            </span>{' '}
+                            {row.day === 'Today' ? 'today' : row.day}
+                          </span>
+                        )}
+                      </div>
+                      <div className={styles.buttons}>
+                        <RemoveAlertsButton symbol={row.symbol} onError={showError} />
+                        {row.price && (
+                          <PriceAlertButton
+                            compact
+                            symbol={row.symbol}
+                            currency={row.currency}
+                            price={row.price}
+                          />
+                        )}
+                        <RemoveFromWatchlist symbol={row.symbol} onError={showError} />
+                      </div>
+                      {row.alerts.length > 0 && (
+                        <div className={styles.alerts}>
+                          <PriceAlertTags alerts={row.alerts} price={row.price}>
+                            {row.alertPct !== null && (
+                              <span className={styles.away}>{row.alertPct.toFixed(1)}% away</span>
+                            )}
+                          </PriceAlertTags>
+                        </div>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              </section>
             ))}
-          </ul>
         </Card>
       )}
     </div>

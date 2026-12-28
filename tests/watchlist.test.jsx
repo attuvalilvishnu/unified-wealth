@@ -25,9 +25,15 @@ beforeEach(() => {
     AAPL: quote(200, 1.25, 'USD', 'Apple Inc.'),
     MSFT: quote(400, 3, 'USD', 'Microsoft'),
   };
+  const profiles = {
+    'XEQT.TO': { type: 'ETF', category: 'Global Equity', sector: 'Broad market' },
+    AAPL: { type: 'Stock', category: null, sector: 'Information Technology' },
+    MSFT: { type: 'Stock', category: null, sector: 'Information Technology' },
+  };
   vi.stubGlobal('fetch', async (url, options) => {
     if (url === '/api/portfolio') return Response.json({ holdings: [held] });
     if (url.startsWith('/api/instruments/quotes')) return Response.json({ quotes });
+    if (url.startsWith('/api/instruments/profiles')) return Response.json({ profiles });
     return Response.json(save(url, options.method, JSON.parse(options.body)));
   });
 });
@@ -44,11 +50,11 @@ const rows = () =>
 const symbols = () =>
   rows().map((row) => within(row).getByRole('link').getAttribute('href').split('/').at(-1));
 
-it('shows the stocks from A to Z with their prices and alerts', async () => {
+it('shows the last added first, with their prices and alerts', async () => {
   show({ watchlist: ['MSFT', 'AAPL', 'XEQT.TO'], priceAlerts: [above, below, { ...below, id: 'c', symbol: 'MSFT', currency: 'USD', price: 396 }] });
   expect(await screen.findByText('Apple Inc.')).toBeInTheDocument();
-  expect(symbols()).toEqual(['AAPL', 'MSFT', 'XEQT.TO']);
-  const xeqt = rows()[2];
+  expect(symbols()).toEqual(['XEQT.TO', 'AAPL', 'MSFT']);
+  const xeqt = rows()[0];
   expect(xeqt).toHaveTextContent('$40.00 CAD');
   expect(xeqt).toHaveTextContent('-0.50% today');
   expect(xeqt).toHaveTextContent('-5%$38.00+6.5%$42.605.0% away');
@@ -118,7 +124,7 @@ it('removes all alerts of a stock at once and keeps the stock', async () => {
   fireEvent.click(screen.getByRole('button', { name: 'Remove XEQT alerts' }));
   await waitFor(() => expect(screen.queryByRole('button', { name: /^Remove XEQT (above|below)/ })).toBeNull());
   expect(save).toHaveBeenCalledWith('/api/price-alerts', 'DELETE', { symbol: 'XEQT.TO' });
-  expect(symbols()).toEqual(['AAPL', 'XEQT.TO']);
+  expect(symbols()).toEqual(['XEQT.TO', 'AAPL']);
   expect(screen.queryByRole('button', { name: 'Remove XEQT alerts' })).toBeNull();
   expect(screen.getByRole('button', { name: 'Remove AAPL alerts' })).toBeInTheDocument();
 });
@@ -152,4 +158,40 @@ it('sets alerts from the bell, and removes them on the row or in the window', as
   await waitFor(() => expect(screen.queryByRole('button', { name: /^Remove XEQT (above|below)/ })).toBeNull());
   // Without its alerts it is still on the list.
   expect(symbols()).toEqual(['XEQT.TO']);
+});
+
+it('shows only ETFs or stocks, and groups by category or sector, the last added first', async () => {
+  window.localStorage.removeItem('uw_watchlist_group_v1');
+  window.localStorage.removeItem('uw_watchlist_kind_v1');
+  show({ watchlist: ['MSFT', 'XEQT.TO', 'AAPL'], priceAlerts: [] });
+  expect(await screen.findByText('Apple Inc.')).toBeInTheDocument();
+  const groupSymbols = (name) =>
+    within(screen.getByRole('list', { name: `Watchlist: ${name}` }))
+      .getAllByRole('link')
+      .map((link) => link.getAttribute('href').split('/').at(-1));
+  expect(screen.queryByRole('button', { name: 'Type' })).toBeNull();
+  // All by default
+  expect(screen.getByRole('button', { name: 'Show' })).toHaveTextContent('Show:All');
+  const pickKind = (label) => {
+    fireEvent.click(screen.getByRole('button', { name: 'Show' }));
+    fireEvent.click(screen.getByRole('option', { name: label }));
+  };
+  fireEvent.click(screen.getByRole('button', { name: 'Category' }));
+  await waitFor(() => expect(groupSymbols('Global Equity')).toEqual(['XEQT.TO']));
+  expect(groupSymbols('Stocks')).toEqual(['AAPL', 'MSFT']);
+  // Kept for the next visit
+  expect(window.localStorage.getItem('uw_watchlist_group_v1')).toBe('category');
+  fireEvent.click(screen.getByRole('button', { name: 'Sector' }));
+  expect(groupSymbols('Information Technology')).toEqual(['AAPL', 'MSFT']);
+  expect(groupSymbols('Broad market')).toEqual(['XEQT.TO']);
+  // The filter holds whatever the grouping
+  pickKind('Stocks');
+  expect(groupSymbols('Information Technology')).toEqual(['AAPL', 'MSFT']);
+  expect(screen.queryByRole('list', { name: 'Watchlist: Broad market' })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Newest' }));
+  expect(symbols()).toEqual(['AAPL', 'MSFT']);
+  pickKind('ETFs');
+  expect(symbols()).toEqual(['XEQT.TO']);
+  pickKind('All');
+  expect(symbols()).toEqual(['AAPL', 'XEQT.TO', 'MSFT']);
 });

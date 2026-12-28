@@ -308,9 +308,9 @@ describe('Portfolio Return Projection Calculator', () => {
 
     fireEvent.click(plan.getByRole('button', { name: /^10$/ }));
     expect(result().getByText('In 10 years')).toBeInTheDocument();
-    expect(result().getAllByRole('row')).toHaveLength(3); // the header, year 5 and year 10
+    expect(within(result().getAllByRole('table')[0]).getAllByRole('row')).toHaveLength(3); // the header, year 5 and year 10
     fireEvent.click(result().getByRole('button', { name: 'Show every year (10)' }));
-    expect(result().getAllByRole('row')).toHaveLength(11);
+    expect(within(result().getAllByRole('table')[0]).getAllByRole('row')).toHaveLength(11);
 
     // A goal from the choices, or any amount typed
     fireEvent.click(plan.getByRole('button', { name: 'Goal 5M' }));
@@ -600,5 +600,18 @@ describe('Portfolio Return Projection Calculator', () => {
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+});
+
+describe('value milestones', () => {
+  it('says which values are reached, the year the plan gets to the next ones, and stops at one past', async () => {
+    const { valueMilestones } = await import('@/components/calculator/CalculatorView');
+    const schedule = [0, 1, 2, 3].map((year) => ({ year, endingBalance: [120000, 260000, 600000, 900000][year] }));
+    expect(valueMilestones(schedule, 3)).toEqual([
+      { value: 100000, reached: true },
+      { value: 250000, year: 1 },
+      { value: 500000, year: 2 },
+      { value: 1000000, year: null },
+    ]);
   });
 });

@@ -83,7 +83,8 @@ it('shows the Watchlist with prices, only when something is on it', async () => 
   const { unmount } = render(page([]));
   expect(screen.queryByRole('heading', { name: 'Watchlist' })).toBeNull();
   unmount();
-  render(page(['AAPL', ...'BCDEFG']));
+  // The last added comes first
+  render(page([...'BCDEFG', 'AAPL']));
   const list = within(screen.getByRole('list', { name: 'Watchlist' }));
   expect(await list.findByText('-1.25%')).toBeInTheDocument();
   expect(list.getAllByRole('link')).toHaveLength(6);

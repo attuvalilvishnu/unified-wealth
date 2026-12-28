@@ -12,14 +12,39 @@ export async function loadQuotes(symbols) {
   return (response.ok && (await response.json()).quotes) || {};
 }
 
-/** The watchlist from A to Z with live prices. Without one, a holding shows its last price. */
-export function useWatchlistRows(holdings) {
+/** What each security is (type, category, sector), to group the list by. */
+export async function loadProfiles(symbols) {
+  const response = await fetch(
+    `/api/instruments/profiles?symbols=${encodeURIComponent(symbols.join(','))}`
+  );
+  return (response.ok && (await response.json()).profiles) || {};
+}
+
+/**
+ * The watchlist, the last added first, with live prices. Without one, a holding shows its last
+ * price. With `withProfiles`, each row also says what it is: type, category and sector.
+ */
+export function useWatchlistRows(holdings, { withProfiles = false } = {}) {
   const { watchlist, priceAlerts } = usePreferences();
   const [quotes, setQuotes] = useState({});
+  const [profiles, setProfiles] = useState({});
   const marketRefresh = useMarketRefresh();
 
-  const symbols = [...watchlist].sort();
+  // Saved in the order added
+  const symbols = [...watchlist].reverse();
   const symbolKey = symbols.join(',');
+  useEffect(() => {
+    if (!withProfiles || !symbolKey) return undefined;
+    let active = true;
+    loadProfiles(symbolKey.split(','))
+      .then((loaded) => {
+        if (active) setProfiles((before) => ({ ...before, ...loaded }));
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [symbolKey, withProfiles]);
   useEffect(() => {
     if (!symbolKey) return undefined;
     let active = true;
@@ -43,6 +68,7 @@ export function useWatchlistRows(holdings) {
       symbol,
       holding,
       alerts,
+      profile: profiles[symbol] || null,
       href: `/positions/${encodeURIComponent(holding?.ticker || symbol)}`,
       price: Number(quote?.price || holding?.currentPrice) || null,
       name: holding?.securityName || quote?.name || '',

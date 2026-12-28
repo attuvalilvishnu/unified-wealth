@@ -256,6 +256,7 @@ export function parseYahooQuoteSummary(result, currencyFallback = 'USD') {
     name,
     exchange,
     currency,
+    quoteType: priceMod.quoteType || null,
     merPct,
     dividendYieldPct,
     dividendRate,
@@ -982,4 +983,85 @@ export async function fetchLiveQuotesBatch(symbols = []) {
   }
 
   return quotes;
+}
+
+// Yahoo's sector names for a company, as the fund sector weights name them
+const STOCK_SECTOR_LABELS = {
+  Technology: 'Information Technology',
+  'Financial Services': 'Financials',
+  Healthcare: 'Health Care',
+  'Consumer Cyclical': 'Consumer Discretionary',
+  'Consumer Defensive': 'Consumer Staples',
+  'Communication Services': 'Communication Services',
+  Industrials: 'Industrials',
+  Energy: 'Energy',
+  'Basic Materials': 'Materials',
+  Utilities: 'Utilities',
+  'Real Estate': 'Real Estate',
+};
+const TYPE_OF_QUOTE = {
+  ETF: 'ETF',
+  MUTUALFUND: 'ETF',
+  EQUITY: 'Stock',
+  CRYPTOCURRENCY: 'Crypto',
+};
+// A fund with more than this in one sector counts as that sector's
+const MAIN_SECTOR_PCT = 40;
+const PROFILE_TTL_MS = 24 * 60 * 60 * 1000;
+const profileCache = new Map();
+
+/**
+ * What each security is, to sort a list by: { type: 'ETF' | 'Stock' | 'Crypto' | null,
+ * category, sector } by symbol. A fund's category is the one its data names ('Global Equity');
+ * its sector, the one with over 40% of it, else 'Broad market' (none for one without sector
+ * weights, such as a bond fund). Kept for a day.
+ */
+export async function fetchInstrumentProfiles(symbols = []) {
+  const unique = [...new Set(symbols.map((s) => String(s || '').trim().toUpperCase()))]
+    .filter(Boolean)
+    .slice(0, 60);
+  const now = Date.now();
+  const out = {};
+  const toFetch = [];
+  for (const sym of unique) {
+    const cached = profileCache.get(sym);
+    if (cached && cached.expiresAt > now) out[sym] = cached.value;
+    else toFetch.push(sym);
+  }
+  if (!toFetch.length) return out;
+  const auth = await fetchYahooAuth().catch(() => null);
+  for (let i = 0; i < toFetch.length; i += 6) {
+    await Promise.all(
+      toFetch.slice(i, i + 6).map(async (sym) => {
+        const catalog = getInstrumentCatalogProfile(sym);
+        const summary = await fetchYahooQuoteSummary(
+          catalog?.yahooSymbol || resolveYahooSymbol(sym),
+          null,
+          auth
+        );
+        const type =
+          TYPE_OF_QUOTE[String(summary?.quoteType || '').toUpperCase()] ||
+          (catalog?.assetType === 'Equity' ? 'Stock' : catalog?.assetType) ||
+          null;
+        const top = (summary?.sectorAllocation || catalog?.sectorAllocation || [])[0];
+        const sector =
+          type === 'Stock'
+            ? STOCK_SECTOR_LABELS[summary?.sector] || summary?.sector || null
+            : type === 'ETF' && top
+              ? Number(top.weightPct) > MAIN_SECTOR_PCT
+                ? top.name
+                : 'Broad market'
+              : null;
+        const value = {
+          type,
+          category: (type === 'ETF' && (summary?.category || catalog?.category)) || null,
+          sector,
+        };
+        out[sym] = value;
+        // A failed lookup is tried again next time
+        if (summary) profileCache.set(sym, { expiresAt: Date.now() + PROFILE_TTL_MS, value });
+      })
+    );
+  }
+  return out;
 }

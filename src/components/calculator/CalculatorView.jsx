@@ -48,6 +48,31 @@ const GOAL_PRESETS = [
   { value: 5_000_000, label: '5M' },
 ];
 const MILESTONES = [5, 10, 20, 30, 40, 50];
+// The values to reach, and the year the plan gets to each
+export const VALUE_MILESTONES = [
+  100_000, 250_000, 500_000, 1_000_000, 2_000_000, 3_000_000, 5_000_000, 10_000_000,
+];
+
+/**
+ * Each value milestone: reached already, the first year the plan's value is at it or over, or,
+ * for the first one past the plan's years, not within them. Those further out are left off.
+ */
+export function valueMilestones(schedule, years) {
+  const out = [];
+  const now = schedule[0]?.endingBalance || 0;
+  for (const value of VALUE_MILESTONES) {
+    if (now >= value) {
+      out.push({ value, reached: true });
+      continue;
+    }
+    const row = schedule.find((r) => r.year >= 1 && r.year <= years && r.endingBalance >= value);
+    out.push({ value, year: row ? row.year : null });
+    if (!row) break;
+  }
+  return out;
+}
+const milestoneName = (value) =>
+  value >= 1_000_000 ? `$${value / 1_000_000}M` : `$${value / 1000}K`;
 const BALANCED = 7;
 const SPLIT_TYPES = ['TFSA', 'RRSP', 'FHSA', 'RESP'];
 const ACCOUNT_NAMES = { TFSA: 'TFSA', RRSP: 'RRSP', FHSA: 'FHSA', RESP: 'RESP', Other: 'Regular' };
@@ -895,6 +920,35 @@ export function CalculatorView({
             {showEveryYear ? 'Show milestones only' : `Show every year (${yearsShown})`}
           </button>
         )}
+
+        <div className={styles.sectionHead}>
+          <h2 className={styles.sectionTitle}>Milestones</h2>
+        </div>
+        <div className={styles.tableWrap}>
+          <table className={`${styles.table} tabular-nums`}>
+            <caption className={styles.srOnly}>When the plan reaches each value</caption>
+            <thead>
+              <tr>
+                <th scope="col">Value</th>
+                <th scope="col">Reached</th>
+              </tr>
+            </thead>
+            <tbody>
+              {valueMilestones(projection.schedule, yearsShown).map((m) => (
+                <tr key={m.value}>
+                  <th scope="row">{milestoneName(m.value)}</th>
+                  <td>
+                    {m.reached
+                      ? 'Already there'
+                      : m.year
+                        ? `Year ${m.year} (${new Date().getFullYear() + m.year})`
+                        : `Not within ${yearsShown} ${yearsShown === 1 ? 'year' : 'years'}`}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
         <p className={styles.note}>
           An estimate with a steady return; real markets go up and down. Not advice.
         </p>
