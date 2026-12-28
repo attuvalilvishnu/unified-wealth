@@ -1195,8 +1195,11 @@ export function PortfolioMixCompare({
       return /EQUITY|STOCK/i.test(String(type || '')) ? 0 : null;
     };
     // The past: your real money in and out, month by month, in these accounts, if asked and known
-    const real =
-      pastMoney === 'real' ? realDeposits(deposits?.[allAccounts ? 'ALL' : account], months) : null;
+    const byMonth = deposits?.[allAccounts ? 'ALL' : account];
+    const real = pastMoney === 'real' ? realDeposits(byMonth, months) : null;
+    // Money put in after the last month that is over: not in the past yet
+    let pastLater = 0;
+    if (real) for (const [m, amount] of byMonth) if (m > months.at(-1)) pastLater += amount;
     // With real money, the past starts at the first month any went in, not with months of nothing
     const firstIn =
       real && real.start <= 0
@@ -1242,6 +1245,7 @@ export function PortfolioMixCompare({
       dividends: pastSeries.map((s) =>
         pastDividends(s, { start: pastStart, monthly: monthlyAmount, deposits: pastDeposits }),
       ),
+      pastLater,
       pastYears: pastSeries.map((s) =>
         pastByYear(s, pastMonths, {
           start: pastStart,
@@ -2057,14 +2061,26 @@ export function PortfolioMixCompare({
                       {result.pastYears[0].map((y, i) => (
                         <tr key={y.to}>
                           <th scope="row">
-                            {monthLabel(y.from)} – {monthLabel(y.to)}
+                            {y.year}
                             {y.months !== 12 && (
                               <span className={styles.yearNote}>
-                                {y.months} month{y.months > 1 ? 's' : ''}
+                                {y.from === y.to
+                                  ? monthLabel(y.from)
+                                  : `${monthLabel(y.from).split(' ')[0]} – ${monthLabel(y.to).split(' ')[0]}`}
+                                , {y.months} month{y.months > 1 ? 's' : ''}
                               </span>
                             )}
                           </th>
-                          <td className="tabular-nums">{money(y.putIn)}</td>
+                          <td className="tabular-nums">
+                            {money(y.putIn)}
+                            <span className={styles.yearNote}>
+                              {signedMoney(
+                                y.putIn -
+                                  (i > 0 ? result.pastYears[0][i - 1].putIn : result.pastStart),
+                              )}{' '}
+                              {y.months !== 12 ? 'in these months' : 'that year'}
+                            </span>
+                          </td>
                           {result.pastYears.map((years, k) => {
                             const row = years[i];
                             return (
@@ -2097,6 +2113,14 @@ export function PortfolioMixCompare({
                   Each year shows the mix&rsquo;s value at its end, its own return that year
                   (dividends in, deposits aside), and the dividends it paid. The yearly return,
                   past, is these years averaged, with the ups and downs smoothed out.
+                  {result.pastReal && Math.abs(result.pastLater) >= 1 && (
+                    <>
+                      {' '}
+                      Not in yet: {signedMoney(result.pastLater)} put in since{' '}
+                      {monthLabel(result.pastMonths.at(-1))}. The past ends with the last month that
+                      is over, so a month under way waits until it ends.
+                    </>
+                  )}
                 </p>
               </div>
 

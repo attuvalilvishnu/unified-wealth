@@ -37,10 +37,10 @@ import {
 import { depositsByMonth, mixAccountOf } from '@/lib/market/portfolioMix';
 import {
   computeNetExternalFlows,
-  excludeOwnTransfers,
   fillTransferAmounts,
 } from '@/lib/portfolio/calculator';
 import { getAccountCategory, getInvestedAccountIds } from '@/lib/portfolio/accountLabel';
+import { netDepositsByMonth } from '@/lib/portfolio/valuePoints';
 import styles from './StockAnalyseClient.module.css';
 
 const QUICK_PRESETS = [
@@ -133,6 +133,7 @@ export function StockAnalyseClient({
   onSavedMix = null,
   onUseInPlan = null,
   transactions = [],
+  snapshots = [],
 }) {
   const { displayCurrency, setDisplayCurrency, hideBalances } = usePreferences();
 
@@ -198,10 +199,10 @@ export function StockAnalyseClient({
     };
   }, [holdings, accounts, fxRate, displayCurrency]);
 
-  // Real money in and out each month, in CAD, for the past of Compare mixes: counted as the
-  // portfolio's return is, so the figures agree. Money in a cash account is not invested, and a
-  // move between one's own accounts is not new money: left out for all accounts together, and
-  // given both its sides for one kind of account
+  // Real money in and out each month, in CAD, for the past of Compare mixes. All accounts
+  // together: the net deposits of the dashboard's Portfolio value chart, so the figures agree.
+  // One kind of account: its own deposits, a move between one's own accounts given both its
+  // sides; money in a cash account is not invested
   const mixDeposits = useMemo(() => {
     if (!transactions.length) return null;
     const rate = Number(fxRate?.rate) || null;
@@ -215,9 +216,9 @@ export function StockAnalyseClient({
       return flowCount && !fxMissing ? netFlows : null;
     };
     const byKind = depositsByMonth(fillTransferAmounts(invested), accounts, flowOf);
-    const together = depositsByMonth(excludeOwnTransfers(invested), accounts, flowOf);
-    return { ...byKind, ALL: together.ALL };
-  }, [transactions, accounts, holdings, fxRate]);
+    const together = netDepositsByMonth({ snapshots, transactions, usdToCadRate: rate });
+    return { ...byKind, ALL: together };
+  }, [transactions, snapshots, accounts, holdings, fxRate]);
 
   const [picks, setPicks] = useState(() => toPicks(defaultTickers));
   const selectedTickers = useMemo(() => picks.map((pick) => pick.ticker), [picks]);

@@ -73,3 +73,32 @@ export function computePeriodReturn({ snapshots, transactions, currency, usdToCa
   const gain = last.value - first.value - deposits;
   return { gain, pct: invested > 0 ? (gain / invested) * 100 : null, since: first.date };
 }
+
+/**
+ * Net deposits month by month (CAD), counted the way the Portfolio value chart counts them: the
+ * values rebuilt from the brokerage records (holdings moved in or there from the start included),
+ * then the deposits and withdrawals recorded after them. Returns a Map of 'YYYY-MM' to amount.
+ */
+export function netDepositsByMonth({ snapshots = [], transactions = [], usdToCadRate }) {
+  const byMonth = new Map();
+  const add = (date, amount) => {
+    const month = dayOf(date).slice(0, 7);
+    if (!amount || !/^\d{4}-\d{2}$/.test(month)) return;
+    byMonth.set(month, (byMonth.get(month) || 0) + amount);
+  };
+  const rebuilt = recordedPoints(snapshots, 'CAD').filter(
+    (p) => p.isRebuilt && Number.isFinite(p.netDeposits),
+  );
+  let counted = 0;
+  for (const p of rebuilt) {
+    add(p.date, p.netDeposits - counted);
+    counted = p.netDeposits;
+  }
+  const after = rebuilt.at(-1)?.date || '';
+  for (const tx of excludeOwnTransfers(transactions)) {
+    if (dayOf(tx.transactionDate) <= after) continue;
+    const { netFlows, flowCount, fxMissing } = computeNetExternalFlows([tx], 'CAD', usdToCadRate);
+    if (flowCount && !fxMissing) add(tx.transactionDate, netFlows);
+  }
+  return byMonth;
+}

@@ -377,19 +377,19 @@ export function pastDividends(series, { start = 0, monthly = 0, deposits = null 
 }
 
 /**
- * The past run, a year at a time: 12-month stretches ending at the latest month. Months left
- * over at the start make a first stretch of their own when there are 6 or more, else join the
- * first year (up to 17 months). For each, the value at its end, its own return (the months chained, deposits aside),
- * the dividends paid in it, and what had been put in by its end.
+ * The past run, a calendar year at a time (January to December); the first and the latest year
+ * may be part years. For each, the value at its end, its own return (the months chained, deposits
+ * aside), the dividends paid in it, and what had been put in by its end.
  */
 export function pastByYear(series, months, { start = 0, monthly = 0, deposits = null } = {}) {
   const out = [];
   let value = start;
   let putIn = start;
-  const extra = series.length % 12;
   let i = 0;
   while (i < series.length) {
-    const size = out.length === 0 && extra ? (extra >= 6 || series.length < 12 ? extra : 12 + extra) : 12;
+    const year = String(months[i]).slice(0, 4);
+    let size = 1;
+    while (i + size < series.length && String(months[i + size]).slice(0, 4) === year) size += 1;
     let chained = 1;
     let dividends = 0;
     for (let m = i; m < i + size; m += 1) {
@@ -401,6 +401,7 @@ export function pastByYear(series, months, { start = 0, monthly = 0, deposits = 
       putIn += added;
     }
     out.push({
+      year,
       from: months[i],
       to: months[i + size - 1],
       months: size,

@@ -18,6 +18,7 @@ async function PlanDataLoader() {
       accounts={data.accounts}
       holdings={data.holdings}
       transactions={data.transactions}
+      snapshots={data.snapshots}
       contributionEntries={data.contributionEntries}
       fxRate={data.fxRate}
       savedPlans={ctx.user?.user_metadata?.calculator_plans || {}}

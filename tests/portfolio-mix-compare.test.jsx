@@ -611,20 +611,28 @@ describe('comparing portfolio mixes', () => {
     expect(rows.at(-1)).toHaveTextContent(/in dividends/);
   });
 
-  it('splits the past run into years ending at the latest month, each with its own return', () => {
+  it('splits the past run into calendar years, each with its own return', () => {
     const r = (total, price = total) => ({ total, price });
-    // 20 months: 8 first, then 12; 1% a month of price, and 0.5% more in dividends in the last 12
+    // 20 months, May 2024 to Dec 2025: 8 in 2024, then 12; 1% a month of price, and 0.5% more
+    // in dividends in 2025
     const first = [r(0.1), r(-0.1), r(0), r(0), r(0), r(0), r(0), r(0)];
     const series = [...first, ...Array.from({ length: 12 }, () => r(0.015, 0.01))];
-    const months = Array.from({ length: 20 }, (_, i) => `m${i}`);
+    const month = (i, from = 2024 * 12 + 4) =>
+      `${Math.floor((from + i) / 12)}-${String(((from + i) % 12) + 1).padStart(2, '0')}`;
+    const months = Array.from({ length: 20 }, (_, i) => month(i));
     const years = pastByYear(series, months, { start: 1000, monthly: 100 });
+    expect(years.map((y) => [y.year, y.from, y.to])).toEqual([
+      ['2024', '2024-05', '2024-12'],
+      ['2025', '2025-01', '2025-12'],
+    ]);
     expect(years.map((y) => y.months)).toEqual([8, 12]);
     expect(years[0].returnRate).toBeCloseTo(1.1 * 0.9 - 1, 10);
     expect(years[0].putIn).toBe(1800);
     expect(years[1].returnRate).toBeCloseTo(1.015 ** 12 - 1, 10);
     expect(years[1].putIn).toBe(3000);
-    // A month or two over joins the first year
-    expect(pastByYear(series.slice(6), months.slice(6)).map((y) => y.months)).toEqual([14]);
+    // Part years at both ends, Nov 2024 to Feb 2026
+    const later = Array.from({ length: 16 }, (_, i) => month(i, 2024 * 12 + 10));
+    expect(pastByYear(series.slice(0, 16), later).map((y) => y.months)).toEqual([2, 12, 2]);
     expect(years[1].dividends).toBeGreaterThan(0);
     expect(years[0].dividends).toBe(0);
   });
@@ -683,7 +691,7 @@ describe('comparing portfolio mixes', () => {
     // Withdrawals never take the value below nothing
     const years = pastByYear(
       Array.from({ length: 12 }, () => ({ total: 0, price: 0 })),
-      Array.from({ length: 12 }, (_, i) => `m${i}`),
+      Array.from({ length: 12 }, (_, i) => `2024-${String(i + 1).padStart(2, '0')}`),
       { start: 100, deposits: [-500, ...Array(11).fill(10)] },
     );
     expect(years[0].value).toBe(110);
@@ -694,6 +702,8 @@ describe('comparing portfolio mixes', () => {
       [
         { accountId: 't', transactionDate: months[5].slice(0, 7) + '-05', amount: 1000 },
         { accountId: 't', transactionDate: months[10].slice(0, 7) + '-05', amount: 2000 },
+        // After the last month compared: not in the past yet
+        { accountId: 't', transactionDate: '2027-01-05', amount: 400 },
       ],
       [{ id: 't', accountType: 'TFSA' }],
       (t) => t.amount,
@@ -718,6 +728,10 @@ describe('comparing portfolio mixes', () => {
     // It starts at the first deposit: no row of months with nothing in
     expect(rows[1]).not.toHaveTextContent(/^\S+ \d{4} – \S+ \d{4}(\d+ months)?\$0/);
     expect(screen.getByText(/from your first deposit, in/)).toBeInTheDocument();
+    // Each year's own deposits under the running total
+    expect(rows[1]).toHaveTextContent('+$3,000 in these months');
+    expect(rows.at(-1)).toHaveTextContent('$0 that year');
+    expect(screen.getByText(/Not in yet: \+\$400 put in since Dec 2026/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Amounts in Edit mixes' }));
     expect(screen.getByRole('heading', { name: /^What \$10,000/ })).toBeInTheDocument();
   });
