@@ -74,9 +74,14 @@ export function computeDayChange({ holdings = [], quotes = {} }) {
   const otherDayCrypto = priced
     .filter((p) => p.crypto && p.day !== day)
     .reduce((sum, p) => sum + p.value, 0);
-  const value = counted.reduce((sum, p) => sum + p.value, 0);
+  // One whose market was closed that day (Toronto on a Canadian holiday, while New York is open)
+  // did not move that day: it counts with no change, rather than leaving the day blank
+  const closed = priced
+    .filter((p) => !p.crypto && p.day < day)
+    .reduce((sum, p) => sum + p.value, 0);
+  const value = counted.reduce((sum, p) => sum + p.value, 0) + closed;
   if (value < (totalValue - otherDayCrypto) * 0.8) return null;
 
-  const before = counted.reduce((sum, p) => sum + p.value / (1 + p.pct / 100), 0);
+  const before = counted.reduce((sum, p) => sum + p.value / (1 + p.pct / 100), 0) + closed;
   return { amount: value - before, pct: ((value - before) / before) * 100, day };
 }

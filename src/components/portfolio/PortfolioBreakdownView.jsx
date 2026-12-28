@@ -424,11 +424,13 @@ export function PortfolioBreakdownView({
       prev.marketValueDisplay += mvDisp;
       if (h.brokerageName) prev.brokerages.add(h.brokerageName);
 
+      // One whose market was closed that day shows its own last market day's change, named
       const change = findDayChange(h, liveQuotes);
-      if (change?.day === marketDay && mvDisp > 0) {
+      if (change && mvDisp > 0 && (!prev.dayOf || prev.dayOf === change.day)) {
         const prevMv = mvDisp / (1 + change.pct / 100);
         prev.dayGainDisplay += mvDisp - prevMv;
         prev.hasDayChange = true;
+        prev.dayOf = change.day;
       }
 
       if (h.costBasisReliable && h.unrealizedGainDisplay !== null) {
@@ -470,6 +472,9 @@ export function PortfolioBreakdownView({
         todayGainDisplay: todayGainDisplay ?? 0,
         todayGainPct,
         hasTodayPnl: todayGainDisplay !== null,
+        // The day of the change, when not the day the rest are from
+        todayOtherDay:
+          todayGainDisplay !== null && item.dayOf !== marketDay ? marketDayName(item.dayOf) : null,
         allTimeGainDisplay: allTimeGainDisplay ?? 0,
         allTimeGainPct,
         hasAllTimePnl: allTimeGainDisplay !== null,
@@ -1415,6 +1420,9 @@ export function PortfolioBreakdownView({
                             >
                               {formatPercent(item.todayGainPct, { signed: true, decimals: 2 })}
                             </span>
+                          )}
+                          {item.todayOtherDay && (
+                            <span className={styles.holdingPnlMuted}>{item.todayOtherDay}</span>
                           )}
                         </>
                       ) : (

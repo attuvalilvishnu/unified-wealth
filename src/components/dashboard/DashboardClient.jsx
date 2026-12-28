@@ -547,13 +547,18 @@ export function DashboardClient({
                   {columns.map((column) =>
                     column === 'today' ? (
                       <td key={column}>
-                        {item.dayChange?.day === day
+                        {/* One whose market was closed that day shows its own last market
+                            day's change, named */}
+                        {item.dayChange
                           ? returnCell(
                               item.dayChange.pct,
                               item.marketValueDisplay -
                                 item.marketValueDisplay / (1 + item.dayChange.pct / 100)
                             )
                           : returnCell(null)}
+                        {item.dayChange && item.dayChange.day !== day && (
+                          <span className={styles.holdingSub}>{marketDayName(item.dayChange.day)}</span>
+                        )}
                       </td>
                     ) : column === 'return' ? (
                       <td key={column}>

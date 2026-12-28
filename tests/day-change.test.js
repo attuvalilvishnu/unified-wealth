@@ -34,6 +34,22 @@ describe('computeDayChange', () => {
     expect(result.day).toBe('2026-12-18');
   });
 
+  it('counts one whose market was closed that day as unchanged, not leaving the day blank', () => {
+    // Boxing Day observed: Toronto closed on Monday, New York open
+    const MONDAY = '2026-12-28T21:00:00Z';
+    const THURSDAY = '2026-12-24T18:00:00Z';
+    const result = computeDayChange({
+      holdings: [holding('XEQT.TO', 3000), holding('VOO', 1100, { currency: 'USD' })],
+      quotes: {
+        'XEQT.TO': quote(2, THURSDAY),
+        VOO: quote(10, MONDAY, { currency: 'USD' }),
+      },
+    });
+    expect(result.day).toBe('2026-12-28');
+    expect(result.amount).toBeCloseTo(100);
+    expect(result.pct).toBeCloseTo((100 / 4000) * 100);
+  });
+
   it('shows nothing when a large part has no matching price', () => {
     const holdings = [holding('A', 1000), holding('B', 1000)];
     const A = quote(1, FRIDAY);
