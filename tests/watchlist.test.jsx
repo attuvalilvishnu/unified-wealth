@@ -199,18 +199,23 @@ it('shows only ETFs or stocks, and groups by category or sector, the last added 
 it('says which are in your portfolio, and shows only those or only the others', async () => {
   window.localStorage.removeItem('uw_watchlist_group_v1');
   window.localStorage.removeItem('uw_watchlist_kind_v1');
+  window.localStorage.removeItem('uw_watchlist_owned_v1');
   show({ watchlist: ['AAPL', 'XEQT.TO'], priceAlerts: [] });
   expect(await screen.findByText('Apple Inc.')).toBeInTheDocument();
   const [xeqt, aapl] = rows();
   expect(xeqt).toHaveTextContent('In your portfolio');
   expect(aapl).not.toHaveTextContent('In your portfolio');
-  const pick = (label) => {
-    fireEvent.click(screen.getByRole('button', { name: 'Show' }));
+  const pick = (label, filter = 'Portfolio') => {
+    fireEvent.click(screen.getByRole('button', { name: filter }));
     fireEvent.click(screen.getByRole('option', { name: label }));
   };
   pick('In your portfolio');
   expect(symbols()).toEqual(['XEQT.TO']);
   pick('Not in your portfolio');
   expect(symbols()).toEqual(['AAPL']);
+  // With the other filter: not held and an ETF is nothing here
+  pick('ETFs', 'Show');
+  expect(screen.getByText('Nothing on your list matches these filters.')).toBeInTheDocument();
+  pick('All', 'Show');
   pick('All');
 });

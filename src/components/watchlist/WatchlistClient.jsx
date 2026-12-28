@@ -33,6 +33,11 @@ const KINDS = [
   ['all', 'All'],
   ['Stock', 'Stocks'],
   ['ETF', 'ETFs'],
+];
+const OWNED_KEY = 'uw_watchlist_owned_v1';
+// Held or not, with either kind
+const OWNED = [
+  ['all', 'All'],
   ['owned', 'In your portfolio'],
   ['notOwned', 'Not in your portfolio'],
 ];
@@ -96,18 +101,18 @@ export function WatchlistClient({ holdings }) {
   const [status, setStatus] = useState(null);
   const [groupBy, pickGroup] = useStoredChoice(GROUP_KEY, GROUPS);
   const [kind, pickKind] = useStoredChoice(KIND_KEY, KINDS);
+  const [owned, pickOwned] = useStoredChoice(OWNED_KEY, OWNED);
 
   const rows = useWatchlistRows(holdings, { withProfiles: true }).map((row) => ({
     ...row,
     alertPct: nearestAlertPct(row.alerts, row.price),
   }));
   // One not known yet shows only under All
-  const shown = rows.filter((row) => {
-    if (kind === 'all') return true;
-    if (kind === 'owned') return Boolean(row.holding);
-    if (kind === 'notOwned') return !row.holding;
-    return row.profile?.type === kind;
-  });
+  const shown = rows.filter(
+    (row) =>
+      (kind === 'all' || row.profile?.type === kind) &&
+      (owned === 'all' || (owned === 'owned') === Boolean(row.holding))
+  );
   const groups = groupRows(shown, groupBy);
 
   const showError = (text) => setStatus(text ? { text, isError: true } : null);
@@ -180,6 +185,14 @@ export function WatchlistClient({ holdings }) {
             onChange={pickKind}
             isActive={kind !== 'all'}
           />
+          <FilterPillDropdown
+            prefix="Portfolio:"
+            ariaLabel="Portfolio"
+            value={owned}
+            options={OWNED.map(([value, label]) => ({ value, label }))}
+            onChange={pickOwned}
+            isActive={owned !== 'all'}
+          />
         </div>
       )}
 
@@ -197,13 +210,7 @@ export function WatchlistClient({ holdings }) {
             <PillSwitch label="Group by" value={groupBy} options={GROUPS} onChange={pickGroup} />
           </div>
           {shown.length === 0 && (
-            <p className={styles.status}>
-              {kind === 'owned'
-                ? 'Nothing on your list is in your portfolio.'
-                : kind === 'notOwned'
-                  ? 'Everything on your list is in your portfolio.'
-                  : `No ${kind === 'ETF' ? 'ETFs' : 'stocks'} on your list yet.`}
-            </p>
+            <p className={styles.status}>Nothing on your list matches these filters.</p>
           )}
           {shown.length > 0 &&
             groups.map((group) => (
