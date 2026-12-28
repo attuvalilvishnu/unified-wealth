@@ -5,6 +5,7 @@ import {
   PortfolioMixCompare,
   clearMarketCache,
   fitTags,
+  readLabels,
 } from '@/components/analyse/PortfolioMixCompare';
 import { StockAnalyseClient } from '@/components/analyse/StockAnalyseClient';
 import {
@@ -448,6 +449,51 @@ describe('comparing portfolio mixes', () => {
     fireEvent.dragOver(screen.getByRole('article', { name: 'Mix B' }), { dataTransfer });
     fireEvent.drop(screen.getByRole('article', { name: 'Mix B' }), { dataTransfer });
     expect(cardNames()).toEqual(['Mix A', 'Mix B']);
+  });
+
+  it('renames a mix: the name shows everywhere, stays with the mix when moved, and is kept', async () => {
+    open();
+    await waitFor(() => expect(screen.getByText(/ended highest in/)).toBeInTheDocument(), {
+      timeout: 3000,
+    });
+    fireEvent.click(screen.getByRole('button', { name: /Edit mixes/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Rename Mix B' }));
+    const box = screen.getByRole('textbox', { name: 'Name of Mix B' });
+    fireEvent.change(box, { target: { value: '  Growth tilt  ' } });
+    fireEvent.keyDown(box, { key: 'Enter' });
+    expect(screen.getByRole('article', { name: 'Growth tilt' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Edit mixes/ }).textContent).toMatch(/Growth tilt/);
+    expect(JSON.parse(window.localStorage.getItem('uw_analyse_mixes_v1')).labels).toEqual({
+      1: 'Growth tilt',
+    });
+
+    // Moved, the name goes with it
+    fireEvent.click(screen.getByRole('button', { name: 'Move Growth tilt earlier' }));
+    expect(screen.getAllByRole('article').map((x) => x.getAttribute('aria-label'))).toEqual([
+      'Growth tilt',
+      'Mix A',
+    ]);
+
+    // Escape keeps the name; an empty one goes back to the letter
+    fireEvent.click(screen.getByRole('button', { name: 'Rename Growth tilt' }));
+    fireEvent.keyDown(screen.getByRole('textbox', { name: 'Name of Growth tilt' }), {
+      key: 'Escape',
+    });
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    expect(screen.getByRole('article', { name: 'Growth tilt' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Rename Growth tilt' }));
+    const again = screen.getByRole('textbox', { name: 'Name of Growth tilt' });
+    fireEvent.change(again, { target: { value: '' } });
+    fireEvent.blur(again);
+    expect(screen.getByRole('article', { name: 'Mix B' })).toBeInTheDocument();
+  });
+
+  it('reads back only short names for known mixes', () => {
+    expect(readLabels({ 0: 'Safe', 1: '   ', 2: 'x'.repeat(40), 7: 'Gone' })).toEqual({
+      0: 'Safe',
+      2: 'x'.repeat(24),
+    });
+    expect(readLabels(['A'])).toEqual({});
   });
 
   it('takes the start, the monthly amount and the years from the plan, until typed over', () => {

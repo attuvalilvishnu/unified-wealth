@@ -263,6 +263,28 @@
   font-weight: 700;
 }
 
+.renameBtn {
+  width: 26px;
+  height: 26px;
+  margin-left: 2px;
+}
+
+.renameInput {
+  width: 12ch;
+  min-width: 0;
+  padding: 2px 6px;
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-sm);
+  color: var(--text-primary);
+  background: var(--bg-input, var(--bg-surface));
+  font: inherit;
+}
+
+.renameInput:focus {
+  border-color: var(--mix-color, var(--accent-emerald-bright));
+  outline: none;
+}
+
 .total,
 .totalOff {
   font-size: 12px;

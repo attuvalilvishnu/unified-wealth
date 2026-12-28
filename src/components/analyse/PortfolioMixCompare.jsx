@@ -7,6 +7,7 @@ import {
   ChevronLeft,
   ChevronRight,
   GripVertical,
+  Pencil,
   Plus,
   SlidersHorizontal,
   Trash2,
@@ -151,6 +152,19 @@ export function niceTicks(min, max, count = 4) {
 export const MIX_STORAGE_KEY = 'uw_analyse_mixes_v1';
 const text = (v, max = 16) => String(v ?? '').slice(0, max);
 
+export const MAX_MIX_LABEL = 24;
+
+/** Names given to the mixes, by their letter (0 for A): only short, non-empty text. */
+export function readLabels(raw) {
+  const labels = {};
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return labels;
+  for (let t = 0; t < MIX_NAMES.length; t += 1) {
+    const name = text(raw[t], MAX_MIX_LABEL).trim();
+    if (name) labels[t] = name;
+  }
+  return labels;
+}
+
 /** The saved mixes, checked field by field; null when there are none or they don't read. */
 export function readSavedMixes() {
   if (typeof window === 'undefined') return null;
@@ -189,6 +203,7 @@ export function readSavedMixes() {
       scope: raw.scope === 'all' ? 'all' : 'account',
       tab: raw.tab === 'past' ? 'past' : 'ahead',
       tags: fitTags(raw.tags, mixes.length),
+      labels: readLabels(raw.labels),
       suggestOpen: raw.suggestOpen === true,
     };
   } catch {
@@ -683,6 +698,19 @@ export function PortfolioMixCompare({ holdingOptions = [], catalog = [], plan = 
   const [mixes, setMixes] = useState(saved?.mixes || DEFAULT_MIXES);
   const [tagState, setTags] = useState(saved?.tags || []);
   const tags = useMemo(() => fitTags(tagState, mixes.length), [tagState, mixes.length]);
+  // Names given to mixes, by letter, so a name stays with its mix when moved
+  const [labels, setLabels] = useState(saved?.labels || {});
+  const [renaming, setRenaming] = useState(null);
+  const rename = (k, value) => {
+    const name = text(value, MAX_MIX_LABEL).trim();
+    setLabels((prev) => {
+      const next = { ...prev };
+      if (name) next[tags[k]] = name;
+      else delete next[tags[k]];
+      return next;
+    });
+    setRenaming(null);
+  };
   // Moves a mix earlier or later: the order the cards, charts and tables show them in
   const moveMix = (from, to) => {
     if (from === to || to < 0 || to >= mixes.length) return;
@@ -696,6 +724,12 @@ export function PortfolioMixCompare({ holdingOptions = [], catalog = [], plan = 
     setTags(moved(tags));
   };
   const removeMix = (k) => {
+    // Its name goes with it: a new mix that takes the letter starts with none
+    setLabels((prev) => {
+      const next = { ...prev };
+      delete next[tags[k]];
+      return next;
+    });
     setMixes((prev) => prev.filter((_, mk) => mk !== k));
     setTags(tags.filter((_, mk) => mk !== k));
   };
@@ -745,6 +779,7 @@ export function PortfolioMixCompare({ holdingOptions = [], catalog = [], plan = 
         JSON.stringify({
           mixes,
           tags,
+          labels,
           years: yearsTyped,
           start: startTyped,
           monthly: monthlyTyped,
@@ -762,6 +797,7 @@ export function PortfolioMixCompare({ holdingOptions = [], catalog = [], plan = 
   }, [
     mixes,
     tags,
+    labels,
     yearsTyped,
     startTyped,
     monthlyTyped,
@@ -1166,13 +1202,15 @@ export function PortfolioMixCompare({ holdingOptions = [], catalog = [], plan = 
   // The mixes as they were before a suggestion took their place, to go back to
   const [mixesBefore, setMixesBefore] = useState(null);
   const trySuggested = (next) => {
-    setMixesBefore((before) => before || { mixes, tags });
+    setMixesBefore((before) => before || { mixes, tags, labels });
     setMixes(next);
     setTags([]);
+    setLabels({});
   };
   const backToMixes = () => {
     setMixes(mixesBefore.mixes);
     setTags(mixesBefore.tags);
+    setLabels(mixesBefore.labels || {});
     setMixesBefore(null);
   };
 
@@ -1187,8 +1225,9 @@ export function PortfolioMixCompare({ holdingOptions = [], catalog = [], plan = 
   const portfolioAt = portfolioRows.length
     ? mixes.findIndex((rows) => mixKey(rows) === portfolioKey)
     : -1;
-  const names = mixes.map((_, k) =>
-    k === portfolioAt ? `Your ${accountWord}` : MIX_NAMES[tags[k]],
+  // A name given to a mix comes first
+  const names = mixes.map(
+    (_, k) => labels[tags[k]] || (k === portfolioAt ? `Your ${accountWord}` : MIX_NAMES[tags[k]]),
   );
   const colors = mixes.map((_, k) => SERIES_COLORS[tags[k]]);
   const ready = result.state === 'ready';
@@ -1925,7 +1964,40 @@ export function PortfolioMixCompare({ holdingOptions = [], catalog = [], plan = 
                           </span>
                         )}
                         <span className={styles.swatch} aria-hidden="true" />
-                        {names[k]}
+                        {renaming === k ? (
+                          <input
+                            className={styles.renameInput}
+                            aria-label={`Name of ${names[k]}`}
+                            defaultValue={labels[tags[k]] || names[k]}
+                            maxLength={MAX_MIX_LABEL}
+                            autoFocus
+                            onFocus={(e) => e.target.select()}
+                            onBlur={(e) => rename(k, e.target.value)}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter') {
+                                e.preventDefault();
+                                rename(k, e.currentTarget.value);
+                              } else if (e.key === 'Escape') {
+                                e.preventDefault();
+                                e.stopPropagation();
+                                setRenaming(null);
+                              }
+                            }}
+                          />
+                        ) : (
+                          <>
+                            {names[k]}
+                            <button
+                              type="button"
+                              className={`${styles.iconBtn} ${styles.renameBtn}`}
+                              aria-label={`Rename ${names[k]}`}
+                              title="Rename"
+                              onClick={() => setRenaming(k)}
+                            >
+                              <Pencil size={13} aria-hidden="true" />
+                            </button>
+                          </>
+                        )}
                       </span>
                       <span className={off ? styles.totalOff : styles.total} aria-live="polite">
                         {totalText(total)}
