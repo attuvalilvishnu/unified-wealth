@@ -892,7 +892,38 @@ export function buildRegisteredContributions({
  * finished result, because a transfer between two brokerages is only recognised when both sides
  * are known. CRA and manual entries are not tied to a brokerage, so they are left out.
  */
-export function scopeContributionsToBrokerage(contributions, brokerageName) {
+// Names a document gives that are not a broker
+const NOT_A_BROKER = /^(cra\b|canada revenue|manual|rrsp receipt|pension plan|other|unknown)/i;
+
+const sameBroker = (a, b) =>
+  String(a || '')
+    .trim()
+    .toLowerCase() ===
+  String(b || '')
+    .trim()
+    .toLowerCase();
+
+/**
+ * The brokers named by saved contribution entries (a group plan's tax receipts, such as
+ * Manulife's), whether or not an account of theirs is synced: each once, as first written.
+ */
+export function contributionBrokerages(entries = []) {
+  const names = new Map();
+  for (const entry of entries || []) {
+    if (isCraFinalEntry(entry)) continue;
+    const name = String(entry?.institution || '').trim();
+    if (!name || NOT_A_BROKER.test(name)) continue;
+    const key = name.toLowerCase();
+    if (!names.has(key)) names.set(key, name);
+  }
+  return [...names.values()];
+}
+
+/**
+ * One brokerage's part of the contributions: its accounts, and the saved entries that name it
+ * (`entries`, its tax receipts), each in the year it counts for.
+ */
+export function scopeContributionsToBrokerage(contributions, brokerageName, entries = []) {
   const total = (items) => {
     const yearMap = {};
     const sums = { totalContributions: 0, totalWithdrawals: 0, totalGrants: 0, totalTransfers: 0 };
@@ -912,10 +943,42 @@ export function scopeContributionsToBrokerage(contributions, brokerageName) {
     };
   };
 
-  const byType = contributions.byType.flatMap((group) => {
-    const accounts = group.accounts.filter((acct) => acct.brokerageName === brokerageName);
-    if (accounts.length === 0) return [];
-    return [{ accountType: group.accountType, accounts, manualEntries: [], ...total(accounts) }];
+  // Its receipts, as one part per type, beside its accounts
+  const fromEntries = new Map();
+  for (const entry of entries || []) {
+    if (isCraFinalEntry(entry) || !sameBroker(entry.institution, brokerageName)) continue;
+    const regType = normalizeRegisteredType(entry.accountType);
+    const year = String(Number(entry.taxYear));
+    if (!regType || year === 'NaN') continue;
+    const part = fromEntries.get(regType) || {
+      entries: [],
+      byYearMap: {},
+      totalContributions: 0,
+      totalWithdrawals: 0,
+      totalGrants: 0,
+      totalTransfers: 0,
+    };
+    const amount = Math.max(0, Number(entry.amount || 0));
+    const withdrawals = Math.max(0, Number(entry.withdrawals || 0));
+    part.byYearMap[year] ||= makeEmptyYearBucket(year);
+    part.byYearMap[year].contributions += amount;
+    part.byYearMap[year].withdrawals += withdrawals;
+    part.totalContributions += amount;
+    part.totalWithdrawals += withdrawals;
+    part.entries.push(entry);
+    fromEntries.set(regType, part);
+  }
+
+  const types = [
+    ...new Set([...contributions.byType.map((group) => group.accountType), ...fromEntries.keys()]),
+  ];
+  const byType = types.flatMap((accountType) => {
+    const group = contributions.byType.find((g) => g.accountType === accountType);
+    const accounts = (group?.accounts || []).filter((acct) => acct.brokerageName === brokerageName);
+    const part = fromEntries.get(accountType);
+    if (accounts.length === 0 && !part) return [];
+    const parts = part ? [...accounts, part] : accounts;
+    return [{ accountType, accounts, manualEntries: part?.entries || [], ...total(parts) }];
   });
   const totals = total(byType);
 

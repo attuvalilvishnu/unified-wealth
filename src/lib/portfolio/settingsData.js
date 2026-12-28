@@ -1,5 +1,5 @@
 import { SAMPLE_CONNECTIONS } from '@/lib/sample/portfolioSample';
-import { listCraImports } from './contributions';
+import { contributionBrokerages, listCraImports } from './contributions';
 import { mapConnectionRow, mapContributionEntryRow, mapCsvImportRow } from './repository';
 
 /** The brokerages and imports for Settings, without the rest of the portfolio, so it opens quickly. */
@@ -55,7 +55,7 @@ export async function loadSettingsData({ supabase, user }) {
   return {
     connections: [
       ...connections.map((row) => mapConnectionRow(row, accountCounts)),
-      ...otherBrokerages(connections, accounts, manual),
+      ...otherBrokerages(connections, accounts, manual, entries.map(mapContributionEntryRow)),
     ],
     csvHistory: imports.map(mapCsvImportRow),
     craImports: listCraImports(entries.map(mapContributionEntryRow)),
@@ -65,11 +65,12 @@ export async function loadSettingsData({ supabase, user }) {
 const latest = (a, b) => (!a || (b && b > a) ? b : a);
 
 /**
- * Brokerages with no link through SnapTrade, from statements (CSV or PDF) or added by hand: one
+ * Brokerages with no link through SnapTrade, from statements (CSV or PDF), added by hand or
+ * named by tax receipts: one
  * row each, so they too can be named and hidden in Settings. Found anew each time Settings
  * opens, so one imported for the first time shows straight away.
  */
-export function otherBrokerages(connections, accounts, manual) {
+export function otherBrokerages(connections, accounts, manual, entries = []) {
   const linked = new Set(connections.map((c) => c.brokerage_name));
   const found = new Map();
   const add = (name, provider, at) => {
@@ -89,5 +90,26 @@ export function otherBrokerages(connections, accounts, manual) {
     add(a.brokerage_name, 'statements', a.last_synced_at || a.updated_at);
   }
   for (const m of manual) add(m.brokerage || 'Manual', 'manual', m.updated_at || m.created_at);
+  // Named only by tax receipts (a group plan such as Manulife's)
+  const known = new Set([...linked, ...found.keys()].map((name) => String(name).toLowerCase()));
+  for (const name of contributionBrokerages(entries)) {
+    if (known.has(name.toLowerCase())) continue;
+    const at = entries
+      .filter(
+        (e) =>
+          String(e.institution || '')
+            .trim()
+            .toLowerCase() === name.toLowerCase(),
+      )
+      .reduce((max, e) => latest(max, e.updatedAt || e.createdAt || null), null);
+    found.set(name, {
+      id: `receipts:${name}`,
+      brokerageName: name,
+      provider: 'receipts',
+      connectionStatus: 'imported',
+      lastSyncedAt: at,
+      accountCount: 0,
+    });
+  }
   return [...found.values()];
 }

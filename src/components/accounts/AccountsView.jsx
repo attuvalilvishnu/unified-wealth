@@ -37,6 +37,7 @@ import {
   buildRegisteredContributions,
   normalizeRegisteredType,
   scopeContributionsToBrokerage,
+  contributionBrokerages,
   getContributionYear,
   getExcludedTransferIdsServerSnapshot,
   getExcludedTransferIdsSnapshot,
@@ -130,7 +131,7 @@ export function AccountsView({
   const swipeTabsRef = useRef(null);
   useSwipeTabs(swipeTabsRef);
   const brokerageLabel = useBrokerageLabel();
-  const { displayCurrency, hideBalances } = usePreferences();
+  const { displayCurrency, hideBalances, hiddenBrokerages = [] } = usePreferences();
   const transactionsLoading = transactionsProp === null;
   const transactions = transactionsProp ?? NO_TRANSACTIONS;
   const maskCurrency = (amount, currency = displayCurrency) =>
@@ -255,8 +256,8 @@ export function AccountsView({
     () =>
       brokerageFilter === 'ALL'
         ? contributions
-        : scopeContributionsToBrokerage(contributions, brokerageFilter),
-    [contributions, brokerageFilter]
+        : scopeContributionsToBrokerage(contributions, brokerageFilter, savedEntries),
+    [contributions, brokerageFilter, savedEntries]
   );
 
   const roomOverrides = useSyncExternalStore(
@@ -370,13 +371,27 @@ export function AccountsView({
     return nonZero.length > 0 ? nonZero : accountsWithReturn;
   }, [accountsWithReturn, hideZeroBalance]);
 
+  // Brokers named only by tax receipts (a group plan such as Manulife's): no account here yet
+  const receiptBrokerages = useMemo(() => {
+    const known = new Set(
+      [...visibleBaseAccounts.map((acct) => acct.brokerageName || 'Other'), ...hiddenBrokerages].map(
+        (name) => name.toLowerCase()
+      )
+    );
+    return contributionBrokerages(savedEntries).filter((name) => !known.has(name.toLowerCase()));
+  }, [savedEntries, visibleBaseAccounts, hiddenBrokerages]);
+
   const brokerageNames = useMemo(
     () =>
-      [...new Set(visibleBaseAccounts.map((acct) => acct.brokerageName || 'Other'))].sort(
-        compareBrokerages
-      ),
-    [visibleBaseAccounts]
+      [
+        ...new Set([
+          ...visibleBaseAccounts.map((acct) => acct.brokerageName || 'Other'),
+          ...receiptBrokerages,
+        ]),
+      ].sort(compareBrokerages),
+    [visibleBaseAccounts, receiptBrokerages]
   );
+  const receiptsOnly = receiptBrokerages.includes(brokerageFilter);
 
   const brokerageScopedAccounts = useMemo(() => {
     if (brokerageFilter === 'ALL') return visibleBaseAccounts;
@@ -1305,10 +1320,17 @@ export function AccountsView({
 
         {filteredAccounts.length === 0 ? (
           <Card>
-            <EmptyState
-              title="No investment accounts"
-              description="Accounts appear automatically after syncing SnapTrade or importing a CSV."
-            />
+            {receiptsOnly ? (
+              <EmptyState
+                title={`${brokerageLabel(brokerageFilter)}: no balance yet`}
+                description={`Its contributions come from your tax receipts, and count toward your room. Its balance is not in your portfolio until you add it: on Holdings, add a holding with ${brokerageFilter} as the brokerage.`}
+              />
+            ) : (
+              <EmptyState
+                title="No investment accounts"
+                description="Accounts appear automatically after syncing SnapTrade or importing a CSV."
+              />
+            )}
           </Card>
         ) : (
           <div className={styles.categoryList}>

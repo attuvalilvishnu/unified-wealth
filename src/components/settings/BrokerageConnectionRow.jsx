@@ -13,7 +13,10 @@ const PROVIDERS = {
   snaptrade: 'SnapTrade',
   statements: 'From statements',
   manual: 'Added by hand',
+  receipts: 'From tax receipts',
 };
+
+const IMPORTED_BADGES = { manual: 'Manual', receipts: 'Receipts' };
 
 /**
  * One linked brokerage in Settings: its name, how it syncs, the name it is shown as, and
@@ -67,7 +70,7 @@ export function BrokerageConnectionRow({ connection }) {
           {isHidden && <Badge tone="amber">Hidden</Badge>}
           {imported ? (
             <Badge tone="neutral">
-              {connection.provider === 'manual' ? 'Manual' : 'Statements'}
+              {IMPORTED_BADGES[connection.provider] || 'Statements'}
             </Badge>
           ) : (
             <Badge tone={connected ? 'emerald' : 'neutral'} dot>

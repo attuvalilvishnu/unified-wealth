@@ -305,3 +305,20 @@ describe('the accounts page total', () => {
     expect(screen.queryByRole('list', { name: 'Total value by brokerage' })).toBeNull();
   });
 });
+
+describe('A broker named only by tax receipts', () => {
+  it('gets its own tab on Accounts, with its contributions and a note on its balance', () => {
+    open(AccountsView, {
+      contributionEntries: [
+        {
+          id: 'e1', accountType: 'RRSP', taxYear: 2025, amount: 951.9, withdrawals: 0,
+          currency: 'CAD', mode: 'additive', source: 'cra_pdf', institution: 'Example Life',
+          description: 'RRSP · Mar–Dec 2025', createdAt: '2026-12-28T10:00:00Z',
+        },
+      ],
+    });
+    pick('Example Life');
+    expect(screen.getByText('Example Life: no balance yet')).toBeInTheDocument();
+    expect(screen.getByText(/Contribution history \(1 yrs\)/)).toBeInTheDocument();
+  });
+});
