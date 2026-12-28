@@ -23,8 +23,8 @@ import styles from './WatchlistClient.module.css';
 const GROUP_KEY = 'uw_watchlist_group_v1';
 const GROUPS = [
   ['none', 'Newest'],
-  ['category', 'Category'],
   ['sector', 'Sector'],
+  ['category', 'Category'],
 ];
 const KIND_KEY = 'uw_watchlist_kind_v1';
 // Which to show, whatever the grouping
