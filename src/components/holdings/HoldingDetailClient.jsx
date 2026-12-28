@@ -1387,6 +1387,11 @@ export function HoldingDetailClient({
                     : ''}
                 </dd>
               )}
+              {planGain?.estimate != null && planGain.returns?.oneYear != null && (
+                <dd className={styles.statNote}>
+                  {planGain.returns.oneYear}% return in 1 year (statement)
+                </dd>
+              )}
               {positionTotals.gainCount > 0 &&
                 positionTotals.gainCount < matchedPositions.length && (
                   <dd className={styles.statNote}>

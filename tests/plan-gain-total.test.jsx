@@ -19,6 +19,16 @@ describe('the gain of accounts added by hand, on the account page', () => {
     expect(total.pct).toBeCloseTo(6.85, 1);
   });
 
+  it('gives one account’s 1-year return, not one for several accounts', () => {
+    const withYear = {
+      ...plan('a', 5, 14),
+      planReturns: { sinceFirst: 14, oneYear: 18.2, firstContribution: '2026-01-30' },
+    };
+    expect(planGainTotal([withYear]).oneYear).toBe(18.2);
+    expect(planGainTotal([withYear, plan('b', 5, 14)]).oneYear).toBeNull();
+    expect(planGainLine([withYear])).toContain('· 18.2% in 1 year ·');
+  });
+
   it('is not shown beside an account synced from a broker', () => {
     expect(planGainTotal([plan('a', 5, 14), { accountId: 'c', source: 'snaptrade' }])).toBeNull();
   });

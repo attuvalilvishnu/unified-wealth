@@ -284,10 +284,12 @@ export function planGainTotal(holdings = []) {
   let putIn = 0;
   let approximate = false;
   let any = false;
+  const oneYears = [];
   for (const own of byAccount.values()) {
     const shown = documentedGain(own);
     if (!shown || shown.estimate === null) continue;
     any = true;
+    oneYears.push(Number.isFinite(Number(shown.returns?.oneYear)) ? Number(shown.returns.oneYear) : null);
     gain += shown.estimate;
     putIn += shown.putIn;
     approximate = approximate || shown.approximate;
@@ -298,6 +300,8 @@ export function planGainTotal(holdings = []) {
     putIn: Math.round(putIn * 100) / 100,
     pct: putIn > 0 ? (gain / putIn) * 100 : null,
     approximate,
+    // The statement's own 1-year rate of return, for one account (each plan has its own)
+    oneYear: oneYears.length === 1 ? oneYears[0] : null,
   };
 }
 
@@ -315,6 +319,9 @@ export function planGainLine(holdings) {
   ];
   if (shown.approximate && Number.isFinite(Number(shown.returns?.sinceFirst))) {
     parts.push(`from the statement's ${shown.returns.sinceFirst}% return`);
+  }
+  if (Number.isFinite(Number(shown.returns?.oneYear)) && shown.returns.oneYear !== null) {
+    parts.push(`${shown.returns.oneYear}% in 1 year`);
   }
   if (shown.missing.length > 0) {
     parts.push(
@@ -2059,6 +2066,9 @@ export function AccountDetailClient({
                 <span className={styles.heroReturnLabel}>
                   gain{handAddedGain.approximate ? ' (approx.)' : ''} ·{' '}
                   {formatCurrency(fromCad(handAddedGain.putIn), displayCurrency)} put in
+                  {handAddedGain.oneYear !== null
+                    ? ` · ${formatPercent(handAddedGain.oneYear, { signed: true, decimals: 1 })} in 1 year`
+                    : ''}
                 </span>
               </div>
             )}

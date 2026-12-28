@@ -35,7 +35,7 @@ const fund = {
     { name: 'Specialty', pct: 4.7, focus: 'other' },
   ],
   growthLog: [{ asOf: '2026-09-30', growth: 20, addedOn: '2026-12-28' }],
-  planReturns: { sinceFirst: 14, firstContribution: '2026-01-30' },
+  planReturns: { sinceFirst: 14, oneYear: 18.2, firstContribution: '2026-01-30' },
 };
 
 describe('a group plan fund’s position page', () => {
@@ -64,6 +64,7 @@ describe('a group plan fund’s position page', () => {
     expect(screen.getByText(/no market price history/)).toBeInTheDocument();
     expect(screen.getByText('Gain in this plan')).toBeInTheDocument();
     expect(screen.getByText(/put in since Jan 30, 2026/)).toBeInTheDocument();
+    expect(screen.getByText('18.2% return in 1 year (statement)')).toBeInTheDocument();
     expect(screen.getByText('Asset mix')).toBeInTheDocument();
     expect(screen.getByText('US Large Cap Eqty')).toBeInTheDocument();
     expect(screen.getByText('45.0%')).toBeInTheDocument();
