@@ -56,6 +56,14 @@ const DATA = {
     merPct: null,
     type: 'EQUITY',
   },
+  // A young fund: only the last 20 months
+  'NEWF.TO': {
+    currency: 'CAD',
+    history: series(10, 0.01, -0.01).slice(-20),
+    dividends: [],
+    merPct: 0.2,
+    type: 'ETF',
+  },
   QQQM: {
     currency: 'USD',
     history: series(130, 0.013, -0.04),
@@ -157,16 +165,21 @@ describe('comparing portfolio mixes', () => {
       .getAllByRole('row')
       .map((r) => r.textContent);
     // 10 years: each of the first 5, then the 10th, then the total
-    expect(yearRows.slice(1).map((r) => r.match(/^(Year \d+|Total over \d+ years)/)[0])).toEqual([
+    expect(
+      yearRows.slice(1).map((r) => r.match(/^(Year \d+|Total dividends over \d+ years)/)[0]),
+    ).toEqual([
       'Year 1',
       'Year 2',
       'Year 3',
       'Year 4',
       'Year 5',
       'Year 10',
-      'Total over 10 years',
+      'Total dividends over 10 years',
     ]);
-    expect(yearRows[1]).toMatch(/\$[\d,]+ a year · \$[\d,]+ a month/);
+    // Each year: the money in by then, and for each mix its value, gain and dividends
+    expect(yearRows[1]).toMatch(
+      /^Year 1\$[\d,]+\$[\d,]+[+-]?\$[\d,]+ gain\$[\d,]+ a year in dividends · \$[\d,]+ a month/,
+    );
     expect(screen.queryByRole('table', { name: 'The mixes side by side' })).toBeNull();
 
     // The result cards round the amounts to read at a glance ($23.4K), exact on hover; they stay
@@ -614,6 +627,34 @@ describe('comparing portfolio mixes', () => {
     expect(pastByYear(series.slice(6), months.slice(6)).map((y) => y.months)).toEqual([14]);
     expect(years[1].dividends).toBeGreaterThan(0);
     expect(years[0].dividends).toBe(0);
+  });
+
+  it('says which young fund sets the start, and leaves it out on request to look further back', async () => {
+    window.localStorage.setItem(
+      'uw_analyse_mixes_v1',
+      JSON.stringify({
+        mixes: [
+          [
+            { symbol: 'VFV', weight: '70' },
+            { symbol: 'NEWF.TO', weight: '30' },
+          ],
+          [{ symbol: 'XEQT', weight: '100' }],
+        ],
+      }),
+    );
+    open();
+    const notice = await screen.findByText(/These mixes go back only to/, {}, { timeout: 3000 });
+    expect(notice).toHaveTextContent(/NEWF \(30% of Mix A\) has prices only from then/);
+    expect(screen.getByText(/Based on/)).toHaveTextContent(/1 year 7 months/);
+    fireEvent.click(screen.getByRole('button', { name: /Leave it out to look back to/ }));
+    expect(screen.queryByText(/These mixes go back only to/)).toBeNull();
+    expect(screen.getByText(/Left out by you, to look further back/)).toHaveTextContent(/NEWF/);
+    expect(screen.getByText(/Based on/)).toHaveTextContent(/4 years/);
+    expect(JSON.parse(window.localStorage.getItem('uw_analyse_mixes_v1')).skip).toEqual([
+      'NEWF.TO',
+    ]);
+    fireEvent.click(screen.getByRole('button', { name: 'Put back' }));
+    expect(screen.getByText(/These mixes go back only to/)).toBeInTheDocument();
   });
 
   it('reads back only short names for known mixes', () => {

@@ -237,6 +237,13 @@ export function readSavedMixes() {
       tags: fitTags(raw.tags, mixes.length),
       labels: readLabels(raw.labels),
       suggestOpen: raw.suggestOpen === true,
+      // Securities left out to look further back
+      skip: Array.isArray(raw.skip)
+        ? raw.skip
+            .filter((x) => typeof x === 'string')
+            .slice(0, MAX_MIX_ROWS)
+            .map((x) => text(x))
+        : [],
     };
   } catch {
     return null;
@@ -740,6 +747,10 @@ export function PortfolioMixCompare({
   // Names given to mixes, by letter, so a name stays with its mix when moved
   const [labels, setLabels] = useState(saved?.labels || {});
   const [renaming, setRenaming] = useState(null);
+  // Young securities left out on request, so the mixes can be compared over more years
+  const [skip, setSkip] = useState(saved?.skip || []);
+  const leaveOut = (symbols) => setSkip((prev) => [...new Set([...prev, ...symbols])]);
+  const putBack = (symbol) => setSkip((prev) => prev.filter((s) => s !== symbol));
   // Long mixes opened in full, by letter
   const [unfolded, setUnfolded] = useState(() => new Set());
   const toggleFold = (tag) =>
@@ -837,6 +848,7 @@ export function PortfolioMixCompare({
           scope,
           tab: resultTab,
           suggestOpen,
+          skip,
         }),
       );
     } catch {
@@ -855,6 +867,7 @@ export function PortfolioMixCompare({
     scope,
     resultTab,
     suggestOpen,
+    skip,
   ]);
   const [editOpen, setEditOpen] = useState(false);
   // The mix a security was just added to: its new first row gets the cursor once drawn
@@ -1107,6 +1120,14 @@ export function PortfolioMixCompare({
       return { state: 'short', young };
     }
     left.push(...pending);
+    // Left out on request, as long as something of each mix is left
+    const chosen = skip.filter(
+      (s) =>
+        priced.includes(s) &&
+        !left.includes(s) &&
+        parsed.every((p) => shareOf(p, [...left, s]) < 1 - 1e-9),
+    );
+    left.push(...chosen);
     const leftShare = parsed.map((p) => shareOf(p, left));
     // Nothing of a mix has loaded yet: nothing to show for it
     if (leftShare.some((share) => share > 1 - 1e-9)) return { state: 'loading' };
@@ -1119,6 +1140,29 @@ export function PortfolioMixCompare({
     const used = symbols.filter((s) => !left.includes(s));
     const months = commonMonths(returnsBySymbol, used);
     if (months.length < 12) return { state: 'short', young: [] };
+    // What sets the start: the securities with the shortest history, and how much further back
+    // the rest could go without them (only offered for a year or more, and never a whole mix)
+    const firstMonth = (sym) => [...returnsBySymbol[sym].keys()].sort()[0];
+    const limiting = used.filter((sym) => firstMonth(sym) >= months[0]);
+    let limit = null;
+    if (limiting.length && limiting.length < used.length) {
+      const without = used.filter((sym) => !limiting.includes(sym));
+      const longer = commonMonths(returnsBySymbol, without);
+      const emptied = parsed.some((p) => shareOf(p, [...left, ...limiting]) > 1 - 1e-9);
+      if (!emptied && longer.length >= months.length + 12) {
+        limit = {
+          symbols: limiting,
+          shares: limiting.map((sym) => ({
+            symbol: sym,
+            mixes: parsed
+              .map((p, k) => ({ k, share: p.weights.find((w) => w.symbol === sym)?.share || 0 }))
+              .filter((m) => m.share > 0),
+          })),
+          from: longer[0],
+          months: longer.length,
+        };
+      }
+    }
     const series = kept.map((p) => mixMonthlyReturns(p.weights, returnsBySymbol, months));
     const startAmount = Math.max(0, Number(start) || 0);
     const monthlyAmount = Math.max(0, Number(monthly) || 0);
@@ -1172,8 +1216,10 @@ export function PortfolioMixCompare({
       ),
       mers: kept.map((p) => weighted(p.weights, merOf)),
       left: left
-        .filter((s) => !pending.includes(s))
+        .filter((s) => !pending.includes(s) && !chosen.includes(s))
         .map((s) => ({ symbol: s, why: missing.includes(s) ? 'none' : 'young' })),
+      chosen,
+      limit,
       pending,
       withheld: used.filter((s) => withholdingOf(s) > 0),
       heldShares: used
@@ -1184,7 +1230,7 @@ export function PortfolioMixCompare({
           own: s in held.bySymbol,
         })),
     };
-  }, [parsed, market, currencyOf, usdCad, withholdingOf, held, years, start, monthly]);
+  }, [parsed, market, currencyOf, usdCad, withholdingOf, held, years, start, monthly, skip]);
 
   // Lower, medium and higher risk versions of the portfolio in the account picked
   const suggested = useMemo(() => {
@@ -1576,6 +1622,43 @@ export function PortfolioMixCompare({
           . The rest of each mix is scaled up to make 100%.
         </p>
       )}
+      {ready && result.limit && (
+        <p className={styles.leftOut} role="status">
+          These mixes go back only to {monthLabel(result.months[0])} ({span(result.months.length)}):{' '}
+          {result.limit.shares
+            .map(
+              ({ symbol, mixes: inMixes }) =>
+                `${symbol.replace(/\.TO$/, '')} (${inMixes
+                  .map(({ k, share }) => `${pct(share, share < 0.1 ? 1 : 0)} of ${names[k]}`)
+                  .join(', ')})`,
+            )
+            .join(', ')}{' '}
+          {result.limit.symbols.length > 1 ? 'have' : 'has'} prices only from then.{' '}
+          <button
+            type="button"
+            className={styles.linkBtn}
+            onClick={() => leaveOut(result.limit.symbols)}
+          >
+            Leave {result.limit.symbols.length > 1 ? 'them' : 'it'} out to look back to{' '}
+            {monthLabel(result.limit.from)} ({span(result.limit.months)})
+          </button>
+        </p>
+      )}
+      {ready && result.chosen.length > 0 && (
+        <p className={styles.leftOut} role="status">
+          Left out by you, to look further back:{' '}
+          {result.chosen.map((sym, i) => (
+            <span key={sym}>
+              {i > 0 && ', '}
+              {sym.replace(/\.TO$/, '')}{' '}
+              <button type="button" className={styles.linkBtn} onClick={() => putBack(sym)}>
+                Put back
+              </button>
+            </span>
+          ))}
+          . The rest of each mix is scaled up to make 100%.
+        </p>
+      )}
       {ready && (
         <>
           <div className={styles.results}>
@@ -1762,7 +1845,7 @@ export function PortfolioMixCompare({
               </div>
 
               <div className={styles.panel}>
-                <h3 className={styles.subTitle}>Dividends year by year</h3>
+                <h3 className={styles.subTitle}>Year by year: value, gain and dividends</h3>
                 <div className={styles.tableScroll}>
                   <table className={styles.table}>
                     <caption className={styles.srOnly}>
@@ -1771,6 +1854,13 @@ export function PortfolioMixCompare({
                     <thead>
                       <tr>
                         <th scope="col">Year</th>
+                        <th scope="col">
+                          Money in so far
+                          <span className={styles.yearNote}>
+                            {money(result.startAmount)} to start
+                            {result.monthlyAmount > 0 ? ` + ${addedText}` : ''}
+                          </span>
+                        </th>
                         {names.map((name, k) => (
                           <th key={tags[k]} scope="col" style={{ '--mix-color': colors[k] }}>
                             <span className={styles.swatch} aria-hidden="true" />
@@ -1780,25 +1870,35 @@ export function PortfolioMixCompare({
                       </tr>
                     </thead>
                     <tbody>
-                      {shownYears(years).map((y) => (
-                        <tr key={y}>
-                          <th scope="row">Year {y}</th>
-                          {names.map((name, k) => {
-                            const paid = result.dividendYears[k].years[y - 1].paid;
-                            return (
-                              <td key={tags[k]} className="tabular-nums">
-                                {money(paid)} a year
-                                <span className={styles.perMonth}>
-                                  {' '}
-                                  · {money(paid / 12)} a month
-                                </span>
-                              </td>
-                            );
-                          })}
-                        </tr>
-                      ))}
+                      {shownYears(years).map((y) => {
+                        const moneyIn = result.startAmount + result.monthlyAmount * 12 * y;
+                        return (
+                          <tr key={y}>
+                            <th scope="row">Year {y}</th>
+                            <td className="tabular-nums">{money(moneyIn)}</td>
+                            {names.map((name, k) => {
+                              const paid = result.dividendYears[k].years[y - 1].paid;
+                              const value = result.outcome.mixes[k].byYear[y - 1].typical;
+                              return (
+                                <td key={tags[k]} className="tabular-nums">
+                                  {money(value)}
+                                  <span
+                                    className={`${styles.yearReturn} ${value < moneyIn ? styles.yearDown : ''}`}
+                                  >
+                                    {signedMoney(value - moneyIn)} gain
+                                  </span>
+                                  <span className={styles.yearNote}>
+                                    {money(paid)} a year in dividends · {money(paid / 12)} a month
+                                  </span>
+                                </td>
+                              );
+                            })}
+                          </tr>
+                        );
+                      })}
                       <tr className={styles.totalRow}>
-                        <th scope="row">Total over {years} years</th>
+                        <th scope="row">Total dividends over {years} years</th>
+                        <td />
                         {names.map((name, k) => (
                           <td key={tags[k]} className="tabular-nums">
                             {money(result.dividendYears[k].total)}
@@ -1809,9 +1909,10 @@ export function PortfolioMixCompare({
                   </table>
                 </div>
                 <p className={styles.note}>
-                  The typical amount each year at today&rsquo;s yield, after any tax withheld. The
-                  amount grows with the market and your deposits, so the dividends do too; the yield
-                  itself can change.
+                  The typical value at the end of each year (the middle of the replays), the gain
+                  over the money in by then, and the dividends at today&rsquo;s yield, after any tax
+                  withheld. The money in is the amounts in Edit mixes. The dividends grow with the
+                  value; the yield itself can change.
                 </p>
               </div>
             </>
@@ -1869,7 +1970,13 @@ export function PortfolioMixCompare({
                     <thead>
                       <tr>
                         <th scope="col">Year</th>
-                        <th scope="col">Put in by then</th>
+                        <th scope="col">
+                          Money in so far
+                          <span className={styles.yearNote}>
+                            {money(result.startAmount)} to start
+                            {result.monthlyAmount > 0 ? ` + ${addedText}` : ''}
+                          </span>
+                        </th>
                         {names.map((name, k) => (
                           <th key={tags[k]} scope="col" style={{ '--mix-color': colors[k] }}>
                             <span className={styles.swatch} aria-hidden="true" />
@@ -1902,6 +2009,9 @@ export function PortfolioMixCompare({
                                   {y.months !== 12 ? ` in these ${y.months} months` : ' that year'}
                                 </span>
                                 <span className={styles.yearNote}>
+                                  {signedMoney(row.value - row.putIn)} over the money in
+                                </span>
+                                <span className={styles.yearNote}>
                                   {money(row.dividends)} in dividends
                                 </span>
                               </td>
@@ -1913,10 +2023,12 @@ export function PortfolioMixCompare({
                   </table>
                 </div>
                 <p className={styles.chartNote}>
-                  Each mix&rsquo;s own return each year, dividends in, and the dividends it paid,
-                  for {money(result.startAmount)} at the start
-                  {result.monthlyAmount > 0 ? ` and ${money(result.monthlyAmount)} a month` : ''}.
-                  The yearly return, past, is these years averaged: the ups and downs smoothed out.
+                  Not what you put in: the amounts in Edit mixes ({money(result.startAmount)} at the
+                  start
+                  {result.monthlyAmount > 0 ? `, then ${addedText}` : ''}), as if put into each mix
+                  back then. Each year shows the mix&rsquo;s value at its end, its own return that
+                  year (dividends in, deposits aside), and the dividends it paid. The yearly return,
+                  past, is these years averaged, with the ups and downs smoothed out.
                 </p>
               </div>
 
