@@ -60,7 +60,6 @@ const NAV_ITEMS = [
   { href: '/transactions', label: 'Transactions', icon: ArrowLeftRight },
   { href: '/tax', label: 'Tax', icon: Receipt },
   { href: '/community', label: 'Community', icon: Users },
-  { href: '/settings', label: 'Settings', icon: Settings },
 ];
 
 // Private pages: shown only when the server says this user is the admin.
@@ -69,14 +68,9 @@ const ADMIN_ITEMS = [
   { href: '/paper-trading', label: 'Paper trading', icon: FlaskConical },
 ];
 
-// The phone's bottom bar, in this order.
-const MOBILE_BOTTOM_HREFS = [
-  '/dashboard',
-  '/portfolio',
-  '/accounts',
-  '/dividends',
-  '/transactions',
-];
+// The phone's bottom bar, in this order. Home is the logo at the top; Settings is in the
+// profile menu.
+const MOBILE_BOTTOM_HREFS = ['/accounts', '/portfolio', '/watchlist', '/plan', '/dividends'];
 
 const PRIMARY_DESKTOP_HREFS = new Set([
   '/dashboard',
@@ -95,7 +89,6 @@ const GENERIC_HREFS = new Set([
   '/watchlist',
   '/tax',
   '/community',
-  '/settings',
 ]);
 const GENERIC_PRIMARY_HREFS = new Set([
   '/dashboard',

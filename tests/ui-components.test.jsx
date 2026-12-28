@@ -243,13 +243,15 @@ describe('Responsive UI & financial component rendering', () => {
         .getAllByRole('link')
         .map((link) => link.getAttribute('href'));
     expect(links('Mobile quick navigation')).toEqual([
-      '/dashboard',
-      '/portfolio',
       '/accounts',
+      '/portfolio',
+      '/watchlist',
+      '/plan',
       '/dividends',
-      '/transactions',
     ]);
     expect(links('Mobile navigation')).toContain('/positions');
+    // Settings is in the profile menu, not the side menu
+    expect(links('Mobile navigation')).not.toContain('/settings');
   });
 
   it('has a message button whose count follows what was read', () => {
