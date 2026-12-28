@@ -1369,7 +1369,7 @@ export function AccountDetailClient({
         )}
         <p className={styles.stockContributionFootnote}>
           {pensionView
-            ? 'Your own contributions, as saved from receipts or the plan. Your employer’s are not counted: they are not yours to deduct.'
+            ? 'What went into the plan, as saved from receipts or the plan’s app, your employer’s part included. Your employer’s part builds your pension but is not yours to deduct.'
             : !isTypeView
             ? `Contributions to this account only. Room covers all your ${registeredType} accounts.`
             : brokerFilter === 'ALL'

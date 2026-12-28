@@ -24,8 +24,8 @@ describe('a contribution history screenshot', () => {
       ['RRSP', 2025, 900, 'RRSP · Mar–Dec 2025'],
       ['RRSP', 2025, 1500.5, 'RRSP · First 60 days of 2026'],
       ['RRSP', 2026, 600.25, 'RRSP · Mar–Dec 2026'],
-      ['RPP', 2025, 1400, 'Your RPP contributions in 2025'],
-      ['RPP', 2026, 3900.75, 'Your RPP contributions so far in 2026'],
+      ['RPP', 2025, 1400, 'RPP contributions in 2025'],
+      ['RPP', 2026, 3900.75, 'RPP contributions so far in 2026'],
     ]);
     expect(rows.every((r) => r.source === 'screenshot')).toBe(true);
     expect(rows.filter((r) => r.accountType === 'RPP').every((r) => r.mode === 'override')).toBe(

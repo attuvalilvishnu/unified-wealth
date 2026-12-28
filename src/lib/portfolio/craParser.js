@@ -992,9 +992,10 @@ function parsePlanHistory(lines, defaultInstitution, sourceKind) {
         taxYear: year,
         amount,
         mode: 'override',
+        // A plan's app gives what went in, the employer's part included
         description: soFar
-          ? `Your RPP contributions so far in ${year}`
-          : `Your RPP contributions in ${year}`,
+          ? `RPP contributions so far in ${year}`
+          : `RPP contributions in ${year}`,
       });
       continue;
     }
@@ -1034,7 +1035,7 @@ function parsePlanHistory(lines, defaultInstitution, sourceKind) {
   }
   if (rows.some((row) => row.accountType === 'RPP')) {
     warnings.push(
-      'RPP: only your own part counts. If an amount includes your employer’s part, change it.',
+      'RPP: this is what went into the plan, which can be your employer’s. Only what came off your pay is yours to deduct; an employer’s part builds your pension but is not a deduction.',
     );
   }
   return { rows, warnings };
