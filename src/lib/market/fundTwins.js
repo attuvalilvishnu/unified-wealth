@@ -106,5 +106,28 @@ export function cheaperTwin(symbol, merOf, { amount } = {}) {
   };
 }
 
+/**
+ * When a fund is already the cheapest of its twins: { group, close, merPct, twins } (the twins
+ * with a known fee, as written without '.TO'), else null. Ties count as the cheapest.
+ */
+export function cheapestOfTwins(symbol, merOf) {
+  const found = GROUP_OF.get(keyOf(symbol));
+  if (!found) return null;
+  const own = Number(merOf(found.member.symbol));
+  if (!Number.isFinite(own)) return null;
+  const twins = found.group.members.filter((m) => {
+    if (m === found.member || Boolean(m.swap) !== Boolean(found.member.swap)) return false;
+    const mer = merOf(m.symbol);
+    return mer !== null && mer !== undefined && Number.isFinite(Number(mer));
+  });
+  if (!twins.length || cheaperTwin(symbol, merOf)) return null;
+  return {
+    group: found.group.name,
+    close: Boolean(found.group.close),
+    merPct: own,
+    twins: twins.map((m) => keyOf(m.symbol)),
+  };
+}
+
 /** How a fund's symbol reads: without '.TO'. */
 export const twinName = (symbol) => keyOf(symbol);

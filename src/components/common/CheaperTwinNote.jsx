@@ -30,3 +30,22 @@ export function CheaperTwinNote({ twin, symbol, held = false, currency = 'CAD', 
     </p>
   );
 }
+
+/** Said of a fund that already has the lowest fee of its twins (cheapestOfTwins). */
+export function CheapestTwinNote({ cheapest, symbol }) {
+  if (!cheapest) return null;
+  const others =
+    cheapest.twins.length > 1
+      ? `${cheapest.twins.slice(0, -1).join(', ')} and ${cheapest.twins.at(-1)}`
+      : cheapest.twins[0];
+  return (
+    <p className={styles.note}>
+      <PiggyBank size={14} aria-hidden="true" className={styles.icon} />
+      <span>
+        <strong>Lowest fee of its twins:</strong> {twinName(symbol)} at {pct(cheapest.merPct)} a
+        year costs no more than {others}, which{' '}
+        {cheapest.close ? 'have near the same mix' : `follow the same ${cheapest.group}`}.
+      </span>
+    </p>
+  );
+}

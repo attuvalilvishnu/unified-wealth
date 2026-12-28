@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cheaperTwin, twinSymbols } from '@/lib/market/fundTwins';
+import { cheaperTwin, cheapestOfTwins, twinSymbols } from '@/lib/market/fundTwins';
 
 const FEES = {
   'VFV.TO': 0.09,
@@ -55,5 +55,12 @@ describe('fund twins', () => {
   it('lists the funds to know the fees of', () => {
     expect(twinSymbols(['QQQ', 'AAPL']).sort()).toEqual(['QQQ', 'QQQM']);
     expect(twinSymbols(['XEQT'])).toEqual(['XEQT.TO', 'VEQT.TO', 'ZEQT.TO']);
+  });
+
+  it('says when a fund already has the lowest fee, ties included', () => {
+    expect(cheapestOfTwins('VOO', merOf)).toMatchObject({ group: 'S&P 500, in USD', merPct: 0.03 });
+    expect(cheapestOfTwins('XEQT', merOf).twins).toEqual(['VEQT', 'ZEQT']);
+    expect(cheapestOfTwins('QQQ', merOf)).toBeNull();
+    expect(cheapestOfTwins('AAPL', merOf)).toBeNull();
   });
 });

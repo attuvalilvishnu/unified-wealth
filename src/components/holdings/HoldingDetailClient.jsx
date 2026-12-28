@@ -7,7 +7,7 @@ import { CurrencySwitch } from '@/components/common/CurrencySwitch';
 import { ActivityFeed } from '@/components/common/ActivityFeed';
 import { Badge } from '@/components/common/Badge';
 import { Card } from '@/components/common/Card';
-import { CheaperTwinNote } from '@/components/common/CheaperTwinNote';
+import { CheaperTwinNote, CheapestTwinNote } from '@/components/common/CheaperTwinNote';
 import { EmptyState } from '@/components/common/EmptyState';
 import { InstrumentLogo } from '@/components/common/InstrumentLogo';
 import { SectorPieChart } from '@/components/charts/SectorPieChart';
@@ -17,7 +17,7 @@ import { usePreferences, useBrokerageLabel } from '@/components/layout/Preferenc
 import { useCompactViewport } from '@/lib/hooks/useCompactViewport';
 import { getAvailableChartRanges } from '@/lib/market/analyseMetrics';
 import { getInstrumentCatalogProfile } from '@/lib/market/etfCatalog';
-import { cheaperTwin, twinSymbols } from '@/lib/market/fundTwins';
+import { cheaperTwin, cheapestOfTwins, twinSymbols } from '@/lib/market/fundTwins';
 import { loadProfiles } from '@/components/watchlist/useWatchlistRows';
 import { buildPortfolioSummary, convertCurrency } from '@/lib/portfolio/calculator';
 import { isDividendTransaction } from '@/lib/portfolio/dividends';
@@ -400,14 +400,14 @@ export function HoldingDetailClient({
       active = false;
     };
   }, [targetUpper]);
-  const twin = cheaperTwin(
-    targetUpper,
-    (s) =>
-      formatSymbol(s) === targetBareUpper && Number.isFinite(effectiveProfile?.merPct)
-        ? effectiveProfile.merPct
-        : (twinFees[s.toUpperCase()]?.merPct ?? null),
-    { amount: hideBalances ? null : positionTotals?.totalMvDisplay }
-  );
+  const twinMerOf = (s) =>
+    formatSymbol(s) === targetBareUpper && Number.isFinite(effectiveProfile?.merPct)
+      ? effectiveProfile.merPct
+      : (twinFees[s.toUpperCase()]?.merPct ?? null);
+  const twin = cheaperTwin(targetUpper, twinMerOf, {
+    amount: hideBalances ? null : positionTotals?.totalMvDisplay,
+  });
+  const cheapest = twin ? null : cheapestOfTwins(targetUpper, twinMerOf);
 
   // Filter symbol dividends & trade transactions
   const {
@@ -1144,6 +1144,11 @@ export function HoldingDetailClient({
             </span>
           </div>
         </div>
+        {cheapest && (
+          <div className={styles.twinNote}>
+            <CheapestTwinNote cheapest={cheapest} symbol={targetUpper} />
+          </div>
+        )}
         {twin && (
           <div className={styles.twinNote}>
             <CheaperTwinNote
