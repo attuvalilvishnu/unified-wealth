@@ -5,6 +5,7 @@ import { readWatchlist } from '@/lib/portfolio/watchlist';
 import { loadPushUsers } from '@/lib/push/pushUsers';
 import { sendPushToUser } from '@/lib/push/sendPush';
 import { createAdminClient } from '@/lib/supabase/admin';
+import { loadMovedSettings, saveMovedSettings } from '@/lib/supabase/userSettings';
 
 const PRICES_PER_REQUEST = 60;
 
@@ -59,12 +60,14 @@ export async function POST(request) {
     // Read again, so that an alert added meanwhile is not lost.
     const { data } = await admin.auth.admin.getUserById(user.id);
     if (!data?.user) continue;
-    const { error } = await admin.auth.admin.updateUserById(user.id, {
-      user_metadata: {
-        price_alerts: readPriceAlerts(data.user).filter((alert) => !done.has(alert.id)),
-        watchlist: readWatchlist(data.user),
-      },
-    });
+    const latest = await loadMovedSettings(admin, data.user);
+    const { error } = await saveMovedSettings(
+      { client: admin, user: latest, admin: true },
+      {
+        price_alerts: readPriceAlerts(latest).filter((alert) => !done.has(alert.id)),
+        watchlist: readWatchlist(latest),
+      }
+    );
     if (error) console.error('[api/cron/price-alerts] Could not remove a sent alert:', error);
   }
   return NextResponse.json({ ok: true, sent });

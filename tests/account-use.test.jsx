@@ -4,6 +4,17 @@ import { Modal } from '@/components/common/Modal';
 import { AccountSettingsForm } from '@/components/accounts/AccountSettingsForm';
 
 const mocks = vi.hoisted(() => ({ refresh: vi.fn(), getAuthenticatedContext: vi.fn() }));
+// Saving to user_settings is tested on its own (user-settings.test.js): here it goes to the fake login
+vi.mock('@/lib/supabase/userSettings', async (importOriginal) => ({
+  ...(await importOriginal()),
+  saveMovedSettings: async ({ client, user, admin }, values) => {
+    const { error } = admin
+      ? await client.auth.admin.updateUserById(user.id, { user_metadata: values })
+      : await client.auth.updateUser({ data: values });
+    return { error: error || null };
+  },
+}));
+
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: mocks.refresh }) }));
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }));
 vi.mock('@/lib/supabase/server', () => ({

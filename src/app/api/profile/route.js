@@ -14,6 +14,7 @@ import { getAuthenticatedContext } from '@/lib/supabase/server';
 import { readUserSetting, saveUserSetting } from '@/lib/supabase/userSettings';
 import { isPlanKey, withCalculatorPlan } from '@/lib/portfolio/calculatorPlan';
 import { withSavedMix } from '@/lib/portfolio/savedMixes';
+import { saveMovedSettings } from '@/lib/supabase/userSettings';
 
 export async function GET() {
   const ctx = await getAuthenticatedContext();
@@ -57,7 +58,7 @@ export async function PATCH(request) {
       const { plans, live } = await loadCachedWealthsimpleRates();
       if (live) plan.ratesKey = ratesKeyOf(plan.plan, plans);
     }
-    const { error } = await ctx.supabase.auth.updateUser({ data: { wealthsimple_plan: plan } });
+    const { error } = await saveMovedSettings({ client: ctx.supabase, user: ctx.user }, { wealthsimple_plan: plan });
     if (error) {
       return NextResponse.json({ error: 'Failed to save your plan' }, { status: 500 });
     }
@@ -72,7 +73,7 @@ export async function PATCH(request) {
       return NextResponse.json({ error: 'Unknown plan' }, { status: 400 });
     }
     const plans = withCalculatorPlan(ctx.user.user_metadata?.calculator_plans, key, plan);
-    const { error } = await ctx.supabase.auth.updateUser({ data: { calculator_plans: plans } });
+    const { error } = await saveMovedSettings({ client: ctx.supabase, user: ctx.user }, { calculator_plans: plans });
     if (error) {
       return NextResponse.json({ error: 'Failed to save your plan' }, { status: 500 });
     }
@@ -87,7 +88,7 @@ export async function PATCH(request) {
       removeId: typeof body.savedMix?.removeId === 'string' ? body.savedMix.removeId : null,
     });
     if (!list) return NextResponse.json({ error: 'That mix could not be saved' }, { status: 400 });
-    const { error } = await ctx.supabase.auth.updateUser({ data: { saved_mixes: list } });
+    const { error } = await saveMovedSettings({ client: ctx.supabase, user: ctx.user }, { saved_mixes: list });
     if (error) {
       return NextResponse.json({ error: 'Failed to save your mix' }, { status: 500 });
     }
@@ -96,9 +97,7 @@ export async function PATCH(request) {
 
   // Also kept with the login and saved on its own.
   if (typeof body.showAiButton === 'boolean') {
-    const { error } = await ctx.supabase.auth.updateUser({
-      data: { show_ai_button: body.showAiButton },
-    });
+    const { error } = await saveMovedSettings({ client: ctx.supabase, user: ctx.user }, { show_ai_button: body.showAiButton });
     if (error) {
       return NextResponse.json({ error: 'Failed to save your choice' }, { status: 500 });
     }
@@ -107,9 +106,7 @@ export async function PATCH(request) {
 
   // Also kept with the login and saved on its own.
   if (typeof body.marketAlerts === 'boolean') {
-    const { error } = await ctx.supabase.auth.updateUser({
-      data: { market_alerts: body.marketAlerts },
-    });
+    const { error } = await saveMovedSettings({ client: ctx.supabase, user: ctx.user }, { market_alerts: body.marketAlerts });
     if (error) {
       return NextResponse.json({ error: 'Failed to save your choice' }, { status: 500 });
     }
@@ -120,7 +117,7 @@ export async function PATCH(request) {
   if (body.pushAlert !== undefined) {
     const off = withAlert(ctx.user, body.pushAlert?.kind, body.pushAlert?.on);
     if (!off) return NextResponse.json({ error: 'Unknown notification' }, { status: 400 });
-    const { error } = await ctx.supabase.auth.updateUser({ data: { push_off: off } });
+    const { error } = await saveMovedSettings({ client: ctx.supabase, user: ctx.user }, { push_off: off });
     if (error) {
       return NextResponse.json({ error: 'Failed to save your choice' }, { status: 500 });
     }
@@ -134,7 +131,7 @@ export async function PATCH(request) {
     if (lowCashTime === null && body.lowCashTime !== null) {
       return NextResponse.json({ error: 'Pick a time from the list' }, { status: 400 });
     }
-    const { error } = await ctx.supabase.auth.updateUser({ data: { low_cash_time: lowCashTime } });
+    const { error } = await saveMovedSettings({ client: ctx.supabase, user: ctx.user }, { low_cash_time: lowCashTime });
     if (error) {
       return NextResponse.json({ error: 'Failed to save your choice' }, { status: 500 });
     }
@@ -184,9 +181,7 @@ export async function PATCH(request) {
       );
     }
     const priceAlerts = readPriceAlerts(ctx.user).filter((alert) => isOn || alert.symbol !== symbol);
-    const { error } = await ctx.supabase.auth.updateUser({
-      data: { watchlist, price_alerts: priceAlerts },
-    });
+    const { error } = await saveMovedSettings({ client: ctx.supabase, user: ctx.user }, { watchlist, price_alerts: priceAlerts });
     if (error) {
       return NextResponse.json({ error: 'Failed to save your watchlist' }, { status: 500 });
     }
@@ -196,9 +191,7 @@ export async function PATCH(request) {
   // Also kept with the login: the member's own names for their brokerages, all at once.
   if (body.brokerageLabels !== undefined) {
     const brokerageLabels = normalizeBrokerageLabels(body.brokerageLabels);
-    const { error } = await ctx.supabase.auth.updateUser({
-      data: { brokerage_labels: brokerageLabels },
-    });
+    const { error } = await saveMovedSettings({ client: ctx.supabase, user: ctx.user }, { brokerage_labels: brokerageLabels });
     if (error) {
       return NextResponse.json({ error: 'Failed to save the names' }, { status: 500 });
     }
@@ -208,9 +201,7 @@ export async function PATCH(request) {
   // Also kept with the login: the brokerages left out of every page, by real name
   if (body.hiddenBrokerages !== undefined) {
     const hiddenBrokerages = normalizeHiddenBrokerages(body.hiddenBrokerages);
-    const { error } = await ctx.supabase.auth.updateUser({
-      data: { hidden_brokerages: hiddenBrokerages },
-    });
+    const { error } = await saveMovedSettings({ client: ctx.supabase, user: ctx.user }, { hidden_brokerages: hiddenBrokerages });
     if (error) {
       return NextResponse.json({ error: 'Failed to save the hidden brokerages' }, { status: 500 });
     }
@@ -221,7 +212,7 @@ export async function PATCH(request) {
   // Recurring buys the member marked paused, or said still run after a missed turn.
   if (body.recurringStatus !== undefined) {
     const recurringStatus = readRecurringStatus(body.recurringStatus);
-    const { error } = await ctx.supabase.auth.updateUser({ data: { recurring_status: recurringStatus } });
+    const { error } = await saveMovedSettings({ client: ctx.supabase, user: ctx.user }, { recurring_status: recurringStatus });
     if (error) {
       return NextResponse.json({ error: 'Failed to save the recurring buy' }, { status: 500 });
     }
@@ -236,7 +227,7 @@ export async function PATCH(request) {
         { status: 400 }
       );
     }
-    const { error } = await ctx.supabase.auth.updateUser({ data: { target_mix: mix } });
+    const { error } = await saveMovedSettings({ client: ctx.supabase, user: ctx.user }, { target_mix: mix });
     if (error) {
       return NextResponse.json({ error: 'Failed to save your target' }, { status: 500 });
     }
@@ -288,9 +279,7 @@ export async function PATCH(request) {
   // Kept with the login, and on for everyone who has not turned it off: whether a linked spouse's
   // Tax page shows this member's own figures (income, refund).
   if (typeof body.shareFinancesWithSpouse === 'boolean') {
-    const { error } = await ctx.supabase.auth.updateUser({
-      data: { share_finances_with_spouse: body.shareFinancesWithSpouse },
-    });
+    const { error } = await saveMovedSettings({ client: ctx.supabase, user: ctx.user }, { share_finances_with_spouse: body.shareFinancesWithSpouse });
     if (error) {
       return NextResponse.json({ error: 'Failed to save your choice' }, { status: 500 });
     }
@@ -301,9 +290,7 @@ export async function PATCH(request) {
 
   // Also kept with the login, so it is off for everyone who has not turned it on.
   if (typeof body.sharePortfolioValue === 'boolean') {
-    const { error } = await ctx.supabase.auth.updateUser({
-      data: { share_portfolio_value: body.sharePortfolioValue },
-    });
+    const { error } = await saveMovedSettings({ client: ctx.supabase, user: ctx.user }, { share_portfolio_value: body.sharePortfolioValue });
     if (error) {
       return NextResponse.json({ error: 'Failed to save your sharing choice' }, { status: 500 });
     }

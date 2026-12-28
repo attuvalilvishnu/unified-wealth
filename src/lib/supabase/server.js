@@ -3,6 +3,7 @@ import { createServerClient } from '@supabase/ssr';
 import { cookies } from 'next/headers';
 import { connection } from 'next/server';
 import { getSupabaseConfig } from './config';
+import { MOVED_SETTINGS, withMovedSettings } from './userSettings';
 
 export async function createClient() {
   const { url, anonKey, configured } = getSupabaseConfig();
@@ -58,10 +59,11 @@ export async function readAuthenticatedContext() {
 
   const [
     {
-      data: { user },
+      data: { user: rawUser },
       error,
     },
     { data: profile },
+    { data: settingRows },
   ] = await Promise.all([
     supabase.auth.getUser(),
     supabase
@@ -71,11 +73,20 @@ export async function readAuthenticatedContext() {
       )
       .eq('id', userId)
       .maybeSingle(),
+    // The choices kept apart from the login, so the sign-in cookie stays small
+    Promise.resolve(
+      supabase
+        .from('user_settings')
+        .select('key, value')
+        .eq('user_id', userId)
+        .in('key', MOVED_SETTINGS)
+    ).catch(() => ({ data: [] })),
   ]);
 
-  if (error || !user || user.id !== userId) {
+  if (error || !rawUser || rawUser.id !== userId) {
     return { configured: true, supabase, user: null, profile: null };
   }
+  const user = withMovedSettings(rawUser, settingRows || []);
 
   return {
     configured: true,

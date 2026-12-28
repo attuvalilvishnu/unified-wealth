@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { revalidatePath } from 'next/cache';
 import { ACCOUNT_USES } from '@/lib/portfolio/accountLabel';
 import { getAuthenticatedContext } from '@/lib/supabase/server';
+import { saveMovedSettings } from '@/lib/supabase/userSettings';
 
 /** Saves whether an account is for trading or only holds cash. Kept with the login. */
 export async function PATCH(request) {
@@ -37,7 +38,7 @@ export async function PATCH(request) {
       ([id]) => ids.has(id)
     )
   );
-  const { error } = await ctx.supabase.auth.updateUser({ data: { account_uses: uses } });
+  const { error } = await saveMovedSettings({ client: ctx.supabase, user: ctx.user }, { account_uses: uses });
   if (error) {
     return NextResponse.json({ error: 'Could not save your choice.' }, { status: 500 });
   }

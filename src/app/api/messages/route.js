@@ -3,6 +3,7 @@ import { clearedChatsOf, isClearedMessage } from '@/lib/community/clearedChats';
 import { sendPushToUser } from '@/lib/push/sendPush';
 import { getAuthenticatedContext } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
+import { saveMovedSettings } from '@/lib/supabase/userSettings';
 
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
@@ -262,14 +263,12 @@ export async function DELETE(request) {
 
   const cleared = clearedChatsOf(ctx.user);
   const before = Date.parse(cleared[peerId]) || 0;
-  const { error } = await ctx.supabase.auth.updateUser({
-    data: {
+  const { error } = await saveMovedSettings({ client: ctx.supabase, user: ctx.user }, {
       cleared_chats: {
         ...cleared,
         [peerId]: new Date(Math.max(before, upTo.getTime())).toISOString(),
       },
-    },
-  });
+    });
   if (error) {
     return NextResponse.json({ error: 'Could not clear the chat.' }, { status: 500 });
   }

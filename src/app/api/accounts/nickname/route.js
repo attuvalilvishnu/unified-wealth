@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { revalidatePath } from 'next/cache';
 import { getAuthenticatedContext } from '@/lib/supabase/server';
+import { saveMovedSettings } from '@/lib/supabase/userSettings';
 
 export async function PATCH(request) {
   const ctx = await getAuthenticatedContext();
@@ -38,9 +39,7 @@ export async function PATCH(request) {
         [accountId]: normalizedNickname,
       }).filter(([, name]) => name)
     );
-    const { error: saveError } = await ctx.supabase.auth.updateUser({
-      data: { account_nicknames: names },
-    });
+    const { error: saveError } = await saveMovedSettings({ client: ctx.supabase, user: ctx.user }, { account_nicknames: names });
     if (saveError) {
       return NextResponse.json({ error: 'Failed to update account nickname.' }, { status: 500 });
     }

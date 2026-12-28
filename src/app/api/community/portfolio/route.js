@@ -11,11 +11,14 @@ import {
 } from '@/lib/sample/portfolioSample';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { getAuthenticatedContext } from '@/lib/supabase/server';
+import { loadMovedSettings } from '@/lib/supabase/userSettings';
 
 /** Off unless the owner turned it on in Settings; also off when the setting cannot be read. */
 async function sharesTotals(admin, userId) {
   const { data, error } = await admin.auth.admin.getUserById(userId);
-  return !error && data?.user?.user_metadata?.share_portfolio_value === true;
+  if (error || !data?.user) return false;
+  const user = await loadMovedSettings(admin, data.user);
+  return user.user_metadata?.share_portfolio_value === true;
 }
 
 export async function GET(request) {

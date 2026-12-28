@@ -10,6 +10,7 @@
  */
 
 import { taxResultFromDraft } from '@/lib/tax/draftInputs';
+import { loadMovedSettings } from '@/lib/supabase/userSettings';
 import { readCredits } from '@/lib/tax/credits';
 import { tuitionTransferable } from '@/lib/tax/proofs';
 
@@ -109,7 +110,9 @@ export async function spouseData(admin, link, userId) {
 async function sharesFinances(admin, userId) {
   try {
     const { data } = await admin.auth.admin.getUserById(userId);
-    return data?.user?.user_metadata?.share_finances_with_spouse !== false;
+    if (!data?.user) return false;
+    const user = await loadMovedSettings(admin, data.user);
+    return user.user_metadata?.share_finances_with_spouse !== false;
   } catch {
     return false;
   }

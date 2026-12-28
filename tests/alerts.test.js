@@ -7,6 +7,17 @@ const mocks = vi.hoisted(() => ({
   fetchLiveQuotesBatch: vi.fn(),
   loadPortalPortfolioData: vi.fn(),
 }));
+// Saving to user_settings is tested on its own (user-settings.test.js): here it goes to the fake login
+vi.mock('@/lib/supabase/userSettings', async (importOriginal) => ({
+  ...(await importOriginal()),
+  saveMovedSettings: async ({ client, user, admin }, values) => {
+    const { error } = admin
+      ? await client.auth.admin.updateUserById(user.id, { user_metadata: values })
+      : await client.auth.updateUser({ data: values });
+    return { error: error || null };
+  },
+}));
+
 vi.mock('@/lib/push/sendPush', () => ({ sendPushToUser: mocks.sendPushToUser }));
 vi.mock('next/cache', () => ({ revalidateTag: vi.fn(), cacheLife: vi.fn(), cacheTag: vi.fn() }));
 vi.mock('@/lib/supabase/admin', () => ({ createAdminClient: mocks.createAdminClient }));

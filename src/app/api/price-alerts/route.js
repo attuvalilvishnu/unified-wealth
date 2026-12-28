@@ -3,14 +3,13 @@ import { fetchLiveQuotesBatch } from '@/lib/market/instrumentMarketData';
 import { MAX_PRICE_ALERTS, pctBetween, readPriceAlerts } from '@/lib/portfolio/priceAlerts';
 import { readWatchlist } from '@/lib/portfolio/watchlist';
 import { getAuthenticatedContext } from '@/lib/supabase/server';
+import { saveMovedSettings } from '@/lib/supabase/userSettings';
 
 const fail = (error, status) => NextResponse.json({ error }, { status });
 
 /** Saves the alerts. Their investments are on the watchlist, and stay there without an alert. */
 async function save(ctx, alerts, watchlist) {
-  const { error } = await ctx.supabase.auth.updateUser({
-    data: { price_alerts: alerts, watchlist },
-  });
+  const { error } = await saveMovedSettings({ client: ctx.supabase, user: ctx.user }, { price_alerts: alerts, watchlist });
   return error
     ? fail('Could not save the price alert.', 500)
     : NextResponse.json({ priceAlerts: alerts, watchlist });
