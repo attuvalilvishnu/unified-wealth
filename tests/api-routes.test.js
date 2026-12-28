@@ -198,6 +198,39 @@ describe('Protected API routes & error handling', () => {
     expect((await save({ key: 'ALL:CAD', plan: { years: 5 } })).status).toBe(500);
   });
 
+  it('saves a mix with the login, replaces one of the same name, and removes one', async () => {
+    const updateUser = vi.fn().mockResolvedValue({ error: null });
+    const kept = { id: 'mix-a', name: 'Steady', rows: [{ symbol: 'XEQT.TO', weight: 100 }], returnPct: 8, months: 120 };
+    getAuthenticatedContext.mockResolvedValue({
+      configured: true,
+      user: { id: 'user-1', user_metadata: { saved_mixes: [kept] } },
+      supabase: { auth: { updateUser } },
+    });
+    const send = (savedMix) =>
+      profilePatch(
+        new Request('http://localhost/api/profile', { method: 'PATCH', body: JSON.stringify({ savedMix }) })
+      );
+    // Weights that don't add up to 100 aren't saved
+    expect((await send({ mix: { ...kept, id: 'mix-b', rows: [{ symbol: 'VFV.TO', weight: 60 }] } })).status).toBe(400);
+    expect(updateUser).not.toHaveBeenCalled();
+
+    const growth = {
+      id: 'mix-b', name: 'Growth', returnPct: 14.27, yieldPct: 1.234, months: 73, from: '2020-11', to: '2026-11',
+      account: 'TFSA', rows: [{ symbol: 'vfv.to', weight: 80 }, { symbol: 'QQQM', weight: 20 }], extra: 'dropped',
+    };
+    const res = await send({ mix: growth });
+    const saved = {
+      id: 'mix-b', name: 'Growth', rows: [{ symbol: 'VFV.TO', weight: 80 }, { symbol: 'QQQM', weight: 20 }],
+      returnPct: 14.3, yieldPct: 1.2, months: 73, from: '2020-11', to: '2026-11', account: 'TFSA',
+    };
+    expect((await res.json()).savedMixes[1]).toEqual(saved);
+    expect(updateUser).toHaveBeenLastCalledWith({ data: { saved_mixes: [expect.objectContaining({ id: 'mix-a' }), saved] } });
+
+    expect(await (await send({ removeId: 'mix-a' })).json()).toEqual({ savedMixes: [] });
+    updateUser.mockResolvedValue({ error: { message: 'nope' } });
+    expect((await send({ mix: growth })).status).toBe(500);
+  });
+
   it('saves the choice to share dollar totals with the login', async () => {
     const updateUser = vi.fn().mockResolvedValue({ error: null });
     getAuthenticatedContext.mockResolvedValue({

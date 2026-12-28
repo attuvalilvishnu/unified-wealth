@@ -775,3 +775,50 @@
     font-size: 13px;
   }
 }
+
+/* A return from a saved mix */
+.mixChoices {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.mixChoiceList {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.mixChoice {
+  min-width: 96px;
+  max-width: 100%;
+  padding-inline: 10px;
+}
+
+.mixChoice span {
+  max-width: 18ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mixPick {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.mixSelect {
+  min-height: 36px;
+  padding: 6px 8px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  color: var(--text-primary);
+  background: var(--bg-surface);
+  font: inherit;
+  font-size: 13px;
+}
+
+.mixWarn {
+  color: var(--accent-amber-text, var(--text-secondary));
+}

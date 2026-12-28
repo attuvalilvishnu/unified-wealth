@@ -424,6 +424,36 @@ describe('Portfolio Return Projection Calculator', () => {
     expect(plan.getByRole('button', { name: 'Save' })).toBeEnabled();
   });
 
+  it('takes the return from a saved mix, for the plan or one account, and says how short its past is', () => {
+    const mixes = [
+      { id: 'mix-g', name: 'Growth', rows: [], returnPct: 14.3, yieldPct: 1, months: 73, from: '2020-11', to: '2026-11', account: 'TFSA' },
+      { id: 'mix-r', name: 'For school', rows: [], returnPct: 6.2, yieldPct: 2, months: 240, account: 'RESP' },
+    ];
+    render(
+      <PreferencesProvider>
+        <CalculatorView accounts={[account]} holdings={[holding]} transactions={[]} contributionEntries={[]} fxRate={{ rate: 1.4 }} savedMixes={mixes} />
+      </PreferencesProvider>
+    );
+    const plan = openPlan();
+    fireEvent.click(plan.getByRole('button', { name: /14\.3%\s*Growth/ }));
+    expect(plan.getByRole('spinbutton', { name: 'Expected return a year' })).toHaveValue(14.3);
+    expect(plan.getByRole('button', { name: /14\.3%\s*Growth/ })).toHaveAttribute('aria-pressed', 'true');
+    expect(plan.getByRole('note')).toHaveTextContent(/Growth: what it made a year over 6 years 1 month \(Nov 2020 to Nov 2026\).*short stretch/);
+    // A preset again: the mix is no longer the source
+    fireEvent.click(plan.getByRole('button', { name: /7%\s*Balanced/ }));
+    expect(plan.queryByRole('note')).toBeNull();
+
+    // One account: the RESP takes the mix made for it
+    fireEvent.click(plan.getByRole('checkbox', { name: 'Split by account' }));
+    fireEvent.click(plan.getByRole('button', { name: 'Saving for a child? Add an RESP' }));
+    const pickResp = plan.getByRole('combobox', { name: 'RESP return from a saved mix' });
+    // Made for an RESP first
+    expect(within(pickResp).getAllByRole('option')[1]).toHaveTextContent('For school · 6.2%');
+    fireEvent.change(pickResp, { target: { value: 'mix-r' } });
+    expect(plan.getByRole('spinbutton', { name: 'RESP expected return a year' })).toHaveValue(6.2);
+    expect(plan.getByRole('note')).toHaveTextContent(/For school: what it made a year over 20 years/);
+  });
+
   it('plans an RESP in the split, with its grant, when asked', () => {
     renderCalculator();
     const plan = openPlan();

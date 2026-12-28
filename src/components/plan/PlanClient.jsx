@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { PillSwitch } from '@/components/common/PillSwitch';
 import { CalculatorView } from '@/components/calculator/CalculatorView';
@@ -34,6 +34,7 @@ export function PlanClient({
   contributionEntries = [],
   fxRate = null,
   savedPlans = {},
+  savedMixes: savedMixesAtLoad = [],
   isSample = false,
 }) {
   const params = useSearchParams();
@@ -43,6 +44,24 @@ export function PlanClient({
   // My plan is always there, if hidden: the mixes take their amounts from it
   const [opened, setOpened] = useState(() => new Set(['plan', planTabOf(params?.get('tab'))]));
   const [plan, setPlan] = useState(null);
+  // Mixes saved from Compare mixes, which My plan can take its return from
+  const [savedMixes, setSavedMixes] = useState(savedMixesAtLoad);
+  // Saves (`{ mix }`) or removes (`{ removeId }`) one; true when it was kept
+  const changeSavedMix = useCallback(async (change) => {
+    try {
+      const res = await fetch('/api/profile', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ savedMix: change }),
+      });
+      if (!res.ok) return false;
+      const { savedMixes: list } = await res.json();
+      setSavedMixes(Array.isArray(list) ? list : []);
+      return true;
+    } catch {
+      return false;
+    }
+  }, []);
   const [compareView, setCompareView] = useState(tab === 'securities' ? 'securities' : 'mixes');
   const pick = (next) => {
     setTab(next);
@@ -75,6 +94,7 @@ export function PlanClient({
             contributionEntries={contributionEntries}
             fxRate={fxRate}
             savedPlans={savedPlans}
+            savedMixes={savedMixes}
             onPlan={setPlan}
           />
         </div>
@@ -86,6 +106,8 @@ export function PlanClient({
             tabs={tabs}
             view={compareView}
             plan={plan}
+            savedMixes={savedMixes}
+            onSavedMix={isSample ? null : changeSavedMix}
             holdings={holdings}
             accounts={accounts}
             fxRate={fxRate}

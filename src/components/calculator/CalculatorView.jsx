@@ -31,6 +31,7 @@ import {
 import { formatCurrency, formatEstimate, HIDDEN_AMOUNT } from '@/utils/format';
 import { PlanSheet } from './PlanSheet';
 import { SAVED_PLAN_FIELDS, cleanCalculatorPlan } from '@/lib/portfolio/calculatorPlan';
+import { historySpan } from '@/lib/portfolio/savedMixes';
 import { ProjectionChart } from './ProjectionChart';
 import styles from './CalculatorView.module.css';
 
@@ -78,6 +79,35 @@ function readNumber(text, min = 0) {
   return Number.isFinite(value) ? Math.max(min, value) : '';
 }
 
+/** Saved mixes, those made for this kind of account first, then those for all, then the rest. */
+function mixesFirstFor(mixes, type) {
+  const rank = (m) => (m.account === type ? 0 : m.account === 'ALL' ? 1 : 2);
+  return [...mixes].sort((a, b) => rank(a) - rank(b));
+}
+
+const monthName = (month) =>
+  month
+    ? new Intl.DateTimeFormat('en-CA', { month: 'short', year: 'numeric', timeZone: 'UTC' }).format(
+        new Date(`${month}-01T00:00:00Z`)
+      )
+    : null;
+
+/** Where a return from a saved mix comes from, and why a short past is a weak guide. */
+function MixReturnNote({ mix, years }) {
+  const short = mix.months < 120;
+  const span = historySpan(mix.months);
+  const when = mix.from && mix.to ? ` (${monthName(mix.from)} to ${monthName(mix.to)})` : '';
+  return (
+    <span className={`${styles.hint} ${short ? styles.mixWarn : ''}`} role="note">
+      {mix.name}: what it made a year over {span}
+      {when}, dividends in.{' '}
+      {short
+        ? `That is a short stretch, ${mix.months < 60 ? 'mostly one kind of market, ' : ''}and the next ${years} years can be far from it. A lower return is the safer plan.`
+        : 'The past is a guide, not a promise.'}
+    </span>
+  );
+}
+
 // Without recurring buys or contributions this year, Add starts empty; this is offered instead.
 const SUGGESTED_MONTHLY = 1000;
 
@@ -88,6 +118,8 @@ export function CalculatorView({
   contributionEntries = [],
   fxRate = null,
   savedPlans = {},
+  // Mixes saved from Compare mixes: a return to take for the plan, or for one account
+  savedMixes = [],
   // On the Plan page: its title and its tabs
   title = 'Calculator',
   tabs = null,
@@ -362,6 +394,17 @@ export function CalculatorView({
     else set('monthly', Math.round((Number(yearly) || 0) / 12));
   };
   const returnPct = pick('returnPct', BALANCED);
+  // The saved mix a return came from, while the return is still the mix's
+  const mixFor = (mixField, value) => {
+    const id = pick(mixField, '');
+    const mix = id ? savedMixes.find((m) => m.id === id) : null;
+    return mix && Number(value) === mix.returnPct ? mix : null;
+  };
+  const returnMix = mixFor('returnMix', returnPct);
+  const setReturn = (value, mix = null) => {
+    set('returnPct', value);
+    set('returnMix', mix ? mix.id : '');
+  };
   const years = pick('years', 20);
   const goal = pick('goal', '');
   const dividendYieldPct = pick('dividendYieldPct', live.dividendYieldPct);
@@ -1030,11 +1073,40 @@ export function CalculatorView({
                               step="0.5"
                               placeholder={String(Number(returnPct) || 0)}
                               value={own === null || own === undefined ? '' : own}
-                              onChange={(e) => set(returnField, readNumber(e.target.value, -20))}
+                              onChange={(e) => {
+                                set(returnField, readNumber(e.target.value, -20));
+                                set(`${returnField.replace('Pct', '')}Mix`, '');
+                              }}
                             />
                             <span className={styles.affix}>%</span>
                           </span>
                         </div>
+                        {savedMixes.length > 0 && (
+                          <label className={styles.mixPick}>
+                            <span className={styles.hint}>Return from a saved mix</span>
+                            <select
+                              className={styles.mixSelect}
+                              aria-label={`${name} return from a saved mix`}
+                              value={mixFor(`${name.toLowerCase()}ReturnMix`, own)?.id || ''}
+                              onChange={(e) => {
+                                const mix = savedMixes.find((m) => m.id === e.target.value);
+                                set(returnField, mix ? mix.returnPct : '');
+                                set(`${name.toLowerCase()}ReturnMix`, mix ? mix.id : '');
+                              }}
+                            >
+                              <option value="">None: the plan&rsquo;s return</option>
+                              {mixesFirstFor(savedMixes, name).map((mix) => (
+                                <option key={mix.id} value={mix.id}>
+                                  {mix.name} · {mix.returnPct}%
+                                  {mix.account && mix.account !== name ? ` (made for ${mix.account === 'ALL' ? 'all accounts' : mix.account})` : ''}
+                                </option>
+                              ))}
+                            </select>
+                          </label>
+                        )}
+                        {mixFor(`${name.toLowerCase()}ReturnMix`, own) && (
+                          <MixReturnNote mix={mixFor(`${name.toLowerCase()}ReturnMix`, own)} years={yearsShown} />
+                        )}
                         {overLimit(name) && (
                           <span className={styles.errorText} id={`${name}-limit`} role="alert">
                             {name === 'RESP'
@@ -1085,11 +1157,11 @@ export function CalculatorView({
                 <button
                   key={choice.label}
                   type="button"
-                  aria-pressed={Number(returnPct) === choice.value}
+                  aria-pressed={!returnMix && Number(returnPct) === choice.value}
                   className={`${styles.segment} ${
-                    Number(returnPct) === choice.value ? styles.segmentActive : ''
+                    !returnMix && Number(returnPct) === choice.value ? styles.segmentActive : ''
                   }`}
-                  onClick={() => set('returnPct', choice.value)}
+                  onClick={() => setReturn(choice.value)}
                 >
                   <strong>{choice.value}%</strong>
                   <span>{choice.label}</span>
@@ -1106,15 +1178,39 @@ export function CalculatorView({
                 step="0.5"
                 aria-label="Expected return a year"
                 value={returnPct}
-                onChange={(e) => set('returnPct', readNumber(e.target.value, -20))}
+                onChange={(e) => setReturn(readNumber(e.target.value, -20))}
               />
               <span className={styles.affix}>%</span>
             </span>
+            {savedMixes.length > 0 && (
+              <div className={styles.mixChoices}>
+                <span className={styles.hint} id="mix-return-label">
+                  Or what a saved mix made
+                </span>
+                <div className={styles.mixChoiceList} role="group" aria-labelledby="mix-return-label">
+                  {mixesFirstFor(savedMixes, accountType).map((mix) => (
+                    <button
+                      key={mix.id}
+                      type="button"
+                      aria-pressed={returnMix?.id === mix.id}
+                      className={`${styles.segment} ${styles.mixChoice} ${
+                        returnMix?.id === mix.id ? styles.segmentActive : ''
+                      }`}
+                      onClick={() => setReturn(mix.returnPct, mix)}
+                    >
+                      <strong>{mix.returnPct}%</strong>
+                      <span>{mix.name}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
             <span className={styles.hint}>
               Including dividends.
               {live.yearlyReturnPct !== null &&
                 ` Your portfolio has made ${live.yearlyReturnPct}% a year so far.`}
             </span>
+            {returnMix && <MixReturnNote mix={returnMix} years={yearsShown} />}
           </div>
 
           <div className={styles.field}>

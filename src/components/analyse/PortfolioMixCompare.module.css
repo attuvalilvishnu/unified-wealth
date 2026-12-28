@@ -582,6 +582,79 @@
   margin-bottom: 10px;
 }
 
+.tileActions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.saveBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-pill);
+  color: var(--text-secondary);
+  background: transparent;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.saveBtn:hover:not(:disabled) {
+  color: var(--text-primary);
+  border-color: var(--border-default);
+}
+
+.saveBtn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.saveDone {
+  color: var(--accent-emerald-bright);
+}
+
+.savedList {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: var(--space-4);
+}
+
+.savedHint {
+  color: var(--text-muted);
+  font-weight: 400;
+}
+
+.savedChip {
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid var(--border-subtle);
+  border-radius: 10px;
+  background: var(--bg-surface-elevated);
+}
+
+.savedLoad {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
+  padding: 6px 4px 6px 10px;
+  border: 0;
+  color: var(--text-muted);
+  background: transparent;
+  font-size: 11px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.savedLoad strong {
+  color: var(--text-primary);
+  font-size: 13px;
+}
+
 .badge {
   padding: 3px 8px;
   border-radius: var(--radius-pill);

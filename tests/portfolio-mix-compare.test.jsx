@@ -488,6 +488,54 @@ describe('comparing portfolio mixes', () => {
     expect(screen.getByRole('article', { name: 'Mix B' })).toBeInTheDocument();
   });
 
+  it('saves a mix for My plan, with its return and history, and compares a saved one again', async () => {
+    const onSavedMix = vi.fn().mockResolvedValue(true);
+    const saved = [
+      {
+        id: 'mix-old',
+        name: 'Bonds tilt',
+        rows: [{ symbol: 'ZAG.TO', weight: 100 }],
+        returnPct: 3.1,
+        yieldPct: 3,
+        months: 120,
+        account: 'RESP',
+      },
+    ];
+    render(
+      <PreferencesProvider initialCurrency="CAD" initialTheme="dark">
+        <PortfolioMixCompare holdingOptions={[]} catalog={[]} savedMixes={saved} onSavedMix={onSavedMix} />
+      </PreferencesProvider>,
+    );
+    await waitFor(() => expect(screen.getByText(/ended highest in/)).toBeInTheDocument(), {
+      timeout: 3000,
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Save Mix B for My plan' }));
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Save Mix B for My plan' })).toHaveTextContent('Saved'),
+    );
+    const { mix } = onSavedMix.mock.calls[0][0];
+    // Not given a name, it is named for what it holds; made for the account picked
+    expect(mix).toMatchObject({
+      name: 'VFV 80 · QQQM 20',
+      rows: [
+        { symbol: 'VFV.TO', weight: 80 },
+        { symbol: 'QQQM', weight: 20 },
+      ],
+      account: 'TFSA',
+    });
+    expect(mix.id).toMatch(/^mix-/);
+    expect(Number.isFinite(mix.returnPct)).toBe(true);
+    expect(mix.months).toBeGreaterThan(12);
+    expect(mix.from).toMatch(/^\d{4}-\d{2}$/);
+
+    // A saved mix comes back as a third mix, under its own name
+    fireEvent.click(screen.getByRole('button', { name: /Edit mixes/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Compare Bonds tilt' }));
+    expect(screen.getByRole('group', { name: /Bonds tilt/ })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Delete saved mix Bonds tilt' }));
+    expect(onSavedMix).toHaveBeenLastCalledWith({ removeId: 'mix-old' });
+  });
+
   it('reads back only short names for known mixes', () => {
     expect(readLabels({ 0: 'Safe', 1: '   ', 2: 'x'.repeat(40), 7: 'Gone' })).toEqual({
       0: 'Safe',

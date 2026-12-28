@@ -19,8 +19,15 @@ const NUMBER_FIELDS = {
 };
 const BOOLEAN_FIELDS = ['reinvestDividends', 'todaysDollars', 'splitByAccount', 'exactAmounts'];
 const ADD_EVERY = ['month', 'year'];
+// The saved mix a return was taken from (its id), for the whole plan and for each account
+export const MIX_FIELDS = ['returnMix', 'tfsaReturnMix', 'rrspReturnMix', 'fhsaReturnMix', 'respReturnMix'];
 
-export const SAVED_PLAN_FIELDS = [...Object.keys(NUMBER_FIELDS), ...BOOLEAN_FIELDS, 'addEvery'];
+export const SAVED_PLAN_FIELDS = [
+  ...Object.keys(NUMBER_FIELDS),
+  ...BOOLEAN_FIELDS,
+  'addEvery',
+  ...MIX_FIELDS,
+];
 export const MAX_SAVED_PLANS = 40;
 
 /** Keeps only fields that can be saved, with sensible values; null when nothing is left. */
@@ -36,6 +43,9 @@ export function cleanCalculatorPlan(plan) {
     if (typeof plan[field] === 'boolean') clean[field] = plan[field];
   }
   if (ADD_EVERY.includes(plan.addEvery)) clean.addEvery = plan.addEvery;
+  for (const field of MIX_FIELDS) {
+    if (typeof plan[field] === 'string' && /^[a-z0-9-]{1,40}$/i.test(plan[field])) clean[field] = plan[field];
+  }
   return Object.keys(clean).length > 0 ? clean : null;
 }
 

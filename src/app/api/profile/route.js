@@ -12,6 +12,7 @@ import { MAX_WATCHED, readWatchlist } from '@/lib/portfolio/watchlist';
 import { getAuthenticatedContext } from '@/lib/supabase/server';
 import { readUserSetting, saveUserSetting } from '@/lib/supabase/userSettings';
 import { isPlanKey, withCalculatorPlan } from '@/lib/portfolio/calculatorPlan';
+import { withSavedMix } from '@/lib/portfolio/savedMixes';
 
 export async function GET() {
   const ctx = await getAuthenticatedContext();
@@ -75,6 +76,21 @@ export async function PATCH(request) {
       return NextResponse.json({ error: 'Failed to save your plan' }, { status: 500 });
     }
     return NextResponse.json({ calculatorPlan: plans[key] || null });
+  }
+
+  // A mix saved from Compare mixes, kept with the login for My plan to use.
+  // `{ mix }` saves it (one of the same name is replaced); `{ removeId }` takes one out.
+  if (body.savedMix !== undefined) {
+    const list = withSavedMix(ctx.user.user_metadata?.saved_mixes, {
+      mix: body.savedMix?.mix || null,
+      removeId: typeof body.savedMix?.removeId === 'string' ? body.savedMix.removeId : null,
+    });
+    if (!list) return NextResponse.json({ error: 'That mix could not be saved' }, { status: 400 });
+    const { error } = await ctx.supabase.auth.updateUser({ data: { saved_mixes: list } });
+    if (error) {
+      return NextResponse.json({ error: 'Failed to save your mix' }, { status: 500 });
+    }
+    return NextResponse.json({ savedMixes: list });
   }
 
   // Also kept with the login and saved on its own.

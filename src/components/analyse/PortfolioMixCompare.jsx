@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Bookmark,
+  BookmarkCheck,
   Check,
   ChevronDown,
   ChevronLeft,
@@ -46,6 +48,7 @@ import {
 } from '@/lib/market/portfolioMix';
 import { PillSwitch } from '@/components/common/PillSwitch';
 import { formatCurrency, formatEstimate } from '@/utils/format';
+import { MAX_SAVED_MIXES, newMixId } from '@/lib/portfolio/savedMixes';
 import styles from './PortfolioMixCompare.module.css';
 // The amount boxes look as they do on My plan
 import calc from '@/components/calculator/CalculatorView.module.css';
@@ -153,6 +156,31 @@ export const MIX_STORAGE_KEY = 'uw_analyse_mixes_v1';
 const text = (v, max = 16) => String(v ?? '').slice(0, max);
 
 export const MAX_MIX_LABEL = 24;
+
+/** A name for a mix that was not given one, from its holdings: "VFV 80 · QQQM 20". */
+export function nameFromRows(weights) {
+  const parts = weights.map(
+    (w) => `${w.symbol.replace(/\.(TO|NE|V|CN)$/, '')} ${Math.round(w.share * 100)}`,
+  );
+  let name = '';
+  for (const part of parts) {
+    const next = name ? `${name} · ${part}` : part;
+    if (next.length > MAX_MIX_LABEL)
+      return name ? `${name} …`.slice(0, MAX_MIX_LABEL) : part.slice(0, MAX_MIX_LABEL);
+    name = next;
+  }
+  return name || 'My mix';
+}
+
+/** Where a saved mix was made for: the kind of account, or all of them. */
+export const SAVED_FOR = {
+  ALL: 'All accounts',
+  TFSA: 'TFSA',
+  RRSP: 'RRSP',
+  FHSA: 'FHSA',
+  RESP: 'RESP',
+  TAXABLE: 'Non-registered',
+};
 
 /** Names given to the mixes, by their letter (0 for A): only short, non-empty text. */
 export function readLabels(raw) {
@@ -692,7 +720,13 @@ const TABLE_GROUPS = (years) => [
   },
 ];
 
-export function PortfolioMixCompare({ holdingOptions = [], catalog = [], plan = null }) {
+export function PortfolioMixCompare({
+  holdingOptions = [],
+  catalog = [],
+  plan = null,
+  savedMixes = [],
+  onSavedMix = null,
+}) {
   // What was last entered on this device, else your example to start from
   const [saved] = useState(readSavedMixes);
   const [mixes, setMixes] = useState(saved?.mixes || DEFAULT_MIXES);
@@ -1230,6 +1264,49 @@ export function PortfolioMixCompare({ holdingOptions = [], catalog = [], plan = 
     (_, k) => labels[tags[k]] || (k === portfolioAt ? `Your ${accountWord}` : MIX_NAMES[tags[k]]),
   );
   const colors = mixes.map((_, k) => SERIES_COLORS[tags[k]]);
+
+  // Saving a mix, for My plan to use as an expected return: by letter, how the save went
+  const [saveStates, setSaveStates] = useState({});
+  const savedFor = allAccounts ? 'ALL' : account;
+  const savedNameOf = (k) =>
+    labels[tags[k]] || (k === portfolioAt ? names[k] : nameFromRows(parsed[k].weights));
+  const savedMatch = (k) => {
+    const name = savedNameOf(k).toLowerCase();
+    return savedMixes.find((m) => m.name.toLowerCase() === name) || null;
+  };
+  const saveMix = async (k) => {
+    if (!onSavedMix || result.state !== 'ready') return;
+    const tag = tags[k];
+    setSaveStates((prev) => ({ ...prev, [tag]: 'saving' }));
+    const months = result.months;
+    const ok = await onSavedMix({
+      mix: {
+        id: savedMatch(k)?.id || newMixId(),
+        name: savedNameOf(k),
+        rows: parsed[k].weights.map((w) => ({
+          symbol: w.symbol,
+          weight: Math.round(w.share * 1000) / 10,
+        })),
+        returnPct: result.stats[k].annualReturn * 100,
+        yieldPct: (result.yields[k]?.value || 0) * 100,
+        months: months.length,
+        from: months[0],
+        to: months[months.length - 1],
+        account: savedFor,
+      },
+    });
+    setSaveStates((prev) => ({ ...prev, [tag]: ok ? 'saved' : 'failed' }));
+  };
+  // A saved mix taken back in: a new mix with its name, or in place of the last when full
+  const loadSaved = (saved) => {
+    const rows = saved.rows.map((r) => ({ symbol: r.symbol, weight: String(r.weight) }));
+    const at = mixes.length < MAX_MIXES ? mixes.length : mixes.length - 1;
+    const nextMixes = [...mixes.slice(0, at), rows];
+    const nextTags = fitTags(tags.slice(0, at), nextMixes.length);
+    setMixes(nextMixes);
+    setTags(nextTags);
+    setLabels((prev) => ({ ...prev, [nextTags[at]]: saved.name }));
+  };
   const ready = result.state === 'ready';
   const best = ready
     ? result.outcome.mixes.reduce(
@@ -1494,7 +1571,41 @@ export function PortfolioMixCompare({ holdingOptions = [], catalog = [], plan = 
                       <span className={styles.swatch} aria-hidden="true" />
                       {names[k]}
                     </span>
-                    {k === best && <span className={styles.badge}>Most often ahead</span>}
+                    <span className={styles.tileActions}>
+                      {k === best && <span className={styles.badge}>Most often ahead</span>}
+                      {onSavedMix && (
+                        <button
+                          type="button"
+                          className={`${styles.saveBtn} ${saveStates[tags[k]] === 'saved' ? styles.saveDone : ''}`}
+                          aria-label={`Save ${names[k]} for My plan`}
+                          title={
+                            saveStates[tags[k]] === 'failed'
+                              ? 'Could not save. Try again.'
+                              : savedMatch(k)
+                                ? 'Saved. Save again to update it'
+                                : 'Save, to use its return in My plan'
+                          }
+                          disabled={
+                            saveStates[tags[k]] === 'saving' ||
+                            (!savedMatch(k) && savedMixes.length >= MAX_SAVED_MIXES)
+                          }
+                          onClick={() => saveMix(k)}
+                        >
+                          {saveStates[tags[k]] === 'saved' || savedMatch(k) ? (
+                            <BookmarkCheck size={14} aria-hidden="true" />
+                          ) : (
+                            <Bookmark size={14} aria-hidden="true" />
+                          )}
+                          {saveStates[tags[k]] === 'saving'
+                            ? 'Saving…'
+                            : saveStates[tags[k]] === 'saved'
+                              ? 'Saved'
+                              : saveStates[tags[k]] === 'failed'
+                                ? 'Try again'
+                                : 'Save'}
+                        </button>
+                      )}
+                    </span>
                   </div>
                   <p className={styles.tileLabel}>Typical in {years} years</p>
                   <p className={`${styles.tileValue} tabular-nums`} title={money(m.typical)}>
@@ -1919,6 +2030,43 @@ export function PortfolioMixCompare({ holdingOptions = [], catalog = [], plan = 
               <option key={s} value={s} />
             ))}
           </datalist>
+
+          {savedMixes.length > 0 && (
+            <div className={styles.savedList} role="group" aria-labelledby="saved-mixes-label">
+              <span className={styles.fieldLabel} id="saved-mixes-label">
+                Saved mixes{' '}
+                <span className={styles.savedHint}>
+                  · tap one to compare it{mixes.length >= MAX_MIXES ? ', in place of the last' : ''}
+                </span>
+              </span>
+              <span className={styles.chips}>
+                {savedMixes.map((m) => (
+                  <span key={m.id} className={styles.savedChip}>
+                    <button
+                      type="button"
+                      className={styles.savedLoad}
+                      aria-label={`Compare ${m.name}`}
+                      onClick={() => loadSaved(m)}
+                    >
+                      <strong>{m.name}</strong>
+                      <span>
+                        {SAVED_FOR[m.account] || 'Any account'} · {m.returnPct}% a year
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      className={styles.iconBtn}
+                      aria-label={`Delete saved mix ${m.name}`}
+                      title="Delete"
+                      onClick={() => onSavedMix?.({ removeId: m.id })}
+                    >
+                      <X size={13} aria-hidden="true" />
+                    </button>
+                  </span>
+                ))}
+              </span>
+            </div>
+          )}
 
           <div className={styles.mixes}>
             {mixes.map((rows, k) => {

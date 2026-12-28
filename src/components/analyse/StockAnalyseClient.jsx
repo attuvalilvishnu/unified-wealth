@@ -123,6 +123,8 @@ export function StockAnalyseClient({
   tabs = null,
   view: viewShown,
   plan = null,
+  savedMixes = [],
+  onSavedMix = null,
 }) {
   const { displayCurrency, setDisplayCurrency, hideBalances } = usePreferences();
 
@@ -796,6 +798,8 @@ export function StockAnalyseClient({
           holdingOptions={userHoldingOptions}
           catalog={catalogList}
           plan={plan}
+          savedMixes={savedMixes}
+          onSavedMix={onSavedMix}
         />
       ) : (
       <>
