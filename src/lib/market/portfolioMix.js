@@ -195,13 +195,14 @@ export function mixMonthlyReturns(weights, returnsBySymbol, months) {
 }
 
 /** What the money would have grown to, month by month: the start, then each month's deposit. */
-export function growth(returns, { start = 0, monthly = 0 } = {}) {
+export function growth(returns, { start = 0, monthly = 0, deposits = null } = {}) {
   const values = [start];
   let value = start;
-  for (const r of returns) {
-    value = value * (1 + r) + monthly;
+  returns.forEach((r, i) => {
+    // Real deposits can be withdrawals too; the value never goes below nothing
+    value = Math.max(0, value * (1 + r) + (deposits ? deposits[i] : monthly));
     values.push(value);
-  }
+  });
   return values;
 }
 
@@ -362,13 +363,13 @@ export function weighted(weights, valueOf) {
  * month, the value at its start times the dividend part of its return (total less price). They
  * are reinvested, as in `growth`. Returns the last 12 months' and the whole period's.
  */
-export function pastDividends(series, { start = 0, monthly = 0 } = {}) {
+export function pastDividends(series, { start = 0, monthly = 0, deposits = null } = {}) {
   let value = start;
   const byMonth = [];
-  for (const r of series) {
+  series.forEach((r, i) => {
     byMonth.push(value * Math.max(0, r.total - r.price));
-    value = value * (1 + r.total) + monthly;
-  }
+    value = Math.max(0, value * (1 + r.total) + (deposits ? deposits[i] : monthly));
+  });
   return {
     lastYear: byMonth.slice(-12).reduce((a, b) => a + b, 0),
     total: byMonth.reduce((a, b) => a + b, 0),
@@ -381,7 +382,7 @@ export function pastDividends(series, { start = 0, monthly = 0 } = {}) {
  * first year (up to 17 months). For each, the value at its end, its own return (the months chained, deposits aside),
  * the dividends paid in it, and what had been put in by its end.
  */
-export function pastByYear(series, months, { start = 0, monthly = 0 } = {}) {
+export function pastByYear(series, months, { start = 0, monthly = 0, deposits = null } = {}) {
   const out = [];
   let value = start;
   let putIn = start;
@@ -395,8 +396,9 @@ export function pastByYear(series, months, { start = 0, monthly = 0 } = {}) {
       const r = series[m];
       dividends += value * Math.max(0, r.total - r.price);
       chained *= 1 + r.total;
-      value = value * (1 + r.total) + monthly;
-      putIn += monthly;
+      const added = deposits ? deposits[m] : monthly;
+      value = Math.max(0, value * (1 + r.total) + added);
+      putIn += added;
     }
     out.push({
       from: months[i],
@@ -528,4 +530,39 @@ export function mixAccountOf(type) {
   if (t.includes('RESP')) return 'RESP';
   if (/RRSP|RRIF|LIRA|\bLIF\b|\bRSP\b/.test(t)) return 'RRSP';
   return 'TAXABLE';
+}
+
+/**
+ * The money that went in and out each month, in CAD, for each kind of account and for all of
+ * them ('ALL'): deposits, contributions, transfers in and grants less withdrawals and transfers
+ * out. Moves between two of one's own accounts cancel out within a kind and in 'ALL'.
+ * `flowOf(tx)` gives a transaction's signed amount in CAD, or null when it is not money in or out.
+ */
+export function depositsByMonth(transactions = [], accounts = [], flowOf) {
+  const kindOf = new Map(accounts.map((a) => [a.id, mixAccountOf(a.accountType)]));
+  const out = { ALL: new Map() };
+  for (const tx of transactions) {
+    const amount = flowOf(tx);
+    const month = String(tx?.transactionDate || '').slice(0, 7);
+    if (!amount || !/^\d{4}-\d{2}$/.test(month)) continue;
+    const kind = kindOf.get(tx.accountId) || 'TAXABLE';
+    for (const key of ['ALL', kind]) {
+      if (!out[key]) out[key] = new Map();
+      out[key].set(month, (out[key].get(month) || 0) + amount);
+    }
+  }
+  return out;
+}
+
+/**
+ * Real deposits lined up with the months compared: what went in before the first month (the
+ * start), then each month's own. Null when nothing went in.
+ */
+export function realDeposits(byMonth, months) {
+  if (!byMonth || byMonth.size === 0 || months.length === 0) return null;
+  let start = 0;
+  for (const [month, amount] of byMonth) if (month < months[0]) start += amount;
+  const each = months.map((m) => byMonth.get(m) || 0);
+  if (start <= 0 && each.every((d) => d === 0)) return null;
+  return { start: Math.max(0, start), each };
 }

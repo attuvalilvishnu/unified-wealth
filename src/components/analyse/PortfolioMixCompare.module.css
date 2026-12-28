@@ -1270,3 +1270,8 @@
   font-size: 12px;
   font-weight: 500;
 }
+
+.pastMoney {
+  align-self: flex-start;
+  margin-bottom: 10px;
+}

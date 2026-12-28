@@ -8,7 +8,7 @@ import {
   readLabels,
 } from '@/components/analyse/PortfolioMixCompare';
 import { StockAnalyseClient } from '@/components/analyse/StockAnalyseClient';
-import { pastByYear } from '@/lib/market/portfolioMix';
+import { depositsByMonth, pastByYear, realDeposits } from '@/lib/market/portfolioMix';
 import {
   niceTicks,
   shownYears,
@@ -655,6 +655,68 @@ describe('comparing portfolio mixes', () => {
     ]);
     fireEvent.click(screen.getByRole('button', { name: 'Put back' }));
     expect(screen.getByText(/These mixes go back only to/)).toBeInTheDocument();
+  });
+
+  it('adds up real money in and out by month and kind of account, and lines it up', () => {
+    const accounts = [
+      { id: 't', accountType: 'TFSA' },
+      { id: 'r', accountType: 'RRIF' },
+    ];
+    const tx = (accountId, transactionDate, amount) => ({ accountId, transactionDate, amount });
+    const by = depositsByMonth(
+      [
+        tx('t', '2023-05-02', 5000),
+        tx('t', '2024-01-10', 1000),
+        tx('t', '2024-01-20', -300),
+        tx('r', '2024-02-01', 2000),
+        tx('t', '2024-02-03', null),
+      ],
+      accounts,
+      (t) => t.amount,
+    );
+    expect(by.TFSA.get('2024-01')).toBe(700);
+    expect(by.RRSP.get('2024-02')).toBe(2000);
+    expect(by.ALL.get('2024-02')).toBe(2000);
+    // What went in before the months compared is the start
+    expect(realDeposits(by.TFSA, ['2024-01', '2024-02'])).toEqual({ start: 5000, each: [700, 0] });
+    expect(realDeposits(by.FHSA, ['2024-01'])).toBeNull();
+    // Withdrawals never take the value below nothing
+    const years = pastByYear(
+      Array.from({ length: 12 }, () => ({ total: 0, price: 0 })),
+      Array.from({ length: 12 }, (_, i) => `m${i}`),
+      { start: 100, deposits: [-500, ...Array(11).fill(10)] },
+    );
+    expect(years[0].value).toBe(110);
+  });
+
+  it('shows the past with your real deposits, or with the amounts in Edit mixes', async () => {
+    const deposits = depositsByMonth(
+      [
+        { accountId: 't', transactionDate: months[0].slice(0, 7) + '-05', amount: 1000 },
+        { accountId: 't', transactionDate: months[10].slice(0, 7) + '-05', amount: 2000 },
+      ],
+      [{ id: 't', accountType: 'TFSA' }],
+      (t) => t.amount,
+    );
+    render(
+      <PreferencesProvider initialCurrency="CAD" initialTheme="dark">
+        <PortfolioMixCompare holdingOptions={[]} catalog={[]} deposits={deposits} />
+      </PreferencesProvider>,
+    );
+    await waitFor(() => expect(screen.getByText(/ended highest in/)).toBeInTheDocument(), {
+      timeout: 3000,
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'The past' }));
+    expect(
+      screen.getByRole('heading', { name: 'What your real deposits to your TFSA would have done' }),
+    ).toBeInTheDocument();
+    const rows = within(
+      screen.getByRole('table', { name: 'The past run, a year at a time' }),
+    ).getAllByRole('row');
+    // Money in: the $3,000 of real deposits, never the amounts typed
+    expect(rows.at(-1)).toHaveTextContent('$3,000');
+    fireEvent.click(screen.getByRole('button', { name: 'Amounts in Edit mixes' }));
+    expect(screen.getByRole('heading', { name: /^What \$10,000/ })).toBeInTheDocument();
   });
 
   it('reads back only short names for known mixes', () => {

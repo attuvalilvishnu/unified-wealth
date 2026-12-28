@@ -116,6 +116,7 @@ export function PlanClient({
             savedMixes={savedMixes}
             onSavedMix={isSample ? null : changeSavedMix}
             onUseInPlan={useInPlan}
+            transactions={transactions}
             holdings={holdings}
             accounts={accounts}
             fxRate={fxRate}

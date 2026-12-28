@@ -34,7 +34,8 @@ import {
   formatSymbol,
   HIDDEN_AMOUNT,
 } from '@/utils/format';
-import { mixAccountOf } from '@/lib/market/portfolioMix';
+import { depositsByMonth, mixAccountOf } from '@/lib/market/portfolioMix';
+import { computeNetExternalFlows } from '@/lib/portfolio/calculator';
 import styles from './StockAnalyseClient.module.css';
 
 const QUICK_PRESETS = [
@@ -126,6 +127,7 @@ export function StockAnalyseClient({
   savedMixes = [],
   onSavedMix = null,
   onUseInPlan = null,
+  transactions = [],
 }) {
   const { displayCurrency, setDisplayCurrency, hideBalances } = usePreferences();
 
@@ -190,6 +192,16 @@ export function StockAnalyseClient({
       positionByTicker: posMap,
     };
   }, [holdings, accounts, fxRate, displayCurrency]);
+
+  // Real money in and out each month, in CAD, for the past of Compare mixes
+  const mixDeposits = useMemo(() => {
+    if (!transactions.length) return null;
+    const rate = Number(fxRate?.rate) || null;
+    return depositsByMonth(transactions, accounts, (tx) => {
+      const { netFlows, flowCount, fxMissing } = computeNetExternalFlows([tx], 'CAD', rate);
+      return flowCount && !fxMissing ? netFlows : null;
+    });
+  }, [transactions, accounts, fxRate]);
 
   const [picks, setPicks] = useState(() => toPicks(defaultTickers));
   const selectedTickers = useMemo(() => picks.map((pick) => pick.ticker), [picks]);
@@ -802,6 +814,7 @@ export function StockAnalyseClient({
           savedMixes={savedMixes}
           onSavedMix={onSavedMix}
           onUseInPlan={onUseInPlan}
+          deposits={mixDeposits}
         />
       ) : (
       <>

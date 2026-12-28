@@ -34,6 +34,7 @@ import {
   monthlyReturns,
   pastDividends,
   pastByYear,
+  realDeposits,
   previousMonth,
   recentVolatility,
   SUGGESTION_BOND,
@@ -237,6 +238,7 @@ export function readSavedMixes() {
       tags: fitTags(raw.tags, mixes.length),
       labels: readLabels(raw.labels),
       suggestOpen: raw.suggestOpen === true,
+      pastMoney: raw.pastMoney === 'typed' ? 'typed' : 'real',
       // Securities left out to look further back
       skip: Array.isArray(raw.skip)
         ? raw.skip
@@ -738,6 +740,8 @@ export function PortfolioMixCompare({
   savedMixes = [],
   onSavedMix = null,
   onUseInPlan = null,
+  // Real money in and out each month, by kind of account ({ ALL, TFSA, … }: month → CAD)
+  deposits = null,
 }) {
   // What was last entered on this device, else your example to start from
   const [saved] = useState(readSavedMixes);
@@ -749,6 +753,8 @@ export function PortfolioMixCompare({
   const [renaming, setRenaming] = useState(null);
   // Young securities left out on request, so the mixes can be compared over more years
   const [skip, setSkip] = useState(saved?.skip || []);
+  // The past with your real deposits and withdrawals, or with the amounts in Edit mixes
+  const [pastMoney, setPastMoney] = useState(saved?.pastMoney || 'real');
   const leaveOut = (symbols) => setSkip((prev) => [...new Set([...prev, ...symbols])]);
   const putBack = (symbol) => setSkip((prev) => prev.filter((s) => s !== symbol));
   // Long mixes opened in full, by letter
@@ -849,6 +855,7 @@ export function PortfolioMixCompare({
           tab: resultTab,
           suggestOpen,
           skip,
+          pastMoney,
         }),
       );
     } catch {
@@ -868,6 +875,7 @@ export function PortfolioMixCompare({
     resultTab,
     suggestOpen,
     skip,
+    pastMoney,
   ]);
   const [editOpen, setEditOpen] = useState(false);
   // The mix a security was just added to: its new first row gets the cursor once drawn
@@ -1186,6 +1194,15 @@ export function PortfolioMixCompare({
       const type = market[s].quote?.instrumentType || getInstrumentCatalogProfile(s)?.assetType;
       return /EQUITY|STOCK/i.test(String(type || '')) ? 0 : null;
     };
+    // The past: your real money in and out, month by month, in these accounts, if asked and known
+    const real =
+      pastMoney === 'real' ? realDeposits(deposits?.[allAccounts ? 'ALL' : account], months) : null;
+    const pastStart = real ? real.start : startAmount;
+    const pastDeposits = real ? real.each : null;
+    const pastMoneyIn = [pastStart];
+    months.forEach((_, i) =>
+      pastMoneyIn.push(pastMoneyIn[i] + (pastDeposits ? pastDeposits[i] : monthlyAmount)),
+    );
     const outcome = simulateMixes(
       series.map((s) => s.map((r) => r.total)),
       { years, start: startAmount, monthly: monthlyAmount, runs: MIX_RUNS },
@@ -1197,10 +1214,13 @@ export function PortfolioMixCompare({
       monthlyAmount,
       months,
       stats: series.map((s) => mixStats(s)),
+      pastReal: Boolean(real),
+      pastStart,
+      pastMoneyIn,
       past: series.map((s) =>
         growth(
           s.map((r) => r.total),
-          { start: startAmount, monthly: monthlyAmount },
+          { start: pastStart, monthly: monthlyAmount, deposits: pastDeposits },
         ),
       ),
       outcome,
@@ -1209,10 +1229,14 @@ export function PortfolioMixCompare({
         dividendsByYear(m.byYear, { start: startAmount, yieldRate: yields[k].value }),
       ),
       dividends: series.map((s) =>
-        pastDividends(s, { start: startAmount, monthly: monthlyAmount }),
+        pastDividends(s, { start: pastStart, monthly: monthlyAmount, deposits: pastDeposits }),
       ),
       pastYears: series.map((s) =>
-        pastByYear(s, months, { start: startAmount, monthly: monthlyAmount }),
+        pastByYear(s, months, {
+          start: pastStart,
+          monthly: monthlyAmount,
+          deposits: pastDeposits,
+        }),
       ),
       mers: kept.map((p) => weighted(p.weights, merOf)),
       left: left
@@ -1230,7 +1254,22 @@ export function PortfolioMixCompare({
           own: s in held.bySymbol,
         })),
     };
-  }, [parsed, market, currencyOf, usdCad, withholdingOf, held, years, start, monthly, skip]);
+  }, [
+    parsed,
+    market,
+    currencyOf,
+    usdCad,
+    withholdingOf,
+    held,
+    years,
+    start,
+    monthly,
+    skip,
+    pastMoney,
+    deposits,
+    allAccounts,
+    account,
+  ]);
 
   // Lower, medium and higher risk versions of the portfolio in the account picked
   const suggested = useMemo(() => {
@@ -1923,11 +1962,30 @@ export function PortfolioMixCompare({
               <div className={styles.panel}>
                 <div className={styles.panelHead}>
                   <h3 className={styles.subTitle}>
-                    What {money(Number(start) || 0)}
-                    {Number(added) > 0 ? ` and ${addedText}` : ''} would have done
+                    {result.pastReal
+                      ? `What your real deposits${allAccounts ? '' : ` to your ${accountWord}`} would have done`
+                      : `What ${money(Number(start) || 0)}${Number(added) > 0 ? ` and ${addedText}` : ''} would have done`}
                   </h3>
                   <ChartViewSwitch value={chartView} onChange={setChartView} />
                 </div>
+                {deposits?.[allAccounts ? 'ALL' : account]?.size > 0 && (
+                  <PillSwitch
+                    label="Money in the past"
+                    value={pastMoney}
+                    options={[
+                      ['real', 'Your real deposits'],
+                      ['typed', 'Amounts in Edit mixes'],
+                    ]}
+                    onChange={setPastMoney}
+                    className={styles.pastMoney}
+                  />
+                )}
+                {pastMoney === 'real' && !result.pastReal && (
+                  <p className={styles.chartNote}>
+                    No deposits to your {accountWord} on record, so the amounts in Edit mixes are
+                    used.
+                  </p>
+                )}
                 {chartView === 'gain' ? (
                   <>
                     {/* The deposits are the same for every mix and dwarf what sets them apart, so
@@ -1940,9 +1998,7 @@ export function PortfolioMixCompare({
                       lines={result.past.map((values, k) => ({
                         name: names[k],
                         color: colors[k],
-                        values: values.map(
-                          (v, i) => v - result.startAmount - result.monthlyAmount * i,
-                        ),
+                        values: values.map((v, i) => v - result.pastMoneyIn[i]),
                       }))}
                     />
                     <p className={styles.chartNote}>
@@ -1973,8 +2029,9 @@ export function PortfolioMixCompare({
                         <th scope="col">
                           Money in so far
                           <span className={styles.yearNote}>
-                            {money(result.startAmount)} to start
-                            {result.monthlyAmount > 0 ? ` + ${addedText}` : ''}
+                            {result.pastReal
+                              ? 'your deposits less withdrawals'
+                              : `${money(result.startAmount)} to start${result.monthlyAmount > 0 ? ` + ${addedText}` : ''}`}
                           </span>
                         </th>
                         {names.map((name, k) => (
@@ -2023,11 +2080,11 @@ export function PortfolioMixCompare({
                   </table>
                 </div>
                 <p className={styles.chartNote}>
-                  Not what you put in: the amounts in Edit mixes ({money(result.startAmount)} at the
-                  start
-                  {result.monthlyAmount > 0 ? `, then ${addedText}` : ''}), as if put into each mix
-                  back then. Each year shows the mix&rsquo;s value at its end, its own return that
-                  year (dividends in, deposits aside), and the dividends it paid. The yearly return,
+                  {result.pastReal
+                    ? `Your real money: ${money(result.pastStart)} put in before ${monthLabel(result.months[0])}, then each month's deposits less withdrawals, as if each mix had held it.`
+                    : `Not what you put in: the amounts in Edit mixes (${money(result.startAmount)} at the start${result.monthlyAmount > 0 ? `, then ${addedText}` : ''}), as if put into each mix back then.`}{' '}
+                  Each year shows the mix&rsquo;s value at its end, its own return that year
+                  (dividends in, deposits aside), and the dividends it paid. The yearly return,
                   past, is these years averaged, with the ups and downs smoothed out.
                 </p>
               </div>
