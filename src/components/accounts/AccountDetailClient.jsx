@@ -908,6 +908,14 @@ export function AccountDetailClient({
       if (!res.ok) {
         throw new Error('Could not save account nickname.');
       }
+      // An account of holdings added by hand is known by its name: its page moves with it
+      const movedTo = (await res.json().catch(() => ({})))?.account?.id;
+      if (!isTypeView && movedTo && movedTo !== displayTargetAccount.id) {
+        setNicknameOverride(undefined);
+        router.replace(`/accounts/${encodeURIComponent(movedTo)}`);
+        refreshPages();
+        return;
+      }
       // Reloads this page and drops the copies kept of the others, which show the old name.
       // The saved name then takes over from the local one in the same update.
       startTransition(() => {
