@@ -74,6 +74,8 @@ export function PerformanceAreaChart({
   isSample = false,
   variant = 'default',
   onOpenAllocation,
+  // Told the range in view and its snapshots, whenever they change
+  onRangeChange,
 }) {
   const { hideBalances } = usePreferences();
   const formatAmount = (value, options) =>
@@ -156,6 +158,9 @@ export function PerformanceAreaChart({
     () => filterByTimeframe(snapshots, effectiveTimeframe),
     [snapshots, effectiveTimeframe]
   );
+  useEffect(() => {
+    onRangeChange?.({ timeframe: effectiveTimeframe, snapshots: filteredSnapshots });
+  }, [onRangeChange, effectiveTimeframe, filteredSnapshots]);
 
   const metrics = useMemo(
     () =>

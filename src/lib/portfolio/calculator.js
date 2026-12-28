@@ -1,5 +1,6 @@
 import { getAccountCategory, getInvestedAccountIds } from './accountLabel';
 import { classifyCashflowTransaction } from './contributions';
+import { documentedGain, statementRate, statementRateText } from './planAccounts';
 import { formatSymbol } from '@/utils/format';
 
 /**
@@ -28,6 +29,7 @@ export function convertCurrency(amount, fromCurrency, toCurrency, usdToCadRate) 
 export function normalizeAssetClass(assetType) {
   const raw = (assetType || '').toLowerCase();
   if (raw === 'etf' || raw === 'etfs') return 'ETFs';
+  if (raw === 'mutual fund' || raw === 'mutual funds') return 'Mutual funds';
   if (raw === 'bond' || raw === 'bonds' || raw === 'fixed income') return 'Bonds';
   if (raw === 'cash') return 'Cash';
   if (raw === 'real estate' || raw === 'reit') return 'Real Estate';
@@ -455,6 +457,27 @@ export function computeEstimatedAccountReturns({
       currency: displayCurrency,
       usdToCadRate: fxRate?.rate || null,
     });
+    // An account added by hand (a group plan) has no transactions: its statements give the gain
+    const own = holdingsByAccount.get(account.id) || [];
+    if (
+      accountTransactions.length === 0 &&
+      own.length > 0 &&
+      own.every((h) => h.source === 'manual')
+    ) {
+      // The statement's own rate since the first contribution, as it gives it
+      const rate = statementRate(own);
+      if (rate) {
+        return { ...account, returnPct: rate.pct, returnText: statementRateText(rate) };
+      }
+      const shown = documentedGain(own);
+      if (shown?.estimate != null && shown.putIn > 0) {
+        return {
+          ...account,
+          returnPct: (shown.estimate / shown.putIn) * 100,
+          returnApproximate: shown.approximate,
+        };
+      }
+    }
     return {
       ...account,
       returnPct: hasCompleteDepositHistory({

@@ -117,7 +117,7 @@ export async function POST(request) {
     account_type: account.accountType,
     ticker: h.ticker,
     security_name: h.securityName,
-    asset_type: 'Other',
+    asset_type: 'Mutual Fund',
     quantity: h.quantity,
     current_price: h.price,
     currency: 'CAD',

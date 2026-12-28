@@ -125,6 +125,8 @@ export const DASHBOARD_SECTIONS = [
     options: [
       account,
       choice('count', 'How many', [[5, '5'], [10, '10'], [20, '20']], 5),
+      // Group plan funds (Manulife) and other mutual funds, in the list or left out of it
+      choice('mutualFunds', 'Mutual funds', [[true, 'Show'], [false, 'Hide']], true),
       rankBy([['value', 'Value'], ['return', 'All time'], ['today', 'Today']], 'value', 'Which holdings make the list'),
       columns(
         [

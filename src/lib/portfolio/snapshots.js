@@ -109,7 +109,8 @@ export function mapManualHoldingRow(row) {
     accountType: row.account_type || 'Investment',
     ticker: row.ticker,
     securityName: row.security_name || row.ticker,
-    assetType: row.asset_type || 'Other',
+    // A group plan's funds (added from its statements) are mutual funds, also when saved before
+    assetType: /^GROUP-/.test(row.ticker || '') ? 'Mutual Fund' : row.asset_type || 'Other',
     quantity: qty,
     averageCost: avgCost,
     costBasisReliable: avgCost !== null && avgCost >= 0,

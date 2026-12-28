@@ -61,6 +61,7 @@ import { isDividendTransaction } from '@/lib/portfolio/dividends';
 import { useMarketRefresh } from '@/lib/hooks/useMarketRefresh';
 import { buildDividendAnalytics } from '@/lib/portfolio/dividends';
 import { computeEstimatedHoldingReturn } from '@/lib/portfolio/holdingReturns';
+import { documentedGain, planFundOf, statementRate } from '@/lib/portfolio/planAccounts';
 import { computePortfolioSectorBreakdown } from '@/lib/portfolio/sectorBreakdown';
 import {
   formatCurrency,
@@ -224,6 +225,23 @@ export function DashboardClient({
       });
       if (returnEstimate !== null) returns.set(symbol, returnEstimate);
     }
+    // A group plan's fund (added from its statements): the statement's own rate since the first
+    // contribution, and its share of the plan's gain (estimated until every statement is in)
+    for (const h of summary.holdings) {
+      if (!planFundOf(h)) continue;
+      const own = summary.holdings.filter((other) => other.accountId === h.accountId);
+      const rate = statementRate(own);
+      if (!rate) continue;
+      const shown = documentedGain(own);
+      const accountValue = own.reduce((sum, other) => sum + Number(other.marketValueDisplay || 0), 0);
+      const share = accountValue > 0 ? Number(h.marketValueDisplay || 0) / accountValue : 0;
+      const gainCad = shown?.estimate != null ? shown.estimate * share : null;
+      returns.set(formatSymbol(h.ticker), {
+        totalReturnPct: rate.pct,
+        totalReturnValue: gainCad === null ? null : convertCurrency(gainCad, 'CAD', displayCurrency, fxRate?.rate || null),
+        fromStatement: true,
+      });
+    }
     return returns;
   }, [summary.holdings, transactions, displayCurrency, fxRate]);
 
@@ -276,9 +294,14 @@ export function DashboardClient({
 
   const holdingsIn = (options) => {
     const account = accountOf(options);
-    const combined = account
+    const inAccount = account
       ? combineSameInvestment(summary.holdings.filter((h) => h.accountId === account.id))
       : allHoldings;
+    // Mutual funds (a group plan's) left out when the card is set to hide them
+    const combined =
+      options.mutualFunds === false
+        ? inAccount.filter((item) => String(item.assetType || '').toLowerCase() !== 'mutual fund')
+        : inAccount;
     const total = combined.reduce((sum, item) => sum + Number(item.marketValueDisplay || 0), 0);
     const sortValue = {
       value: (item) => item.marketValueDisplay,

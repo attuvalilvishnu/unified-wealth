@@ -105,18 +105,19 @@ function getAccountCategory(accountType) {
   return 'Others';
 }
 
-// Filters of the "By investment" ring. Everything that is not an ETF or a stock, cash
+// Filters of the "By investment" ring. Everything that is not an ETF, a stock or a mutual fund, cash
 // included, is in the last one, so the three always add up to the whole portfolio.
 const TYPE_FILTERS = [
   { key: 'all', label: 'All', of: 'your whole portfolio' },
   { key: 'etf', label: 'ETFs', of: 'your ETFs' },
   { key: 'equity', label: 'Equity', of: 'your equity' },
+  { key: 'mutual fund', label: 'Mutual funds', of: 'your mutual funds' },
   { key: 'other', label: 'Others', of: 'your other investments and cash' },
 ];
 
 function typeFilterOf(holding) {
   const type = String(holding.assetType || '').toLowerCase();
-  return type === 'etf' || type === 'equity' ? type : 'other';
+  return type === 'etf' || type === 'equity' || type === 'mutual fund' ? type : 'other';
 }
 
 // Shares are shown with one decimal. Anything below this would read "0.0%", so it is left out.

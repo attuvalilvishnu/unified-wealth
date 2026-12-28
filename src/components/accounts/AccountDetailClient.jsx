@@ -5,9 +5,11 @@ import {
   documentedGain,
   planFundOf,
   planHistory,
+  statementRate,
+  statementRateText,
   statementDate,
 } from '@/lib/portfolio/planAccounts';
-import { startTransition, useEffect, useMemo, useState, useSyncExternalStore, useRef } from 'react';
+import { startTransition, useCallback, useEffect, useMemo, useState, useSyncExternalStore, useRef } from 'react';
 import { useSwipeTabs } from '@/lib/hooks/useSwipeTabs';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -302,6 +304,29 @@ export function planGainTotal(holdings = []) {
     approximate,
     // The statement's own 1-year rate of return, for one account (each plan has its own)
     oneYear: oneYears.length === 1 ? oneYears[0] : null,
+    // And its rate since the first contribution, as the statement gives it
+    rateText: byAccount.size === 1 ? statementRateText(statementRate(holdings)) : null,
+  };
+}
+
+// The gain of accounts added by hand over the chart's range (all time when it is ALL): the change in
+// their value less the money put in over it, with the percentage on what was there plus half of it
+export function planRangeGain(allTime, range) {
+  const snaps = range?.snapshots || [];
+  if (!range || range.timeframe === 'ALL' || snaps.length < 2) return allTime;
+  const first = snaps[0];
+  const last = snaps.at(-1);
+  if (first.totalInvestedCad == null || last.totalInvestedCad == null) return allTime;
+  const putIn = Number(last.totalInvestedCad) - Number(first.totalInvestedCad);
+  const gain = Number(last.totalValueCad) - Number(first.totalValueCad) - putIn;
+  const base = Number(first.totalValueCad) + putIn / 2;
+  return {
+    ...allTime,
+    gain: Math.round(gain * 100) / 100,
+    putIn: Math.round(putIn * 100) / 100,
+    pct: base > 0 ? (gain / base) * 100 : null,
+    oneYear: null,
+    timeframe: range.timeframe,
   };
 }
 
@@ -776,6 +801,17 @@ export function AccountDetailClient({
     return Math.max(computedCad, acctCad);
   }, [isTypeView, scopedAccounts, summary.totals, targetAccount, fxRate]);
 
+  const [chartRange, setChartRange] = useState(null);
+  // The chart's range, kept only when it really changes (its period or its end points), so telling
+  // it again on each render is not a change
+  const onChartRange = useCallback(({ timeframe, snapshots: snaps = [] }) => {
+    const ends = snaps.length >= 2 ? [snaps[0], snaps.at(-1)] : [];
+    const key = [
+      timeframe,
+      ...ends.map((x) => `${x.snapshotDate}:${x.totalValueCad}:${x.totalInvestedCad}`),
+    ].join('|');
+    setChartRange((prev) => (prev?.key === key ? prev : { key, timeframe, snapshots: ends }));
+  }, []);
   const scopedSnapshots = useMemo(
     () =>
       planSnapshots(scopedHoldings, fxRate?.rate || 1.4) ||
@@ -1166,7 +1202,9 @@ export function AccountDetailClient({
       ? Number(targetAccount.brokerAllTimeReturnPct)
       : null;
 
-  const handAddedGain = planGainTotal(scopedHoldings);
+  const allTimeHandAddedGain = planGainTotal(scopedHoldings);
+  // For the range picked on the chart: its change in value less the money put in over it
+  const handAddedGain = allTimeHandAddedGain && planRangeGain(allTimeHandAddedGain, chartRange);
   const fromCad = (cad) =>
     displayCurrency === 'USD' && fxRate?.rate ? cad / fxRate.rate : cad;
 
@@ -2060,11 +2098,14 @@ export function AccountDetailClient({
                 title="From the plan statements: the gain since the first contribution, estimated from each plan's own rate of return until every statement is in. The rest of the value is money put in."
               >
                 {formatSignedCurrency(fromCad(handAddedGain.gain), displayCurrency)}
-                {handAddedGain.pct !== null
-                  ? ` (${formatPercent(handAddedGain.pct, { signed: true, decimals: 2 })})`
-                  : ''}{' '}
+                {!handAddedGain.timeframe && handAddedGain.rateText
+                  ? ` (${handAddedGain.rateText})`
+                  : handAddedGain.pct !== null
+                    ? ` (${formatPercent(handAddedGain.pct, { signed: true, decimals: 2 })})`
+                    : ''}{' '}
                 <span className={styles.heroReturnLabel}>
-                  gain{handAddedGain.approximate ? ' (approx.)' : ''} ·{' '}
+                  gain{handAddedGain.timeframe ? ` in ${handAddedGain.timeframe}` : ''}
+                  {handAddedGain.approximate ? ' (approx.)' : ''} ·{' '}
                   {formatCurrency(fromCad(handAddedGain.putIn), displayCurrency)} put in
                   {handAddedGain.oneYear !== null
                     ? ` · ${formatPercent(handAddedGain.oneYear, { signed: true, decimals: 1 })} in 1 year`
@@ -2187,6 +2228,7 @@ export function AccountDetailClient({
                 isSample={isSample}
                 variant="account"
                 onOpenAllocation={() => setAllocationOpen(true)}
+                onRangeChange={onChartRange}
               />
             </div>
           </div>

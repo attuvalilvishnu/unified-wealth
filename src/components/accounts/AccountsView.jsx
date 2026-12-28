@@ -1423,8 +1423,13 @@ export function AccountsView({
                                   : styles.acctReturnNeg
                               } tabular-nums`}
                             >
-                              {acct.returnPct >= 0 ? '+ ' : '- '}
-                              {Math.abs(acct.returnPct).toFixed(2)}% all time
+                              {acct.returnText || (
+                                <>
+                                  {acct.returnPct >= 0 ? '+ ' : '- '}
+                                  {Math.abs(acct.returnPct).toFixed(2)}% all time
+                                  {acct.returnApproximate ? ' (approx.)' : ''}
+                                </>
+                              )}
                             </span>
                           )}
                         </div>

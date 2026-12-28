@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { planGainLine, planGainTotal } from '@/components/accounts/AccountDetailClient';
+import {
+  planGainLine,
+  planGainTotal,
+  planRangeGain,
+} from '@/components/accounts/AccountDetailClient';
 
 const plan = (accountId, growth, sinceFirst) => ({
   accountId,
@@ -27,6 +31,21 @@ describe('the gain of accounts added by hand, on the account page', () => {
     expect(planGainTotal([withYear]).oneYear).toBe(18.2);
     expect(planGainTotal([withYear, plan('b', 5, 14)]).oneYear).toBeNull();
     expect(planGainLine([withYear])).toContain('· 18.2% in 1 year ·');
+  });
+
+  it('follows the range picked on the chart: the change in value less the money put in', () => {
+    const allTime = planGainTotal([plan('a', 5, 14)]);
+    const snap = (value, putIn) => ({ totalValueCad: value, totalInvestedCad: putIn });
+    expect(
+      planRangeGain(allTime, { timeframe: 'ALL', snapshots: [snap(0, 0), snap(1140, 1000)] }),
+    ).toBe(allTime);
+    const sixMonths = planRangeGain(allTime, {
+      timeframe: '6M',
+      snapshots: [snap(600, 560), snap(800, 700), snap(1140, 1066.94)],
+    });
+    expect(sixMonths).toMatchObject({ timeframe: '6M', putIn: 506.94, oneYear: null });
+    expect(sixMonths.gain).toBeCloseTo(33.06, 2);
+    expect(sixMonths.pct).toBeCloseTo((33.06 / (600 + 506.94 / 2)) * 100, 2);
   });
 
   it('is not shown beside an account synced from a broker', () => {

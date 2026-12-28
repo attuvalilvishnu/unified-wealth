@@ -265,6 +265,26 @@ export function planHistory(holdings = [], today = new Date().toISOString().slic
 }
 
 /**
+ * The statement's own rate of return since the first contribution, as it gives it: a yearly rate
+ * once the plan is a year old, else the whole period's ({ pct, yearly, since } or null).
+ */
+export function statementRate(holdings = []) {
+  const shown = documentedGain(holdings);
+  const pct = Number(shown?.returns?.sinceFirst);
+  const since = shown?.returns?.firstContribution;
+  if (!shown || shown.returns?.sinceFirst == null || !Number.isFinite(pct) || !since) return null;
+  const years = (Date.parse(shown.latest) - Date.parse(since)) / (365.25 * DAY_MS);
+  return { pct, yearly: years > 1, since };
+}
+
+/** "+24.4% a year since Jun 6, 2025" / "+14.0% since Jan 30, 2026". */
+export function statementRateText(rate) {
+  if (!rate) return null;
+  const sign = rate.pct >= 0 ? '+' : '−';
+  return `${sign}${Math.abs(rate.pct).toFixed(1)}%${rate.yearly ? ' a year' : ''} since ${statementDate(rate.since)}`;
+}
+
+/**
  * Each statement's growth in value of the accounts added by hand, with the day it was added:
  * the gain those accounts show on that day ([{ addedOn, growth }]).
  */

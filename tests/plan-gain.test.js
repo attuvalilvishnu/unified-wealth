@@ -157,3 +157,41 @@ describe('the value history of accounts added by hand', () => {
     expect(planHistory([{ accountId: 'x', source: 'snaptrade' }])).toEqual([]);
   });
 });
+
+describe('the account list', () => {
+  it('says a rate is yearly once the plan is a year old, as the statement gives it', async () => {
+    const { statementRate, statementRateText } = await import('../src/lib/portfolio/planAccounts');
+    const holding = {
+      accountId: 'm',
+      source: 'manual',
+      quantity: 1,
+      currentPrice: 1,
+      growthLog: [{ asOf: '2026-09-30', growth: 1 }],
+      planReturns: { sinceFirst: 24.4, firstContribution: '2025-06-06' },
+    };
+    expect(statementRateText(statementRate([holding]))).toBe('+24.4% a year since Jun 6, 2025');
+  });
+
+  it('gives an account added by hand its return from its statements', async () => {
+    const { computeEstimatedAccountReturns } = await import('../src/lib/portfolio/calculator');
+    const [account] = computeEstimatedAccountReturns({
+      accounts: [{ id: 'm', brokerageName: 'Example Life', currency: 'CAD', cashBalance: 0 }],
+      holdings: [
+        {
+          accountId: 'm',
+          source: 'manual',
+          quantity: 10,
+          currentPrice: 114,
+          currency: 'CAD',
+          growthLog: [{ asOf: '2026-09-30', growth: 5 }],
+          planReturns: { sinceFirst: 14, firstContribution: '2026-01-30' },
+        },
+      ],
+      transactions: [],
+      fxRate: { rate: 1.4 },
+    });
+    // The statement's own rate, as it gives it
+    expect(account.returnPct).toBe(14);
+    expect(account.returnText).toBe('+14.0% since Jan 30, 2026');
+  });
+});
