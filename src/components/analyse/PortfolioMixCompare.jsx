@@ -46,6 +46,8 @@ import {
 import { PillSwitch } from '@/components/common/PillSwitch';
 import { formatCurrency, formatEstimate } from '@/utils/format';
 import styles from './PortfolioMixCompare.module.css';
+// The amount boxes look as they do on My plan
+import calc from '@/components/calculator/CalculatorView.module.css';
 
 const MIX_NAMES = ['Mix A', 'Mix B', 'Mix C'];
 
@@ -63,7 +65,8 @@ export function fitTags(tags, count) {
     if (!kept.includes(t)) kept.push(t);
   return kept;
 }
-const YEAR_CHOICES = [1, 3, 5, 10, 15, 20, 30];
+// As on My plan: a few common spans, and a slider for any from 1 to 50
+const YEAR_PRESETS = [1, 5, 10, 20, 30];
 const DEFAULT_MIXES = [
   [
     { symbol: 'VFV', weight: '50' },
@@ -165,9 +168,19 @@ export function readSavedMixes() {
     if (mixes.length < 2) return null;
     return {
       mixes,
-      years: YEAR_CHOICES.includes(raw.years) ? raw.years : 10,
+      // Any whole number of years a plan can have, not only the choices shown
+      years: Number.isInteger(raw.years) && raw.years >= 1 && raw.years <= 50 ? raw.years : 10,
+      linked:
+        raw.linked && typeof raw.linked === 'object'
+          ? {
+              start: raw.linked.start !== false,
+              monthly: raw.linked.monthly !== false,
+              years: raw.linked.years !== false,
+            }
+          : null,
       start: text(raw.start),
       monthly: text(raw.monthly),
+      every: raw.every === 'year' ? 'year' : 'month',
       account:
         MIX_ACCOUNTS.some((a) => a.value === raw.account) ||
         (raw.account === HELD_ACCOUNT && raw.scope === 'all')
@@ -255,6 +268,30 @@ const accountLabel = (account) =>
   account === HELD_ACCOUNT
     ? 'As I hold them'
     : MIX_ACCOUNTS.find((a) => a.value === account)?.label || account;
+
+/** What the amounts in the sheet come from: the portfolio, the plan, or what was typed. */
+function fromPlanNote({
+  fromPlan,
+  planMonthly,
+  planYearly,
+  every,
+  planYears,
+  accountWord,
+  hasPlan,
+}) {
+  const parts = [];
+  if (fromPlan.start) parts.push(`the start is what your ${accountWord} holds today`);
+  if (fromPlan.monthly)
+    parts.push(
+      planMonthly > 0
+        ? `${money(every === 'year' ? planYearly : planMonthly)} a ${every} is what your plan adds to your ${accountWord}`
+        : `your plan adds nothing to your ${accountWord}`,
+    );
+  if (fromPlan.years) parts.push(`${planYears} years is your plan's`);
+  if (!parts.length) return 'Your own amounts. ';
+  const text = parts.join('; ');
+  return `${hasPlan ? 'From your plan' : 'From your portfolio'}: ${text}. Type over any to try another. `;
+}
 
 /** The footnote on the US tax withheld, as the holdings sit across the accounts. */
 function heldNote(shares, overall) {
@@ -640,7 +677,7 @@ const TABLE_GROUPS = (years) => [
   },
 ];
 
-export function PortfolioMixCompare({ holdingOptions = [], catalog = [] }) {
+export function PortfolioMixCompare({ holdingOptions = [], catalog = [], plan = null }) {
   // What was last entered on this device, else your example to start from
   const [saved] = useState(readSavedMixes);
   const [mixes, setMixes] = useState(saved?.mixes || DEFAULT_MIXES);
@@ -665,9 +702,28 @@ export function PortfolioMixCompare({ holdingOptions = [], catalog = [] }) {
   // A mix being dragged by its handle, and where from
   const [dragArmed, setDragArmed] = useState(null);
   const [dragFrom, setDragFrom] = useState(null);
-  const [years, setYears] = useState(saved?.years || 10);
-  const [start, setStart] = useState(saved?.start ?? '10000');
-  const [monthly, setMonthly] = useState(saved?.monthly ?? '0');
+  // What was typed; shown unless the field takes its amount from the plan (see below)
+  const [yearsTyped, setYearsTyped] = useState(saved?.years || 10);
+  const [startTyped, setStartTyped] = useState(saved?.start ?? '10000');
+  // What is added, in its own unit: a month or a year, as on My plan
+  const [monthlyTyped, setMonthlyTyped] = useState(saved?.monthly ?? '0');
+  const [everyTyped, setEveryTyped] = useState(saved?.every || 'month');
+  // Each of the three follows the plan (and the start, the portfolio) until typed over
+  const [linked, setLinked] = useState(
+    saved?.linked || { start: true, monthly: true, years: true },
+  );
+  const typeStart = (value) => {
+    setStartTyped(value);
+    setLinked((l) => ({ ...l, start: false }));
+  };
+  const typeMonthly = (value) => {
+    setMonthlyTyped(value);
+    setLinked((l) => ({ ...l, monthly: false }));
+  };
+  const pickYears = (value) => {
+    setYearsTyped(value);
+    setLinked((l) => ({ ...l, years: false }));
+  };
   const [account, setAccount] = useState(saved?.account || 'TFSA');
   // My portfolio: the holdings in the kind of account picked, or every holding in every account
   const [scope, setScope] = useState(saved?.scope || 'account');
@@ -689,9 +745,11 @@ export function PortfolioMixCompare({ holdingOptions = [], catalog = [] }) {
         JSON.stringify({
           mixes,
           tags,
-          years,
-          start,
-          monthly,
+          years: yearsTyped,
+          start: startTyped,
+          monthly: monthlyTyped,
+          every: everyTyped,
+          linked,
           account,
           scope,
           tab: resultTab,
@@ -701,7 +759,19 @@ export function PortfolioMixCompare({ holdingOptions = [], catalog = [] }) {
     } catch {
       // Private browsing or a full store: the mixes just aren't remembered
     }
-  }, [mixes, tags, years, start, monthly, account, scope, resultTab, suggestOpen]);
+  }, [
+    mixes,
+    tags,
+    yearsTyped,
+    startTyped,
+    monthlyTyped,
+    everyTyped,
+    linked,
+    account,
+    scope,
+    resultTab,
+    suggestOpen,
+  ]);
   const [editOpen, setEditOpen] = useState(false);
   // The mix a security was just added to: its new first row gets the cursor once drawn
   const focusRow = useRef(null);
@@ -741,6 +811,51 @@ export function PortfolioMixCompare({ holdingOptions = [], catalog = [] }) {
     return Object.values(o.byAccountCad).reduce((sum, v) => sum + (Number(v) || 0), 0);
   };
   const accountValue = Math.round(holdingOptions.reduce((sum, o) => sum + cadIn(o), 0));
+
+  // From the plan: what it adds to this kind of account (or to all of them) a month, and its
+  // years. The start is what the holdings there are worth today.
+  const planYearly = !plan ? null : allAccounts ? plan.yearly : plan.byAccount?.[account] || 0;
+  const planMonthly = planYearly === null ? null : Math.round(planYearly / 12);
+  const planYears = plan?.years || null;
+  const planStart = holdingOptions.length > 0 ? accountValue : null;
+  const fromPlan = {
+    start: linked.start && planStart !== null,
+    monthly: linked.monthly && planMonthly !== null,
+    years: linked.years && planYears !== null,
+  };
+  const start = fromPlan.start ? String(planStart) : startTyped;
+  // A month or a year at a time, as on My plan; the replays add it month by month
+  const every = fromPlan.monthly ? plan.every || 'month' : everyTyped;
+  const added = fromPlan.monthly
+    ? String(every === 'year' ? planYearly : planMonthly)
+    : monthlyTyped;
+  const monthly = every === 'year' ? String((Number(added) || 0) / 12) : added;
+  // Switching carries the amount over: $500 a month becomes $6,000 a year
+  const chooseEvery = (next) => {
+    if (next === every) return;
+    const amount = Number(added) || 0;
+    // From the plan, its own figure for the other unit, not one rounded twice
+    const carried = fromPlan.monthly
+      ? next === 'year'
+        ? planYearly
+        : planMonthly
+      : Math.round(next === 'year' ? amount * 12 : amount / 12);
+    setMonthlyTyped(String(carried));
+    setEveryTyped(next);
+    setLinked((l) => ({ ...l, monthly: false }));
+  };
+  const addedText = `${money(Number(added) || 0)} a ${every}`;
+  const years = fromPlan.years ? planYears : yearsTyped;
+  const setStart = setStartTyped;
+  const backToPlan = () => {
+    setLinked({ start: true, monthly: true, years: true });
+  };
+  const canBeFromPlan = planStart !== null || planMonthly !== null || planYears !== null;
+  const allFromPlan =
+    (planStart === null || fromPlan.start) &&
+    (planMonthly === null || fromPlan.monthly) &&
+    (planYears === null || fromPlan.years);
+
   const takePortfolio = (k) => {
     setMixes((prev) => prev.map((rows, mk) => (mk !== k ? rows : portfolioRows)));
     if (accountValue > 0) setStart(String(accountValue));
@@ -1134,7 +1249,7 @@ export function PortfolioMixCompare({ holdingOptions = [], catalog = [] }) {
           <span className={styles.summarySettings}>
             {[
               `${money(Number(start) || 0)} to start`,
-              `${money(Number(monthly) || 0)} a month`,
+              addedText,
               `${years} ${years === 1 ? 'year' : 'years'}`,
               accountLabel(account),
             ].join(' · ')}
@@ -1491,8 +1606,7 @@ export function PortfolioMixCompare({ holdingOptions = [], catalog = [] }) {
                 <div className={styles.panelHead}>
                   <h3 className={styles.subTitle}>
                     What {money(Number(start) || 0)}
-                    {Number(monthly) > 0 ? ` and ${money(Number(monthly))} a month` : ''} would have
-                    done
+                    {Number(added) > 0 ? ` and ${addedText}` : ''} would have done
                   </h3>
                   <ChartViewSwitch value={chartView} onChange={setChartView} />
                 </div>
@@ -1636,46 +1750,99 @@ export function PortfolioMixCompare({ holdingOptions = [], catalog = [] }) {
       >
         <div className={styles.sheetBody}>
           <div className={styles.controls}>
-            <div className={styles.field}>
-              <label htmlFor="mix-start" className={styles.fieldLabel}>
-                Start with
-              </label>
-              <span className={styles.money}>
-                <span aria-hidden="true">$</span>
+            {/* The same boxes as on My plan */}
+            <label className={`${calc.field} ${styles.startField}`}>
+              <span className={calc.label}>Start with</span>
+              <span className={calc.inputWrap}>
+                <span className={calc.affix}>$</span>
                 <input
                   id="mix-start"
+                  aria-label="Start with"
+                  className={calc.input}
                   inputMode="decimal"
                   value={withCommas(start)}
-                  onChange={(e) => setStart(amountTyped(e.target.value))}
+                  onChange={(e) => typeStart(amountTyped(e.target.value))}
                 />
               </span>
+            </label>
+            <div className={`${calc.field} ${styles.addField}`}>
+              <span className={calc.label}>Add</span>
+              <div className={calc.addRow}>
+                <span className={calc.inputWrap}>
+                  <span className={calc.affix}>$</span>
+                  <input
+                    id="mix-monthly"
+                    aria-label={every === 'year' ? 'Add each year' : 'Add each month'}
+                    className={calc.input}
+                    inputMode="decimal"
+                    value={withCommas(added)}
+                    onChange={(e) => typeMonthly(amountTyped(e.target.value))}
+                  />
+                </span>
+                <div className={calc.segments} role="group" aria-label="How often">
+                  {[
+                    ['month', 'Each month'],
+                    ['year', 'Each year'],
+                  ].map(([value, label]) => (
+                    <button
+                      key={value}
+                      type="button"
+                      aria-pressed={every === value}
+                      className={`${calc.segment} ${every === value ? calc.segmentActive : ''}`}
+                      onClick={() => chooseEvery(value)}
+                    >
+                      <strong>{label}</strong>
+                    </button>
+                  ))}
+                </div>
+              </div>
             </div>
-            <div className={styles.field}>
-              <label htmlFor="mix-monthly" className={styles.fieldLabel}>
-                Add each month
-              </label>
-              <span className={styles.money}>
-                <span aria-hidden="true">$</span>
-                <input
-                  id="mix-monthly"
-                  inputMode="decimal"
-                  value={withCommas(monthly)}
-                  onChange={(e) => setMonthly(amountTyped(e.target.value))}
-                />
+            <div className={`${calc.field} ${styles.startField}`}>
+              <span className={calc.label} id="mix-years-label">
+                Years
               </span>
-            </div>
-            <div className={styles.field}>
-              <span className={styles.fieldLabel} aria-hidden="true">
-                Years ahead
-              </span>
-              <PillSwitch
-                label="Years ahead"
+              <div className={calc.segments} role="group" aria-labelledby="mix-years-label">
+                {YEAR_PRESETS.map((value) => (
+                  <button
+                    key={value}
+                    type="button"
+                    aria-pressed={years === value}
+                    className={`${calc.segment} ${years === value ? calc.segmentActive : ''}`}
+                    onClick={() => pickYears(value)}
+                  >
+                    <strong>{value}</strong>
+                  </button>
+                ))}
+              </div>
+              <input
+                className={calc.slider}
+                type="range"
+                min="1"
+                max="50"
+                aria-label="Years"
+                aria-valuetext={`${years} ${years === 1 ? 'year' : 'years'}`}
                 value={years}
-                options={YEAR_CHOICES.map((y) => [y, String(y)])}
-                onChange={setYears}
-                className={styles.pills}
+                onChange={(e) => pickYears(Number(e.target.value))}
               />
             </div>
+            {canBeFromPlan && (
+              <p className={styles.fromPlan} role="status">
+                {fromPlanNote({
+                  fromPlan,
+                  planMonthly,
+                  planYearly,
+                  every,
+                  planYears,
+                  accountWord,
+                  hasPlan: Boolean(plan),
+                })}
+                {!allFromPlan && (
+                  <button type="button" className={styles.linkBtn} onClick={backToPlan}>
+                    <Undo2 size={14} aria-hidden="true" /> Back to plan amounts
+                  </button>
+                )}
+              </p>
+            )}
             <div className={styles.field}>
               <span className={styles.fieldLabel} aria-hidden="true">
                 My portfolio

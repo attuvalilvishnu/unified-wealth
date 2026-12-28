@@ -450,6 +450,64 @@ describe('comparing portfolio mixes', () => {
     expect(cardNames()).toEqual(['Mix A', 'Mix B']);
   });
 
+  it('takes the start, the monthly amount and the years from the plan, until typed over', () => {
+    const holdingOptions = [
+      {
+        symbol: 'VFV.TO',
+        bare: 'VFV',
+        marketValueDisplay: 22000,
+        byAccount: { TFSA: 10000, RRSP: 12000 },
+        byAccountCad: { TFSA: 10000, RRSP: 12000 },
+      },
+    ];
+    // The plan: $24,000 a year over 25 years, $7,000 of it to the TFSA and $5,000 to the RRSP
+    const plan = {
+      years: 25,
+      yearly: 24000,
+      byAccount: { TFSA: 7000, RRSP: 5000, FHSA: 8000, TAXABLE: 4000 },
+    };
+    render(
+      <PreferencesProvider initialCurrency="CAD" initialTheme="dark">
+        <PortfolioMixCompare holdingOptions={holdingOptions} catalog={[]} plan={plan} />
+      </PreferencesProvider>,
+    );
+    expect(screen.getByRole('button', { name: /Edit mixes/ })).toHaveTextContent(
+      '$10,000 to start · $583 a month · 25 years · TFSA',
+    );
+    fireEvent.click(screen.getByRole('button', { name: /Edit mixes/ }));
+    expect(screen.getByLabelText('Start with')).toHaveValue('10,000');
+    expect(screen.getByLabelText('Add each month')).toHaveValue('583');
+    // 25 isn't one of the presets: the slider shows it, and no preset is pressed
+    expect(screen.getByRole('slider', { name: 'Years' })).toHaveValue('25');
+    expect(screen.getByRole('button', { name: '20' })).toHaveAttribute('aria-pressed', 'false');
+    expect(
+      screen.getByText(/From your plan: the start is what your TFSA holds today; \$583 a month/),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Back to plan amounts' })).toBeNull();
+
+    // Another account: what the plan adds there, and what it holds
+    fireEvent.click(screen.getByRole('button', { name: 'RRSP or RRIF' }));
+    expect(screen.getByLabelText('Add each month')).toHaveValue('417');
+    expect(screen.getByLabelText('Start with')).toHaveValue('12,000');
+
+    // Typed over, an amount stays; back to the plan in one click
+    fireEvent.change(screen.getByLabelText('Add each month'), { target: { value: '1000' } });
+    fireEvent.click(screen.getByRole('button', { name: 'TFSA' }));
+    expect(screen.getByLabelText('Add each month')).toHaveValue('1,000');
+    fireEvent.click(screen.getByRole('button', { name: 'Back to plan amounts' }));
+    expect(screen.getByLabelText('Add each month')).toHaveValue('583');
+    // A year at a time, as on My plan: the plan's own $7,000, not $583 × 12
+    fireEvent.click(screen.getByRole('button', { name: 'Each year' }));
+    expect(screen.getByLabelText('Add each year')).toHaveValue('7,000');
+    expect(screen.getByRole('button', { name: /Edit mixes/ })).toHaveTextContent('$7,000 a year');
+    fireEvent.click(screen.getByRole('button', { name: 'Back to plan amounts' }));
+
+    // All the accounts together: all the plan adds
+    fireEvent.click(screen.getByRole('button', { name: 'All my accounts' }));
+    expect(screen.getByLabelText('Add each month')).toHaveValue('2,000');
+    expect(screen.getByLabelText('Start with')).toHaveValue('22,000');
+  });
+
   it('keeps each mix its letter, dropping unknown or repeated ones and filling the gaps', () => {
     expect(fitTags([1, 0], 2)).toEqual([1, 0]);
     expect(fitTags([2, 2, 'x'], 3)).toEqual([2, 0, 1]);

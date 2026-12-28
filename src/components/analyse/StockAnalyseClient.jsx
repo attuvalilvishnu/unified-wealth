@@ -122,6 +122,7 @@ export function StockAnalyseClient({
   title = 'Analyse',
   tabs = null,
   view: viewShown,
+  plan = null,
 }) {
   const { displayCurrency, setDisplayCurrency, hideBalances } = usePreferences();
 
@@ -791,7 +792,11 @@ export function StockAnalyseClient({
       )}
 
       {view === 'mixes' ? (
-        <PortfolioMixCompare holdingOptions={userHoldingOptions} catalog={catalogList} />
+        <PortfolioMixCompare
+          holdingOptions={userHoldingOptions}
+          catalog={catalogList}
+          plan={plan}
+        />
       ) : (
       <>
       <section className={styles.picker} aria-label="Select securities to compare">

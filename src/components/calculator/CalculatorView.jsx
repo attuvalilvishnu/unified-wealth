@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useMemo, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { ChevronDown, SlidersHorizontal } from 'lucide-react';
 import { PageHeader } from '@/components/common/PageHeader';
 import { BrokerageTabs } from '@/components/common/BrokerageTabs';
@@ -20,6 +20,7 @@ import { buildDividendAnalytics } from '@/lib/portfolio/dividends';
 import { detectRecurringPurchases } from '@/lib/portfolio/recurringPurchases';
 import {
   SPLIT_ACCOUNTS,
+  allocateByAccount,
   buildReturnProjection,
   buildSplitProjection,
   deriveCalculatorDefaults,
@@ -85,6 +86,8 @@ export function CalculatorView({
   // On the Plan page: its title and its tabs
   title = 'Calculator',
   tabs = null,
+  // On the Plan page: told the plan's years and what it adds to each kind of account, in CAD
+  onPlan = null,
 }) {
   const { displayCurrency, hideBalances, recurringStatus } = usePreferences();
   const [broker, setBroker] = useState('ALL');
@@ -444,6 +447,41 @@ export function CalculatorView({
       ? buildSplitProjection({ ...assumptions, ...splitInputs(), annualContribution: yearlyAdded, maxYears })
       : buildReturnProjection({ ...assumptions, annualContribution: yearlyAdded, maxYears });
   const projection = project(yearsShown);
+
+  // For the mixes on the Plan page: the plan's years and, in the first year, what it puts in
+  // each kind of account, split by the room as the plan does (also when it isn't shown split).
+  // Only for the plan of every brokerage: one brokerage's plan is not the whole picture.
+  const toCad = displayCurrency === 'USD' ? Number(fxRate?.rate) || 1 : 1;
+  let planForMixes = null;
+  if (broker === 'ALL') {
+    const firstYear =
+      accountType === 'ALL'
+        ? allocateByAccount({
+            totals: [yearlyAdded],
+            fhsaPlan: Number(fhsaYearly) || 0,
+            rrspPlan: Number(rrspYearly) || 0,
+            room,
+            withNextYear,
+          })
+        : null;
+    const share = (name) => Math.round((firstYear ? firstYear[name][0] : 0) * toCad);
+    const only = normalizeRegisteredType(accountType);
+    planForMixes = {
+      years: yearsShown,
+      every: addEvery,
+      yearly: Math.round(yearlyAdded * toCad),
+      byAccount: firstYear
+        ? { TFSA: share('TFSA'), RRSP: share('RRSP'), FHSA: share('FHSA'), TAXABLE: share('Other') }
+        : { [SPLIT_TYPES.includes(only) ? only : 'TAXABLE']: Math.round(yearlyAdded * toCad) },
+      // Today's value in the plan, when it was changed there from the portfolio's
+      start: Math.round((Number(startingBalance) || 0) * toCad),
+      scope: accountType,
+    };
+  }
+  const planKey = JSON.stringify(planForMixes);
+  useEffect(() => {
+    if (onPlan) onPlan(JSON.parse(planKey));
+  }, [planKey, onPlan]);
   const splitAmounts = split ? projection.amounts : null;
   // The most each account can take in the next 12 months
   const nextYear = new Date().getFullYear() + 1;

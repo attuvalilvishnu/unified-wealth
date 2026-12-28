@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 
 let query = '';
 vi.mock('next/navigation', () => ({
@@ -70,6 +70,50 @@ describe('the Plan page', () => {
       'true',
     );
     expect(screen.getByRole('heading', { name: 'Compare portfolio mixes' })).toBeInTheDocument();
+  });
+
+  it('gives Compare mixes the plan: its years, and what it adds to the account', () => {
+    const account = {
+      id: 'acc-1',
+      brokerageName: 'Wealthsimple',
+      accountName: 'TFSA',
+      accountType: 'TFSA',
+      currency: 'CAD',
+      cashBalance: 1000,
+      totalBalance: 21000,
+    };
+    const holding = {
+      id: 'h-1',
+      accountId: 'acc-1',
+      brokerageName: 'Wealthsimple',
+      accountName: 'TFSA',
+      accountType: 'TFSA',
+      ticker: 'XEQT.TO',
+      quantity: 500,
+      averageCost: 36,
+      currentPrice: 40,
+      currency: 'CAD',
+      marketValue: 20000,
+    };
+    render(
+      <PreferencesProvider initialCurrency="CAD" initialTheme="dark">
+        <PlanClient accounts={[account]} holdings={[holding]} fxRate={{ rate: 1.4 }} />
+      </PreferencesProvider>,
+    );
+    // In the plan: $6,000 a year, over 30 years
+    fireEvent.click(screen.getByRole('button', { name: /Edit plan/ }));
+    const sheet = screen.getByRole('dialog', { name: 'Your plan' });
+    fireEvent.change(within(sheet).getByRole('spinbutton', { name: 'Add each year' }), {
+      target: { value: '6000' },
+    });
+    fireEvent.click(within(sheet).getByRole('button', { name: '30' }));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Compare mixes' }));
+    // The plan's $6,000 a year all fits the TFSA, added a year at a time as in the plan; the start
+    // is what the TFSA holds
+    expect(screen.getByRole('button', { name: /Edit mixes/ })).toHaveTextContent(
+      '$20,000 to start · $6,000 a year · 30 years · TFSA',
+    );
   });
 
   it('reads the tab, and takes the old Calculator and Analyse addresses to it', async () => {

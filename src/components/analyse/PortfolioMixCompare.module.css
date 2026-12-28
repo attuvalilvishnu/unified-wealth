@@ -178,8 +178,8 @@
 }
 
 .fieldLabel {
-  color: var(--text-muted);
-  font-size: 12px;
+  color: var(--text-secondary);
+  font-size: 13px;
   font-weight: 600;
 }
 
@@ -1079,4 +1079,22 @@
 
 .tileDraggable:active {
   cursor: grabbing;
+}
+
+.fromPlan {
+  grid-column: 1 / -1;
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.fromPlan .linkBtn {
+  margin-left: 4px;
+  font-size: 12px;
+}
+
+.startField,
+.addField {
+  grid-column: 1 / -1;
 }

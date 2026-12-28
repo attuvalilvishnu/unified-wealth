@@ -40,7 +40,9 @@ export function PlanClient({
   const [tab, setTab] = useState(() => planTabOf(params?.get('tab')));
   // A tab stays as it was once opened (an untried change to the plan isn't lost going to the
   // mixes and back); the comparing tabs share one screen, showing the last of the two picked
-  const [opened, setOpened] = useState(() => new Set([planTabOf(params?.get('tab'))]));
+  // My plan is always there, if hidden: the mixes take their amounts from it
+  const [opened, setOpened] = useState(() => new Set(['plan', planTabOf(params?.get('tab'))]));
+  const [plan, setPlan] = useState(null);
   const [compareView, setCompareView] = useState(tab === 'securities' ? 'securities' : 'mixes');
   const pick = (next) => {
     setTab(next);
@@ -73,6 +75,7 @@ export function PlanClient({
             contributionEntries={contributionEntries}
             fxRate={fxRate}
             savedPlans={savedPlans}
+            onPlan={setPlan}
           />
         </div>
       )}
@@ -82,6 +85,7 @@ export function PlanClient({
             title="Plan"
             tabs={tabs}
             view={compareView}
+            plan={plan}
             holdings={holdings}
             accounts={accounts}
             fxRate={fxRate}
