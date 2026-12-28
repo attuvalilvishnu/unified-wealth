@@ -858,7 +858,10 @@ export function PortfolioMixCompare({
   const focusRow = useRef(null);
   useEffect(() => {
     if (focusRow.current === null) return;
-    document.getElementById(`mix-${focusRow.current}-ticker-0`)?.focus();
+    const { k, i } = focusRow.current;
+    const input = document.getElementById(`mix-${k}-ticker-${i}`);
+    input?.focus();
+    input?.scrollIntoView?.({ block: 'nearest' });
     focusRow.current = null;
   }, [mixes]);
   const closeEdit = useCallback(() => setEditOpen(false), []);
@@ -2225,7 +2228,8 @@ export function PortfolioMixCompare({
                           )}
                         </button>
                       )}
-                      {/* At the top, so a long mix needs no scrolling: the new row goes first */}
+                      {/* At the top, so a long mix needs no scrolling to it; the new row goes last,
+                          opened to and in view */}
                       <button
                         type="button"
                         className={styles.addRow}
@@ -2235,10 +2239,12 @@ export function PortfolioMixCompare({
                         onClick={() => {
                           setMixes((prev) =>
                             prev.map((r, mk) =>
-                              mk !== k ? r : [{ symbol: '', weight: '' }, ...r],
+                              mk !== k ? r : [...r, { symbol: '', weight: '' }],
                             ),
                           );
-                          focusRow.current = k;
+                          if (rows.length + 1 > FOLD_AT + 1)
+                            setUnfolded((prev) => new Set(prev).add(tags[k]));
+                          focusRow.current = { k, i: rows.length };
                         }}
                       >
                         <Plus size={16} aria-hidden="true" />

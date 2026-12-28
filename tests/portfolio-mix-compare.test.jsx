@@ -564,6 +564,9 @@ describe('comparing portfolio mixes', () => {
     expect(within(mixA).getByLabelText('Mix A ticker 10')).toBeInTheDocument();
     fireEvent.click(within(mixA).getByRole('button', { name: 'Show fewer' }));
     expect(within(mixA).queryByLabelText('Mix A ticker 10')).toBeNull();
+    // A security added to a folded mix goes last, and the mix opens to show it
+    fireEvent.click(within(mixA).getByRole('button', { name: 'Add a security' }));
+    expect(within(mixA).getByLabelText('Mix A ticker 11')).toHaveFocus();
 
     for (let i = 0; i < 3; i += 1)
       fireEvent.click(screen.getByRole('button', { name: /Add a mix/ }));
@@ -748,13 +751,13 @@ describe('comparing portfolio mixes', () => {
     fireEvent.change(within(mixA).getByLabelText(/ weight 2 in percent$/), {
       target: { value: '41' },
     });
-    // Add a security is at the top of the mix: the new row goes first, with the cursor in it
+    // Add a security is at the top of the mix: the new row goes last, with the cursor in it
     fireEvent.click(within(mixA).getByRole('button', { name: 'Add a security' }));
-    expect(within(mixA).getByLabelText(/ ticker 1$/)).toHaveValue('');
-    expect(within(mixA).getByLabelText(/ ticker 1$/)).toHaveFocus();
-    expect(within(mixA).getByLabelText(/ ticker 2$/)).toHaveValue('VFV');
-    fireEvent.change(within(mixA).getByLabelText(/ ticker 1$/), { target: { value: 'XEQT' } });
-    fireEvent.change(within(mixA).getByLabelText(/ weight 1 in percent$/), {
+    expect(within(mixA).getByLabelText(/ ticker 3$/)).toHaveValue('');
+    expect(within(mixA).getByLabelText(/ ticker 3$/)).toHaveFocus();
+    expect(within(mixA).getByLabelText(/ ticker 1$/)).toHaveValue('VFV');
+    fireEvent.change(within(mixA).getByLabelText(/ ticker 3$/), { target: { value: 'XEQT' } });
+    fireEvent.change(within(mixA).getByLabelText(/ weight 3 in percent$/), {
       target: { value: '18' },
     });
     fireEvent.click(screen.getByRole('button', { name: 'RRSP or RRIF' }));
