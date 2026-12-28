@@ -158,23 +158,58 @@
   margin-top: 16px;
 }
 
+/* Grouped: each group a box of its own, its name in a bar on top */
+.grouped {
+  overflow: hidden;
+  border: 1px solid var(--border-default);
+  border-radius: 12px;
+  background: var(--bg-surface-subtle);
+}
+
+.grouped .list {
+  padding: 0 14px;
+}
+
 .groupTitle {
   display: flex;
   align-items: center;
+  justify-content: space-between;
   gap: 8px;
-  margin: 0 0 4px;
-  color: var(--text-secondary);
-  font-size: 13px;
-  font-weight: 600;
+  margin: 0;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--border-default);
+  background: var(--bg-surface-elevated);
+  color: var(--text-primary);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
 }
 
 .groupCount {
-  color: var(--text-muted);
-  font-weight: 500;
+  min-width: 24px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--bg-surface-hover);
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0;
+  text-align: center;
   font-variant-numeric: tabular-nums;
 }
 
 .kindRow {
   display: flex;
   justify-content: flex-end;
+}
+
+.owned {
+  margin-left: 8px;
+  vertical-align: middle;
+  font-size: 11px;
+}
+
+.identity:hover .owned {
+  text-decoration: none;
 }

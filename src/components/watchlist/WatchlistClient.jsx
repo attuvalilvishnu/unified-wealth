@@ -3,6 +3,7 @@
 import { useState, useSyncExternalStore } from 'react';
 import Link from 'next/link';
 import { Search, Star } from 'lucide-react';
+import { Badge } from '@/components/common/Badge';
 import { Card } from '@/components/common/Card';
 import { EmptyState } from '@/components/common/EmptyState';
 import { FilterPillDropdown } from '@/components/common/FilterPillDropdown';
@@ -32,6 +33,8 @@ const KINDS = [
   ['all', 'All'],
   ['Stock', 'Stocks'],
   ['ETF', 'ETFs'],
+  ['owned', 'In your portfolio'],
+  ['notOwned', 'Not in your portfolio'],
 ];
 const TYPE_NAMES = { ETF: 'ETFs', Stock: 'Stocks', Crypto: 'Crypto' };
 
@@ -99,7 +102,12 @@ export function WatchlistClient({ holdings }) {
     alertPct: nearestAlertPct(row.alerts, row.price),
   }));
   // One not known yet shows only under All
-  const shown = kind === 'all' ? rows : rows.filter((row) => row.profile?.type === kind);
+  const shown = rows.filter((row) => {
+    if (kind === 'all') return true;
+    if (kind === 'owned') return Boolean(row.holding);
+    if (kind === 'notOwned') return !row.holding;
+    return row.profile?.type === kind;
+  });
   const groups = groupRows(shown, groupBy);
 
   const showError = (text) => setStatus(text ? { text, isError: true } : null);
@@ -190,14 +198,18 @@ export function WatchlistClient({ holdings }) {
           </div>
           {shown.length === 0 && (
             <p className={styles.status}>
-              No {kind === 'ETF' ? 'ETFs' : 'stocks'} on your list yet.
+              {kind === 'owned'
+                ? 'Nothing on your list is in your portfolio.'
+                : kind === 'notOwned'
+                  ? 'Everything on your list is in your portfolio.'
+                  : `No ${kind === 'ETF' ? 'ETFs' : 'stocks'} on your list yet.`}
             </p>
           )}
           {shown.length > 0 &&
             groups.map((group) => (
               <section
                 key={group.name || 'all'}
-                className={styles.group}
+                className={`${styles.group} ${group.name ? styles.grouped : ''}`}
                 aria-label={group.name || undefined}
               >
                 {group.name && (
@@ -219,7 +231,14 @@ export function WatchlistClient({ holdings }) {
                           size={32}
                         />
                         <span className={styles.names}>
-                          <span className={styles.symbol}>{formatSymbol(row.symbol)}</span>
+                          <span className={styles.symbol}>
+                            {formatSymbol(row.symbol)}
+                            {row.holding && (
+                              <Badge tone="emerald" className={styles.owned}>
+                                In your portfolio
+                              </Badge>
+                            )}
+                          </span>
                           <span className={styles.name}>{row.name}</span>
                         </span>
                       </Link>
