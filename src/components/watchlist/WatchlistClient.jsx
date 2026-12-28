@@ -145,56 +145,59 @@ export function WatchlistClient({ holdings }) {
         subtitle="Stocks and ETFs you follow, with their price alerts"
       />
 
-      <div>
-        <SymbolSearchModal
-          inline
-          open={isSearching}
-          onClose={() => setIsSearching(false)}
-          onSelect={add}
-        />
-        {!isSearching && (
-          <button
-            type="button"
-            className={styles.search}
-            onClick={() => {
-              setStatus(null);
-              setIsSearching(true);
-            }}
-          >
-            <Search size={16} aria-hidden="true" />
-            Add a stock or ETF
-          </button>
-        )}
-        {status && !isSearching && (
-          <p
-            className={`${styles.status} ${status.isError ? styles.error : ''}`}
-            role={status.isError ? 'alert' : 'status'}
-          >
-            {status.text}
-          </p>
+      {/* The search and the filters stay in sight while the list scrolls */}
+      <div className={styles.toolbar}>
+        <div>
+          <SymbolSearchModal
+            inline
+            open={isSearching}
+            onClose={() => setIsSearching(false)}
+            onSelect={add}
+          />
+          {!isSearching && (
+            <button
+              type="button"
+              className={styles.search}
+              onClick={() => {
+                setStatus(null);
+                setIsSearching(true);
+              }}
+            >
+              <Search size={16} aria-hidden="true" />
+              Add a stock or ETF
+            </button>
+          )}
+          {status && !isSearching && (
+            <p
+              className={`${styles.status} ${status.isError ? styles.error : ''}`}
+              role={status.isError ? 'alert' : 'status'}
+            >
+              {status.text}
+            </p>
+          )}
+        </div>
+
+        {rows.length > 0 && (
+          <div className={styles.kindRow}>
+            <FilterPillDropdown
+              prefix="Show:"
+              ariaLabel="Show"
+              value={kind}
+              options={KINDS.map(([value, label]) => ({ value, label }))}
+              onChange={pickKind}
+              isActive={kind !== 'all'}
+            />
+            <FilterPillDropdown
+              prefix="Portfolio:"
+              ariaLabel="Portfolio"
+              value={owned}
+              options={OWNED.map(([value, label]) => ({ value, label }))}
+              onChange={pickOwned}
+              isActive={owned !== 'all'}
+            />
+          </div>
         )}
       </div>
-
-      {rows.length > 0 && (
-        <div className={styles.kindRow}>
-          <FilterPillDropdown
-            prefix="Show:"
-            ariaLabel="Show"
-            value={kind}
-            options={KINDS.map(([value, label]) => ({ value, label }))}
-            onChange={pickKind}
-            isActive={kind !== 'all'}
-          />
-          <FilterPillDropdown
-            prefix="Portfolio:"
-            ariaLabel="Portfolio"
-            value={owned}
-            options={OWNED.map(([value, label]) => ({ value, label }))}
-            onChange={pickOwned}
-            isActive={owned !== 'all'}
-          />
-        </div>
-      )}
 
       {rows.length === 0 ? (
         <Card>
