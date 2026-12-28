@@ -244,7 +244,9 @@ export function candidateKey(item, craFinal = Boolean(item?.craFinal)) {
   if (regType !== 'RRSP' || craFinal) return baseKey;
   const kind = /\bspousal\b/i.test(item?.description || '') ? 'spousal' : 'own';
   const period = entryPeriod(item);
-  return `${baseKey}::${kind}${period ? `:${period}` : ''}`;
+  // Each brokerage's receipts apart too
+  const from = String(item?.institution || '').trim().toLowerCase();
+  return `${baseKey}::${kind}${period ? `:${period}` : ''}${from ? `@${from}` : ''}`;
 }
 
 /**
@@ -277,6 +279,21 @@ export function reconcileContributionRows({
     );
     savedCraTotals.set(key, (savedCraTotals.get(key) || 0) + amount);
   }
+
+  // The brokerages the synced amounts come from, by type: a document from another one (a
+  // group plan such as Manulife) adds to them rather than being compared with them
+  const syncedFrom = new Map();
+  for (const typeGroup of autoContributions?.byType || []) {
+    syncedFrom.set(
+      typeGroup.accountType,
+      (typeGroup.accounts || []).map((a) => String(a.brokerageName || '').toLowerCase()).filter(Boolean)
+    );
+  }
+  const isFromSynced = (row) => {
+    const from = String(row.institution || '').trim().toLowerCase();
+    const names = syncedFrom.get(row.accountType) || [];
+    return !from || names.some((n) => n.includes(from) || from.includes(n));
+  };
 
   const autoLookup = new Map();
   for (const typeGroup of autoContributions?.byType || []) {
@@ -360,7 +377,10 @@ export function reconcileContributionRows({
   let totalCandidateAmount = 0;
 
   for (const row of grouped.values()) {
-    const autoBucket = autoLookup.get(row.baseKey) || { contributions: 0, withdrawals: 0 };
+    const autoBucket = (isFromSynced(row) && autoLookup.get(row.baseKey)) || {
+      contributions: 0,
+      withdrawals: 0,
+    };
     const autoAmount = Number(autoBucket.contributions || 0);
     const autoWithdrawals = Number(autoBucket.withdrawals || 0);
     const existingManualAmount = Number(existingManualLookup.get(row.baseKey) || 0);

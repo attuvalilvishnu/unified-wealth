@@ -447,3 +447,13 @@
   font-size: 13px;
   line-height: 1.45;
 }
+
+/* Under the account of a preview row: the broker and the receipt it is */
+.rowFrom {
+  display: block;
+  max-width: 260px;
+  margin-top: 4px;
+  color: var(--text-muted);
+  font-size: 12px;
+  white-space: normal;
+}

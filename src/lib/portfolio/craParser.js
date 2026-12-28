@@ -7,6 +7,7 @@ export const DOCUMENT_TYPE_LABELS = {
   CRA_FHSA_SUMMARY: 'CRA FHSA / T4FHSA Statement',
   BROKERAGE_RECEIPT: 'Brokerage Contribution Receipt',
   RPP_STATEMENT: 'Pension plan (RPP) contributions',
+  RRSP_BOX_RECEIPT: 'RRSP tax receipt',
   CRA_GENERIC: 'CRA / Tax Document',
 };
 
@@ -75,6 +76,12 @@ export function redactSensitiveText(text) {
 export function detectCraDocumentType(text) {
   const src = String(text || '');
   if (!src.trim()) return 'CRA_GENERIC';
+
+  // The standard RRSP receipt (Manulife, Sun Life, Canada Life, the banks): box A paid in the
+  // tax year, box B paid within 60 days after it
+  if (/\bpaid\s+in\s+(?:the\s+)?taxation\s+year\b/i.test(src) && RECEIPT_BOXES_RE.test(src)) {
+    return 'RRSP_BOX_RECEIPT';
+  }
 
   if (
     /\bnotice\s+of\s+(?:re)?assessment\b/i.test(src) ||
@@ -711,6 +718,42 @@ function parseRrspReceipts(lines, defaultInstitution, sourceKind) {
     .map(({ isTotal, ...r }) => (isTotal ? { ...r, description: named.get(r.taxYear) } : r));
 }
 
+const MONEY = '\\$?\\s*([\\d,]+(?:\\.\\d{2})?)';
+// "A $951.90 B $0.00", on one line or two
+const RECEIPT_BOXES_RE = new RegExp(`\\bA\\s*${MONEY}\\s+B\\s*${MONEY}`, 'i');
+
+/**
+ * The standard RRSP receipt: box A is what was paid in the tax year (after its first 60 days),
+ * box B what was paid within 60 days after it; both count for that tax year. A receipt is often
+ * printed two or three times on one page (the federal, Quebec and own copies): read once.
+ */
+function parseRrspBoxReceipt(text, defaultInstitution, sourceKind) {
+  const flat = String(text).replace(/\s+/g, ' ');
+  const yearMatch = flat.match(/\bpaid\s+in\s+(?:the\s+)?taxation\s+year\s+((?:19|20)\d{2})\b/i);
+  const boxes = flat.match(RECEIPT_BOXES_RE);
+  if (!yearMatch || !boxes) return [];
+  const taxYear = Number(yearMatch[1]);
+  const amount = (raw) => Number(String(raw).replace(/,/g, '')) || 0;
+  // Filled in only for a spousal RRSP: the name of the spouse who paid
+  const spousal = /\bspousal\s+(?:rrsp|plan)\b/i.test(flat);
+  const kind = spousal ? 'Spousal RRSP' : 'RRSP';
+  const row = (value, period) => ({
+    accountType: 'RRSP',
+    taxYear,
+    amount: Number(value.toFixed(2)),
+    withdrawals: 0,
+    currency: 'CAD',
+    institution: defaultInstitution || 'RRSP receipt',
+    description: `${kind} · ${period}`,
+    source: sourceKind,
+    confidence: 'high',
+  });
+  const rows = [];
+  if (amount(boxes[1]) > 0) rows.push(row(amount(boxes[1]), `Mar–Dec ${taxYear}`));
+  if (amount(boxes[2]) > 0) rows.push(row(amount(boxes[2]), `First 60 days of ${taxYear + 1}`));
+  return rows;
+}
+
 const PENSION_RE = /\b(?:RPP|registered\s+pension|pension\s+plan|DCPP|DBPP)\b/i;
 const RRSP_RE = /\b(?:RRSP|retirement\s+savings\s+plan|SRSP)\b/i;
 
@@ -920,7 +963,9 @@ export function parseCraDocumentText(rawText, { fileName = '', sourceKind = 'cra
   let roomLimits = [];
   const warnings = [];
 
-  if (documentType === 'CRA_TFSA_SUMMARY') {
+  if (documentType === 'RRSP_BOX_RECEIPT') {
+    rows = parseRrspBoxReceipt(redactedText, defaultInstitution, sourceKind);
+  } else if (documentType === 'CRA_TFSA_SUMMARY') {
     rows = parseTfsaSummary(lines, defaultInstitution, sourceKind);
   } else if (documentType === 'CRA_NOA') {
     const noaResult = parseNoaDocument(lines, redactedText, defaultInstitution, sourceKind);

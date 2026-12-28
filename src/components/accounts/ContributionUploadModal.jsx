@@ -856,6 +856,12 @@ export function ContributionUploadModal({
                             <option value="RESP">RESP</option>
                             <option value="RPP">RPP (pension plan)</option>
                           </select>
+                          {/* Where it is from, and which receipt it is (own or spousal, period) */}
+                          {(row.institution || row.description) && (
+                            <span className={styles.rowFrom}>
+                              {[row.institution, row.description].filter(Boolean).join(' · ')}
+                            </span>
+                          )}
                         </td>
                         <td>
                           <input
@@ -1133,7 +1139,7 @@ export function ContributionUploadModal({
                             {SOURCE_LABELS[entry.source] || entry.source}
                             <ProofBadge entry={entry} />
                           </td>
-                          <td>{entry.description || entry.institution || '—'}</td>
+                          <td>{[entry.institution, entry.description].filter(Boolean).join(' · ') || '—'}</td>
                           <td>
                             <button
                               type="button"
@@ -1166,7 +1172,7 @@ export function ContributionUploadModal({
                       </div>
                       {(entry.description || entry.institution) && (
                         <div className={styles.historyCardNotes}>
-                          {entry.description || entry.institution}
+                          {[entry.institution, entry.description].filter(Boolean).join(' · ')}
                         </div>
                       )}
                       <div className={styles.historyCardBottom}>

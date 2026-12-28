@@ -81,3 +81,46 @@ describe('a group plan page with an RRSP and a pension plan (RPP)', () => {
     expect(candidateKey(spousal)).toBe('RRSP::2026::spousal:rest');
   });
 });
+
+describe('the standard RRSP receipt, boxes A and B', () => {
+  // The layout of a group plan's receipt (here Manulife), printed three times on the page; the
+  // numbers are made up
+  const copy = [
+    'Tax Receipt for RRSP Contributions / Reçu d’impôt pour les cotisations versées à un REER',
+    'POLICY NUMBER',
+    'CERTIFICATE NO. OWNER’S S.I.N NAME OF SPOUSE CONTRIBUTOR SPOUSE’S S.I.N. RECEIPT NUMBER',
+    '11112222',
+    '123 456 789',
+    'PAID IN TAXATION YEAR 2025',
+    'SOMME VERSÉE AU COURS DE L’ANNÉE',
+    'D’IMPOSITION 2025',
+    'PAID WITHIN 60 DAYS AFTER END OF 2025',
+    'A $1,234.56 B $78.90',
+    'This policy is a retirement savings plan registered under the Income Tax Act (Canada)',
+    'Contribution',
+    '01094 MPS Manulife',
+    'DATE PRODUCED: 13 Jan 2026',
+  ].join('\n');
+  const text = [copy, copy, copy].join('\n');
+
+  it('reads box A as the tax year after its first 60 days, box B as the 60 days after, once', () => {
+    const { rows, documentLabel } = parseCraDocumentText(text, { sourceKind: 'cra_pdf' });
+    expect(documentLabel).toBe('RRSP tax receipt');
+    expect(rows.map((r) => [r.taxYear, r.amount, r.description, r.institution])).toEqual([
+      [2025, 1234.56, 'RRSP · Mar–Dec 2025', 'Manulife'],
+      [2025, 78.9, 'RRSP · First 60 days of 2026', 'Manulife'],
+    ]);
+  });
+
+  it('leaves out an empty box, and verifies what it covers', () => {
+    const { rows } = parseCraDocumentText(text.replaceAll('B $78.90', 'B $0.00'), {
+      sourceKind: 'cra_pdf',
+    });
+    expect(rows).toHaveLength(1);
+    expect(isVerifiedEntry(rows[0])).toBe(true);
+    const typed = entry({ id: 't', taxYear: 2025, source: 'manual', description: '' });
+    expect(replacedByReceipt({ ...rows[0], mode: 'additive' }, [typed]).map((e) => e.id)).toEqual([
+      't',
+    ]);
+  });
+});
