@@ -437,6 +437,13 @@ function PastChart({
         yearTicks.push({ i, label: m.slice(0, 4) });
     });
   const shown = hover ?? n - 1;
+  const readMonth = (e) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    if (rect.width <= 0) return;
+    const relX = ((e.clientX - rect.left) / rect.width) * W;
+    const ratio = Math.max(0, Math.min(1, (relX - PAD.left) / plotW));
+    setHover(Math.round(ratio * (n - 1)));
+  };
   // A line that runs within a couple of pixels of one drawn before it would hide it: it is
   // drawn dashed, so the one under it shows through, and the chart says they overlap
   const hidden = lines.map((l, k) =>
@@ -466,14 +473,11 @@ function PastChart({
         className={styles.chartSvg}
         role="img"
         aria-label={label}
-        onMouseLeave={() => setHover(null)}
-        onMouseMove={(e) => {
-          const rect = e.currentTarget.getBoundingClientRect();
-          if (rect.width <= 0) return;
-          const relX = ((e.clientX - rect.left) / rect.width) * W;
-          const ratio = Math.max(0, Math.min(1, (relX - PAD.left) / plotW));
-          setHover(Math.round(ratio * (n - 1)));
-        }}
+        // A finger as well as a mouse, as on My plan's chart: a touch or a sideways drag reads the
+        // month under it; up and down still scrolls the page
+        onPointerLeave={(e) => e.pointerType === 'mouse' && setHover(null)}
+        onPointerDown={(e) => readMonth(e)}
+        onPointerMove={(e) => readMonth(e)}
       >
         {ticks.map((t) => (
           <g key={t}>
@@ -1991,7 +1995,7 @@ export function PortfolioMixCompare({
                     <thead>
                       <tr>
                         <th scope="col">Year</th>
-                        <th scope="col">
+                        <th scope="col" className={styles.moneyCol}>
                           Money in so far
                           <span className={styles.yearNote}>
                             {money(result.startAmount)} to start
@@ -2015,8 +2019,12 @@ export function PortfolioMixCompare({
                           <tr key={y}>
                             <th scope="row">
                               Year {y} ({thisYear + y})
+                              {/* On a phone the money in goes here, its column left out */}
+                              <span className={`${styles.yearNote} ${styles.moneyInline}`}>
+                                {money(moneyIn)} in
+                              </span>
                             </th>
-                            <td className="tabular-nums">{money(moneyIn)}</td>
+                            <td className={`tabular-nums ${styles.moneyCol}`}>{money(moneyIn)}</td>
                             {names.map((name, k) => {
                               const paid = result.dividendYears[k].years[y - 1].paid;
                               const value = result.outcome.mixes[k].byYear[y - 1].typical;
@@ -2039,7 +2047,7 @@ export function PortfolioMixCompare({
                       })}
                       <tr className={styles.totalRow}>
                         <th scope="row">Total dividends over {years} years</th>
-                        <td />
+                        <td className={styles.moneyCol} />
                         {names.map((name, k) => (
                           <td key={tags[k]} className="tabular-nums">
                             {money(result.dividendYears[k].total)}
@@ -2152,7 +2160,7 @@ export function PortfolioMixCompare({
                     <thead>
                       <tr>
                         <th scope="col">Year</th>
-                        <th scope="col">
+                        <th scope="col" className={styles.moneyCol}>
                           Money in so far
                           <span className={styles.yearNote}>
                             {result.pastReal
@@ -2181,8 +2189,12 @@ export function PortfolioMixCompare({
                                 , {y.months} month{y.months > 1 ? 's' : ''}
                               </span>
                             )}
+                            {/* On a phone the money in goes here, its column left out */}
+                            <span className={`${styles.yearNote} ${styles.moneyInline}`}>
+                              {money(y.putIn)} in
+                            </span>
                           </th>
-                          <td className="tabular-nums">
+                          <td className={`tabular-nums ${styles.moneyCol}`}>
                             {money(y.putIn)}
                             <span className={styles.yearNote}>
                               {signedMoney(

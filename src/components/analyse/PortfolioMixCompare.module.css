@@ -1093,6 +1093,22 @@
   margin-bottom: 0;
 }
 
+.foldBtn {
+  text-align: left;
+}
+
+/* A phone: the title and its note across the width, the links on a line under them */
+@media (max-width: 640px) {
+  .panelHead {
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .panelActions {
+    justify-content: flex-start;
+  }
+}
+
 .dragHandle {
   display: inline-flex;
   margin-right: 4px;
@@ -1274,4 +1290,30 @@
 .pastMoney {
   align-self: flex-start;
   margin-bottom: 10px;
+}
+
+/* The year tables on a phone: the money in under the year, so the mixes have the room */
+.moneyInline {
+  display: none;
+}
+
+@media (max-width: 640px) {
+  .moneyCol {
+    display: none;
+  }
+
+  .moneyInline {
+    display: block;
+  }
+
+  .table th,
+  .table td {
+    padding: 8px 8px 8px 0;
+    font-size: 13px;
+  }
+
+  .yearNote {
+    white-space: normal;
+    font-size: 11px;
+  }
 }

@@ -234,20 +234,28 @@ export function WatchlistClient({ holdings }) {
                   {group.rows.map((row) => (
                     <li key={row.symbol} className={styles.row}>
                       <Link href={row.href} className={styles.identity}>
-                        <InstrumentLogo
-                          symbol={row.holding?.ticker || row.symbol}
-                          assetType={row.holding?.assetType}
-                          securityName={row.name}
-                          size={32}
-                        />
+                        <span className={styles.logo}>
+                          <InstrumentLogo
+                            symbol={row.holding?.ticker || row.symbol}
+                            assetType={row.holding?.assetType}
+                            securityName={row.name}
+                            size={32}
+                          />
+                          {/* On a phone the mark of one held sits on the logo, to keep the
+                              row's room for the symbol and the price */}
+                          {row.holding && (
+                            <span className={styles.ownedMark} role="img" aria-label="In your portfolio" title="In your portfolio">
+                              <Briefcase size={9} aria-hidden="true" />
+                            </span>
+                          )}
+                        </span>
                         <span className={styles.names}>
                           <span className={styles.symbol}>
                             {formatSymbol(row.symbol)}
                             {row.holding && (
                               <Badge tone="emerald" className={styles.owned}>
                                 <Briefcase size={11} aria-hidden="true" />
-                                {/* On a phone the icon alone, so the price keeps its room */}
-                                <span className={styles.ownedText}>In your portfolio</span>
+                                In your portfolio
                               </Badge>
                             )}
                           </span>

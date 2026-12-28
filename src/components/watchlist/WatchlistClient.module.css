@@ -167,7 +167,7 @@
 }
 
 .grouped .list {
-  padding: 0 14px;
+  padding: 4px 14px;
 }
 
 .groupTitle {
@@ -220,19 +220,35 @@
   white-space: nowrap;
 }
 
-/* A phone: the briefcase alone, so the symbol, name and price keep their room */
+.logo {
+  position: relative;
+  display: inline-flex;
+  flex-shrink: 0;
+}
+
+/* Held: a briefcase on the logo's corner, shown on a phone in place of the badge */
+.ownedMark {
+  position: absolute;
+  right: -4px;
+  bottom: -4px;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  border: 2px solid var(--bg-surface-subtle);
+  border-radius: 999px;
+  background: var(--accent-emerald-bright);
+  color: var(--bg-canvas);
+}
+
 @media (max-width: 640px) {
   .owned {
-    padding: 3px 5px;
+    display: none;
   }
 
-  .ownedText {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip: rect(0 0 0 0);
-    white-space: nowrap;
+  .ownedMark {
+    display: inline-flex;
   }
 }
 

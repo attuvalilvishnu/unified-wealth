@@ -198,7 +198,8 @@ describe('comparing portfolio mixes', () => {
     ]);
     // Each year: the money in by then, and for each mix its value, gain and dividends
     expect(yearRows[1]).toMatch(
-      /^Year 1 \(\d{4}\)\$[\d,]+\$[\d,]+[+-]?\$[\d,]+ gain\$[\d,]+ a year in dividends · \$[\d,]+ a month/,
+      // The money in twice: under the year for a phone, and in its own column
+      /^Year 1 \(\d{4}\)\$[\d,]+ in\$[\d,]+\$[\d,]+[+-]?\$[\d,]+ gain\$[\d,]+ a year in dividends · \$[\d,]+ a month/,
     );
     expect(screen.queryByRole('table', { name: 'The mixes side by side' })).toBeNull();
 
@@ -648,7 +649,7 @@ describe('comparing portfolio mixes', () => {
     const rows = within(
       screen.getByRole('table', { name: 'The past run, a year at a time' }),
     ).getAllByRole('row');
-    expect(rows.slice(1).map((r) => r.querySelector('th').textContent)).toEqual(['2025', '2026']);
+    expect(rows.slice(1).map((r) => r.querySelector('th').firstChild.textContent)).toEqual(['2025', '2026']);
   });
 
   it('looks back past a young fund, its share spread over the rest of its mix until it lists', async () => {
@@ -673,7 +674,7 @@ describe('comparing portfolio mixes', () => {
       screen.getByRole('table', { name: 'The past run, a year at a time' }),
     ).getAllByRole('row');
     // Whole years only, as far back as VFV and XEQT go, not only NEWF's 20 months
-    expect(rows.slice(1).map((r) => r.querySelector('th').textContent)).toEqual([
+    expect(rows.slice(1).map((r) => r.querySelector('th').firstChild.textContent)).toEqual([
       '2023',
       '2024',
       '2025',
@@ -710,7 +711,7 @@ describe('comparing portfolio mixes', () => {
     const rows = within(
       screen.getByRole('table', { name: 'The past run, a year at a time' }),
     ).getAllByRole('row');
-    expect(rows.slice(1).map((r) => r.querySelector('th').textContent)).toEqual([
+    expect(rows.slice(1).map((r) => r.querySelector('th').firstChild.textContent)).toEqual([
       '2023',
       '2024',
       '2025',
