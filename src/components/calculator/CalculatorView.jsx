@@ -1274,6 +1274,10 @@ export function CalculatorView({
           <div className={styles.field}>
             <span className={styles.label} id="years-label">
               Years
+              {/* The number picked, also while the slider is dragged */}
+              <span className={styles.yearsValue} aria-hidden="true">
+                {yearsShown} {yearsShown === 1 ? 'year' : 'years'}
+              </span>
             </span>
             <div className={styles.segments} role="group" aria-labelledby="years-label">
               {YEAR_PRESETS.map((value) => (

@@ -655,7 +655,7 @@ describe('comparing portfolio mixes', () => {
     open();
     await screen.findByText(/These mixes go back only to/, {}, { timeout: 3000 });
     fireEvent.click(screen.getByRole('button', { name: 'The past' }));
-    expect(screen.getByText(/Not listed yet back then: NEWF \(until/)).toBeInTheDocument();
+    expect(screen.getByText(/Prices only from: NEWF \w{3} \d{4}/)).toBeInTheDocument();
     const rows = within(
       screen.getByRole('table', { name: 'The past run, a year at a time' }),
     ).getAllByRole('row');
@@ -693,6 +693,20 @@ describe('comparing portfolio mixes', () => {
     const whole = wholeYears(months, 10);
     expect([whole[0], whole.at(-1), whole.length]).toEqual(['2024-01', '2024-12', 12]);
     expect(wholeYears(months.slice(0, 10), 10)).toEqual([]);
+  });
+
+  it('shows the years picked by the label while the slider moves, with 15 as a choice', async () => {
+    open();
+    await waitFor(() => expect(screen.getByText(/ended highest in/)).toBeInTheDocument(), {
+      timeout: 3000,
+    });
+    fireEvent.click(screen.getByRole('button', { name: /Edit mixes/ }));
+    const label = () => document.getElementById('mix-years-label');
+    fireEvent.change(screen.getByRole('slider', { name: 'Years' }), { target: { value: '12' } });
+    expect(label()).toHaveTextContent('Years12 years');
+    fireEvent.click(screen.getByRole('button', { name: '15' }));
+    expect(label()).toHaveTextContent('Years15 years');
+    expect(screen.getByRole('button', { name: '15' })).toHaveAttribute('aria-pressed', 'true');
   });
 
   it('says when the prices go back less far than the years picked', async () => {
@@ -868,6 +882,8 @@ describe('comparing portfolio mixes', () => {
     expect(screen.getByLabelText('Add each month')).toHaveValue('583');
     // 25 isn't one of the presets: the slider shows it, and no preset is pressed
     expect(screen.getByRole('slider', { name: 'Years' })).toHaveValue('25');
+    // The number picked shows by the label, so dragging the slider shows where it is
+    expect(document.getElementById('mix-years-label')).toHaveTextContent('Years25 years');
     expect(screen.getByRole('button', { name: '20' })).toHaveAttribute('aria-pressed', 'false');
     expect(
       screen.getByText(/From your plan: the start is what your TFSA holds today; \$583 a month/),

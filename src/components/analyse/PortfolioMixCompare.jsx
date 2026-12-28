@@ -78,7 +78,7 @@ export function fitTags(tags, count) {
   return kept;
 }
 // As on My plan: a few common spans, and a slider for any from 1 to 50
-const YEAR_PRESETS = [1, 5, 10, 20, 30];
+const YEAR_PRESETS = [1, 5, 10, 15, 20, 30];
 const DEFAULT_MIXES = [
   [
     { symbol: 'VFV', weight: '50' },
@@ -2030,11 +2030,11 @@ export function PortfolioMixCompare({
                     {result.pastMonths.at(-1) < result.months.at(-1) &&
                       `${result.months.at(-1).slice(0, 4)} shows once December is over. `}
                     {result.pastSpread.length > 0 &&
-                      `Not listed yet back then: ${result.pastSpread
-                        .map(
-                          (x) => `${x.symbol.replace(/\.TO$/, '')} (until ${monthLabel(x.from)})`,
-                        )
-                        .join(', ')}. Until then, its share is spread over the rest of its mix. `}
+                      `Prices only from: ${result.pastSpread
+                        .map((x) => `${x.symbol.replace(/\.TO$/, '')} ${monthLabel(x.from)}`)
+                        .join(
+                          ', ',
+                        )}. Before that, each one's share is spread over the rest of its mix, in their proportions. `}
                     Change the years in Edit mixes to look back further or less far.
                   </p>
                 )}
@@ -2328,6 +2328,10 @@ export function PortfolioMixCompare({
             <div className={`${calc.field} ${styles.startField}`}>
               <span className={calc.label} id="mix-years-label">
                 Years
+                {/* The number picked, also while the slider is dragged */}
+                <span className={calc.yearsValue} aria-hidden="true">
+                  {years} {years === 1 ? 'year' : 'years'}
+                </span>
               </span>
               <div className={calc.segments} role="group" aria-labelledby="mix-years-label">
                 {YEAR_PRESETS.map((value) => (
