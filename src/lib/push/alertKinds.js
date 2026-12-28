@@ -5,6 +5,7 @@ export const ALERT_KINDS = [
   { kind: 'dividends', label: 'Dividends' },
   { kind: 'trades', label: 'Stocks bought and sold' },
   { kind: 'low_cash', label: 'Low cash before a recurring buy' },
+  { kind: 'milestones', label: 'Portfolio milestones' },
 ];
 
 const isKind = (kind) => ALERT_KINDS.some((item) => item.kind === kind);

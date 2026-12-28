@@ -2,7 +2,7 @@
 
 import { useState, useSyncExternalStore } from 'react';
 import Link from 'next/link';
-import { Search, Star } from 'lucide-react';
+import { Briefcase, Search, Star } from 'lucide-react';
 import { Badge } from '@/components/common/Badge';
 import { Card } from '@/components/common/Card';
 import { EmptyState } from '@/components/common/EmptyState';
@@ -245,7 +245,9 @@ export function WatchlistClient({ holdings }) {
                             {formatSymbol(row.symbol)}
                             {row.holding && (
                               <Badge tone="emerald" className={styles.owned}>
-                                In your portfolio
+                                <Briefcase size={11} aria-hidden="true" />
+                                {/* On a phone the icon alone, so the price keeps its room */}
+                                <span className={styles.ownedText}>In your portfolio</span>
                               </Badge>
                             )}
                           </span>

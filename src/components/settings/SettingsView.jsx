@@ -268,7 +268,8 @@ export function SettingsView({
 
   // Only the notifications this member turned on.
   const syncKinds = ALERT_KINDS.filter(
-    ({ kind }) => ['deposits', 'dividends', 'trades'].includes(kind) && !pushOff.includes(kind)
+    ({ kind }) =>
+      ['deposits', 'dividends', 'trades', 'milestones'].includes(kind) && !pushOff.includes(kind)
   ).map(({ label }) => label.toLowerCase());
   const scheduleRows = [
     !pushOff.includes('low_cash') && {

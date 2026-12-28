@@ -10,6 +10,11 @@ import { mergeReadStates, normalizeReadState } from '@/lib/notifications/readSta
 import { mapAccountRow } from '@/lib/portfolio/snapshots';
 import { isClearedMessage } from '@/lib/community/clearedChats';
 import { normalizePlan, PLAN_ALERT_ID, usesPlanRate } from '@/lib/portfolio/wealthsimplePlan';
+import {
+  milestoneMessage,
+  milestonesCrossed,
+  VALUE_MILESTONES,
+} from '@/lib/portfolio/valueMilestones';
 import { formatCurrency, formatSymbol } from '@/utils/format';
 
 function buildTransactionNotification(tx) {
@@ -109,7 +114,7 @@ export async function GET() {
 
     const { supabase, user } = ctx;
 
-    const [{ data: connections }, { data: transactions }, { data: csvImports }, { data: incomingMsgs }, { data: accountRows }] =
+    const [{ data: connections }, { data: transactions }, { data: csvImports }, { data: incomingMsgs }, { data: accountRows }, { data: valueRows }] =
       await Promise.all([
         supabase
           .from('brokerage_connections')
@@ -140,6 +145,28 @@ export async function GET() {
           .from('investment_accounts')
           .select('id, brokerage_name, account_name, account_type, nickname, currency, cash_balance')
           .eq('user_id', user.id),
+        // For the milestones passed: the first value recorded, then the first day at or over
+        // each milestone (one row each, however long the history)
+        // Not worth failing the bell for: without them, no milestones show
+        (async () => {
+          try {
+            const answers = await Promise.all(
+              [0, ...VALUE_MILESTONES].map((value) =>
+                supabase
+                  .from('portfolio_snapshots')
+                  .select('snapshot_date, total_value_cad')
+                  .eq('user_id', user.id)
+                  .neq('snapshot_source', 'tx_backfill')
+                  .gte('total_value_cad', value)
+                  .order('snapshot_date', { ascending: true })
+                  .limit(1)
+              )
+            );
+            return { data: answers.flatMap((a) => a?.data || []) };
+          } catch {
+            return { data: [] };
+          }
+        })(),
       ]);
 
     const items = [];
@@ -222,6 +249,22 @@ export async function GET() {
         timestamp: null,
         href: '/settings#wealthsimple-plan',
         priority: 'high',
+      });
+    }
+
+    // Each total value milestone passed, on the day it was first reached
+    for (const { value, date } of milestonesCrossed(
+      (valueRows || []).map((r) => ({ date: r.snapshot_date, value: r.total_value_cad }))
+    )) {
+      const { title, body } = milestoneMessage(value);
+      items.push({
+        id: `milestone-${value}`,
+        category: 'milestone',
+        title,
+        detail: body,
+        timestamp: `${date}T12:00:00Z`,
+        href: '/dashboard',
+        priority: 'normal',
       });
     }
 

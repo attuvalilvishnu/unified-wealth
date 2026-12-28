@@ -5,6 +5,8 @@ import {
 } from './calculator';
 import { maskAccountNumber } from './accountNumber';
 import { refreshRebuiltHistory } from './rebuildHistory';
+import { milestoneMessage, milestonesNewlyPassed } from './valueMilestones';
+import { sendPushToUser } from '@/lib/push/sendPush';
 import { getAccountDisplayName } from '@/utils/format';
 
 export function mapAccountRow(row, connectionStatusMap = new Map()) {
@@ -256,6 +258,17 @@ export async function recordPortfolioSnapshot({
     snapshot_date: today,
   };
 
+  // The highest value recorded before this one, today's earlier ones included, to tell a
+  // milestone passed just now from one passed before
+  const { data: highest } = await supabase
+    .from('portfolio_snapshots')
+    .select('total_value_cad')
+    .eq('user_id', userId)
+    .neq('snapshot_source', 'tx_backfill')
+    .not('total_value_cad', 'is', null)
+    .order('total_value_cad', { ascending: false })
+    .limit(1);
+
   const { data, error } = await supabase
     .from('portfolio_snapshots')
     .upsert(payload, { onConflict: 'user_id,snapshot_date' })
@@ -267,6 +280,27 @@ export async function recordPortfolioSnapshot({
   }
 
   const todaySnapshot = mapSnapshotRow(data);
+
+  // A milestone passed: told once, as a push. Not on the very first value recorded: one
+  // already passed then was reached before the records began.
+  if (highest?.length) {
+    const passed = milestonesNewlyPassed(
+      Number(highest[0].total_value_cad) || 0,
+      payload.total_value_cad
+    );
+    if (passed.length) {
+      try {
+        await sendPushToUser({
+          userId,
+          kind: 'milestones',
+          ...milestoneMessage(passed.at(-1)),
+          url: '/dashboard',
+        });
+      } catch {
+        // A push not sent is not worth failing the sync for; the bell still shows it.
+      }
+    }
+  }
 
   // Past values are a bonus; today's value is saved either way.
   try {

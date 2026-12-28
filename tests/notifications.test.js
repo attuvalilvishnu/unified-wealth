@@ -23,9 +23,10 @@ const trade = (id, created_at, overrides = {}) => ({
   ...overrides,
 });
 
-const mockTransactions = (transactions, { accounts, plan } = {}) => {
+const mockTransactions = (transactions, { accounts, plan, values = [] } = {}) => {
   const tables = {
     transactions,
+    portfolio_snapshots: values,
     investment_accounts: accounts || [
       { id: 'acct', brokerage_name: 'Questrade', account_name: 'Individual TFSA', account_type: 'TFSA' },
     ],
@@ -38,6 +39,8 @@ const mockTransactions = (transactions, { accounts, plan } = {}) => {
         const chain = {
           select: () => chain,
           eq: () => chain,
+          neq: () => chain,
+          gte: (_, value) => ({ ...chain, then: (resolve) => resolve({ data: (tables[table] || []).filter((r) => r.total_value_cad >= value).slice(0, 1) }) }),
           order: () => chain,
           limit: () => chain,
           maybeSingle: async () => ({ data: null, error: null }),
@@ -159,5 +162,26 @@ describe('Read notifications', () => {
     expect(read.seenAt).toBeLessThan(Date.now() + 2 * 86400000);
     expect(normalizeReadState({ seenAt: 'x', ids: 'y' })).toEqual({ seenAt: 0, ids: [] });
     expect(normalizeReadState(read).ids).toEqual(read.ids);
+  });
+});
+
+describe('Milestone notifications', () => {
+  it('tells of each total value milestone passed, on the day it was first reached', async () => {
+    mockTransactions([], {
+      values: [
+        { snapshot_date: '2025-02-05', total_value_cad: 60000 },
+        { snapshot_date: '2026-03-10', total_value_cad: 101000 },
+        { snapshot_date: '2026-06-01', total_value_cad: 120000 },
+      ],
+    });
+    const items = await loadItems();
+    const milestone = items.find((item) => item.category === 'milestone');
+    expect(milestone).toMatchObject({
+      id: 'milestone-100000',
+      title: 'Your portfolio reached $100K',
+      href: '/dashboard',
+    });
+    expect(milestone.timestamp.slice(0, 10)).toBe('2026-03-10');
+    expect(items.filter((item) => item.category === 'milestone')).toHaveLength(1);
   });
 });

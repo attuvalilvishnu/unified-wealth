@@ -7,6 +7,7 @@ import { BrokerageTabs } from '@/components/common/BrokerageTabs';
 import { FilterPillDropdown } from '@/components/common/FilterPillDropdown';
 import { usePreferences } from '@/components/layout/PreferencesContext';
 import { listBrokerages } from '@/lib/portfolio/brokerages';
+import { milestoneName, VALUE_MILESTONES } from '@/lib/portfolio/valueMilestones';
 import { buildPortfolioSummary, computeInvestmentReturn } from '@/lib/portfolio/calculator';
 import {
   buildContributionRoom,
@@ -48,11 +49,6 @@ const GOAL_PRESETS = [
   { value: 5_000_000, label: '5M' },
 ];
 const MILESTONES = [5, 10, 20, 30, 40, 50];
-// The values to reach, and the year the plan gets to each
-export const VALUE_MILESTONES = [
-  100_000, 250_000, 500_000, 1_000_000, 2_000_000, 3_000_000, 5_000_000, 10_000_000,
-];
-
 /**
  * Each value milestone: reached already, the first year the plan's value is at it or over, or,
  * for the first one past the plan's years, not within them. Those further out are left off.
@@ -71,8 +67,6 @@ export function valueMilestones(schedule, years) {
   }
   return out;
 }
-const milestoneName = (value) =>
-  value >= 1_000_000 ? `$${value / 1_000_000}M` : `$${value / 1000}K`;
 const BALANCED = 7;
 const SPLIT_TYPES = ['TFSA', 'RRSP', 'FHSA', 'RESP'];
 const ACCOUNT_NAMES = { TFSA: 'TFSA', RRSP: 'RRSP', FHSA: 'FHSA', RESP: 'RESP', Other: 'Regular' };

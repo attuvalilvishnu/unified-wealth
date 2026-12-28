@@ -206,10 +206,34 @@
   gap: 8px;
 }
 
+.symbol {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
 .owned {
-  margin-left: 8px;
-  vertical-align: middle;
+  flex-shrink: 0;
+  gap: 4px;
   font-size: 11px;
+  white-space: nowrap;
+}
+
+/* A phone: the briefcase alone, so the symbol, name and price keep their room */
+@media (max-width: 640px) {
+  .owned {
+    padding: 3px 5px;
+  }
+
+  .ownedText {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
 }
 
 .identity:hover .owned {

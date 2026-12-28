@@ -27,6 +27,7 @@ import {
   Search,
   Settings,
   Star,
+  Trophy,
   Upload,
   Users,
   Wallet,
@@ -129,6 +130,7 @@ function NotifCategoryIcon({ category }) {
   if (category === 'dividend') return <Coins size={14} />;
   if (category === 'sync') return <RefreshCw size={14} />;
   if (category === 'import') return <Upload size={14} />;
+  if (category === 'milestone') return <Trophy size={14} />;
   return <ArrowLeftRight size={14} />;
 }
 
