@@ -83,6 +83,87 @@ export function AccountDocumentsModal({
 
         {data && (
           <>
+            {data.comparison?.length > 0 && (
+              <section aria-labelledby="docs-compare">
+                <h3 id="docs-compare">Put in, value and gain</h3>
+                <div className={styles.tableWrap}>
+                  <table className={`${styles.table} tabular-nums`}>
+                    <thead>
+                      <tr>
+                        <th scope="col">Account</th>
+                        <th scope="col">Put in</th>
+                        <th scope="col">Statement</th>
+                        <th scope="col">Latest</th>
+                        <th scope="col">Gain</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {data.comparison.map((row) => (
+                        <tr key={row.key}>
+                          <th scope="row">{row.label}</th>
+                          <td>
+                            {row.parts.length > 1 && (
+                              <span className={styles.muted}>
+                                {row.parts.map((p) => formatCurrency(p.amount, 'CAD')).join(' + ')}{' '}
+                                =
+                              </span>
+                            )}
+                            <strong>
+                              {row.parts.length ? formatCurrency(row.putIn, 'CAD') : '—'}
+                            </strong>
+                          </td>
+                          <td>
+                            {row.statement ? (
+                              <>
+                                <strong>{formatCurrency(row.statement.value, 'CAD')}</strong>
+                                <span className={styles.muted}>
+                                  {statementDate(row.statement.asOf)}
+                                  {row.statement.rateText ? ` · ${row.statement.rateText}` : ''}
+                                </span>
+                              </>
+                            ) : (
+                              '—'
+                            )}
+                          </td>
+                          <td>
+                            {row.latest ? (
+                              <>
+                                <strong>{formatCurrency(row.latest.value, 'CAD')}</strong>
+                                <span className={styles.muted}>
+                                  {statementDate(row.latest.asOf)}, from the app
+                                </span>
+                              </>
+                            ) : (
+                              <span className={styles.muted}>Not entered</span>
+                            )}
+                          </td>
+                          <td>
+                            {row.latest ? (
+                              <strong
+                                className={row.latest.gain >= 0 ? styles.gainPos : styles.gainNeg}
+                              >
+                                {row.latest.gain >= 0 ? '+' : '−'}
+                                {formatCurrency(Math.abs(row.latest.gain), 'CAD')} (
+                                {row.latest.pct >= 0 ? '+' : '−'}
+                                {Math.abs(row.latest.pct).toFixed(1)}%)
+                              </strong>
+                            ) : (
+                              <span className={styles.muted}>—</span>
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                <p className={styles.muted}>
+                  Put in: your saved receipts and screenshots. Gain: the latest value less what went
+                  in, not final until the next statement. Enter a latest value with “Update value
+                  from the plan’s app” on the account’s page.
+                </p>
+              </section>
+            )}
+
             <section aria-labelledby="docs-latest">
               <h3 id="docs-latest">Accounts</h3>
               {data.latest.length === 0 ? (

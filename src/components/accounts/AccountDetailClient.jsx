@@ -3,8 +3,10 @@
 import {
   assetMixText,
   documentedGain,
+  PLAN_ACCOUNTS,
   planFundOf,
   planHistory,
+  planLatestGain,
   statementRate,
   statementRateText,
   statementDate,
@@ -802,6 +804,10 @@ export function AccountDetailClient({
   }, [isTypeView, scopedAccounts, summary.totals, targetAccount, fxRate]);
 
   const [chartRange, setChartRange] = useState(null);
+  const [editingValue, setEditingValue] = useState(false);
+  const [valueDraft, setValueDraft] = useState('');
+  const [savingValue, setSavingValue] = useState(false);
+  const [valueError, setValueError] = useState('');
   // The chart's range, kept only when it really changes (its period or its end points), so telling
   // it again on each render is not a change
   const onChartRange = useCallback(({ timeframe, snapshots: snaps = [] }) => {
@@ -1202,6 +1208,42 @@ export function AccountDetailClient({
       ? Number(targetAccount.brokerAllTimeReturnPct)
       : null;
 
+  // One group plan account (added from its statements): its value today can be typed in from the
+  // plan's app, and its latest gain is that less what went in (not final until the next statement)
+  const planOfAccount =
+    !isTypeView && scopedHoldings.length > 0 && scopedHoldings.every((h) => planFundOf(h))
+      ? PLAN_ACCOUNTS.find((a) => String(scopedHoldings[0].ticker).startsWith(`${a.ticker}-`)) || null
+      : null;
+  const latestPlanGain = planOfAccount ? planLatestGain(scopedHoldings, contributionEntries || []) : null;
+  const appValue = scopedHoldings.find((h) => h.appValue)?.appValue || null;
+  const saveAppValue = async () => {
+    const value = Number(String(valueDraft).replace(/[$,\s]/g, ''));
+    if (!(value > 0)) {
+      setValueError('Enter the value the plan’s app shows.');
+      return;
+    }
+    setSavingValue(true);
+    setValueError('');
+    try {
+      const res = await fetch('/api/holdings/plan-value', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          plan: planOfAccount.key,
+          brokerage: targetAccount?.brokerageName,
+          value,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || 'Could not update the value.');
+      setEditingValue(false);
+      refreshPages();
+    } catch (err) {
+      setValueError(err.message);
+    } finally {
+      setSavingValue(false);
+    }
+  };
   const allTimeHandAddedGain = planGainTotal(scopedHoldings);
   // For the range picked on the chart: its change in value less the money put in over it
   const handAddedGain = allTimeHandAddedGain && planRangeGain(allTimeHandAddedGain, chartRange);
@@ -2111,6 +2153,59 @@ export function AccountDetailClient({
                     ? ` · ${formatPercent(handAddedGain.oneYear, { signed: true, decimals: 1 })} in 1 year`
                     : ''}
                 </span>
+              </div>
+            )}
+            {isStockAccountView && !hideBalances && latestPlanGain && (
+              <div
+                className={`${styles.stockHeroReturn} ${
+                  latestPlanGain.gain >= 0 ? styles.gainPos : styles.gainNeg
+                }`}
+                title="The value from the plan's app less what went in, from your receipts and screenshots. Not final until the next statement."
+              >
+                Latest: {formatSignedCurrency(fromCad(latestPlanGain.gain), displayCurrency)} (
+                {formatPercent(latestPlanGain.pct, { signed: true, decimals: 2 })}){' '}
+                <span className={styles.heroReturnLabel}>
+                  · {formatCurrency(fromCad(latestPlanGain.putIn), displayCurrency)} put in · value of{' '}
+                  {statementDate(latestPlanGain.asOf)} from the plan’s app, not final until the next statement
+                </span>
+              </div>
+            )}
+            {isStockAccountView && planOfAccount && (
+              <div className={styles.heroReturnLabel}>
+                {appValue && !latestPlanGain
+                  ? `Value of ${statementDate(appValue.asOf)} from the plan’s app, not final until the next statement · `
+                  : ''}
+                {editingValue ? (
+                  <span>
+                    <input
+                      type="text"
+                      inputMode="decimal"
+                      aria-label="Value today, from the plan’s app"
+                      placeholder="Value today"
+                      value={valueDraft}
+                      onChange={(e) => setValueDraft(e.target.value)}
+                      disabled={savingValue}
+                    />{' '}
+                    <button type="button" onClick={saveAppValue} disabled={savingValue}>
+                      {savingValue ? 'Saving…' : 'Save'}
+                    </button>{' '}
+                    <button type="button" onClick={() => setEditingValue(false)} disabled={savingValue}>
+                      Cancel
+                    </button>
+                    {valueError && <span role="alert"> {valueError}</span>}
+                  </span>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setValueDraft('');
+                      setValueError('');
+                      setEditingValue(true);
+                    }}
+                  >
+                    Update value from the plan’s app
+                  </button>
+                )}
               </div>
             )}
           </div>

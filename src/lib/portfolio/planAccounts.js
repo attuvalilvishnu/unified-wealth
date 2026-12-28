@@ -83,6 +83,17 @@ export function savedPlanStatements(rows = []) {
     );
     if (own.length === 0) continue;
     const dates = own.map((row) => statementDateOfName(row.security_name));
+    // A value from the plan's app after the statement: later than it, so an older statement does
+    // not replace it
+    const appAsOf = own
+      .map((row) => {
+        try {
+          return JSON.parse(row.notes || '{}').appValue?.asOf || null;
+        } catch {
+          return null;
+        }
+      })
+      .find(Boolean);
     // Whether its growth in value was kept (statements read before that are read again)
     const logged = own.some((row) => {
       try {
@@ -92,7 +103,12 @@ export function savedPlanStatements(rows = []) {
       }
     });
     saved[account.key] = {
-      asOf: dates.every((d) => d && d === dates[0]) ? dates[0] : null,
+      asOf:
+        appAsOf && appAsOf > (dates[0] || '')
+          ? appAsOf
+          : dates.every((d) => d && d === dates[0])
+            ? dates[0]
+            : null,
       documented: logged,
       value:
         Math.round(
@@ -178,10 +194,16 @@ export function documentedGain(holdings = []) {
   }
   // The gain since the first contribution: the growth of every statement when none is missing,
   // else estimated from the plan's own rate of return since then (approximate)
-  const value = holdings.reduce(
+  const valueNow = holdings.reduce(
     (sum, h) => sum + Number(h.quantity || 0) * Number(h.currentPrice ?? h.price ?? 0),
     0,
   );
+  // The statement's own value: a value from the plan's app since then is not the statement's
+  const app = holdings.find((h) => h.appValue)?.appValue || null;
+  const value =
+    app && Number(app.value) > 0
+      ? valueNow * (Number(app.statementValue) / Number(app.value))
+      : valueNow;
   const sinceFirst = Number(returns?.sinceFirst);
   let estimate = null;
   let approximate = false;
@@ -265,6 +287,103 @@ export function planHistory(holdings = [], today = new Date().toISOString().slic
 }
 
 /**
+ * A group plan account's latest gain, between statements: its value today from the plan's app
+ * less all that went into it, from the saved receipts and screenshots of its broker (a total for
+ * a year wins over the parts of it). Not final until the next statement. Null without a value from
+ * the app, or with nothing saved as put in.
+ */
+export function planLatestGain(holdings = [], entries = []) {
+  const app = holdings.find((h) => h.appValue)?.appValue || null;
+  if (!app) return null;
+  const putIn = planContributionParts(holdings, entries).reduce(
+    (sum, part) => sum + part.amount,
+    0,
+  );
+  if (!(putIn > 0)) return null;
+  const value = holdings.reduce(
+    (sum, h) => sum + Number(h.quantity || 0) * Number(h.currentPrice ?? h.price ?? 0),
+    0,
+  );
+  const gain = value - putIn;
+  return {
+    value: Math.round(value * 100) / 100,
+    asOf: app.asOf,
+    putIn: Math.round(putIn * 100) / 100,
+    gain: Math.round(gain * 100) / 100,
+    pct: (gain / putIn) * 100,
+  };
+}
+
+/**
+ * What went into a group plan account, from the saved receipts and screenshots of its broker:
+ * each amount, oldest year first ([{ year, amount, description }]). A total for a year (a plan's
+ * app shows one) wins over the parts of it. A spousal RRSP's are those named spousal.
+ */
+export function planContributionParts(holdings = [], entries = []) {
+  const ticker = String(holdings[0]?.ticker || '');
+  const plan = PLAN_ACCOUNTS.find((a) => ticker === a.ticker || ticker.startsWith(`${a.ticker}-`));
+  if (!plan) return [];
+  const broker = String(holdings[0]?.brokerageName || '')
+    .trim()
+    .toLowerCase();
+  const spousal = plan.key === 'spousal';
+  const own = entries.filter(
+    (e) =>
+      String(e.accountType || '').toUpperCase() === plan.accountType &&
+      String(e.institution || '')
+        .trim()
+        .toLowerCase() === broker &&
+      (plan.accountType !== 'RRSP' || /\bspousal\b/i.test(e.description || '') === spousal),
+  );
+  const parts = [];
+  for (const year of [...new Set(own.map((e) => String(e.taxYear)))].sort()) {
+    const ofYear = own.filter((e) => String(e.taxYear) === year);
+    const totals = ofYear
+      .filter((e) => e.mode === 'override')
+      .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+    for (const e of totals.length ? [totals[0]] : ofYear) {
+      parts.push({
+        year: Number(year),
+        amount: Math.round(Number(e.amount || 0) * 100) / 100,
+        description: e.description || '',
+      });
+    }
+  }
+  return parts;
+}
+
+/**
+ * A broker's group plan accounts side by side: what went in (each amount and the total), the
+ * latest statement's value and rate of return, and the value from the plan's app since then with
+ * its gain (value less what went in). Each account once, in the plans' order.
+ */
+export function planComparison(holdings = [], entries = []) {
+  return PLAN_ACCOUNTS.map((plan) => {
+    const own = holdings.filter((h) => {
+      const t = String(h.ticker || '');
+      return t === plan.ticker || t.startsWith(`${plan.ticker}-`);
+    });
+    if (own.length === 0) return null;
+    const parts = planContributionParts(own, entries);
+    const putIn = Math.round(parts.reduce((sum, p) => sum + p.amount, 0) * 100) / 100;
+    const shown = documentedGain(own);
+    const rate = statementRate(own);
+    const latest = planLatestGain(own, entries);
+    return {
+      key: plan.key,
+      accountId: own[0].accountId,
+      label: plan.label,
+      parts,
+      putIn,
+      statement: shown
+        ? { value: shown.value, asOf: shown.latest, rateText: statementRateText(rate) }
+        : null,
+      latest,
+    };
+  }).filter(Boolean);
+}
+
+/**
  * The statement's own rate of return since the first contribution, as it gives it: a yearly rate
  * once the plan is a year old, else the whole period's ({ pct, yearly, since } or null).
  */
@@ -274,7 +393,7 @@ export function statementRate(holdings = []) {
   const since = shown?.returns?.firstContribution;
   if (!shown || shown.returns?.sinceFirst == null || !Number.isFinite(pct) || !since) return null;
   const years = (Date.parse(shown.latest) - Date.parse(since)) / (365.25 * DAY_MS);
-  return { pct, yearly: years > 1, since };
+  return { pct, yearly: years > 1, since, asOf: shown.latest };
 }
 
 /** "+24.4% a year since Jun 6, 2025" / "+14.0% since Jan 30, 2026". */

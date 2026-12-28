@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { listCraImports } from '@/lib/portfolio/contributions';
-import { expectedStatements } from '@/lib/portfolio/planAccounts';
+import { expectedStatements, planComparison } from '@/lib/portfolio/planAccounts';
+import { mapManualHoldingRow } from '@/lib/portfolio/snapshots';
 import { mapContributionEntryRow, mapCsvImportRow } from '@/lib/portfolio/repository';
 import { planStatementsOf, withHeldStatements } from '@/lib/portfolio/settingsData';
 import { getAuthenticatedContext } from '@/lib/supabase/server';
@@ -38,7 +39,7 @@ export async function GET(request) {
     supabase
       .from('manual_holdings')
       .select(
-        'brokerage, account_name, ticker, security_name, quantity, current_price, updated_at, created_at',
+        'id, brokerage, account_name, account_type, ticker, security_name, asset_type, quantity, current_price, currency, notes, updated_at, created_at',
       )
       .eq('user_id', user.id)
       .eq('brokerage', brokerage),
@@ -77,9 +78,16 @@ export async function GET(request) {
     expected: item.asOf ? expectedStatements(item.asOf, lastYear) : [],
   }));
 
+  // Each account side by side: what went in, the statement's value and the latest from the app
+  const comparison = planComparison(
+    (manual.data || []).map(mapManualHoldingRow),
+    (entries.data || []).map(mapContributionEntryRow),
+  );
+
   return NextResponse.json({
     latest,
     statements,
     documents,
+    comparison,
   });
 }

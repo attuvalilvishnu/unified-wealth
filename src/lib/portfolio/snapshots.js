@@ -137,6 +137,11 @@ function planNotesOf(notes) {
     assetMix: list(parsed.assetMix),
     growthLog: list(parsed.growthLog),
     planReturns: parsed.returns && typeof parsed.returns === 'object' ? parsed.returns : null,
+    // The value today from the plan's app, between statements (not final)
+    appValue:
+      parsed.appValue && Number(parsed.appValue.value) > 0 && parsed.appValue.asOf
+        ? parsed.appValue
+        : null,
   };
 }
 

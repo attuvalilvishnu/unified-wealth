@@ -70,3 +70,43 @@
   font-weight: 600;
   text-decoration: underline;
 }
+
+.tableWrap {
+  overflow-x: auto;
+}
+
+.table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.table th,
+.table td {
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--border-subtle, rgba(255, 255, 255, 0.08));
+  text-align: right;
+  vertical-align: top;
+}
+
+.table th:first-child {
+  text-align: left;
+}
+
+.table thead th {
+  font-weight: 500;
+  color: var(--text-secondary);
+}
+
+.table td strong,
+.table td span {
+  display: block;
+}
+
+.gainPos {
+  color: var(--accent-emerald-bright);
+}
+
+.gainNeg {
+  color: var(--accent-red-text);
+}

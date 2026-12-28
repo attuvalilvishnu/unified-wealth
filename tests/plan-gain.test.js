@@ -192,6 +192,76 @@ describe('the account list', () => {
     });
     // The statement's own rate, as it gives it
     expect(account.returnPct).toBe(14);
-    expect(account.returnText).toBe('+14.0% since Jan 30, 2026');
+    expect(account.returnText).toBe('+14.0% · Sep 30 statement');
+    expect(account.returnTitle).toBe(
+      '+14.0% since Jan 30, 2026, from the statement of Sep 30, 2026',
+    );
+  });
+});
+
+describe('the latest gain of a group plan account', () => {
+  const fund = (ticker, extra = {}) => ({
+    accountId: `manual:Example Life:${ticker}`,
+    brokerageName: 'Example Life',
+    source: 'manual',
+    ticker: `${ticker}-1111`,
+    quantity: 10,
+    currentPrice: 357.093,
+    growthLog: [{ asOf: '2026-09-30', growth: 10 }],
+    planReturns: { sinceFirst: 24.4, firstContribution: '2025-06-06' },
+    appValue: { value: 3570.93, asOf: '2026-12-28', statementValue: 3437.24 },
+    ...extra,
+  });
+  const entry = (accountType, taxYear, amount, description, extra = {}) => ({
+    accountType,
+    taxYear,
+    amount,
+    description,
+    institution: 'Example Life',
+    mode: 'additive',
+    ...extra,
+  });
+  const entries = [
+    entry('RRSP', 2025, 951.9, 'RRSP · Mar–Dec 2025'),
+    entry('RRSP', 2025, 1560.86, 'RRSP · First 60 days of 2026'),
+    entry('RRSP', 2026, 666.33, 'RRSP · Mar–Dec 2026'),
+    entry('RRSP', 2026, 666.33, 'Spousal RRSP · Mar–Dec 2026'),
+    entry('RRSP', 2025, 16000, 'CRA 2025 NOA', {
+      institution: 'CRA Notice of Assessment',
+      mode: 'override',
+    }),
+    entry('RPP', 2026, 3996.45, 'Your RPP contributions so far in 2026', { mode: 'override' }),
+  ];
+
+  it('is the value from the plan’s app less what went in, its own plan only', async () => {
+    const { planLatestGain } = await import('../src/lib/portfolio/planAccounts');
+    const latest = planLatestGain([fund('GROUP-RRSP')], entries);
+    expect(latest).toMatchObject({
+      value: 3570.93,
+      asOf: '2026-12-28',
+      putIn: 3179.09,
+      gain: 391.84,
+    });
+    expect(latest.pct).toBeCloseTo(12.33, 2);
+    // Without a value from the app there is none
+    expect(planLatestGain([fund('GROUP-RRSP', { appValue: null })], entries)).toBeNull();
+  });
+
+  it('keeps the statement maths on the statement’s own value', async () => {
+    const { documentedGain } = await import('../src/lib/portfolio/planAccounts');
+    expect(documentedGain([fund('GROUP-RRSP')]).value).toBeCloseTo(3437.24, 2);
+  });
+
+  it('puts each account side by side', async () => {
+    const { planComparison } = await import('../src/lib/portfolio/planAccounts');
+    const [rrsp, spousal] = planComparison(
+      [fund('GROUP-RRSP'), fund('GROUP-SRRSP', { appValue: null })],
+      entries,
+    );
+    expect(rrsp).toMatchObject({ key: 'rrsp', putIn: 3179.09, latest: { gain: 391.84 } });
+    expect(rrsp.parts.map((p) => p.amount)).toEqual([951.9, 1560.86, 666.33]);
+    expect(rrsp.statement).toMatchObject({ asOf: '2026-09-30' });
+    expect(rrsp.statement.value).toBeCloseTo(3437.24, 2);
+    expect(spousal).toMatchObject({ key: 'spousal', putIn: 666.33, latest: null });
   });
 });

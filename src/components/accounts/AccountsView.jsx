@@ -60,7 +60,8 @@ import {
   isSavingsAccount,
 } from '@/lib/portfolio/accountLabel';
 import { maskAccountNumber } from '@/lib/portfolio/accountNumber';
-import { formatCurrency, formatShortDate } from '@/utils/format';
+import { formatCurrency, formatPercent, formatShortDate, formatSignedCurrency } from '@/utils/format';
+import { planLatestGain, statementDate } from '@/lib/portfolio/planAccounts';
 import {
   buildContributionRoom,
   getRoomOverridesServerSnapshot,
@@ -197,10 +198,15 @@ export function AccountsView({
       displayCurrency,
     }).map((acct) => ({
       ...acct,
+      // A group plan's latest gain, from its value in the plan's app less what went in (not final)
+      latestGain: planLatestGain(
+        holdings.filter((h) => h.accountId === acct.id),
+        savedEntries
+      ),
       shortLabel: cleanAccountLabel(acct),
       category: getAccountCategory(acct, investedAccountIds),
     }));
-  }, [effectiveAccounts, holdings, transactions, fxRate, displayCurrency]);
+  }, [effectiveAccounts, holdings, transactions, fxRate, displayCurrency, savedEntries]);
   const accountDetailsAccount =
     accountsWithReturn.find((acct) => acct.id === accountDetailsId) || null;
 
@@ -1422,6 +1428,8 @@ export function AccountsView({
                                   ? styles.acctReturnPos
                                   : styles.acctReturnNeg
                               } tabular-nums`}
+                            
+                              title={acct.returnTitle || undefined}
                             >
                               {acct.returnText || (
                                 <>
@@ -1430,6 +1438,18 @@ export function AccountsView({
                                   {acct.returnApproximate ? ' (approx.)' : ''}
                                 </>
                               )}
+                            </span>
+                          )}
+                          {!transactionsLoading && acct.latestGain && !hideBalances && (
+                            <span
+                              className={`${
+                                acct.latestGain.gain >= 0 ? styles.acctReturnPos : styles.acctReturnNeg
+                              } tabular-nums`}
+                              title="Value from the plan's app less what went in, from your receipts and screenshots. Not final until the next statement."
+                            >
+                              Latest {formatSignedCurrency(acct.latestGain.gain, 'CAD')} (
+                              {formatPercent(acct.latestGain.pct, { signed: true, decimals: 1 })}) ·{' '}
+                              {statementDate(acct.latestGain.asOf)}
                             </span>
                           )}
                         </div>

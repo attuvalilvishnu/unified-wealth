@@ -412,7 +412,9 @@ a.acctNameLink[href]:active {
   align-items: flex-end;
   gap: 2px;
   min-width: 0;
-  flex-shrink: 0;
+  /* Room for the account's name: long return lines wrap rather than squeeze it */
+  flex-shrink: 1;
+  max-width: 60%;
   text-align: right;
   text-decoration: none;
 }

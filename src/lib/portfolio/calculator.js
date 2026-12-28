@@ -1,6 +1,6 @@
 import { getAccountCategory, getInvestedAccountIds } from './accountLabel';
 import { classifyCashflowTransaction } from './contributions';
-import { documentedGain, statementRate, statementRateText } from './planAccounts';
+import { documentedGain, statementDate, statementRate, statementRateText } from './planAccounts';
 import { formatSymbol } from '@/utils/format';
 
 /**
@@ -467,7 +467,15 @@ export function computeEstimatedAccountReturns({
       // The statement's own rate since the first contribution, as it gives it
       const rate = statementRate(own);
       if (rate) {
-        return { ...account, returnPct: rate.pct, returnText: statementRateText(rate) };
+        return {
+          ...account,
+          returnPct: rate.pct,
+          // Short on the card ("+24.4% a year · Sep 30 statement"), in full when pointed at
+          returnText: `${rate.pct >= 0 ? '+' : '−'}${Math.abs(rate.pct).toFixed(1)}%${
+            rate.yearly ? ' a year' : ''
+          } · ${statementDate(rate.asOf).replace(/, \d{4}$/, '')} statement`,
+          returnTitle: `${statementRateText(rate)}, from the statement of ${statementDate(rate.asOf)}`,
+        };
       }
       const shown = documentedGain(own);
       if (shown?.estimate != null && shown.putIn > 0) {
