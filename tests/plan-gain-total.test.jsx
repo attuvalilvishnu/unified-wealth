@@ -14,9 +14,9 @@ describe('the gain of accounts added by hand, on the account page', () => {
   it('adds up each account’s gain and the money put in', () => {
     const total = planGainTotal([plan('a', 5, 14), plan('b', 5, 14)]);
     expect(total.approximate).toBe(true);
-    expect(total.gain).toBeCloseTo(280, 2);
-    expect(total.putIn).toBeCloseTo(2000, 2);
-    expect(total.pct).toBeCloseTo(14, 2);
+    expect(total.gain).toBeCloseTo(146.11, 1);
+    expect(total.putIn).toBeCloseTo(2133.89, 1);
+    expect(total.pct).toBeCloseTo(6.85, 1);
   });
 
   it('is not shown beside an account synced from a broker', () => {
@@ -25,7 +25,7 @@ describe('the gain of accounts added by hand, on the account page', () => {
 
   it('names the account’s gain, the money put in and the missing statements', () => {
     expect(planGainLine([plan('a', 5, 14)])).toBe(
-      "+$140.00 gain (approx.) since Jan 30, 2026, $1,000.00 put in · from the statement's 14% return · exact with the Mar 31, 2026, Jun 30, 2026 statements",
+      "+$73.06 gain (approx.) since Jan 30, 2026, $1,066.94 put in · from the statement's 14% return · exact with the Mar 31, 2026, Jun 30, 2026 statements",
     );
   });
 });

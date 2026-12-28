@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { parsePlanStatement } from '../src/lib/portfolio/planStatement';
-import { documentedGain, statementGrowthOf } from '../src/lib/portfolio/planAccounts';
+import { documentedGain, planHistory, statementGrowthOf } from '../src/lib/portfolio/planAccounts';
 import { createFlowBetween } from '../src/lib/portfolio/valuePoints';
 
 // Made-up figures, laid out as a group plan's quarterly statement reads from its PDF
@@ -51,7 +51,7 @@ describe('the gain a group plan statement shows', () => {
     ]);
   });
 
-  it('is estimated from the rate since the first contribution, compounded past a year', () => {
+  it('is estimated from the rate since the first contribution, compounded past a year, the money put in evenly', () => {
     const shown = documentedGain([
       holding({
         growthLog: [{ asOf: '2026-09-30', growth: 20, addedOn: '2026-12-28' }],
@@ -61,7 +61,7 @@ describe('the gain a group plan statement shows', () => {
     const years = (Date.parse('2026-09-30') - Date.parse('2025-08-15')) / (365.25 * 864e5);
     const whole = 1.125 ** years - 1;
     expect(shown.approximate).toBe(true);
-    expect(shown.estimate).toBeCloseTo(1520 - 1520 / (1 + whole), 2);
+    expect(shown.estimate).toBeCloseTo(1520 - (1520 * Math.log(1 + whole)) / whole, 2);
     expect(shown.putIn).toBeCloseTo(1520 - shown.estimate, 2);
     expect(shown.missing).toContain('2026-06-30');
   });
@@ -73,7 +73,7 @@ describe('the gain a group plan statement shows', () => {
         planReturns: { sinceFirst: 14, firstContribution: '2026-01-30' },
       }),
     ]);
-    expect(shown.estimate).toBeCloseTo(1520 - 1520 / 1.14, 2);
+    expect(shown.estimate).toBeCloseTo(1520 - (1520 * Math.log(1.14)) / 0.14, 2);
   });
 
   it('is exact when every statement since the first contribution is in', () => {
@@ -100,7 +100,7 @@ describe('the gain a group plan statement shows', () => {
     ]);
     expect(growth).toHaveLength(1);
     expect(growth[0].addedOn).toBe('2026-12-28');
-    expect(growth[0].growth).toBeCloseTo(1520 - 1520 / 1.14, 2);
+    expect(growth[0].growth).toBeCloseTo(1520 - (1520 * Math.log(1.14)) / 0.14, 2);
   });
 
   it('leaves the gain out of the money put in', () => {
@@ -121,5 +121,39 @@ describe('the gain a group plan statement shows', () => {
       handAddedGrowth: [{ addedOn: '2026-12-28', growth: 200 }],
     });
     expect(flowBetween(points[0], points[1])).toBe(1320);
+  });
+});
+
+describe('the value history of accounts added by hand', () => {
+  it('grows each account at its own rate from its own first contribution, then holds', () => {
+    const own = (accountId, sinceFirst, firstContribution) => ({
+      accountId,
+      source: 'manual',
+      quantity: 10,
+      currentPrice: 100,
+      growthLog: [{ asOf: '2026-09-30', growth: 10 }],
+      planReturns: { sinceFirst, firstContribution },
+    });
+    const history = planHistory(
+      [own('a', 14, '2026-01-30'), own('b', 24.4, '2025-06-06')],
+      '2026-12-28',
+    );
+    expect(history[0]).toMatchObject({ date: '2025-06-06', value: 0, putIn: 0 });
+    const last = history.at(-1);
+    expect(last.date).toBe('2026-12-28');
+    expect(last.value).toBeCloseTo(2000, 2);
+    const a = documentedGain([own('a', 14, '2026-01-30')]);
+    const b = documentedGain([own('b', 24.4, '2025-06-06')]);
+    expect(last.putIn).toBeCloseTo(a.putIn + b.putIn, 1);
+    // Each account's own rate: the older one at the higher rate has gained more
+    expect(1000 - b.putIn).toBeGreaterThan(1000 - a.putIn);
+    // Rising all the way
+    for (let i = 1; i < history.length; i += 1) {
+      expect(history[i].value).toBeGreaterThanOrEqual(history[i - 1].value);
+    }
+  });
+
+  it('is empty beside an account synced from a broker', () => {
+    expect(planHistory([{ accountId: 'x', source: 'snaptrade' }])).toEqual([]);
   });
 });

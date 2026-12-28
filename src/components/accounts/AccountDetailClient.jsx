@@ -4,6 +4,7 @@ import {
   assetMixText,
   documentedGain,
   planFundOf,
+  planHistory,
   statementDate,
 } from '@/lib/portfolio/planAccounts';
 import { startTransition, useEffect, useMemo, useState, useSyncExternalStore, useRef } from 'react';
@@ -127,6 +128,24 @@ function formatRecurringDate(value) {
     month: 'short',
     timeZone: 'UTC',
   }).format(date);
+}
+
+// Accounts added by hand (a group plan): their history from the statements, as chart snapshots
+function planSnapshots(holdings, fxRateValue) {
+  const history = planHistory(holdings);
+  if (history.length < 2) return null;
+  const rate = fxRateValue > 0 ? fxRateValue : 1.4;
+  return history.map((point) => ({
+    id: `statement-${point.date}`,
+    snapshotDate: point.date,
+    totalValueCad: point.value,
+    totalValueUsd: Number((point.value / rate).toFixed(2)),
+    totalInvestedCad: point.putIn,
+    totalCashCad: null,
+    netDepositsCad: point.putIn,
+    fxRateUsed: rate,
+    snapshotSource: 'scoped',
+  }));
 }
 
 function buildScopedSnapshots({ currentTotalCad, transactions = [], fxRateValue = 1.4 }) {
@@ -752,12 +771,13 @@ export function AccountDetailClient({
 
   const scopedSnapshots = useMemo(
     () =>
+      planSnapshots(scopedHoldings, fxRate?.rate || 1.4) ||
       buildScopedSnapshots({
         currentTotalCad: heroTotalCad,
         transactions: scopedTransactions,
         fxRateValue: fxRate?.rate || 1.4,
       }),
-    [heroTotalCad, scopedTransactions, fxRate]
+    [heroTotalCad, scopedTransactions, fxRate, scopedHoldings]
   );
 
   const allocationBySymbol = useMemo(() => {

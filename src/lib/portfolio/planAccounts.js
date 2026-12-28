@@ -180,19 +180,24 @@ export function documentedGain(holdings = []) {
   // else estimated from the plan's own rate of return since then (approximate)
   const value = holdings.reduce(
     (sum, h) => sum + Number(h.quantity || 0) * Number(h.currentPrice ?? h.price ?? 0),
-    0
+    0,
   );
   const sinceFirst = Number(returns?.sinceFirst);
   let estimate = null;
   let approximate = false;
+  let whole = null;
   if (first && missing.length === 0) {
     estimate = gain;
   } else if (Number.isFinite(sinceFirst) && first && value > 0) {
     // A statement gives a yearly rate once the plan is a year old, else the whole period's
     const years = (Date.parse(latest) - Date.parse(first)) / (365.25 * 24 * 60 * 60 * 1000);
-    const whole = years > 1 ? (1 + sinceFirst / 100) ** years - 1 : sinceFirst / 100;
+    whole = years > 1 ? (1 + sinceFirst / 100) ** years - 1 : sinceFirst / 100;
+    // The money went in bit by bit, not all on the first day: taken as put in evenly over the
+    // period, at a steady rate that grows it by `whole` in all, what was put in is
+    // value × ln(1 + whole) / whole, and the rest is the gain
     if (whole > -1) {
-      estimate = value - value / (1 + whole);
+      const putIn = Math.abs(whole) < 1e-9 ? value : (value * Math.log(1 + whole)) / whole;
+      estimate = value - putIn;
       approximate = true;
     }
   }
@@ -205,7 +210,58 @@ export function documentedGain(holdings = []) {
     missing,
     returns,
     latest,
+    value: Math.round(value * 100) / 100,
+    whole,
   };
+}
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * A value history for accounts added by hand, from their statements, one point a week from the
+ * first contribution to `today` ([{ date, value, putIn }], in CAD): the money put in evenly up to
+ * the latest statement, growing at the plan's own rate, then the statement's value since. An
+ * estimate, until there is a statement for every quarter. Empty when no account has one.
+ */
+export function planHistory(holdings = [], today = new Date().toISOString().slice(0, 10)) {
+  const byAccount = new Map();
+  for (const h of holdings) {
+    if (h.source !== 'manual') return [];
+    byAccount.set(h.accountId, [...(byAccount.get(h.accountId) || []), h]);
+  }
+  const plans = [];
+  for (const own of byAccount.values()) {
+    const shown = documentedGain(own);
+    const first = shown?.returns?.firstContribution;
+    if (!shown || shown.putIn === null || !first || first >= shown.latest) continue;
+    const span = (Date.parse(shown.latest) - Date.parse(first)) / DAY_MS;
+    const growth = Math.log(shown.value / shown.putIn);
+    plans.push({ first, span, value: shown.value, putIn: shown.putIn, growth });
+  }
+  if (plans.length === 0) return [];
+  const start = plans.map((p) => p.first).sort()[0];
+  const dates = [];
+  for (let t = Date.parse(start); t < Date.parse(today); t += 7 * DAY_MS) {
+    dates.push(new Date(t).toISOString().slice(0, 10));
+  }
+  dates.push(today);
+  return dates.map((date) => {
+    let value = 0;
+    let putIn = 0;
+    for (const p of plans) {
+      const share = Math.min(
+        1,
+        Math.max(0, (Date.parse(date) - Date.parse(p.first)) / DAY_MS / p.span),
+      );
+      // Put in evenly, each part growing from the day it went in: value = putIn ×
+      // (e^(g·share) − 1) / (g·share) at a share of the way, with g the whole period's growth
+      const part = p.putIn * share;
+      const g = p.growth * share;
+      value += share === 1 ? p.value : Math.abs(g) < 1e-9 ? part : (part * Math.expm1(g)) / g;
+      putIn += part;
+    }
+    return { date, value: Math.round(value * 100) / 100, putIn: Math.round(putIn * 100) / 100 };
+  });
 }
 
 /**

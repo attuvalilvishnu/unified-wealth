@@ -31,6 +31,7 @@ import {
   HIDDEN_AMOUNT,
 } from '@/utils/format';
 import { marketDayName, marketDayOf, quoteSymbolOf } from '@/lib/portfolio/dayChange';
+import { assetMixText, documentedGain, planFundOf, statementDate } from '@/lib/portfolio/planAccounts';
 import { useMarketRefresh } from '@/lib/hooks/useMarketRefresh';
 import styles from './HoldingDetailClient.module.css';
 
@@ -327,6 +328,14 @@ export function HoldingDetailClient({
   }, [fullSummary.holdings, targetUpper, targetBareUpper]);
 
   const primaryHolding = matchedPositions[0] || primaryRawHolding;
+  // A group plan's fund (added from its statement): no market price, its unit price, gain and mix
+  // are the statement's
+  const planFund = planFundOf(primaryRawHolding);
+  const planGain = useMemo(() => {
+    if (!planFund || !primaryRawHolding) return null;
+    return documentedGain(holdings.filter((h) => h.accountId === primaryRawHolding.accountId));
+  }, [planFund, primaryRawHolding, holdings]);
+  const planMix = planFund ? primaryRawHolding?.assetMix || [] : [];
 
   // Aggregate user position across all accounts holding this symbol
   const positionTotals = useMemo(() => {
@@ -824,7 +833,11 @@ export function HoldingDetailClient({
           </div>
         ) : (
           <div className={styles.priceSub}>
-            {isLoadingLive ? 'Loading live quote…' : 'Synced brokerage price'}
+            {planFund
+              ? `Unit price from the statement${planFund.asOf ? ` of ${statementDate(planFund.asOf)}` : ''}`
+              : isLoadingLive
+                ? 'Loading live quote…'
+                : 'Synced brokerage price'}
           </div>
         )}
       </section>
@@ -989,9 +1002,11 @@ export function HoldingDetailClient({
           </>
         ) : (
           <div className={styles.chartNotice}>
-            {isLoadingLive
-              ? 'Loading price history…'
-              : 'Price history is unavailable right now. Showing the last synced details.'}
+            {planFund
+              ? 'A group plan fund has no market price history: its value comes from each quarterly statement you upload.'
+              : isLoadingLive
+                ? 'Loading price history…'
+                : 'Price history is unavailable right now. Showing the last synced details.'}
           </div>
         )}
 
@@ -1356,12 +1371,22 @@ export function HoldingDetailClient({
           )}
           <dl className={`${styles.stats} tabular-nums`}>
             <div>
-              <dt>Gain on shares you hold</dt>
-              <dd className={gainTone(positionTotals.gainDisplay)}>
-                {positionTotals.gainDisplay !== null
-                  ? gainLabel(positionTotals.gainDisplay, positionTotals.gainPct)
-                  : 'No cost data'}
+              <dt>{planGain?.estimate != null ? 'Gain in this plan' : 'Gain on shares you hold'}</dt>
+              <dd className={gainTone(planGain?.estimate ?? positionTotals.gainDisplay)}>
+                {planGain?.estimate != null
+                  ? `${gainLabel(planGain.estimate, planGain.putIn > 0 ? (planGain.estimate / planGain.putIn) * 100 : null)}${planGain.approximate ? ' (approx.)' : ''}`
+                  : positionTotals.gainDisplay !== null
+                    ? gainLabel(positionTotals.gainDisplay, positionTotals.gainPct)
+                    : 'No cost data'}
               </dd>
+              {planGain?.estimate != null && (
+                <dd className={styles.statNote}>
+                  {money(planGain.putIn)} put in
+                  {planGain.returns?.firstContribution
+                    ? ` since ${statementDate(planGain.returns.firstContribution)}`
+                    : ''}
+                </dd>
+              )}
               {positionTotals.gainCount > 0 &&
                 positionTotals.gainCount < matchedPositions.length && (
                   <dd className={styles.statNote}>
@@ -1392,6 +1417,33 @@ export function HoldingDetailClient({
           </dl>
           <p className={styles.note}>
             Gain and all-time returns do not include dividends or shares you have sold.
+          </p>
+        </Card>
+      )}
+
+      {planMix.length > 0 && (
+        <Card title="Asset mix">
+          <div className={styles.allocList}>
+            {planMix.map((row, idx) => (
+              <div key={row.name} className={styles.allocRow}>
+                <div className={styles.allocLabelRow}>
+                  <span className={styles.allocName}>{row.name}</span>
+                  <span className={`${styles.allocPct} tabular-nums`}>{Number(row.pct).toFixed(1)}%</span>
+                </div>
+                <div className={styles.allocTrack}>
+                  <div
+                    className={styles.allocFill}
+                    style={{
+                      width: `${Math.min(100, Number(row.pct))}%`,
+                      backgroundColor: BAR_PALETTE[idx % BAR_PALETTE.length],
+                    }}
+                  />
+                </div>
+              </div>
+            ))}
+          </div>
+          <p className={styles.note}>
+            From the statement{planFund?.asOf ? ` of ${statementDate(planFund.asOf)}` : ''}: {assetMixText(planMix)}.
           </p>
         </Card>
       )}
