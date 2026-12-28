@@ -457,3 +457,13 @@
   font-size: 12px;
   white-space: normal;
 }
+
+/* A receipt saved as a record for a year the CRA already assessed */
+.infoBanner {
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-subtle);
+  background-color: var(--bg-surface-elevated);
+  color: var(--text-secondary);
+  font-size: 12px;
+}

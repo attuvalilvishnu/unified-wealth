@@ -75,10 +75,10 @@ describe('a group plan page with an RRSP and a pension plan (RPP)', () => {
     });
     expect(preview.map((r) => [r.key, r.amount, r.action]).sort()).toEqual([
       ['RPP::2026', 3100, 'override'],
-      ['RRSP::2026::own', 6937.5, 'additive'],
-      ['RRSP::2026::spousal:rest', 4625, 'additive'],
+      ['RRSP::2026::own@manulife', 6937.5, 'additive'],
+      ['RRSP::2026::spousal:rest@manulife', 4625, 'additive'],
     ]);
-    expect(candidateKey(spousal)).toBe('RRSP::2026::spousal:rest');
+    expect(candidateKey(spousal)).toBe('RRSP::2026::spousal:rest@manulife');
   });
 });
 
@@ -121,6 +121,30 @@ describe('the standard RRSP receipt, boxes A and B', () => {
     const typed = entry({ id: 't', taxYear: 2025, source: 'manual', description: '' });
     expect(replacedByReceipt({ ...rows[0], mode: 'additive' }, [typed]).map((e) => e.id)).toEqual([
       't',
+    ]);
+  });
+});
+
+describe('a receipt for a year the CRA already assessed', () => {
+  it('is saved as a record, and the CRA total still sets the room', () => {
+    const { rows } = reconcileContributionRows({
+      candidateRows: [
+        {
+          accountType: 'RRSP',
+          taxYear: 2025,
+          amount: 951.9,
+          institution: 'Manulife',
+          description: 'RRSP · Mar–Dec 2025',
+          source: 'cra_pdf',
+        },
+      ],
+      existingManualEntries: [
+        { accountType: 'RRSP', taxYear: 2025, amount: 9000, mode: 'override', source: 'cra_pdf' },
+      ],
+      today: new Date('2026-12-28'),
+    });
+    expect(rows.map((r) => [r.status, r.action, r.recordOnly])).toEqual([
+      ['record', 'additive', true],
     ]);
   });
 });

@@ -50,6 +50,7 @@ function ProofBadge({ entry }) {
 
 function statusBadge({ status, alreadySaved }) {
   if (alreadySaved) return { tone: 'emerald', label: 'Updated' };
+  if (status === 'record') return { tone: 'neutral', label: 'Record' };
   if (status === 'matched') return { tone: 'emerald', label: 'Matched' };
   if (status === 'mismatch') return { tone: 'amber', label: 'Mismatch' };
   return { tone: 'blue', label: 'New / prior year' };
@@ -822,6 +823,21 @@ export function ContributionUploadModal({
                 </div>
               ))}
 
+            {/* A year the CRA already gave the total for: a receipt changes nothing there */}
+            {[
+              ...new Set(
+                reconciliation.rows
+                  .filter((row) => row.recordOnly && !row.alreadySaved)
+                  .map((row) => `${row.taxYear} ${row.accountType}`)
+              ),
+            ].map((label) => (
+              <div key={`kept-${label}`} className={styles.infoBanner}>
+                Your {label} room already comes from your CRA document, which counts every
+                contribution of that year. This receipt is saved as a record of where it went (and
+                as proof), and does not change the room.
+              </div>
+            ))}
+
             <div className={`${styles.tableWrap} ${styles.historyDesktopTable}`}>
               <table className={styles.table}>
                 <thead>
@@ -905,9 +921,11 @@ export function ContributionUploadModal({
                             <span className={styles.craAction}>
                               {row.alreadySaved
                                 ? 'Already updated'
-                                : row.craFinal
+                                : row.recordOnly
+                                  ? 'Save as a record'
+                                  : row.craFinal
                                   ? 'CRA amount is used'
-                                  : 'Saved CRA amount is kept'}
+                                  : 'Not needed: CRA total'}
                             </span>
                           ) : (
                             <select
@@ -1010,9 +1028,11 @@ export function ContributionUploadModal({
                           <span className={styles.craAction}>
                             {row.alreadySaved
                                 ? 'Already updated'
-                                : row.craFinal
+                                : row.recordOnly
+                                  ? 'Save as a record'
+                                  : row.craFinal
                                   ? 'CRA amount is used'
-                                  : 'Saved CRA amount is kept'}
+                                  : 'Not needed: CRA total'}
                           </span>
                         ) : (
                           <select
@@ -1073,6 +1093,8 @@ export function ContributionUploadModal({
                   ? 'Saving...'
                   : actionableCount === 0 && reconciliation.rows.every((r) => r.alreadySaved)
                     ? 'Already up to date'
+                    : reconciliation.rows.every((r) => r.recordOnly || r.alreadySaved)
+                    ? `Save as a record (${actionableCount})`
                     : reconciliation.rows.some((r) => r.craFinal)
                     ? `Update to CRA amounts (${actionableCount})`
                     : `Save & Update Contributions (${actionableCount})`}

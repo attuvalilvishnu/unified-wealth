@@ -159,11 +159,12 @@ describe('Contribution CSV parser and reconciliation', () => {
       ).rows;
       expect(receipt).toHaveLength(1);
       expect(reconcile(receipt)[0].lockedAction).toBeNull();
-      // Nor does it replace a CRA total saved earlier.
+      // Nor does it replace a CRA total saved earlier: it is added beside it as a record, and
+      // the room keeps coming from the CRA total alone
       const saved = [
         { accountType: 'RRSP', taxYear: 2025, amount: 12000, mode: 'override', source: 'cra_pdf' },
       ];
-      expect(reconcile(receipt, saved)[0].action).toBe('skip');
+      expect(reconcile(receipt, saved)[0]).toMatchObject({ action: 'additive', recordOnly: true });
     });
 
     it('does not freeze a year that is still open', () => {

@@ -245,7 +245,9 @@ export function candidateKey(item, craFinal = Boolean(item?.craFinal)) {
   const kind = /\bspousal\b/i.test(item?.description || '') ? 'spousal' : 'own';
   const period = entryPeriod(item);
   // Each brokerage's receipts apart too
-  const from = String(item?.institution || '').trim().toLowerCase();
+  const from = String(item?.institution || '')
+    .trim()
+    .toLowerCase();
   return `${baseKey}::${kind}${period ? `:${period}` : ''}${from ? `@${from}` : ''}`;
 }
 
@@ -286,11 +288,15 @@ export function reconcileContributionRows({
   for (const typeGroup of autoContributions?.byType || []) {
     syncedFrom.set(
       typeGroup.accountType,
-      (typeGroup.accounts || []).map((a) => String(a.brokerageName || '').toLowerCase()).filter(Boolean)
+      (typeGroup.accounts || [])
+        .map((a) => String(a.brokerageName || '').toLowerCase())
+        .filter(Boolean),
     );
   }
   const isFromSynced = (row) => {
-    const from = String(row.institution || '').trim().toLowerCase();
+    const from = String(row.institution || '')
+      .trim()
+      .toLowerCase();
     const names = syncedFrom.get(row.accountType) || [];
     return !from || names.some((n) => n.includes(from) || from.includes(n));
   };
@@ -377,7 +383,8 @@ export function reconcileContributionRows({
   let totalCandidateAmount = 0;
 
   for (const row of grouped.values()) {
-    const autoBucket = (isFromSynced(row) && autoLookup.get(row.baseKey)) || {
+    // A CRA total is of every brokerage, so it is always compared with them
+    const autoBucket = ((row.craFinal || isFromSynced(row)) && autoLookup.get(row.baseKey)) || {
       contributions: 0,
       withdrawals: 0,
     };
@@ -409,12 +416,21 @@ export function reconcileContributionRows({
       row.craFinal &&
       savedCraTotal !== undefined &&
       Math.abs(savedCraTotal - candidateAmount) < 0.01;
+    // An RRSP receipt for a year the CRA already gave the total for: saved as a record of where
+    // it went (and proof), while the CRA total keeps setting the room
+    const recordOnly = !row.craFinal && savedCraTotal !== undefined && row.accountType === 'RRSP';
+    if (recordOnly) {
+      status = 'record';
+      defaultAction = 'additive';
+    }
     const lockedAction =
-      alreadySaved || (!row.craFinal && savedCraTotal !== undefined)
+      alreadySaved || (!row.craFinal && savedCraTotal !== undefined && !recordOnly)
         ? 'skip'
         : row.craFinal
           ? 'override'
-          : null;
+          : recordOnly
+            ? 'additive'
+            : null;
     if (lockedAction) defaultAction = lockedAction;
 
     totalCandidateAmount += candidateAmount;
@@ -439,6 +455,7 @@ export function reconcileContributionRows({
       craFinal: row.craFinal,
       alreadySaved,
       lockedAction,
+      recordOnly,
       action: lockedAction || row.explicitAction || defaultAction,
     });
   }
