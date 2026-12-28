@@ -2152,6 +2152,34 @@ export function PortfolioMixCompare({
                       </span>
                     </span>
                     <span className={styles.headActions}>
+                      {onSavedMix && (
+                        <button
+                          type="button"
+                          className={`${styles.addRow} ${saveStates[tags[k]] === 'saved' ? styles.saveDone : ''}`}
+                          aria-label={`Save ${names[k]}`}
+                          title={
+                            result.state !== 'ready'
+                              ? 'Save, once the results are in'
+                              : saveStates[tags[k]] === 'failed'
+                                ? 'Could not save. Try again.'
+                                : savedMatch(k)
+                                  ? 'Saved. Save again to update it'
+                                  : 'Save, to use its return in My plan'
+                          }
+                          disabled={
+                            result.state !== 'ready' ||
+                            saveStates[tags[k]] === 'saving' ||
+                            (!savedMatch(k) && savedMixes.length >= MAX_SAVED_MIXES)
+                          }
+                          onClick={() => saveMix(k)}
+                        >
+                          {saveStates[tags[k]] === 'saved' || savedMatch(k) ? (
+                            <BookmarkCheck size={15} aria-hidden="true" />
+                          ) : (
+                            <Bookmark size={15} aria-hidden="true" />
+                          )}
+                        </button>
+                      )}
                       {/* At the top, so a long mix needs no scrolling: the new row goes first */}
                       <button
                         type="button"

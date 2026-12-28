@@ -530,6 +530,10 @@ describe('comparing portfolio mixes', () => {
 
     // A saved mix comes back as a third mix, under its own name
     fireEvent.click(screen.getByRole('button', { name: /Edit mixes/ }));
+    // The sheet has Save too, on each mix's header
+    expect(screen.getByRole('button', { name: 'Save Mix B' })).toBeEnabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Save Mix A' }));
+    await waitFor(() => expect(onSavedMix).toHaveBeenCalledTimes(2));
     fireEvent.click(screen.getByRole('button', { name: 'Compare Bonds tilt' }));
     expect(screen.getByRole('group', { name: /Bonds tilt/ })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Delete saved mix Bonds tilt' }));
