@@ -20,6 +20,7 @@ import { buildDividendAnalytics } from '@/lib/portfolio/dividends';
 import { detectRecurringPurchases } from '@/lib/portfolio/recurringPurchases';
 import {
   SPLIT_ACCOUNTS,
+  RESP_GRANT,
   allocateByAccount,
   buildReturnProjection,
   buildSplitProjection,
@@ -47,8 +48,12 @@ const GOAL_PRESETS = [
 ];
 const MILESTONES = [5, 10, 20, 30, 40, 50];
 const BALANCED = 7;
-const SPLIT_TYPES = ['TFSA', 'RRSP', 'FHSA'];
-const ACCOUNT_NAMES = { TFSA: 'TFSA', RRSP: 'RRSP', FHSA: 'FHSA', Other: 'Regular' };
+const SPLIT_TYPES = ['TFSA', 'RRSP', 'FHSA', 'RESP'];
+const ACCOUNT_NAMES = { TFSA: 'TFSA', RRSP: 'RRSP', FHSA: 'FHSA', RESP: 'RESP', Other: 'Regular' };
+// Each account keeps its colour, whichever are shown
+const ACCOUNT_COLOURS = { TFSA: 1, RRSP: 2, FHSA: 3, Other: 4, RESP: 5 };
+// $2,500 a year earns the most basic grant: $500
+const RESP_GRANT_YEARLY = 2500;
 
 /** TFSA, RRSP, FHSA, or Other for everything else. */
 function splitTypeOf(account) {
@@ -263,6 +268,13 @@ export function CalculatorView({
       fhsa: thisYear('FHSA'),
       fhsaLifetime: of('FHSA').lifetimeRemaining == null ? null : Math.round(of('FHSA').lifetimeRemaining),
       rrspContributed: Math.round(Number(of('RRSP').contributed) || 0),
+      respLifetime: of('RESP').lifetimeRemaining == null ? null : Math.round(of('RESP').lifetimeRemaining),
+      // The lifetime basic grant less the grants already paid
+      respGrantsLeft: Math.max(
+        0,
+        RESP_GRANT.lifetimeMax -
+          (Number(contributions.byType?.find((g) => g.accountType === 'RESP')?.totalGrants) || 0)
+      ),
     };
   }, [accounts, transactions, contributionEntries, fxRate, displayCurrency, roomOverrides]);
 
@@ -366,10 +378,16 @@ export function CalculatorView({
     accountLive.FHSA.has && (room.fhsaLifetime == null || room.fhsaLifetime > 0) ? 8000 : 0
   );
   const rrspYearly = pick('rrspYearly', accountLive.RRSP.has ? room.rrspContributed : 0);
+  const respYearly = pick(
+    'respYearly',
+    accountLive.RESP.has && (room.respLifetime == null || room.respLifetime > 0) ? RESP_GRANT_YEARLY : 0
+  );
+  const planned = { FHSA: fhsaYearly, RRSP: rrspYearly, RESP: respYearly };
   const accountReturn = {
     TFSA: pick('tfsaReturnPct', null),
     RRSP: pick('rrspReturnPct', null),
     FHSA: pick('fhsaReturnPct', null),
+    RESP: pick('respReturnPct', null),
   };
   const todaysDollars = pick('todaysDollars', false);
   const inflationPct = pick('inflationPct', 2);
@@ -438,6 +456,7 @@ export function CalculatorView({
       perAccount,
       fhsaPlan: Number(fhsaYearly) || 0,
       rrspPlan: Number(rrspYearly) || 0,
+      respPlan: Number(respYearly) || 0,
       room,
       withNextYear,
     };
@@ -460,6 +479,7 @@ export function CalculatorView({
             totals: [yearlyAdded],
             fhsaPlan: Number(fhsaYearly) || 0,
             rrspPlan: Number(rrspYearly) || 0,
+            respPlan: Number(respYearly) || 0,
             room,
             withNextYear,
           })
@@ -471,7 +491,13 @@ export function CalculatorView({
       every: addEvery,
       yearly: Math.round(yearlyAdded * toCad),
       byAccount: firstYear
-        ? { TFSA: share('TFSA'), RRSP: share('RRSP'), FHSA: share('FHSA'), TAXABLE: share('Other') }
+        ? {
+            TFSA: share('TFSA'),
+            RRSP: share('RRSP'),
+            FHSA: share('FHSA'),
+            RESP: share('RESP'),
+            TAXABLE: share('Other'),
+          }
         : { [SPLIT_TYPES.includes(only) ? only : 'TAXABLE']: Math.round(yearlyAdded * toCad) },
       // Today's value in the plan, when it was changed there from the portfolio's
       start: Math.round((Number(startingBalance) || 0) * toCad),
@@ -494,12 +520,11 @@ export function CalculatorView({
             room.fhsaLifetime === null ? Infinity : room.fhsaLifetime
           ),
     RRSP: room.rrsp === null ? null : room.rrsp + (withNextYear ? getRrspDollarLimit(nextYear) : 0),
+    RESP: room.respLifetime,
   };
-  const overLimit = (name) => {
-    const planned = Number(name === 'FHSA' ? fhsaYearly : rrspYearly) || 0;
-    return split && limitFor[name] !== null && planned > limitFor[name] + 0.5;
-  };
-  const limitErrors = ['FHSA', 'RRSP'].filter(overLimit);
+  const overLimit = (name) =>
+    split && limitFor[name] != null && (Number(planned[name]) || 0) > limitFor[name] + 0.5;
+  const limitErrors = ['FHSA', 'RRSP', 'RESP'].filter(overLimit);
   const overRegistered = splitAmounts ? splitAmounts.Other[0] : 0;
   const firstPeriod = 'in the next 12 months';
   const nextYearNote = withNextYear ? ' + next year’s new room' : '';
@@ -509,6 +534,18 @@ export function CalculatorView({
     if (name === 'FHSA') {
       const lifetime = room.fhsaLifetime === null ? '' : ` · ${whole(room.fhsaLifetime)} left of the $40,000 lifetime limit`;
       return `${roomText || 'Up to $8,000 a year'}${lifetime}. Stops when it’s full.`;
+    }
+    if (name === 'RESP') {
+      const goesIn = splitAmounts ? splitAmounts.RESP[0] : 0;
+      const short = goesIn + 0.5 < (Number(respYearly) || 0);
+      const grant = Math.min(goesIn * RESP_GRANT.rate, RESP_GRANT.yearlyMax, room.respGrantsLeft);
+      const grantText =
+        room.respGrantsLeft <= 0
+          ? 'The $7,200 lifetime grant is used up'
+          : `${short ? `Only ${whole(goesIn)} of your Add reaches it, so the grant` : 'Grant'}: +${whole(grant)} a year on top (20%, up to $500 on $2,500)`;
+      const lifetime =
+        room.respLifetime === null ? '$50,000 lifetime' : `${whole(room.respLifetime)} left of the $50,000 lifetime limit`;
+      return `${grantText} · ${lifetime}. For one child; the grant ends the year they turn 17.`;
     }
     if (name === 'RRSP') {
       if (!roomText) return 'Add your Notice of Assessment to use your real room.';
@@ -658,12 +695,13 @@ export function CalculatorView({
               By account in {yearsShown} {yearsShown === 1 ? 'year' : 'years'}
             </h2>
             {(() => {
-              const rows = SPLIT_ACCOUNTS.map((name, index) => {
+              const rows = SPLIT_ACCOUNTS.map((name) => {
                 const row = projection.byAccount[name][yearsShown];
                 return {
                   name,
-                  colour: `var(--slice-${index + 1})`,
+                  colour: `var(--slice-${ACCOUNT_COLOURS[name]})`,
                   value: row.endingBalance,
+                  grants: row.cumulativeGrants || 0,
                   dividend: row.yearlyDividend,
                   putIn:
                     accountLive[name].putIn +
@@ -698,6 +736,11 @@ export function CalculatorView({
                         <span className={styles.accountFigures}>
                           <strong className="tabular-nums">{est(row.value)}</strong>
                           <span className={`${styles.hint} tabular-nums`}>{est(row.putIn)} put in</span>
+                          {row.grants >= 0.5 && (
+                            <span className={`${styles.hint} tabular-nums`}>
+                              +{est(row.grants)} in grants
+                            </span>
+                          )}
                           {row.putIn > 0.5 && (
                             <span
                               className={`${styles.increase} ${row.value < row.putIn ? styles.decrease : ''} tabular-nums`}
@@ -718,6 +761,8 @@ export function CalculatorView({
               );
             })()}
             <p className={styles.note}>
+              {projection.byAccount.RESP[yearsShown].endingBalance >= 0.5 &&
+                'RESP grants are counted as they would be paid, not as money you put in. '}
               RRSP and FHSA money goes in before tax. RRSP withdrawals are taxed; FHSA withdrawals
               for a first home are not.
             </p>
@@ -784,8 +829,10 @@ export function CalculatorView({
               {saveState === 'failed' && 'Could not save. Try again.'}
               {saveState === 'idle' && limitErrors.length > 0 && (
                 <span className={styles.errorText}>
-                  {limitErrors.join(' and ')} {limitErrors.length > 1 ? 'are' : 'is'} over the
-                  room. Lower it to save.
+                  {limitErrors.length > 2
+                    ? `${limitErrors.slice(0, -1).join(', ')} and ${limitErrors.at(-1)}`
+                    : limitErrors.join(' and ')}{' '}
+                  {limitErrors.length > 1 ? 'are' : 'is'} over the room. Lower it to save.
                 </span>
               )}
               {saveState === 'idle' &&
@@ -925,10 +972,13 @@ export function CalculatorView({
               </label>
               {split && (
                 <div className={styles.split}>
-                  {SPLIT_TYPES.map((name) => {
+                  {SPLIT_TYPES.filter(
+                    // An RESP only for those who have one or plan one
+                    (name) => name !== 'RESP' || accountLive.RESP.has || Number(respYearly) > 0
+                  ).map((name) => {
                     const isRest = name === 'TFSA';
-                    const field = name === 'FHSA' ? 'fhsaYearly' : 'rrspYearly';
-                    const value = name === 'FHSA' ? fhsaYearly : rrspYearly;
+                    const field = `${name.toLowerCase()}Yearly`;
+                    const value = planned[name];
                     const firstYear = splitAmounts ? splitAmounts[name][0] : 0;
                     const returnField = `${name.toLowerCase()}ReturnPct`;
                     const own = accountReturn[name];
@@ -987,14 +1037,24 @@ export function CalculatorView({
                         </div>
                         {overLimit(name) && (
                           <span className={styles.errorText} id={`${name}-limit`} role="alert">
-                            Over your {name} room: up to {whole(limitFor[name])} in the next 12
-                            months.
+                            {name === 'RESP'
+                              ? `Over the RESP lifetime limit: ${whole(limitFor[name])} left.`
+                              : `Over your ${name} room: up to ${whole(limitFor[name])} in the next 12 months.`}
                           </span>
                         )}
                         <span className={styles.hint}>{roomNote(name, firstYear)}</span>
                       </div>
                     );
                   })}
+                  {!accountLive.RESP.has && !(Number(respYearly) > 0) && (
+                    <button
+                      type="button"
+                      className={styles.suggest}
+                      onClick={() => set('respYearly', RESP_GRANT_YEARLY)}
+                    >
+                      Saving for a child? Add an RESP
+                    </button>
+                  )}
                   <div className={`${styles.splitOver} ${overRegistered > 0 ? styles.splitWarn : ''}`}>
                     <span>Over the limits, to a regular account</span>
                     <strong className="tabular-nums">
@@ -1002,7 +1062,7 @@ export function CalculatorView({
                     </strong>
                     {overRegistered > 0 && (
                       <span className={styles.warnText}>
-                        More than your TFSA, RRSP and FHSA can take. You can still save; this part
+                        More than your TFSA, RRSP, FHSA and RESP can take. You can still save; this part
                         grows in a regular (taxable) account.
                       </span>
                     )}

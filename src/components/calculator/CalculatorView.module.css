@@ -576,6 +576,21 @@
   text-overflow: ellipsis;
 }
 
+/* Too narrow for five across: two by two */
+@media (max-width: 640px) {
+  .accountList[data-count='5'] {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .accountList[data-count='5'] .accountRow:nth-child(2n + 1) {
+    border-left: 0;
+  }
+
+  .accountList[data-count='5'] .accountRow:nth-child(n + 3) {
+    border-top: 1px solid var(--border-subtle);
+  }
+}
+
 /* Too narrow for four across: two by two */
 @media (max-width: 420px) {
   .accountList[data-count='4'] {

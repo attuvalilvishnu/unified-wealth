@@ -20,6 +20,9 @@ export function buildReturnProjection({
   contributionTiming = 'monthly',
   // Optional amount for each year (index 0 = year 1), in place of the steady amount
   contributionsByYear = null,
+  // Optional government grants for each year (an RESP's CESG): they go in with the money put in,
+  // but are not money put in
+  grantsByYear = null,
   maxYears = 40,
 } = {}) {
   const years = Math.max(1, Math.min(50, Math.round(Number(maxYears) || 40)));
@@ -55,29 +58,34 @@ export function buildReturnProjection({
   let cumulativeContribs = start;
   let cumulativeGrowth = 0;
   let cumulativeDividends = 0;
+  let cumulativeGrants = 0;
 
   for (let yr = 1; yr <= years; yr += 1) {
     const yearStart = balance;
     const yearlyContrib = Array.isArray(contributionsByYear)
       ? Math.max(0, Number(contributionsByYear[yr - 1]) || 0)
       : baseAnnualContrib * Math.pow(1 + contribStep, yr - 1);
+    const yearlyGrant = Array.isArray(grantsByYear) ? Math.max(0, Number(grantsByYear[yr - 1]) || 0) : 0;
+    const yearlyIn = yearlyContrib + yearlyGrant;
 
     if (compounding === 'annual') {
-      const growth = (balance + yearlyContrib) * effectiveAnnualRate;
-      balance = balance + yearlyContrib + growth;
+      const growth = (balance + yearlyIn) * effectiveAnnualRate;
+      balance = balance + yearlyIn + growth;
       cumulativeContribs += yearlyContrib;
+      cumulativeGrants += yearlyGrant;
       cumulativeGrowth += growth;
     } else {
       // The monthly rate that compounds to exactly the yearly return: 7% a year is 7%, not 7.23%
       const monthlyRate = Math.pow(1 + effectiveAnnualRate, 1 / 12) - 1;
       const atStart = contributionTiming === 'yearStart';
-      const monthlyContrib = atStart ? 0 : yearlyContrib / 12;
-      if (atStart) balance += yearlyContrib;
+      const monthlyContrib = atStart ? 0 : yearlyIn / 12;
+      if (atStart) balance += yearlyIn;
       for (let m = 0; m < 12; m += 1) {
         balance = (balance + monthlyContrib) * (1 + monthlyRate);
       }
       cumulativeContribs += yearlyContrib;
-      cumulativeGrowth = balance - cumulativeContribs;
+      cumulativeGrants += yearlyGrant;
+      cumulativeGrowth = balance - cumulativeContribs - cumulativeGrants;
     }
 
     const yearlyDividend = Math.max(0, balance * divYieldRate);
@@ -87,12 +95,14 @@ export function buildReturnProjection({
       year: yr,
       startingBalance: yearStart,
       yearlyContribution: yearlyContrib,
-      yearlyGrowth: balance - yearStart - yearlyContrib,
+      yearlyGrant,
+      yearlyGrowth: balance - yearStart - yearlyIn,
       yearlyDividend,
       endingBalance: balance,
       cumulativeContributions: cumulativeContribs,
       cumulativeGrowth,
       cumulativeDividends,
+      cumulativeGrants,
     });
   }
 
@@ -250,25 +260,39 @@ export function monthlyNeededForGoal({ goal = 0, years = 1, every = 'month', ...
   return Math.ceil(high);
 }
 
-export const SPLIT_ACCOUNTS = ['TFSA', 'RRSP', 'FHSA', 'Other'];
+export const SPLIT_ACCOUNTS = ['TFSA', 'RRSP', 'FHSA', 'RESP', 'Other'];
 const TFSA_YEARLY_ROOM = 7000;
 const FHSA_YEARLY_ROOM = 8000;
 const FHSA_CARRY_MAX = 8000;
+// RESP, from canada.ca: $50,000 lifetime per child; the basic CESG is 20% of what goes in, at
+// most $500 a year ($2,500 put in) and $7,200 in a lifetime
+// https://www.canada.ca/en/revenue-agency/services/tax/individuals/topics/registered-education-savings-plans-resps/canada-education-savings-programs-cesp/canada-education-savings-grant-cesg.html
+export const RESP_LIFETIME = 50000;
+export const RESP_GRANT = { rate: 0.2, yearlyMax: 500, lifetimeMax: 7200 };
 
 /**
  * Splits each year's money across accounts: FHSA first (up to its room and the lifetime
- * limit), then RRSP (up to its room), the rest to TFSA (up to its room), and anything over
- * the limits to a regular account ("Other").
- * `room` is this year's room left: { tfsa, rrsp, fhsa, fhsaLifetime }; null means not known.
+ * limit), then RESP (up to its $50,000 lifetime limit), then RRSP (up to its room), the rest to
+ * TFSA (up to its room), and anything over the limits to a regular account ("Other").
+ * `room` is this year's room left: { tfsa, rrsp, fhsa, fhsaLifetime, respLifetime }; null means
+ * not known.
  * After this year TFSA gets $7,000 a year plus what was not used, FHSA $8,000 a year plus up
  * to $8,000 not used, and RRSP is assumed to have room for the plan (it depends on income).
  * `withNextYear`: the first 12 months reach mostly into next year, so they also get next
  * year's new room (and RRSP is not held to this year's room alone).
  */
-export function allocateByAccount({ totals = [], fhsaPlan = 0, rrspPlan = 0, room = {}, withNextYear = false } = {}) {
-  const out = { TFSA: [], RRSP: [], FHSA: [], Other: [] };
+export function allocateByAccount({
+  totals = [],
+  fhsaPlan = 0,
+  rrspPlan = 0,
+  respPlan = 0,
+  room = {},
+  withNextYear = false,
+} = {}) {
+  const out = { TFSA: [], RRSP: [], FHSA: [], RESP: [], Other: [] };
   const amount = (value) => Math.max(0, Number(value) || 0);
   let fhsaLifetimeLeft = room.fhsaLifetime == null ? 40000 : amount(room.fhsaLifetime);
+  let respLifetimeLeft = room.respLifetime == null ? RESP_LIFETIME : amount(room.respLifetime);
   let fhsaCarry = 0;
   let tfsaCarry = 0;
   totals.forEach((rawTotal, index) => {
@@ -285,21 +309,39 @@ export function allocateByAccount({ totals = [], fhsaPlan = 0, rrspPlan = 0, roo
     fhsaCarry = Math.min(FHSA_CARRY_MAX, Math.max(0, fhsaRoom - fhsa));
     fhsaLifetimeLeft -= fhsa;
 
+    const resp = Math.min(amount(respPlan), respLifetimeLeft, total - fhsa);
+    respLifetimeLeft -= resp;
+
     const rrspRoom = first && room.rrsp != null && !withNextYear ? amount(room.rrsp) : Infinity;
-    const rrsp = Math.min(amount(rrspPlan), rrspRoom, total - fhsa);
+    const rrsp = Math.min(amount(rrspPlan), rrspRoom, total - fhsa - resp);
 
     const tfsaRoom = first
       ? (room.tfsa == null ? TFSA_YEARLY_ROOM : amount(room.tfsa)) + (withNextYear ? TFSA_YEARLY_ROOM : 0)
       : TFSA_YEARLY_ROOM + tfsaCarry;
-    const tfsa = Math.min(total - fhsa - rrsp, tfsaRoom);
+    const tfsa = Math.min(total - fhsa - resp - rrsp, tfsaRoom);
     tfsaCarry = tfsaRoom - tfsa;
 
     out.FHSA.push(fhsa);
+    out.RESP.push(resp);
     out.RRSP.push(rrsp);
     out.TFSA.push(tfsa);
-    out.Other.push(Math.max(0, total - fhsa - rrsp - tfsa));
+    out.Other.push(Math.max(0, total - fhsa - resp - rrsp - tfsa));
   });
   return out;
+}
+
+/**
+ * The basic CESG on each year's RESP money: 20%, at most $500 a year, until the lifetime grant
+ * left (`grantsLeft`, $7,200 less what was already paid) runs out. It also ends the year the
+ * child turns 17, which this does not know.
+ */
+export function respGrantsByYear(amounts = [], grantsLeft = RESP_GRANT.lifetimeMax) {
+  let left = Math.max(0, Number(grantsLeft) || 0);
+  return amounts.map((value) => {
+    const grant = Math.min(Math.max(0, Number(value) || 0) * RESP_GRANT.rate, RESP_GRANT.yearlyMax, left);
+    left -= grant;
+    return grant;
+  });
 }
 
 /** The yearly amounts a plan adds, the same way buildReturnProjection steps them up. */
@@ -317,6 +359,7 @@ export function buildSplitProjection({
   starts = {},
   fhsaPlan = 0,
   rrspPlan = 0,
+  respPlan = 0,
   room = {},
   withNextYear = false,
   perAccount = {},
@@ -325,7 +368,8 @@ export function buildSplitProjection({
 } = {}) {
   const years = Math.max(1, Math.min(50, Math.round(Number(maxYears) || 20)));
   const totals = yearlyAmounts({ ...assumptions, years });
-  const amounts = allocateByAccount({ totals, fhsaPlan, rrspPlan, room, withNextYear });
+  const amounts = allocateByAccount({ totals, fhsaPlan, rrspPlan, respPlan, room, withNextYear });
+  const grants = respGrantsByYear(amounts.RESP, room.respGrantsLeft ?? RESP_GRANT.lifetimeMax);
   const byAccount = {};
   for (const name of SPLIT_ACCOUNTS) {
     byAccount[name] = buildReturnProjection({
@@ -333,6 +377,7 @@ export function buildSplitProjection({
       ...(perAccount[name] || {}),
       startingBalance: Number(starts[name]) || 0,
       contributionsByYear: amounts[name],
+      grantsByYear: name === 'RESP' ? grants : null,
       maxYears: years,
     }).schedule;
   }
@@ -345,7 +390,8 @@ export function buildSplitProjection({
       endingBalance: sum('endingBalance'),
       cumulativeContributions: sum('cumulativeContributions'),
       cumulativeDividends: sum('cumulativeDividends'),
+      cumulativeGrants: sum('cumulativeGrants'),
     };
   });
-  return { schedule, byAccount, amounts };
+  return { schedule, byAccount, amounts, grants };
 }

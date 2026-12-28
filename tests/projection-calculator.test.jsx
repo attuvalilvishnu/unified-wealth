@@ -5,6 +5,7 @@ import {
   buildReturnProjection,
   buildSplitProjection,
   deriveCalculatorDefaults,
+  respGrantsByYear,
   monthlyNeededForGoal,
   yearGoalReached,
 } from '@/lib/portfolio/projectionCalculator';
@@ -76,12 +77,43 @@ describe('Portfolio Return Projection Calculator', () => {
     const room = { tfsa: 2000, rrsp: 3000, fhsa: 0, fhsaLifetime: 24000 };
     const plan = { totals: [30000], fhsaPlan: 8000, rrspPlan: 15000, room };
     // Only this year's room: FHSA is full, RRSP is held to $3,000, TFSA to $2,000
-    expect(allocateByAccount(plan)).toEqual({ FHSA: [0], RRSP: [3000], TFSA: [2000], Other: [25000] });
+    expect(allocateByAccount(plan)).toEqual({ FHSA: [0], RESP: [0], RRSP: [3000], TFSA: [2000], Other: [25000] });
     // With next year: FHSA gets $8,000, RRSP the plan, TFSA $2,000 + $7,000
     const later = allocateByAccount({ ...plan, withNextYear: true });
-    expect(later).toEqual({ FHSA: [8000], RRSP: [15000], TFSA: [7000], Other: [0] });
+    expect(later).toEqual({ FHSA: [8000], RESP: [0], RRSP: [15000], TFSA: [7000], Other: [0] });
     // More to RRSP now takes from TFSA
     expect(allocateByAccount({ ...plan, rrspPlan: 20000, withNextYear: true }).TFSA).toEqual([2000]);
+  });
+
+  it('puts RESP money in after the FHSA, up to the $50,000 lifetime limit, with the 20% grant', () => {
+    const split = allocateByAccount({
+      totals: [20000, 20000, 20000],
+      fhsaPlan: 8000,
+      respPlan: 5000,
+      rrspPlan: 4000,
+      room: { tfsa: 7000, fhsa: 8000, fhsaLifetime: 40000, respLifetime: 7000 },
+    });
+    // $7,000 of lifetime room left: $5,000, then the last $2,000
+    expect(split.RESP).toEqual([5000, 2000, 0]);
+    expect(split.RRSP).toEqual([4000, 4000, 4000]);
+    expect(split.TFSA).toEqual([3000, 6000, 8000]);
+
+    // 20% of what goes in, at most $500 a year and what is left of the $7,200
+    expect(respGrantsByYear([2500, 5000, 1000, 2500], 1100)).toEqual([500, 500, 100, 0]);
+
+    // The grant grows in the RESP, but is not money put in
+    const plan = buildSplitProjection({
+      annualContribution: 2500,
+      respPlan: 2500,
+      annualReturnPct: 0,
+      maxYears: 2,
+      contributionTiming: 'yearStart',
+    });
+    const resp = plan.byAccount.RESP[2];
+    expect(resp.cumulativeContributions).toBe(5000);
+    expect(resp.cumulativeGrants).toBe(1000);
+    expect(resp.endingBalance).toBe(6000);
+    expect(plan.schedule[2].endingBalance).toBe(6000);
   });
 
   it('starts each account’s dividends from its own yield, adding up to today’s total', () => {
@@ -388,8 +420,23 @@ describe('Portfolio Return Projection Calculator', () => {
 
     // More than all the accounts can take is allowed, with a warning
     fireEvent.change(plan.getByRole('spinbutton', { name: 'Add each year' }), { target: { value: '90000' } });
-    expect(plan.getByText(/More than your TFSA, RRSP and FHSA can take\. You can still save/)).toBeInTheDocument();
+    expect(plan.getByText(/More than your TFSA, RRSP, FHSA and RESP can take\. You can still save/)).toBeInTheDocument();
     expect(plan.getByRole('button', { name: 'Save' })).toBeEnabled();
+  });
+
+  it('plans an RESP in the split, with its grant, when asked', () => {
+    renderCalculator();
+    const plan = openPlan();
+    fireEvent.click(plan.getByRole('checkbox', { name: 'Split by account' }));
+    // No RESP account here: offered, not shown
+    expect(plan.queryByRole('spinbutton', { name: 'RESP each year' })).toBeNull();
+    fireEvent.change(plan.getByRole('spinbutton', { name: 'Add each year' }), { target: { value: '12000' } });
+    fireEvent.click(plan.getByRole('button', { name: 'Saving for a child? Add an RESP' }));
+    expect(plan.getByRole('spinbutton', { name: 'RESP each year' })).toHaveValue(2500);
+    expect(plan.getByText(/Grant: \+\$500 a year on top \(20%, up to \$500 on \$2,500\)/)).toBeInTheDocument();
+    const byAccount = within(screen.getByRole('region', { name: 'By account' }));
+    expect(byAccount.getByText('RESP')).toBeInTheDocument();
+    expect(byAccount.getByText(/in grants/)).toBeInTheDocument();
   });
 
   it('gives the same dividends split or not', () => {

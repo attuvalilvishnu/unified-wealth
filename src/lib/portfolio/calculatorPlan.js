@@ -11,9 +11,11 @@ const NUMBER_FIELDS = {
   inflationPct: [0, 20],
   fhsaYearly: [0, 1_000_000],
   rrspYearly: [0, 1_000_000],
+  respYearly: [0, 1_000_000],
   tfsaReturnPct: [-20, 40],
   rrspReturnPct: [-20, 40],
   fhsaReturnPct: [-20, 40],
+  respReturnPct: [-20, 40],
 };
 const BOOLEAN_FIELDS = ['reinvestDividends', 'todaysDollars', 'splitByAccount', 'exactAmounts'];
 const ADD_EVERY = ['month', 'year'];
