@@ -1081,18 +1081,21 @@ export function AccountsView({
                         }
                       }
 
-                      if (group.manualEntries?.length > 0 && group.accounts.length >= 1) {
-                        const manualTotal = group.manualEntries.reduce((s, e) => s + e.amount, 0);
+                      // Entries not counted in one of the accounts (a CRA total, one typed in)
+                      const unassigned = (group.manualEntries || []).filter((e) => !e.accountId);
+                      if (unassigned.length > 0 && group.accounts.length >= 1) {
+                        const manualTotal = unassigned.reduce((s, e) => s + e.amount, 0);
                         rows.push(
                           <tr key={`ctsm-${group.accountType}`} className={styles.contribSubRow}>
                             <td>
                               <span className={styles.contribSubBrokerage}>
-                                CRA / Manual Adjustments ({group.manualEntries.length})
+                                CRA / Manual Adjustments ({unassigned.length})
                               </span>
                             </td>
                             {shownContributions.years.map((yr) => {
                               const bucket = group.byYearMap[yr];
-                              const amt = bucket?.manualContributions || 0;
+                              const amt =
+                                (bucket?.manualContributions || 0) - (bucket?.assignedManual || 0);
                               return (
                                 <td
                                   key={`ctsm-${group.accountType}-${yr}`}

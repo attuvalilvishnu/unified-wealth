@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  buildRegisteredContributions,
   contributionBrokerages,
   scopeContributionsToBrokerage,
 } from '../src/lib/portfolio/contributions';
@@ -55,5 +56,59 @@ describe('brokers named by tax receipts', () => {
     expect(rows).toEqual([
       expect.objectContaining({ brokerageName: 'Example Life', provider: 'receipts' }),
     ]);
+  });
+});
+
+describe("a group plan's receipts with its accounts added", () => {
+  const accounts = [
+    { id: 'q1', brokerageName: 'Questrade', accountType: 'RRSP', accountName: 'RRSP' },
+    {
+      id: 'manual:Example Life:Group RRSP',
+      brokerageName: 'Example Life',
+      accountType: 'RRSP',
+      accountName: 'Group RRSP',
+    },
+    {
+      id: 'manual:Example Life:Spousal RRSP',
+      brokerageName: 'Example Life',
+      accountType: 'RRSP',
+      accountName: 'For my partner',
+    },
+  ];
+  const built = () =>
+    buildRegisteredContributions({
+      accounts,
+      transactions: [],
+      manualEntries: [
+        entry({ id: 'a', taxYear: 2026, amount: 600, description: 'RRSP · Mar–Dec 2026' }),
+        entry({ id: 'b', taxYear: 2026, amount: 200, description: 'Spousal RRSP · Mar–Dec 2026' }),
+        entry({
+          id: 'c',
+          taxYear: 2026,
+          amount: 50,
+          institution: '',
+          source: 'manual',
+          description: '',
+        }),
+      ],
+    });
+
+  it('counts each in its account, own or spousal, and leaves the rest as an adjustment', () => {
+    const rrsp = built().byType.find((g) => g.accountType === 'RRSP');
+    const of = (id) => rrsp.accounts.find((a) => a.accountId === id);
+    expect(of('manual:Example Life:Group RRSP').byYearMap['2026'].contributions).toBe(600);
+    expect(of('manual:Example Life:Spousal RRSP').byYearMap['2026'].contributions).toBe(200);
+    expect(of('q1').totalContributions).toBe(0);
+    // The type's total counts each once
+    expect(rrsp.byYearMap['2026'].contributions).toBe(850);
+    expect(rrsp.manualEntries.filter((e) => !e.accountId).map((e) => e.amount)).toEqual([50]);
+  });
+
+  it('shows them once on the broker’s tab', () => {
+    const contributions = built();
+    const scoped = scopeContributionsToBrokerage(contributions, 'Example Life', [
+      entry({ taxYear: 2026, amount: 600, description: 'RRSP · Mar–Dec 2026' }),
+    ]);
+    expect(scoped.byType[0].totalContributions).toBe(800);
   });
 });

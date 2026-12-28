@@ -828,11 +828,40 @@ export function AccountDetailClient({
       const rest = isTypeView
         ? yr.contributions - from.reduce((sum, source) => sum + source.amount, 0)
         : 0;
+      // What was added by hand or from a document, by the broker it names (a group plan's
+      // receipts), when those entries make up all of it
+      // Those counted in an account are among `from` already
+      const entries = (yr.manualEntries || []).filter(
+        (e) => e.mode !== 'override' && !e.accountId
+      );
+      const byBroker = new Map();
+      for (const e of entries) {
+        const spousal = /\bspousal\b/i.test(e.description || '');
+        const key = `${e.institution || ''}|${spousal}`;
+        const part = byBroker.get(key) || {
+          key,
+          brokerageName: e.institution || '',
+          spousal,
+          amount: 0,
+        };
+        part.amount += Number(e.amount || 0);
+        byBroker.set(key, part);
+      }
+      const parts = [...byBroker.values()].sort((a, b) => b.amount - a.amount);
+      const partsTotal = parts.reduce((sum, part) => sum + part.amount, 0);
+      const restParts =
+        parts.length > 0 &&
+        yr.sourceMode !== 'cra' &&
+        yr.sourceMode !== 'verified' &&
+        Math.abs(partsTotal - rest) < 0.01
+          ? parts
+          : null;
       return {
         ...yr,
         barPct: yr.contributions > 0 ? Math.max(4, (yr.contributions / largest) * 100) : 0,
         from,
         rest: Math.abs(rest) >= 0.01 ? rest : 0,
+        restParts,
       };
     });
   }, [shownContribution, accounts, isTypeView]);
@@ -1261,7 +1290,20 @@ export function AccountDetailClient({
                           </span>
                         </Link>
                       ))}
-                      {yr.rest !== 0 && (
+                      {yr.rest !== 0 &&
+                        yr.restParts?.map((part) => (
+                          <div key={part.key} className={styles.contribSource}>
+                            <span>
+                              {part.brokerageName
+                                ? `${brokerageLabel(part.brokerageName)} · ${part.spousal ? 'Spousal RRSP' : registeredType}`
+                                : 'Added by hand'}
+                            </span>
+                            <span className="tabular-nums">
+                              {maskOrFormat(part.amount, displayCurrency)}
+                            </span>
+                          </div>
+                        ))}
+                      {yr.rest !== 0 && !yr.restParts && (
                         <div className={styles.contribSource}>
                           <span>
                             {yr.sourceMode === 'cra' || yr.sourceMode === 'verified'

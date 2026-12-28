@@ -395,6 +395,26 @@ function daysBetween(dateA, dateB) {
  * excluded account-to-account transfers, and RESP government grants for
  * Canadian registered accounts (TFSA, FHSA, RRSP, RESP).
  */
+const sameName = (a, b) =>
+  String(a || '').trim().toLowerCase() === String(b || '').trim().toLowerCase();
+const isSpousalText = (text) => /\bspous/i.test(String(text || ''));
+
+/**
+ * The account a saved entry was paid into: one of the broker it names, the spousal one for a
+ * spousal entry (by its name), else the other one; none when that is not clear.
+ */
+export function accountForEntry(entry, accounts = []) {
+  if (!entry?.institution) return null;
+  const ofBroker = accounts.filter((a) => sameName(a.brokerageName, entry.institution));
+  if (ofBroker.length === 0) return null;
+  const spousal = isSpousalText(entry.description);
+  const named = ofBroker.filter(
+    (a) => isSpousalText(`${a.accountId} ${a.accountName}`) === spousal,
+  );
+  if (named.length === 1) return named[0];
+  return ofBroker.length === 1 && !spousal ? ofBroker[0] : null;
+}
+
 export function buildRegisteredContributions({
   accounts = [],
   transactions = [],
@@ -768,6 +788,27 @@ export function buildRegisteredContributions({
     group.manualEntries.push(...entriesForBucket);
   }
 
+  // Pass 5: an entry naming a broker of one of the accounts (a group plan's receipt) counts
+  // in that account too, so it shows there and not as an adjustment. A CRA total stays apart.
+  for (const group of typeGroups.values()) {
+    const accountsOfGroup = [...group.accountsMap.values()];
+    for (const bucket of Object.values(group.yearMap)) {
+      bucket.assignedManual = 0;
+      for (const entry of bucket.manualEntries || []) {
+        if (entry.mode === 'override' || isCraFinalEntry(entry)) continue;
+        const acctEntry = accountForEntry(entry, accountsOfGroup);
+        if (!acctEntry) continue;
+        entry.accountId = acctEntry.accountId;
+        acctEntry.yearMap[bucket.year] ||= makeEmptyYearBucket(bucket.year);
+        acctEntry.yearMap[bucket.year].contributions += entry.amount;
+        acctEntry.yearMap[bucket.year].withdrawals += entry.withdrawals;
+        acctEntry.totalContributions += entry.amount;
+        acctEntry.totalWithdrawals += entry.withdrawals;
+        bucket.assignedManual += entry.amount;
+      }
+    }
+  }
+
   // Recompute group totals & grand totals across all year buckets
   const recomputedTotalsYearMap = {};
   grandContributions = 0;
@@ -945,8 +986,14 @@ export function scopeContributionsToBrokerage(contributions, brokerageName, entr
 
   // Its receipts, as one part per type, beside its accounts
   const fromEntries = new Map();
+  const accountsOf = (type) =>
+    (contributions.byType.find((g) => g.accountType === type)?.accounts || []).filter(
+      (acct) => acct.brokerageName === brokerageName,
+    );
   for (const entry of entries || []) {
     if (isCraFinalEntry(entry) || !sameBroker(entry.institution, brokerageName)) continue;
+    // One counted in an account of the broker is in that account's figures already
+    if (accountForEntry(entry, accountsOf(normalizeRegisteredType(entry.accountType)))) continue;
     const regType = normalizeRegisteredType(entry.accountType);
     const year = String(Number(entry.taxYear));
     if (!regType || year === 'NaN') continue;

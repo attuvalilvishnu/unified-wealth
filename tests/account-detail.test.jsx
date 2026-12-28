@@ -117,7 +117,7 @@ describe('Account detail page', () => {
     expect(within(years).getAllByRole('listitem').map((row) => row.textContent)).toEqual([
       '2025$2,500.00Wealthsimple · TFSA$2,500.00',
       '2024$1,000.00Wealthsimple · TFSA$1,000.00',
-      '2023$400.00Added by hand or from a document$400.00',
+      '2023$400.00Added by hand$400.00',
     ]);
     fireEvent.click(toggle);
     expect(toggle).toHaveAttribute('aria-expanded', 'false');
