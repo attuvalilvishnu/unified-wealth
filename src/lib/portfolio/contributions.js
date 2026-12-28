@@ -785,6 +785,12 @@ export function buildRegisteredContributions({
     bucket.manualContributions = manualContribSum;
     bucket.sourceMode = sourceMode;
     bucket.manualEntries = entriesForBucket;
+    // In a year the CRA gives the total, a broker's receipts still say which account the money
+    // went into: counted there (pass 5), while the year's total stays the CRA's
+    bucket.receiptEntries =
+      craFinal.length > 0
+        ? item.entries.filter((e) => e.mode !== 'override' && !isCraFinalEntry(e))
+        : [];
     group.manualEntries.push(...entriesForBucket);
   }
 
@@ -794,7 +800,7 @@ export function buildRegisteredContributions({
     const accountsOfGroup = [...group.accountsMap.values()];
     for (const bucket of Object.values(group.yearMap)) {
       bucket.assignedManual = 0;
-      for (const entry of bucket.manualEntries || []) {
+      for (const entry of [...(bucket.manualEntries || []), ...(bucket.receiptEntries || [])]) {
         if (entry.mode === 'override' || isCraFinalEntry(entry)) continue;
         const acctEntry = accountForEntry(entry, accountsOfGroup);
         if (!acctEntry) continue;

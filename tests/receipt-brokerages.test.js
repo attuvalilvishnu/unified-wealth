@@ -104,6 +104,22 @@ describe("a group plan's receipts with its accounts added", () => {
     expect(rrsp.manualEntries.filter((e) => !e.accountId).map((e) => e.amount)).toEqual([50]);
   });
 
+  it('counts them in their accounts in a year the CRA gives the total, which stays the CRA’s', () => {
+    const rrsp = buildRegisteredContributions({
+      accounts,
+      transactions: [],
+      manualEntries: [
+        entry({ id: 'cra', amount: 2000, mode: 'override', source: 'cra_pdf', institution: 'CRA' }),
+        entry({ id: 'a', amount: 600 }),
+        entry({ id: 'b', amount: 300, description: 'Spousal RRSP · Mar–Dec 2025' }),
+      ],
+    }).byType.find((g) => g.accountType === 'RRSP');
+    const of = (id) => rrsp.accounts.find((a) => a.accountId === id);
+    expect(of('manual:Example Life:Group RRSP').totalContributions).toBe(600);
+    expect(of('manual:Example Life:Spousal RRSP').totalContributions).toBe(300);
+    expect(rrsp.byYearMap['2025'].contributions).toBe(2000);
+  });
+
   it('shows them once on the broker’s tab', () => {
     const contributions = built();
     const scoped = scopeContributionsToBrokerage(contributions, 'Example Life', [
