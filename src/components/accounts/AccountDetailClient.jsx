@@ -1,5 +1,6 @@
 'use client';
 
+import { planFundOf, statementDate } from '@/lib/portfolio/planAccounts';
 import { startTransition, useEffect, useMemo, useState, useSyncExternalStore, useRef } from 'react';
 import { useSwipeTabs } from '@/lib/hooks/useSwipeTabs';
 import Link from 'next/link';
@@ -243,6 +244,15 @@ function ReturnLine({ label, value, pct, currency, hideBalances, note = '' }) {
       {note}
     </span>
   );
+}
+
+// A group plan's fund, as its statement gives it: units × unit price, and the statement's date
+function fundLine(holding) {
+  const fund = planFundOf(holding);
+  const day = statementDate(fund?.asOf);
+  return `${Number(holding.quantity || 0)} units × ${formatCurrency(holding.currentPrice, holding.currency)}${
+    day ? ` · as of ${day}` : ''
+  }`;
 }
 
 export function AccountDetailClient({
@@ -1506,14 +1516,18 @@ export function AccountDetailClient({
               <div>
                 <div className={styles.holdingSymbol} title={holding.securityName || holding.ticker}>
                   <span>
-                    {isStockAccountView
-                      ? String(holding.ticker || '').toUpperCase()
-                      : formatSymbol(holding.ticker)}
+                    {planFundOf(holding)
+                      ? planFundOf(holding).name
+                      : isStockAccountView
+                        ? String(holding.ticker || '').toUpperCase()
+                        : formatSymbol(holding.ticker)}
                   </span>
                   {!isStockAccountView && <Badge tone="neutral">{holding.currency}</Badge>}
                 </div>
                 <div className={`${styles.wsRowSub} tabular-nums`}>
-                  {formatQuantity(holding.quantity)} shares
+                  {planFundOf(holding)
+                    ? fundLine(holding)
+                    : `${formatQuantity(holding.quantity)} shares`}
                   {isTypeView && holding.brokerageName ? ` · ${brokerageLabel(holding.brokerageName)}` : ''}
                   {!isStockAccountView && holding.costBasisReliable && holding.averageCost !== null
                     ? ` · Avg ${formatCurrency(holding.averageCost, holding.currency)}`
@@ -2470,11 +2484,11 @@ export function AccountDetailClient({
                     />
                     <div>
                       <div className={styles.holdingSymbol} title={h.securityName || h.ticker}>
-                        <span>{formatSymbol(h.ticker)}</span>
+                        <span>{planFundOf(h) ? planFundOf(h).name : formatSymbol(h.ticker)}</span>
                         <Badge tone="neutral">{h.currency}</Badge>
                       </div>
                       <div className={`${styles.wsRowSub} tabular-nums`}>
-                        {formatQuantity(h.quantity)} shares
+                        {planFundOf(h) ? fundLine(h) : `${formatQuantity(h.quantity)} shares`}
                         {h.costBasisReliable && h.averageCost !== null
                           ? ` · Avg ${formatCurrency(h.averageCost, h.currency)}`
                           : ''}

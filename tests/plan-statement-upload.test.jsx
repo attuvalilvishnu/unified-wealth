@@ -45,7 +45,7 @@ afterEach(() => {
 });
 
 describe('plan statements in the brokerage statement window', () => {
-  it('reads several at once, shows each plan as read, and updates every account', async () => {
+  it('reads several at once, shows each plan as read, and updates every account straight away', async () => {
     const posted = mockServer({
       'a.pdf': read('rpp', 5000),
       'b.pdf': read('rrsp', 3000),
@@ -63,7 +63,7 @@ describe('plan statements in the brokerage statement window', () => {
     expect(screen.getAllByText('as of Sep 30, 2026')).toHaveLength(3);
     expect(screen.getByText(/not final for the year/)).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Update all 3 accounts' }));
+    // Each account is updated as soon as its statement is read
     await waitFor(() => expect(screen.getAllByText('Updated')).toHaveLength(3));
     expect(posted.map((b) => [b.plan, b.value, b.asOf])).toEqual([
       ['rpp', 5000, '2026-09-30'],
@@ -83,9 +83,9 @@ describe('plan statements in the brokerage statement window', () => {
     });
     expect(await screen.findByText(/sep\.pdf is a later statement/)).toBeInTheDocument();
 
-    const [june, sep] = screen.getAllByRole('button', { name: 'Update account' });
-    expect(june).toBeDisabled();
-    expect(sep).toBeEnabled();
+    // The later one updates its account; the older one is left out
+    expect(await screen.findByText('Updated')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Update account' })).toBeDisabled();
 
     fireEvent.click(screen.getAllByRole('button', { name: 'View statement' })[1]);
     expect(screen.getByTitle('Statement sep.pdf')).toHaveAttribute('src', 'blob:statement');

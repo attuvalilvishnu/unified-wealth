@@ -95,3 +95,18 @@ export function savedPlanStatements(rows = []) {
   }
   return saved;
 }
+
+/**
+ * A holding of a group plan's account, as its statement names it: the fund's name, and the date
+ * of the statement it is from. Null for any other holding.
+ */
+export function planFundOf(holding) {
+  const ticker = String(holding?.ticker || '');
+  if (!PLAN_ACCOUNTS.some((a) => ticker === a.ticker || ticker.startsWith(`${a.ticker}-`))) {
+    return null;
+  }
+  const name = String(holding.securityName || ticker)
+    .replace(/\s*\(statement of [^)]*\)\s*$/, '')
+    .trim();
+  return { name, asOf: statementDateOfName(holding.securityName) };
+}

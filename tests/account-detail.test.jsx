@@ -8,6 +8,7 @@ vi.mock('next/navigation', () => ({
 }));
 
 import { isSavingsAccount } from '@/lib/portfolio/accountLabel';
+import { mapManualHoldingRow } from '@/lib/portfolio/snapshots';
 import { AccountDetailClient } from '@/components/accounts/AccountDetailClient';
 import { PreferencesProvider } from '@/components/layout/PreferencesContext';
 import {
@@ -273,6 +274,33 @@ describe('Account detail page', () => {
     const value = (label) => within(card).getByText(label).parentElement;
     expect(value('Contributed this year')).toHaveTextContent('$600.00');
     expect(value('Total contributed so far')).toHaveTextContent('$1,000.00');
+  });
+
+  it('shows a group plan’s fund by its name, units, unit price and statement date', () => {
+    const fund = mapManualHoldingRow({
+      id: 'h1', brokerage: 'Example Life', account_name: 'Group RRSP', account_type: 'RRSP',
+      ticker: 'GROUP-RRSP-1111', security_name: 'Made-up Fund (statement of Sep 30, 2026)',
+      quantity: 10.12345, current_price: 20, currency: 'CAD',
+    });
+    const account = {
+      id: fund.accountId, brokerageName: 'Example Life', accountName: 'Group RRSP',
+      accountType: 'RRSP', currency: 'CAD', cashBalance: 0, totalBalance: fund.marketValue,
+    };
+    render(
+      <PreferencesProvider initialCurrency="CAD" initialTheme="dark">
+        <AccountDetailClient
+          accountId={fund.accountId}
+          accounts={[account]}
+          holdings={[fund]}
+          transactions={[]}
+          fxRate={SAMPLE_FX_RATE}
+        />
+      </PreferencesProvider>
+    );
+    const holdings = screen.getByRole('region', { name: 'Holdings' });
+    expect(within(holdings).getByText('Made-up Fund')).toBeInTheDocument();
+    expect(holdings).toHaveTextContent('10.12345 units × $20.00 · as of Sep 30, 2026');
+    expect(holdings).not.toHaveTextContent('GROUP-RRSP');
   });
 
   it.each(['TFSA', 'acct-qt-tfsa'])('puts contributions above the holdings on %s', (accountId) => {

@@ -99,6 +99,16 @@ export function PlanStatementList({ items = [], onUpdated }) {
     if (any) onUpdated?.();
   };
 
+  // Each statement that can be used updates its account as soon as it is read; one whose plan is
+  // not said waits to be chosen. Once per list (a new upload makes a new list)
+  const started = useRef(false);
+  useEffect(() => {
+    if (started.current || pending.length === 0) return;
+    started.current = true;
+    updateMany(pending);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   if (items.length === 0) return null;
   const stillToCome = items.some((item) => !/-12-31$/.test(item.statement.asOf || ''));
 
