@@ -26,7 +26,8 @@ export const MIX_ACCOUNTS = [
   { value: 'TAXABLE', label: 'Non-registered', usWithholding: 0 },
 ];
 
-export const MAX_MIXES = 3;
+// One for each kind of account, say: all, TFSA, RRSP, FHSA and RESP
+export const MAX_MIXES = 5;
 // Enough for a whole portfolio, every holding in it
 export const MAX_MIX_ROWS = 30;
 export const MIX_RUNS = 2000;

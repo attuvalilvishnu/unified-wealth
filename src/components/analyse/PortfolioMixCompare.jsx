@@ -53,7 +53,9 @@ import styles from './PortfolioMixCompare.module.css';
 // The amount boxes look as they do on My plan
 import calc from '@/components/calculator/CalculatorView.module.css';
 
-const MIX_NAMES = ['Mix A', 'Mix B', 'Mix C'];
+const MIX_NAMES = ['Mix A', 'Mix B', 'Mix C', 'Mix D', 'Mix E'];
+// A long mix shows its first holdings, so the others can be seen without scrolling far
+const FOLD_AT = 6;
 
 /**
  * Which letter and colour each mix has, by place: a mix keeps its own when moved. Unknown or
@@ -207,7 +209,7 @@ export function readSavedMixes() {
           .slice(0, MAX_MIX_ROWS)
           .map((r) => ({ symbol: text(r?.symbol).toUpperCase(), weight: text(r?.weight, 8) })),
       );
-    if (mixes.length < 2) return null;
+    if (mixes.length < 1) return null;
     return {
       mixes,
       // Any whole number of years a plan can have, not only the choices shown
@@ -735,6 +737,15 @@ export function PortfolioMixCompare({
   // Names given to mixes, by letter, so a name stays with its mix when moved
   const [labels, setLabels] = useState(saved?.labels || {});
   const [renaming, setRenaming] = useState(null);
+  // Long mixes opened in full, by letter
+  const [unfolded, setUnfolded] = useState(() => new Set());
+  const toggleFold = (tag) =>
+    setUnfolded((prev) => {
+      const next = new Set(prev);
+      if (next.has(tag)) next.delete(tag);
+      else next.add(tag);
+      return next;
+    });
   const rename = (k, value) => {
     const name = text(value, MAX_MIX_LABEL).trim();
     setLabels((prev) => {
@@ -1274,10 +1285,24 @@ export function PortfolioMixCompare({
     const name = savedNameOf(k).toLowerCase();
     return savedMixes.find((m) => m.name.toLowerCase() === name) || null;
   };
+  // Saved already: a saved mix of this name holding the same
+  const holdingSig = (k) =>
+    parsed[k].weights.map((w) => `${w.symbol}:${Math.round(w.share * 1000)}`).join();
+  const isSaved = (k) => {
+    const match = savedMatch(k);
+    const sig = holdingSig(k);
+    if (!sig) return false;
+    if (saveStates[tags[k]]?.state === 'saved' && saveStates[tags[k]].sig === sig) return true;
+    return Boolean(
+      match && match.rows.map((r) => `${r.symbol}:${Math.round(r.weight * 10)}`).join() === sig,
+    );
+  };
+  const saveStateOf = (k) => saveStates[tags[k]]?.state;
   const saveMix = async (k) => {
     if (!onSavedMix || result.state !== 'ready') return;
     const tag = tags[k];
-    setSaveStates((prev) => ({ ...prev, [tag]: 'saving' }));
+    const sig = holdingSig(k);
+    setSaveStates((prev) => ({ ...prev, [tag]: { state: 'saving', sig } }));
     const months = result.months;
     const ok = await onSavedMix({
       mix: {
@@ -1295,7 +1320,7 @@ export function PortfolioMixCompare({
         account: savedFor,
       },
     });
-    setSaveStates((prev) => ({ ...prev, [tag]: ok ? 'saved' : 'failed' }));
+    setSaveStates((prev) => ({ ...prev, [tag]: { state: ok ? 'saved' : 'failed', sig } }));
   };
   // A saved mix taken back in: a new mix with its name, or in place of the last when full
   const loadSaved = (saved) => {
@@ -1534,14 +1559,22 @@ export function PortfolioMixCompare({
       {ready && (
         <>
           <div className={styles.results}>
-            <p className={styles.verdict}>
-              Over {years} year{years > 1 ? 's' : ''}, <strong>{names[best]}</strong> ended highest
-              in <strong>{pct(result.outcome.mixes[best].endedHighest, 0)}</strong> of{' '}
-              {MIX_RUNS.toLocaleString('en-CA')} replays of the past months
-              {mixes.length === 2
-                ? `; ${names[1 - best]} in ${pct(result.outcome.mixes[1 - best].endedHighest, 0)}.`
-                : '.'}
-            </p>
+            {mixes.length === 1 ? (
+              <p className={styles.verdict}>
+                Over {years} year{years > 1 ? 's' : ''}, <strong>{names[0]}</strong> ended at a
+                typical <strong>{money(result.outcome.mixes[0].typical)}</strong> in{' '}
+                {MIX_RUNS.toLocaleString('en-CA')} replays of the past months. Add a mix to compare.
+              </p>
+            ) : (
+              <p className={styles.verdict}>
+                Over {years} year{years > 1 ? 's' : ''}, <strong>{names[best]}</strong> ended
+                highest in <strong>{pct(result.outcome.mixes[best].endedHighest, 0)}</strong> of{' '}
+                {MIX_RUNS.toLocaleString('en-CA')} replays of the past months
+                {mixes.length === 2
+                  ? `; ${names[1 - best]} in ${pct(result.outcome.mixes[1 - best].endedHighest, 0)}.`
+                  : '.'}
+              </p>
+            )}
             <div className={styles.tiles}>
               {result.outcome.mixes.map((m, k) => (
                 <article
@@ -1572,35 +1605,37 @@ export function PortfolioMixCompare({
                       {names[k]}
                     </span>
                     <span className={styles.tileActions}>
-                      {k === best && <span className={styles.badge}>Most often ahead</span>}
+                      {k === best && mixes.length > 1 && (
+                        <span className={styles.badge}>Most often ahead</span>
+                      )}
                       {onSavedMix && (
                         <button
                           type="button"
-                          className={`${styles.saveBtn} ${saveStates[tags[k]] === 'saved' ? styles.saveDone : ''}`}
+                          className={`${styles.saveBtn} ${isSaved(k) ? styles.saveDone : ''}`}
                           aria-label={`Save ${names[k]} for My plan`}
                           title={
-                            saveStates[tags[k]] === 'failed'
+                            saveStateOf(k) === 'failed'
                               ? 'Could not save. Try again.'
-                              : savedMatch(k)
+                              : isSaved(k)
                                 ? 'Saved. Save again to update it'
                                 : 'Save, to use its return in My plan'
                           }
                           disabled={
-                            saveStates[tags[k]] === 'saving' ||
+                            saveStateOf(k) === 'saving' ||
                             (!savedMatch(k) && savedMixes.length >= MAX_SAVED_MIXES)
                           }
                           onClick={() => saveMix(k)}
                         >
-                          {saveStates[tags[k]] === 'saved' || savedMatch(k) ? (
+                          {isSaved(k) ? (
                             <BookmarkCheck size={14} aria-hidden="true" />
                           ) : (
                             <Bookmark size={14} aria-hidden="true" />
                           )}
-                          {saveStates[tags[k]] === 'saving'
+                          {saveStateOf(k) === 'saving'
                             ? 'Saving…'
-                            : saveStates[tags[k]] === 'saved'
+                            : isSaved(k)
                               ? 'Saved'
-                              : saveStates[tags[k]] === 'failed'
+                              : saveStateOf(k) === 'failed'
                                 ? 'Try again'
                                 : 'Save'}
                         </button>
@@ -1618,10 +1653,12 @@ export function PortfolioMixCompare({
                     {short(m.low)} to {short(m.high)}
                   </p>
                   <dl className={styles.tileFacts}>
-                    <div>
-                      <dt>Ended highest</dt>
-                      <dd>{pct(m.endedHighest, 0)}</dd>
-                    </div>
+                    {mixes.length > 1 && (
+                      <div>
+                        <dt>Ended highest</dt>
+                        <dd>{pct(m.endedHighest, 0)}</dd>
+                      </div>
+                    )}
                     <div>
                       <dt>Yearly return, past</dt>
                       <dd>{pct(result.stats[k].annualReturn, 1, true)}</dd>
@@ -1817,19 +1854,22 @@ export function PortfolioMixCompare({
                             {title}
                           </th>
                         </tr>
-                        {rows.map(([label, cell, indent], i) => (
-                          // Labels repeat across rows ('a month'), so the place in the group is the key
-                          <tr key={`${title}-${i}`}>
-                            <th scope="row" className={indent ? styles.indent : undefined}>
-                              {label}
-                            </th>
-                            {names.map((name, k) => (
-                              <td key={name} className="tabular-nums">
-                                {cell(result, k)}
-                              </td>
-                            ))}
-                          </tr>
-                        ))}
+                        {rows
+                          // With one mix there is nothing to be ahead of
+                          .filter(([label]) => names.length > 1 || label !== 'Ended highest')
+                          .map(([label, cell, indent], i) => (
+                            // Labels repeat across rows ('a month'), so the place in the group is the key
+                            <tr key={`${title}-${i}`}>
+                              <th scope="row" className={indent ? styles.indent : undefined}>
+                                {label}
+                              </th>
+                              {names.map((name, k) => (
+                                <td key={name} className="tabular-nums">
+                                  {cell(result, k)}
+                                </td>
+                              ))}
+                            </tr>
+                          ))}
                       </tbody>
                     ))}
                   </table>
@@ -1878,9 +1918,11 @@ export function PortfolioMixCompare({
         live={
           ready ? (
             <p className={styles.sheetLive}>
-              <strong>{names[best]}</strong> ended highest in{' '}
-              {pct(result.outcome.mixes[best].endedHighest, 0)} of replays · typical{' '}
-              {money(result.outcome.mixes[best].typical)} in {years} years
+              <strong>{names[best]}</strong>
+              {mixes.length > 1
+                ? ` ended highest in ${pct(result.outcome.mixes[best].endedHighest, 0)} of replays ·`
+                : ':'}{' '}
+              typical {money(result.outcome.mixes[best].typical)} in {years} years
             </p>
           ) : (
             <p className={styles.sheetLive}>
@@ -2134,7 +2176,9 @@ export function PortfolioMixCompare({
                           />
                         ) : (
                           <>
-                            {names[k]}
+                            <span className={styles.nameText} title={names[k]}>
+                              {names[k]}
+                            </span>
                             <button
                               type="button"
                               className={`${styles.iconBtn} ${styles.renameBtn}`}
@@ -2155,25 +2199,26 @@ export function PortfolioMixCompare({
                       {onSavedMix && (
                         <button
                           type="button"
-                          className={`${styles.addRow} ${saveStates[tags[k]] === 'saved' ? styles.saveDone : ''}`}
+                          className={`${styles.addRow} ${isSaved(k) ? styles.saveDone : ''}`}
                           aria-label={`Save ${names[k]}`}
                           title={
                             result.state !== 'ready'
                               ? 'Save, once the results are in'
-                              : saveStates[tags[k]] === 'failed'
+                              : saveStateOf(k) === 'failed'
                                 ? 'Could not save. Try again.'
-                                : savedMatch(k)
+                                : isSaved(k)
                                   ? 'Saved. Save again to update it'
                                   : 'Save, to use its return in My plan'
                           }
                           disabled={
                             result.state !== 'ready' ||
-                            saveStates[tags[k]] === 'saving' ||
+                            parsed[k].weights.length === 0 ||
+                            saveStateOf(k) === 'saving' ||
                             (!savedMatch(k) && savedMixes.length >= MAX_SAVED_MIXES)
                           }
                           onClick={() => saveMix(k)}
                         >
-                          {saveStates[tags[k]] === 'saved' || savedMatch(k) ? (
+                          {isSaved(k) ? (
                             <BookmarkCheck size={15} aria-hidden="true" />
                           ) : (
                             <Bookmark size={15} aria-hidden="true" />
@@ -2198,7 +2243,7 @@ export function PortfolioMixCompare({
                       >
                         <Plus size={16} aria-hidden="true" />
                       </button>
-                      {mixes.length > 2 ? (
+                      {mixes.length > 1 ? (
                         <button
                           type="button"
                           className={styles.deleteMix}
@@ -2209,18 +2254,21 @@ export function PortfolioMixCompare({
                           <Trash2 size={15} aria-hidden="true" />
                         </button>
                       ) : (
-                        // Two mixes are needed to compare, so with two a mix is emptied, not removed
+                        // The last mix is emptied, with its name, to fill again
                         <button
                           type="button"
                           className={styles.deleteMix}
                           aria-label={`Clear ${names[k]}`}
-                          title={`Clear ${names[k]}: two mixes are needed to compare, so it is emptied to fill again`}
-                          disabled={rows.length === 1 && !rows[0].symbol}
-                          onClick={() =>
-                            setMixes((prev) =>
-                              prev.map((r, mk) => (mk !== k ? r : [{ symbol: '', weight: '100' }])),
-                            )
-                          }
+                          title={`Clear ${names[k]}`}
+                          disabled={rows.length === 1 && !rows[0].symbol && !labels[tags[k]]}
+                          onClick={() => {
+                            setLabels((prev) => {
+                              const next = { ...prev };
+                              delete next[tags[k]];
+                              return next;
+                            });
+                            setMixes([[{ symbol: '', weight: '100' }]]);
+                          }}
                         >
                           <Trash2 size={15} aria-hidden="true" />
                         </button>
@@ -2234,7 +2282,10 @@ export function PortfolioMixCompare({
                     />
                   </div>
                   <div className={styles.rows}>
-                    {rows.map((row, i) => (
+                    {(rows.length > FOLD_AT + 1 && !unfolded.has(tags[k])
+                      ? rows.slice(0, FOLD_AT)
+                      : rows
+                    ).map((row, i) => (
                       <div key={i} className={styles.row}>
                         <input
                           id={`mix-${k}-ticker-${i}`}
@@ -2273,6 +2324,26 @@ export function PortfolioMixCompare({
                         </button>
                       </div>
                     ))}
+                    {rows.length > FOLD_AT + 1 && (
+                      <button
+                        type="button"
+                        className={styles.foldBtn}
+                        aria-expanded={unfolded.has(tags[k])}
+                        onClick={() => toggleFold(tags[k])}
+                      >
+                        {unfolded.has(tags[k]) ? (
+                          <>
+                            <ChevronDown size={14} aria-hidden="true" className={styles.foldUp} />
+                            Show fewer
+                          </>
+                        ) : (
+                          <>
+                            <ChevronDown size={14} aria-hidden="true" />
+                            Show all {rows.length} ({rows.length - FOLD_AT} more)
+                          </>
+                        )}
+                      </button>
+                    )}
                   </div>
                   <div className={styles.mixFoot}>
                     {mixes.length > 1 && (

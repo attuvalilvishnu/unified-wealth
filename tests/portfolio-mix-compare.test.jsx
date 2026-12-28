@@ -279,14 +279,16 @@ describe('comparing portfolio mixes', () => {
     );
     fireEvent.click(within(mixC).getByRole('button', { name: 'Remove Mix C' }));
     expect(screen.queryByRole('group', { name: 'Mix C' })).toBeNull();
-    // With two left, a mix can't go, since two are compared: it is emptied to fill again
-    const mixB = screen.getByRole('group', { name: 'Mix B' });
-    expect(within(mixB).queryByRole('button', { name: 'Remove Mix B' })).toBeNull();
-    fireEvent.click(within(mixB).getByRole('button', { name: 'Clear Mix B' }));
-    expect(within(mixB).getByLabelText('Mix B ticker 1')).toHaveValue('');
-    expect(within(mixB).getByLabelText('Mix B weight 1 in percent')).toHaveValue('100');
-    expect(within(mixB).queryByLabelText('Mix B ticker 2')).toBeNull();
-    expect(within(mixB).getByRole('button', { name: 'Clear Mix B' })).toBeDisabled();
+    // Down to one mix, which still shows its results; the last one is emptied to fill again
+    fireEvent.click(screen.getByRole('button', { name: 'Remove Mix B' }));
+    expect(screen.queryByRole('group', { name: 'Mix B' })).toBeNull();
+    const lastMix = screen.getByRole('group', { name: 'Mix A' });
+    expect(within(lastMix).queryByRole('button', { name: 'Remove Mix A' })).toBeNull();
+    fireEvent.click(within(lastMix).getByRole('button', { name: 'Clear Mix A' }));
+    expect(within(lastMix).getByLabelText('Mix A ticker 1')).toHaveValue('');
+    expect(within(lastMix).getByLabelText('Mix A weight 1 in percent')).toHaveValue('100');
+    expect(within(lastMix).queryByLabelText('Mix A ticker 2')).toBeNull();
+    expect(within(lastMix).getByRole('button', { name: 'Clear Mix A' })).toBeDisabled();
   });
 
   it('takes a mix from the portfolio, in whole percents adding up to 100', () => {
@@ -503,7 +505,12 @@ describe('comparing portfolio mixes', () => {
     ];
     render(
       <PreferencesProvider initialCurrency="CAD" initialTheme="dark">
-        <PortfolioMixCompare holdingOptions={[]} catalog={[]} savedMixes={saved} onSavedMix={onSavedMix} />
+        <PortfolioMixCompare
+          holdingOptions={[]}
+          catalog={[]}
+          savedMixes={saved}
+          onSavedMix={onSavedMix}
+        />
       </PreferencesProvider>,
     );
     await waitFor(() => expect(screen.getByText(/ended highest in/)).toBeInTheDocument(), {
@@ -511,7 +518,9 @@ describe('comparing portfolio mixes', () => {
     });
     fireEvent.click(screen.getByRole('button', { name: 'Save Mix B for My plan' }));
     await waitFor(() =>
-      expect(screen.getByRole('button', { name: 'Save Mix B for My plan' })).toHaveTextContent('Saved'),
+      expect(screen.getByRole('button', { name: 'Save Mix B for My plan' })).toHaveTextContent(
+        'Saved',
+      ),
     );
     const { mix } = onSavedMix.mock.calls[0][0];
     // Not given a name, it is named for what it holds; made for the account picked
@@ -538,6 +547,28 @@ describe('comparing portfolio mixes', () => {
     expect(screen.getByRole('group', { name: /Bonds tilt/ })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Delete saved mix Bonds tilt' }));
     expect(onSavedMix).toHaveBeenLastCalledWith({ removeId: 'mix-old' });
+  });
+
+  it('shows the first 6 holdings of a long mix, all on request, and up to 5 mixes', () => {
+    const rows = Array.from({ length: 10 }, (_, i) => ({ symbol: `S${i}`, weight: '10' }));
+    window.localStorage.setItem(
+      'uw_analyse_mixes_v1',
+      JSON.stringify({ mixes: [rows, [{ symbol: 'VFV', weight: '100' }]] }),
+    );
+    open();
+    fireEvent.click(screen.getByRole('button', { name: /Edit mixes/ }));
+    const mixA = screen.getByRole('group', { name: 'Mix A' });
+    expect(within(mixA).getByLabelText('Mix A ticker 6')).toBeInTheDocument();
+    expect(within(mixA).queryByLabelText('Mix A ticker 7')).toBeNull();
+    fireEvent.click(within(mixA).getByRole('button', { name: 'Show all 10 (4 more)' }));
+    expect(within(mixA).getByLabelText('Mix A ticker 10')).toBeInTheDocument();
+    fireEvent.click(within(mixA).getByRole('button', { name: 'Show fewer' }));
+    expect(within(mixA).queryByLabelText('Mix A ticker 10')).toBeNull();
+
+    for (let i = 0; i < 3; i += 1)
+      fireEvent.click(screen.getByRole('button', { name: /Add a mix/ }));
+    expect(screen.getByRole('group', { name: 'Mix E' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Add a mix/ })).toBeNull();
   });
 
   it('reads back only short names for known mixes', () => {
