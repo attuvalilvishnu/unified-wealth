@@ -8,7 +8,14 @@ import {
   readLabels,
 } from '@/components/analyse/PortfolioMixCompare';
 import { StockAnalyseClient } from '@/components/analyse/StockAnalyseClient';
-import { depositsByMonth, pastByYear, realDeposits } from '@/lib/market/portfolioMix';
+import {
+  depositsByMonth,
+  pastByYear,
+  reachMonths,
+  realDeposits,
+  spreadMixReturns,
+  wholeYears,
+} from '@/lib/market/portfolioMix';
 import {
   niceTicks,
   shownYears,
@@ -624,11 +631,68 @@ describe('comparing portfolio mixes', () => {
     expect(
       screen.getByRole('heading', { name: /would have done, 2025 to 2026$/ }),
     ).toBeInTheDocument();
-    expect(screen.getByText(/Jan 2025 to Dec 2026, the 2 years picked/)).toBeInTheDocument();
+    expect(screen.getByText(/Jan 2025 to Dec 2026, the last 2 whole years/)).toBeInTheDocument();
     const rows = within(
       screen.getByRole('table', { name: 'The past run, a year at a time' }),
     ).getAllByRole('row');
     expect(rows.slice(1).map((r) => r.querySelector('th').textContent)).toEqual(['2025', '2026']);
+  });
+
+  it('looks back past a young fund, its share spread over the rest of its mix until it lists', async () => {
+    window.localStorage.setItem(
+      'uw_analyse_mixes_v1',
+      JSON.stringify({
+        mixes: [
+          [
+            { symbol: 'VFV', weight: '70' },
+            { symbol: 'NEWF.TO', weight: '30' },
+          ],
+          [{ symbol: 'XEQT', weight: '100' }],
+        ],
+        pastMoney: 'typed',
+      }),
+    );
+    open();
+    await screen.findByText(/These mixes go back only to/, {}, { timeout: 3000 });
+    fireEvent.click(screen.getByRole('button', { name: 'The past' }));
+    expect(screen.getByText(/Not listed yet back then: NEWF \(until/)).toBeInTheDocument();
+    const rows = within(
+      screen.getByRole('table', { name: 'The past run, a year at a time' }),
+    ).getAllByRole('row');
+    // Whole years only, as far back as VFV and XEQT go, not only NEWF's 20 months
+    expect(rows.slice(1).map((r) => r.querySelector('th').textContent)).toEqual([
+      '2023',
+      '2024',
+      '2025',
+      '2026',
+    ]);
+  });
+
+  it('spreads a missing share over the rest, and keeps whole calendar years', () => {
+    const r = (total) => ({ total, price: total });
+    const returns = {
+      A: new Map([
+        ['2024-01', r(0.1)],
+        ['2024-02', r(0.1)],
+      ]),
+      B: new Map([['2024-02', r(0)]]),
+    };
+    const weights = [
+      { symbol: 'A', share: 0.5 },
+      { symbol: 'B', share: 0.5 },
+    ];
+    const out = spreadMixReturns(weights, returns, ['2024-01', '2024-02']);
+    expect(out[0].total).toBeCloseTo(0.1, 10);
+    expect(out[1].total).toBeCloseTo(0.05, 10);
+    expect(reachMonths(returns, [weights], '2024-02')).toEqual(['2024-01', '2024-02']);
+    expect(reachMonths(returns, [[weights[1]]], '2024-02')).toEqual(['2024-02']);
+    const months = Array.from({ length: 30 }, (_, i) => {
+      const n = 2023 * 12 + 1 + i; // Feb 2023 to Jul 2025
+      return `${Math.floor(n / 12)}-${String((n % 12) + 1).padStart(2, '0')}`;
+    });
+    const whole = wholeYears(months, 10);
+    expect([whole[0], whole.at(-1), whole.length]).toEqual(['2024-01', '2024-12', 12]);
+    expect(wholeYears(months.slice(0, 10), 10)).toEqual([]);
   });
 
   it('says when the prices go back less far than the years picked', async () => {

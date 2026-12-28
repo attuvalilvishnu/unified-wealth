@@ -194,6 +194,55 @@ export function mixMonthlyReturns(weights, returnsBySymbol, months) {
   );
 }
 
+/**
+ * The months, ending at `latest`, in which every mix has at least one of its securities with a
+ * return: as far back as each mix can go, its young securities aside.
+ */
+export function reachMonths(returnsBySymbol, weightsByMix, latest) {
+  const run = [];
+  for (let month = latest; month; month = previousMonth(month)) {
+    const covered = weightsByMix.every((weights) =>
+      weights.some((w) => returnsBySymbol[w.symbol]?.has(month)),
+    );
+    if (!covered) break;
+    run.unshift(month);
+  }
+  return run;
+}
+
+/**
+ * The mix's return each month, as `mixMonthlyReturns`, but a security without a return that
+ * month (not listed yet) has its share spread over the rest of the mix, in their proportions.
+ */
+export function spreadMixReturns(weights, returnsBySymbol, months) {
+  return months.map((month) => {
+    const there = weights.filter((w) => returnsBySymbol[w.symbol]?.has(month));
+    const total = there.reduce((a, w) => a + w.share, 0);
+    return there.reduce(
+      (acc, { symbol, share }) => {
+        const r = returnsBySymbol[symbol].get(month);
+        return {
+          total: acc.total + (share / total) * r.total,
+          price: acc.price + (share / total) * r.price,
+        };
+      },
+      { total: 0, price: 0 },
+    );
+  });
+}
+
+/**
+ * Whole calendar years, January to December, the last `years` of them that `months` hold: the
+ * months to look back over. Empty when not one whole year is there.
+ */
+export function wholeYears(months, years) {
+  const lastDec = months.findLastIndex((m) => String(m).endsWith('-12'));
+  if (lastDec < 0) return [];
+  const from = `${Number(String(months[lastDec]).slice(0, 4)) - years + 1}-01`;
+  const first = months.findIndex((m) => m >= from && String(m).endsWith('-01'));
+  return first < 0 || first > lastDec ? [] : months.slice(first, lastDec + 1);
+}
+
 /** What the money would have grown to, month by month: the start, then each month's deposit. */
 export function growth(returns, { start = 0, monthly = 0, deposits = null } = {}) {
   const values = [start];

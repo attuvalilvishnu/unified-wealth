@@ -34,6 +34,9 @@ import {
   monthlyReturns,
   pastDividends,
   pastByYear,
+  reachMonths,
+  spreadMixReturns,
+  wholeYears,
   realDeposits,
   previousMonth,
   recentVolatility,
@@ -1201,24 +1204,34 @@ export function PortfolioMixCompare({
     let pastLater = 0;
     if (real) for (const [m, amount] of byMonth) if (m > months.at(-1)) pastLater += amount;
     // With real money, the past starts at the first month any went in, not with months of nothing
-    // With the amounts typed, the past covers the years picked, whole calendar years as far as
-    // the prices go, and the months of the year under way: 10 years to Nov 2026 is Jan 2016 to
-    // Nov 2026, and to Dec 2026, Jan 2017 to Dec 2026
-    const latest = String(months.at(-1));
-    const pastFrom = `${Number(latest.slice(0, 4)) - years + (latest.endsWith('-12') ? 1 : 0)}-01`;
-    const firstIn = real
-      ? real.start <= 0
+    const firstIn =
+      real && real.start <= 0
         ? Math.max(
             0,
             real.each.findIndex((d) => d > 0),
           )
-        : 0
-      : Math.max(
-          0,
-          months.findIndex((m) => m >= pastFrom),
+        : 0;
+    // With the amounts typed, the past is the years picked, whole calendar years, as far back as
+    // each mix goes: a security not listed yet has its share spread over the rest of its mix
+    const reach = real
+      ? []
+      : reachMonths(
+          returnsBySymbol,
+          kept.map((p) => p.weights),
+          months.at(-1),
         );
-    const pastMonths = months.slice(firstIn);
-    const pastSeries = series.map((s) => s.slice(firstIn));
+    const whole = real ? [] : wholeYears(reach, years);
+    const pastMonths = real ? months.slice(firstIn) : whole.length ? whole : reach;
+    const pastSeries = real
+      ? series.map((s) => s.slice(firstIn))
+      : kept.map((p) => spreadMixReturns(p.weights, returnsBySymbol, pastMonths));
+    // The securities that came later than the past's start, and from when
+    const pastSpread = real
+      ? []
+      : used
+          .filter((sym) => firstMonth(sym) > pastMonths[0])
+          .map((sym) => ({ symbol: sym, from: firstMonth(sym) }))
+          .sort((a, b) => a.from.localeCompare(b.from));
     const pastStart = real ? real.start : startAmount;
     const pastDeposits = real ? real.each.slice(firstIn) : null;
     const pastMoneyIn = [pastStart];
@@ -1238,7 +1251,9 @@ export function PortfolioMixCompare({
       stats: series.map((s) => mixStats(s)),
       pastReal: Boolean(real),
       // The years picked go back further than the prices
-      pastShort: !real && months[0] > pastFrom,
+      pastSpread,
+      // Fewer whole years there than picked
+      pastShort: !real && pastMonths.length < years * 12,
       pastStart,
       pastMoneyIn,
       pastMonths,
@@ -2011,7 +2026,15 @@ export function PortfolioMixCompare({
                     {monthLabel(result.pastMonths[0])} to {monthLabel(result.pastMonths.at(-1))}
                     {result.pastShort
                       ? `: the prices of these mixes go back only this far, ${span(result.pastMonths.length)}, not the ${years} years picked.`
-                      : `, the ${years} ${years === 1 ? 'year' : 'years'} picked, from January.`}{' '}
+                      : `, the last ${years} whole ${years === 1 ? 'year' : 'years'}.`}{' '}
+                    {result.pastMonths.at(-1) < result.months.at(-1) &&
+                      `${result.months.at(-1).slice(0, 4)} shows once December is over. `}
+                    {result.pastSpread.length > 0 &&
+                      `Not listed yet back then: ${result.pastSpread
+                        .map(
+                          (x) => `${x.symbol.replace(/\.TO$/, '')} (until ${monthLabel(x.from)})`,
+                        )
+                        .join(', ')}. Until then, its share is spread over the rest of its mix. `}
                     Change the years in Edit mixes to look back further or less far.
                   </p>
                 )}
