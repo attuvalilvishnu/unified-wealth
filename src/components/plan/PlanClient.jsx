@@ -1,10 +1,13 @@
 'use client';
 
-import { useCallback, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { PillSwitch } from '@/components/common/PillSwitch';
 import { CalculatorView } from '@/components/calculator/CalculatorView';
 import { StockAnalyseClient } from '@/components/analyse/StockAnalyseClient';
+import { usePreferences } from '@/components/layout/PreferencesContext';
+import { TargetMixCard } from '@/components/portfolio/TargetMixCard';
+import { buildPortfolioSummary } from '@/lib/portfolio/calculator';
 import styles from './PlanClient.module.css';
 
 export const PLAN_TABS = [
@@ -87,6 +90,12 @@ export function PlanClient({
     />
   );
   const comparingOpened = opened.has('mixes') || opened.has('securities');
+  // Where to put new money: the holdings' values in the shown currency
+  const { displayCurrency } = usePreferences();
+  const valued = useMemo(
+    () => buildPortfolioSummary({ holdings, accounts, fxRate, displayCurrency }).holdings,
+    [holdings, accounts, fxRate, displayCurrency]
+  );
 
   return (
     <>
@@ -105,6 +114,14 @@ export function PlanClient({
             mixToUse={mixToUse}
             onPlan={setPlan}
           />
+          <div id="new-money" className={styles.newMoney}>
+            <TargetMixCard
+              holdings={valued}
+              currency={displayCurrency}
+              savedMixes={savedMixes}
+              planMixId={plan?.mixId || null}
+            />
+          </div>
         </div>
       )}
       {comparingOpened && (

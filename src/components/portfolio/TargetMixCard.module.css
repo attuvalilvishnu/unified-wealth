@@ -114,3 +114,8 @@
   background-color: var(--bg-surface-elevated);
   color: var(--text-secondary);
 }
+
+/* Which mix to aim for: your own target or a saved mix */
+.target {
+  margin-bottom: 12px;
+}

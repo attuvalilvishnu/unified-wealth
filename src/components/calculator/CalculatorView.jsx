@@ -612,6 +612,8 @@ export function CalculatorView({
       // Today's value in the plan, when it was changed there from the portfolio's
       start: Math.round((Number(startingBalance) || 0) * toCad),
       scope: accountType,
+      // The saved mix the plan's return is from, for where to put new money
+      mixId: returnMix?.id || null,
     };
   }
   const planKey = JSON.stringify(planForMixes);

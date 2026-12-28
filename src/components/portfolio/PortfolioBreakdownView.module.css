@@ -961,3 +961,19 @@
     font-size: 7px;
   }
 }
+
+/* Where to put new money moved to Plan: the way there */
+.newMoneyLink {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  align-self: flex-start;
+  color: var(--accent-blue-text);
+  font-size: 13px;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.newMoneyLink:hover {
+  text-decoration: underline;
+}

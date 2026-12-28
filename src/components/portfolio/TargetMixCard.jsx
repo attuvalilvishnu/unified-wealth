@@ -4,10 +4,11 @@ import { useMemo, useState } from 'react';
 import { Plus, X } from 'lucide-react';
 import { Button } from '@/components/common/Button';
 import { Card } from '@/components/common/Card';
+import { FilterPillDropdown } from '@/components/common/FilterPillDropdown';
 import { Modal } from '@/components/common/Modal';
 import { usePreferences } from '@/components/layout/PreferencesContext';
 import { investedBySymbol, MAX_TARGETS, normalizeTargetMix, planNewMoney } from '@/lib/portfolio/targetMix';
-import { formatCurrency, formatPercent } from '@/utils/format';
+import { formatCurrency, formatPercent, formatSymbol } from '@/utils/format';
 import styles from './TargetMixCard.module.css';
 
 const pct = (value) => formatPercent(value, { decimals: 1 });
@@ -134,30 +135,76 @@ function TargetMixForm({ values, targetMix, onSave, onClose }) {
   );
 }
 
-/** Where new money should go to get closer to the mix the user wants. */
-export function TargetMixCard({ holdings, currency }) {
+/** A saved mix (Compare mixes) as a target: its funds as the holdings name them. */
+export function savedMixTarget(mix) {
+  return (
+    normalizeTargetMix(
+      (mix?.rows || []).map((row) => ({ symbol: formatSymbol(row.symbol), pct: Number(row.weight) }))
+    ) || []
+  );
+}
+
+/**
+ * Where new money should go to get closer to the mix the user wants: their own target, or a
+ * mix saved in Compare mixes (`savedMixes`), the one My plan uses (`planMixId`) first.
+ */
+export function TargetMixCard({ holdings, currency, savedMixes = [], planMixId = null }) {
   const { targetMix, setTargetMix } = usePreferences();
   const [editing, setEditing] = useState(false);
   const [amount, setAmount] = useState('1000');
-  const values = useMemo(() => investedBySymbol(holdings), [holdings]);
-  const plan = useMemo(
-    () => planNewMoney({ mix: targetMix, values, amount }),
-    [targetMix, values, amount]
+  // The target picked; until one is, the mix My plan uses, else the member's own
+  const [picked, setPicked] = useState(null);
+  const planMix = savedMixes.find((m) => m.id === planMixId) || null;
+  const choice =
+    (picked && (picked === 'own' || savedMixes.some((m) => m.id === picked)) && picked) ||
+    (planMix ? planMix.id : 'own');
+  const chosenMix = choice === 'own' ? null : savedMixes.find((m) => m.id === choice);
+  const mix = useMemo(
+    () => (chosenMix ? savedMixTarget(chosenMix) : targetMix),
+    [chosenMix, targetMix]
   );
+  const values = useMemo(() => investedBySymbol(holdings), [holdings]);
+  const plan = useMemo(() => planNewMoney({ mix, values, amount }), [mix, values, amount]);
   if (values.size === 0) return null;
-  const hasTarget = targetMix.length > 0;
+  const hasTarget = mix.length > 0;
+  const own = choice === 'own';
+  const targets = [
+    { value: 'own', label: 'Your target mix' },
+    ...savedMixes.map((m) => ({
+      value: m.id,
+      label: m.id === planMixId ? `${m.name} (in My plan)` : m.name,
+    })),
+  ];
   const money = (value) => formatCurrency(value, currency, { decimals: 0 });
 
   return (
     <Card
       title="Where to put new money"
-      subtitle={hasTarget ? undefined : 'Set the mix you want, such as 60% XEQT, and see what to buy next.'}
+      subtitle={
+        hasTarget
+          ? undefined
+          : 'Set the mix you want, such as 60% XEQT, or pick a mix saved in Compare mixes, and see what to buy next.'
+      }
       actions={
-        <Button size="sm" pill onClick={() => setEditing(true)}>
-          {hasTarget ? 'Edit target' : 'Set target'}
-        </Button>
+        own && (
+          <Button size="sm" pill onClick={() => setEditing(true)}>
+            {hasTarget ? 'Edit target' : 'Set target'}
+          </Button>
+        )
       }
     >
+      {savedMixes.length > 0 && (
+        <div className={styles.target}>
+          <FilterPillDropdown
+            prefix="Aim for:"
+            ariaLabel="Aim for"
+            value={choice}
+            options={targets}
+            onChange={setPicked}
+            align="left"
+          />
+        </div>
+      )}
       {hasTarget && (
         <>
           <label className={styles.amount}>

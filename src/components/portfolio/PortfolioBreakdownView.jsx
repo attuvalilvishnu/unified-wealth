@@ -57,7 +57,6 @@ import {
 import { RETURN_UNAVAILABLE_REASONS } from '@/components/dashboard/KpiGrid';
 import { DividendBreakdown } from '@/components/dividends/DividendBreakdown';
 import { DividendsHeading } from '@/components/dividends/DividendsHeading';
-import { TargetMixCard } from './TargetMixCard';
 import { hoverProps, OTHER_SLICE_COLOR, RingSlices, sliceColor } from '@/components/charts/RingSlices';
 import { BreakdownRing } from './BreakdownRing';
 import styles from './PortfolioBreakdownView.module.css';
@@ -1159,7 +1158,12 @@ export function PortfolioBreakdownView({
         </div>
       </section>
 
-      {!isFiltered && <TargetMixCard holdings={summary.holdings} currency={displayCurrency} />}
+      {/* Where to put new money lives on Plan, beside the plan and the saved mixes */}
+      {!isFiltered && summary.holdings.length > 0 && (
+        <Link href="/plan#new-money" className={styles.newMoneyLink}>
+          Where to put new money is now on Plan <ChevronRight size={14} aria-hidden="true" />
+        </Link>
+      )}
 
       {taxAnalysis.totalUsValue > 0 && (
         <section
