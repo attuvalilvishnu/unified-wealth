@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { parseStatementText, statementToCsv } from '@/lib/csv/statement';
 import { isPdf, readPdfLines } from '@/lib/pdf/lines';
+import { parsePlanStatement } from '@/lib/portfolio/planStatement';
 import { getAuthenticatedContext } from '@/lib/supabase/server';
 import { checkRateLimit } from '@/lib/validation/rateLimit';
 
@@ -37,10 +38,14 @@ export async function POST(request) {
     return fail('This PDF is a scan without text. Download the original from your brokerage.', 422);
   }
 
+  // A group plan's statement (Manulife): what its account holds on the last day, not activity
+  const planStatement = parsePlanStatement(text);
+  if (planStatement) return NextResponse.json({ planStatement });
+
   const statement = parseStatementText(text);
   if (!statement) {
     return fail(
-      'No activity found. This reads Wealthsimple and Questrade account statements and Questrade trade confirmations. For anything else, use a CSV file.',
+      'No activity found. This reads Wealthsimple and Questrade account statements, Questrade trade confirmations and Manulife group plan statements. For anything else, use a CSV file.',
       422
     );
   }

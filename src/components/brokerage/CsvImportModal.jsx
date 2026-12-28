@@ -8,6 +8,7 @@ import { Modal } from '@/components/common/Modal';
 import { buildAccountOptions } from '@/lib/portfolio/accountLabel';
 import { sortByBrokerage } from '@/lib/portfolio/brokerages';
 import { formatCurrency, formatShortDate } from '@/utils/format';
+import { PlanStatementList } from './PlanStatementList';
 import styles from './CsvImportModal.module.css';
 import { useBrokerageLabel } from '@/components/layout/PreferencesContext';
 
@@ -51,6 +52,8 @@ export function CsvImportModal({ open, onClose, onImported, accounts = [] }) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [successMsg, setSuccessMsg] = useState('');
+  // Group plan statements (Manulife), read from one or more PDFs; `batch` starts their list anew
+  const [planStatements, setPlanStatements] = useState({ batch: 0, items: [] });
 
   const kind = FILE_KINDS[fileKind];
   const accountOptions = buildAccountOptions(sortByBrokerage(accounts), brokerageLabel);
@@ -67,16 +70,33 @@ export function CsvImportModal({ open, onClose, onImported, accounts = [] }) {
     setAccountId('');
     setBrokerage('Auto');
     setImportType('Auto');
+    setPlanStatements((prev) => ({ batch: prev.batch + 1, items: [] }));
     invalidatePreview();
   };
 
+  // One PDF read on the server: a plan statement, or a brokerage's activity to import
+  const readStatement = async (file) => {
+    const body = new FormData();
+    body.append('file', file);
+    return readJson(
+      await fetch('/api/csv/statement', { method: 'POST', body }),
+      'This statement could not be read.'
+    );
+  };
+
   const handleFileChange = async (event) => {
-    const file = event.target.files?.[0];
+    const picked = Array.from(event.target.files || []);
     event.target.value = '';
-    if (!file) return;
+    if (picked.length === 0) return;
     invalidatePreview();
     setFilename('');
     setCsvText('');
+    setPlanStatements((prev) => ({ batch: prev.batch + 1, items: [] }));
+    if (fileKind === 'pdf' && picked.length > 1) {
+      await readManyPdfs(picked);
+      return;
+    }
+    const file = picked[0];
 
     if (!file.name.toLowerCase().endsWith(kind.extension)) {
       setError(`Please choose a ${kind.extension} file.`);
@@ -94,12 +114,14 @@ export function CsvImportModal({ open, onClose, onImported, accounts = [] }) {
 
     setLoading(true);
     try {
-      const body = new FormData();
-      body.append('file', file);
-      const statement = await readJson(
-        await fetch('/api/csv/statement', { method: 'POST', body }),
-        'This statement could not be read.'
-      );
+      const statement = await readStatement(file);
+      if (statement.planStatement) {
+        setPlanStatements((prev) => ({
+          batch: prev.batch + 1,
+          items: [{ file, fileName: file.name, statement: statement.planStatement }],
+        }));
+        return;
+      }
       setCsvText(statement.csvText);
       setBrokerage(statement.brokerage);
       setImportType('transactions');
@@ -110,6 +132,38 @@ export function CsvImportModal({ open, onClose, onImported, accounts = [] }) {
     } finally {
       setLoading(false);
     }
+  };
+
+  // Several PDFs at once: group plan statements, each shown to check and update its account
+  const readManyPdfs = async (files) => {
+    setLoading(true);
+    const items = [];
+    const notes = [];
+    for (const file of files) {
+      if (!file.name.toLowerCase().endsWith('.pdf')) {
+        notes.push(`${file.name}: not a PDF file.`);
+        continue;
+      }
+      if (file.size > kind.maxMb * 1024 * 1024) {
+        notes.push(`${file.name}: larger than ${kind.maxMb} MB.`);
+        continue;
+      }
+      try {
+        const statement = await readStatement(file);
+        if (statement.planStatement) {
+          items.push({ file, fileName: file.name, statement: statement.planStatement });
+        } else {
+          notes.push(
+            `${file.name}: a brokerage's activity statement. Choose it on its own to import it.`
+          );
+        }
+      } catch (err) {
+        notes.push(`${file.name}: ${err.message}`);
+      }
+    }
+    setPlanStatements((prev) => ({ batch: prev.batch + 1, items }));
+    if (notes.length > 0) setError(`Not read: ${notes.join(' ')}`);
+    setLoading(false);
   };
 
   const importBody = () => ({
@@ -182,19 +236,23 @@ export function CsvImportModal({ open, onClose, onImported, accounts = [] }) {
           <Upload size={20} aria-hidden="true" />
           <strong>
             {loading && !csvText
-              ? 'Reading the statement…'
-              : filename || `Choose a statement from your brokerage (${kind.extension})`}
+              ? 'Reading the statements…'
+              : filename ||
+                (fileKind === 'pdf'
+                  ? 'Choose statements from your brokerage or plan (.pdf, one or more)'
+                  : `Choose a statement from your brokerage (${kind.extension})`)}
           </strong>
           <span className={styles.hint}>
             {/* PDFs are read for the brokerages whose layout is known; a CSV works from any */}
             {fileKind === 'pdf'
-              ? 'PDF statements from Wealthsimple and Questrade are read for now. From another brokerage, export a CSV instead. The file itself is not stored.'
+              ? 'PDF statements from Wealthsimple and Questrade, and Manulife group plan statements (RRSP, spousal RRSP, pension): pick several plan statements at once. From another brokerage, export a CSV instead. The files are not stored.'
               : `A holdings or activity export from any brokerage. Max ${kind.maxMb} MB. You check everything before it is saved.`}
           </span>
           <input
             type="file"
             aria-label={kind.label}
             accept={kind.accept}
+            multiple={fileKind === 'pdf'}
             className={styles.fileInput}
             disabled={loading}
             onChange={handleFileChange}
@@ -284,6 +342,14 @@ export function CsvImportModal({ open, onClose, onImported, accounts = [] }) {
           <div className={styles.success} role="status">
             {successMsg}
           </div>
+        )}
+
+        {planStatements.items.length > 0 && (
+          <PlanStatementList
+            key={planStatements.batch}
+            items={planStatements.items}
+            onUpdated={() => onImported?.()}
+          />
         )}
 
         {preview && (

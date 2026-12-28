@@ -3,33 +3,10 @@
 import { useState } from 'react';
 import { Button } from '@/components/common/Button';
 import { useRefreshPages } from '@/lib/hooks/useRefreshPages';
+import { PLAN_ACCOUNTS } from '@/lib/portfolio/planAccounts';
 import styles from './PlanBalancesForm.module.css';
 
-// A group plan's accounts (an employer's, such as Manulife's), each kept as one holding of its
-// balance: it shows on every page and counts in the portfolio
-export const PLAN_ACCOUNTS = [
-  {
-    key: 'rrsp',
-    label: 'My RRSP',
-    accountName: 'Group RRSP',
-    accountType: 'RRSP',
-    ticker: 'GROUP-RRSP',
-  },
-  {
-    key: 'spousal',
-    label: 'Spousal RRSP',
-    accountName: 'Spousal RRSP',
-    accountType: 'RRSP',
-    ticker: 'GROUP-SRRSP',
-  },
-  {
-    key: 'rpp',
-    label: 'Pension (RPP)',
-    accountName: 'Pension (RPP)',
-    accountType: 'RPP',
-    ticker: 'GROUP-RPP',
-  },
-];
+export { PLAN_ACCOUNTS };
 
 /** What is sent to save one account's balance as a holding. */
 export function planBalanceHolding(brokerage, account, balance) {

@@ -64,7 +64,7 @@ describe('the Dashboard without a portfolio', () => {
     show({ hasPortfolio: false, brokerAccess: 'none' });
     fireEvent.click(screen.getByRole('button', { name: 'Import a brokerage statement' }));
     expect(screen.getByRole('dialog', { name: 'Import a brokerage statement' })).toBeInTheDocument();
-    expect(screen.getByText('Choose a statement from your brokerage (.pdf)')).toBeInTheDocument();
+    expect(screen.getByText('Choose statements from your brokerage or plan (.pdf, one or more)')).toBeInTheDocument();
   });
 
   it('keeps every card once there is a portfolio', () => {

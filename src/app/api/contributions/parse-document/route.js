@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { groupPdfItemsIntoLines } from '@/lib/pdf/lines';
+import { parsePlanStatement } from '@/lib/portfolio/planStatement';
 import { getAuthenticatedContext } from '@/lib/supabase/server';
 import { parseCraDocumentText } from '@/lib/portfolio/craParser';
 
@@ -84,6 +85,22 @@ export async function POST(request) {
           },
           { status: 422 }
         );
+      }
+
+      // A group plan's statement: what its account holds, not contributions to save
+      const planStatement = parsePlanStatement(extractedText);
+      if (planStatement) {
+        return NextResponse.json({
+          documentLabel: 'Plan statement',
+          rows: [],
+          warnings: [
+            'This is a plan statement, not a tax receipt: it gives what the account holds, not contributions to count. To update the account from it, use Add → Import a brokerage statement.',
+          ],
+          previewLines: [],
+          roomLimits: [],
+          planStatement,
+          pageCount,
+        });
       }
 
       const parsed = parseCraDocumentText(extractedText, {
