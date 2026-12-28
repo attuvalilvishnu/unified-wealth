@@ -198,6 +198,12 @@ export function ContributionUploadModal({
   // A document of a spousal RRSP (one you pay into for your spouse) that may not say so: its
   // RRSP rows named spousal. They count toward your room all the same
   const [spousalUpload, setSpousalUpload] = useState(false);
+  // Unticked each time the window opens: ticked for one upload only
+  const [wasOpen, setWasOpen] = useState(open);
+  if (open !== wasOpen) {
+    setWasOpen(open);
+    if (open) setSpousalUpload(false);
+  }
   // Rows the box named spousal keep what they said before (_ownDescription), so unticking it
   // gives them back
   const markSpousal = (rows, on) =>

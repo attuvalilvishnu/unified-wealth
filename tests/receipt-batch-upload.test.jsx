@@ -110,3 +110,17 @@ describe('ticking the spousal box after the receipts are read', () => {
     expect(screen.queryAllByText(/Spousal RRSP · First 60 days/)).toHaveLength(0);
   });
 });
+
+describe('opening the window again', () => {
+  it('starts with the spousal box unticked', () => {
+    const modal = (open) => (
+      <ContributionUploadModal open={open} kind="receipt" onClose={() => {}} savedEntries={[]} />
+    );
+    const { rerender } = render(modal(true));
+    fireEvent.click(screen.getByRole('checkbox', { name: /Spousal RRSP/ }));
+    expect(screen.getByRole('checkbox', { name: /Spousal RRSP/ })).toBeChecked();
+    rerender(modal(false));
+    rerender(modal(true));
+    expect(screen.getByRole('checkbox', { name: /Spousal RRSP/ })).not.toBeChecked();
+  });
+});
