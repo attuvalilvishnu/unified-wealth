@@ -7,6 +7,52 @@ import { PAYMENT_FREQUENCIES, mapLiabilityRow } from '@/lib/portfolio/liabilitie
 const fail = (error, status) => NextResponse.json({ error }, { status });
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
+const money = (v) => {
+  const n = Number(v);
+  return Number.isFinite(n) && n >= 0 && n <= 100_000_000 ? Math.round(n * 100) / 100 : null;
+};
+
+/** A payoff target sent by the page, kept to the fields it has; null clears it, undefined is bad. */
+function cleanTarget(target) {
+  if (target === null) return null;
+  if (!target || typeof target !== 'object') return undefined;
+  const years = Array.isArray(target.years) ? target.years.slice(0, 60) : null;
+  if (
+    !DATE.test(String(target.date || '')) ||
+    !DATE.test(String(target.setOn || '')) ||
+    !DATE.test(String(target.firstPayment || '')) ||
+    !years
+  ) {
+    return undefined;
+  }
+  const clean = {
+    date: target.date,
+    setOn: target.setOn,
+    mode: ['lump', 'both', 'yearly', 'paycheque'].includes(target.mode) ? target.mode : 'each',
+    payday: DATE.test(String(target.payday || '')) ? target.payday : null,
+    lumps: (Array.isArray(target.lumps) ? target.lumps.slice(0, 100) : [])
+      .filter((l) => DATE.test(String(l?.date || '')) && money(l?.amount) > 0)
+      .map((l) => ({ date: l.date, amount: money(l.amount) })),
+    extraEach: money(target.extraEach) ?? 0,
+    lumpNow: money(target.lumpNow) ?? 0,
+    startBalance: money(target.startBalance),
+    firstPayment: target.firstPayment,
+    payment: money(target.payment),
+    interestRate: Math.min(100, money(target.interestRate) ?? 0),
+    paymentFrequency: PAYMENT_FREQUENCIES.some((f) => f.value === target.paymentFrequency)
+      ? target.paymentFrequency
+      : 'monthly',
+    years: [],
+  };
+  if (clean.startBalance === null || clean.payment === null) return undefined;
+  for (const y of years) {
+    const year = Number(y?.year);
+    if (!Number.isInteger(year) || year < 1900 || year > 3100) return undefined;
+    clean.years.push({ year, extra: money(y.extra) ?? 0, endBalance: money(y.endBalance) ?? 0 });
+  }
+  return clean;
+}
+
 /** The figures of a loan sent by the page, checked; `partial` leaves out what was not sent. */
 function cleanLoan(body, { partial = false } = {}) {
   const out = {};
@@ -60,6 +106,24 @@ function cleanLoan(body, { partial = false } = {}) {
       return { error: 'Check the term.' };
     }
     out.term_months = months;
+  }
+  if (has('target')) {
+    const target = cleanTarget(body.target);
+    if (target === undefined) return { error: 'Check the target.' };
+    out.target = target;
+  }
+  if (has('extraPayments')) {
+    const list = Array.isArray(body.extraPayments) ? body.extraPayments : null;
+    if (!list || list.length > 1000) return { error: 'Check the extra payments.' };
+    const payments = [];
+    for (const p of list) {
+      const amountPaid = Number(p?.amount);
+      if (!(amountPaid > 0 && amountPaid <= 100_000_000) || !DATE.test(String(p?.paidOn || ''))) {
+        return { error: 'Check the extra payments.' };
+      }
+      payments.push({ amount: Math.round(amountPaid * 100) / 100, paidOn: p.paidOn });
+    }
+    out.extra_payments = payments;
   }
   if (has('source')) {
     out.source = ['manual', 'statement', 'screenshot'].includes(body.source)

@@ -113,4 +113,136 @@ describe('LiabilitiesSection', () => {
     fireEvent.change(screen.getByLabelText('Loan started'), { target: { value: '2025-08-01' } });
     expect(screen.getByLabelText(/Term ends/)).toHaveValue('2031-08-01');
   });
+
+  it('plans paying extra in a popup and saves it as the target', async () => {
+    let saved = loan;
+    const fetchMock = vi.fn(async (url, init) => {
+      if (init?.method === 'PATCH') saved = { ...saved, ...JSON.parse(init.body) };
+      return { ok: true, json: async () => ({ liabilities: [saved] }) };
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    render(<LiabilitiesSection />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Plan it' }));
+    const panel = screen.getByRole('dialog', { name: /Pay it off sooner/ });
+    const saveButton = screen.getByRole('button', { name: 'Save as my target' });
+    expect(saveButton).toBeDisabled();
+    fireEvent.change(screen.getByLabelText('Extra each payment'), { target: { value: '100' } });
+    expect(panel).toHaveTextContent(/Target: paid off by .* with \$100\.00 extra each payment/);
+    fireEvent.click(saveButton);
+    const progress = await screen.findByRole('region', { name: 'Payoff target' });
+    expect(progress).toHaveTextContent('With $100.00 extra each payment');
+    expect(screen.getByRole('button', { name: 'Change the target' })).toBeInTheDocument();
+  });
+
+  it('saves a payoff target, then shows its progress by year', async () => {
+    let saved = loan;
+    const fetchMock = vi.fn(async (url, init) => {
+      if (init?.method === 'PATCH') saved = { ...saved, ...JSON.parse(init.body) };
+      return { ok: true, json: async () => ({ liabilities: [saved] }) };
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    render(<LiabilitiesSection />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Plan it' }));
+    fireEvent.change(screen.getByLabelText('Paid off by'), { target: { value: '3000-01-01' } });
+    expect(screen.getByText('One lump sum now')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Save as my target' }));
+    const progress = await screen.findByRole('region', { name: 'Payoff target' });
+    expect(progress).toHaveTextContent('Paid off by Jan 1, 3000');
+    expect(progress).toHaveTextContent('2999');
+    const patch = fetchMock.mock.calls.find(([, init]) => init?.method === 'PATCH');
+    expect(JSON.parse(patch[1].body).target).toMatchObject({ date: '3000-01-01', mode: 'each' });
+  });
+
+  it('asks in its own window before removing a target', async () => {
+    const goal = {
+      date: '3000-01-01',
+      setOn: '2026-12-01',
+      mode: 'each',
+      extraEach: 50,
+      lumpNow: 0,
+      startBalance: 15000,
+      firstPayment: '2999-01-01',
+      payment: 500,
+      interestRate: 6,
+      paymentFrequency: 'monthly',
+      years: [{ year: 2999, extra: 600, endBalance: 9000 }],
+    };
+    let saved = { ...loan, target: goal, extraPayments: [] };
+    const fetchMock = vi.fn(async (url, init) => {
+      if (init?.method === 'PATCH') saved = { ...saved, ...JSON.parse(init.body) };
+      return { ok: true, json: async () => ({ liabilities: [saved] }) };
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const confirmSpy = vi.spyOn(window, 'confirm');
+    render(<LiabilitiesSection />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Remove target' }));
+    expect(screen.getByRole('dialog', { name: 'Remove this target?' })).toBeInTheDocument();
+    expect(confirmSpy).not.toHaveBeenCalled();
+    fireEvent.click(screen.getAllByRole('button', { name: 'Remove target' }).at(-1));
+    await vi.waitFor(() =>
+      expect(screen.queryByRole('region', { name: 'Payoff target' })).not.toBeInTheDocument(),
+    );
+    confirmSpy.mockRestore();
+  });
+
+  it('opens the planning popup on the saved target, with a way to clear it', async () => {
+    const goal = {
+      date: '3000-01-01',
+      setOn: '2026-12-01',
+      mode: 'lump',
+      extraEach: 0,
+      lumpNow: 3000,
+      startBalance: 15000,
+      firstPayment: '2999-01-01',
+      payment: 500,
+      interestRate: 6,
+      paymentFrequency: 'monthly',
+      years: [{ year: 2026, extra: 3000, endBalance: 12000 }],
+    };
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => ({
+        ok: true,
+        json: async () => ({ liabilities: [{ ...loan, target: goal, extraPayments: [] }] }),
+      })),
+    );
+    render(<LiabilitiesSection />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Change the target' }));
+    expect(screen.getByLabelText('Paid off by')).toHaveValue('3000-01-01');
+    expect(screen.getByRole('radio', { name: /One lump sum now/ })).toBeChecked();
+    fireEvent.click(screen.getByRole('button', { name: 'Clear target' }));
+    expect(screen.getByRole('dialog', { name: 'Remove this target?' })).toBeInTheDocument();
+  });
+
+  it('records a planned payment from the target table, then shows it paid', async () => {
+    const goal = {
+      date: '3000-01-01',
+      setOn: '2026-12-01',
+      mode: 'paycheque',
+      extraEach: 0,
+      lumpNow: 0,
+      startBalance: 15000,
+      firstPayment: '2999-01-01',
+      payment: 500,
+      interestRate: 6,
+      paymentFrequency: 'monthly',
+      payday: '2026-12-04',
+      lumps: [{ date: '2026-12-18', amount: 3000 }],
+      years: [{ year: 2026, extra: 3000, endBalance: 12000 }],
+    };
+    let saved = { ...loan, target: goal, extraPayments: [] };
+    const fetchMock = vi.fn(async (url, init) => {
+      if (init?.method === 'PATCH') saved = { ...saved, ...JSON.parse(init.body) };
+      return { ok: true, json: async () => ({ liabilities: [saved] }) };
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    render(<LiabilitiesSection />);
+    fireEvent.click(
+      await screen.findByRole('button', { name: /Record \$3,000\.00 due Dec 18, 2026/ }),
+    );
+    expect(screen.getByLabelText('Extra payment')).toHaveValue('3000');
+    expect(screen.getByLabelText('Paid on')).toHaveValue('2026-12-18');
+    fireEvent.click(screen.getByRole('button', { name: 'Take it off the balance' }));
+    await vi.waitFor(() => expect(screen.getByTitle('Paid Dec 18, 2026')).toBeInTheDocument());
+  });
 });

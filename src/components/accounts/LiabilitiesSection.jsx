@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { HandCoins, ListOrdered, Pencil, Plus, Trash2 } from 'lucide-react';
+import { Check, Goal, HandCoins, ListOrdered, Pencil, Plus, Trash2 } from 'lucide-react';
 import { Button } from '@/components/common/Button';
 import { PlanSheet } from '@/components/calculator/PlanSheet';
 import { Card } from '@/components/common/Card';
@@ -14,6 +14,10 @@ import {
   extraPaidSoFar,
   loanPayoff,
   loanSchedule,
+  loanTargetPlan,
+  threePaydayDates,
+  buildTarget,
+  targetProgress,
   loanToday,
   parseLoanText,
   termEndOf,
@@ -92,24 +96,106 @@ const monthsSooner = (from, to) => {
   const [ty, tm] = to.split('-').map(Number);
   return Math.max(0, (ty - fy) * 12 + (tm - fm));
 };
+// A day without its year, for a list within one year
+const shortDate = (day) => statementDate(day).replace(/,\s*\d{4}$/, '');
 const monthsText = (n) => `${n} ${n === 1 ? 'month' : 'months'}`;
 
 /**
  * Where each payment goes and when the loan is paid off: the next payment split into interest and
- * what pays the loan down, the payoff date against the term's end, a "what if I pay extra?" sum
- * and every payment still to come.
+ * what pays the loan down; a popup to plan paying it off sooner (paying extra, or a day to have it
+ * paid off by) and save that as the target; and every payment still to come.
  */
-function LoanPlan({ loan, money, showAll, onClose }) {
+function LoanPlan({ loan, money, showAll, onClose, onSaveTarget, onRemoveTarget, saving }) {
+  const [planOpen, setPlanOpen] = useState(false);
   const [extraNow, setExtraNow] = useState('');
   const [extraEach, setExtraEach] = useState('');
+  // An amount paid in each month with three paydays (paid every two weeks), and one payday
+  const [extraPaycheque, setExtraPaycheque] = useState('');
+  const [payday, setPayday] = useState('');
+  const [target, setTarget] = useState(''); // the day to have it paid off by
+  const [choice, setChoice] = useState('each'); // how to reach that day: 'each', 'yearly' or 'lump'
+  const closePlan = useCallback(() => setPlanOpen(false), []);
+  // The popup opens on the saved target, if there is one: its day and the way chosen to reach it
+  const openPlan = () => {
+    const saved = loan.target;
+    if (saved?.mode === 'paycheque') {
+      setTarget('');
+      setExtraNow(saved.lumpNow ? String(saved.lumpNow) : '');
+      setExtraEach(saved.extraEach ? String(saved.extraEach) : '');
+      setExtraPaycheque(saved.lumps?.[0] ? String(saved.lumps[0].amount) : '');
+      setPayday(saved.payday || '');
+    } else if (saved?.mode === 'both') {
+      setTarget('');
+      setExtraNow(saved.lumpNow ? String(saved.lumpNow) : '');
+      setExtraEach(saved.extraEach ? String(saved.extraEach) : '');
+    } else if (saved) {
+      setExtraNow('');
+      setExtraEach('');
+      setTarget(saved.date);
+      setChoice(saved.mode === 'lump' ? 'lump' : saved.mode === 'yearly' ? 'yearly' : 'each');
+    }
+    setPlanOpen(true);
+  };
   const day = today();
-  const extra = { extraNow: amountOf(extraNow), extraEach: amountOf(extraEach) };
+  const asItStands = loanPayoff(loan, day);
+  const paychequeAmount = amountOf(extraPaycheque);
+  const lumps =
+    paychequeAmount > 0 && payday && asItStands
+      ? threePaydayDates(payday, day, asItStands.paidOffOn).map((date) => ({
+          date,
+          amount: paychequeAmount,
+        }))
+      : [];
+  const extra = { extraNow: amountOf(extraNow), extraEach: amountOf(extraEach), lumps };
   const plan = loanPayoff(loan, day, extra);
   if (!plan) return null;
   const faster = plan.withExtra;
   const rows = showAll ? loanSchedule(loan, day, extra) : [];
+  const goal = target ? loanTargetPlan(loan, day, target) : null;
   const { next } = plan;
   const principalPct = next.payment > 0 ? Math.round((next.principal / next.payment) * 100) : 0;
+
+  // What Save sets: the day picked and the way chosen to reach it, else the extra typed in
+  let toSave = null;
+  if (goal && !goal.alreadyBy) {
+    toSave = {
+      date: target,
+      extra:
+        choice === 'lump'
+          ? { extraNow: goal.lumpNow, extraEach: 0 }
+          : choice === 'yearly'
+            ? { lumps: goal.lumpDates.map((date) => ({ date, amount: goal.yearlyLump })) }
+            : { extraNow: 0, extraEach: goal.extraEach },
+    };
+  } else if (!target && faster) {
+    toSave = {
+      date: faster.paidOffOn,
+      extra: lumps.length ? { ...extra, mode: 'paycheque', payday } : extra,
+    };
+  }
+  const lumpsUsed = faster ? lumps.filter((l) => l.date <= faster.paidOffOn) : [];
+  const saveText = toSave
+    ? [
+        toSave.extra.lumps?.length
+          ? toSave.extra.mode === 'paycheque'
+            ? `${money(paychequeAmount)} in each month with three paydays (${lumpsUsed.length} times)`
+            : `${money(toSave.extra.lumps[0].amount)} once a year, ${toSave.extra.lumps.length} times`
+          : null,
+        toSave.extra.extraNow > 0 ? `${money(toSave.extra.extraNow)} now` : null,
+        toSave.extra.extraEach > 0 ? `${money(toSave.extra.extraEach)} extra each payment` : null,
+      ]
+        .filter(Boolean)
+        .join(' and ')
+    : '';
+  const save = async () => {
+    await onSaveTarget(buildTarget(loan, day, toSave.date, toSave.extra));
+    setPlanOpen(false);
+  };
+  // Typing an amount clears the day, and picking a day clears the amounts: one plan at a time
+  const typeExtra = (setter) => (e) => {
+    setter(e.target.value);
+    setTarget('');
+  };
 
   return (
     <div className={styles.plan}>
@@ -132,48 +218,241 @@ function LoanPlan({ loan, money, showAll, onClose }) {
             </li>
             <li>
               <span className={styles.interestInk}>Interest</span>
-              <span>{money(next.interest)}</span>
+              <span className={styles.interestAmount}>{money(next.interest)}</span>
+            </li>
+            <li className={styles.legendTotal}>
+              <span>Left to pay after it</span>
+              <span>{money(next.balance)}</span>
+            </li>
+            <li className={styles.legendNote}>
+              <span>Payments left after it</span>
+              <span>{plan.payments - 1}</span>
             </li>
           </ul>
         </section>
 
-        <section className={styles.panel} aria-label="What if I pay extra?">
-          <span className={styles.panelLabel}>What if I pay extra?</span>
-          <div className={styles.whatIfInputs}>
-            <label className={styles.field}>
-              <span>Lump sum now</span>
-              <input
-                inputMode="decimal"
-                placeholder="0"
-                value={extraNow}
-                onChange={(e) => setExtraNow(e.target.value)}
-              />
-            </label>
-            <label className={styles.field}>
-              <span>Extra each payment</span>
-              <input
-                inputMode="decimal"
-                placeholder="0"
-                value={extraEach}
-                onChange={(e) => setExtraEach(e.target.value)}
-              />
-            </label>
-          </div>
-          <p className={styles.whatIfResult} aria-live="polite">
-            {faster ? (
-              <>
-                Paid off <strong>{statementDate(faster.paidOffOn)}</strong>, {faster.paymentsSooner}{' '}
-                {faster.paymentsSooner === 1 ? 'payment' : 'payments'} sooner, saving{' '}
-                <strong>{money(faster.interestSaved)}</strong> in interest.
-              </>
-            ) : (
-              <span className={styles.muted}>
-                Type an amount to see how much sooner it is paid off and the interest saved.
-              </span>
-            )}
+        <section className={styles.panel} aria-label="Pay it off sooner">
+          <span className={styles.panelLabel}>Pay it off sooner</span>
+          <p className={styles.whatIfResult}>
+            {loan.target
+              ? 'Your target is below. Plan again to change it.'
+              : 'See what paying extra does, or how much it takes to close the loan by a day you pick, and save it as your target.'}
           </p>
+          <Button size="sm" variant="primary" onClick={openPlan} aria-haspopup="dialog">
+            <Goal size={14} aria-hidden="true" /> {loan.target ? 'Change the target' : 'Plan it'}
+          </Button>
         </section>
       </div>
+
+      <PlanSheet
+        open={planOpen}
+        onClose={closePlan}
+        title={`Pay it off sooner · ${loan.name}`}
+        closeLabel="Close without saving"
+        wide
+        live={
+          <p className={`${styles.sheetLive} tabular-nums`}>
+            {toSave ? (
+              <>
+                Target: paid off by <strong>{statementDate(toSave.date)}</strong>, with {saveText}.
+              </>
+            ) : loan.target ? (
+              <>
+                Your target: paid off by <strong>{statementDate(loan.target.date)}</strong>. Type an
+                extra amount or pick a day to change it.
+              </>
+            ) : (
+              <>
+                As it stands: paid off <strong>{statementDate(plan.paidOffOn)}</strong>. Type an
+                extra amount or pick a day.
+              </>
+            )}
+          </p>
+        }
+        footer={
+          <div className={styles.sheetFoot}>
+            {loan.target && (
+              <Button
+                size="sm"
+                className={styles.clearTarget}
+                onClick={() => {
+                  setPlanOpen(false);
+                  onRemoveTarget();
+                }}
+                disabled={saving}
+              >
+                Clear target
+              </Button>
+            )}
+            <Button size="sm" onClick={closePlan} disabled={saving}>
+              Cancel
+            </Button>
+            <Button size="sm" variant="primary" onClick={save} disabled={saving || !toSave}>
+              {saving ? 'Saving…' : 'Save as my target'}
+            </Button>
+          </div>
+        }
+      >
+        <div className={styles.sheetForm}>
+          <section className={styles.panel} aria-label="What if I pay extra?">
+            <span className={styles.panelLabel}>What if I pay extra?</span>
+            <div className={styles.whatIfInputs}>
+              <label className={styles.field}>
+                <span>Lump sum now</span>
+                <input
+                  inputMode="decimal"
+                  placeholder="0"
+                  value={extraNow}
+                  onChange={typeExtra(setExtraNow)}
+                />
+              </label>
+              <label className={styles.field}>
+                <span>Extra each payment</span>
+                <input
+                  inputMode="decimal"
+                  placeholder="0"
+                  value={extraEach}
+                  onChange={typeExtra(setExtraEach)}
+                />
+              </label>
+            </div>
+            <div className={styles.whatIfInputs}>
+              <label className={styles.field}>
+                <span>Extra in months with 3 paydays</span>
+                <input
+                  inputMode="decimal"
+                  placeholder="0"
+                  value={extraPaycheque}
+                  onChange={typeExtra(setExtraPaycheque)}
+                />
+              </label>
+              <label className={styles.field}>
+                <span>One of your paydays (every 2 weeks)</span>
+                <input type="date" value={payday} onChange={typeExtra(setPayday)} />
+              </label>
+            </div>
+            {paychequeAmount > 0 && !payday && (
+              <p className={styles.muted}>Add a payday to find the months with three.</p>
+            )}
+            {lumpsUsed.length > 0 && (
+              <p className={styles.muted}>
+                {money(paychequeAmount)} on {lumpsUsed.map((l) => statementDate(l.date)).join(', ')}{' '}
+                ({lumpsUsed.length} times, {money(paychequeAmount * lumpsUsed.length)} in all).
+              </p>
+            )}
+            <p className={styles.whatIfResult} aria-live="polite">
+              {faster ? (
+                <>
+                  Paid off <strong>{statementDate(faster.paidOffOn)}</strong>,{' '}
+                  {faster.paymentsSooner} {faster.paymentsSooner === 1 ? 'payment' : 'payments'}{' '}
+                  sooner, saving{' '}
+                  <strong className={styles.interestAmount}>{money(faster.interestSaved)}</strong>{' '}
+                  in interest.
+                </>
+              ) : (
+                <span className={styles.muted}>
+                  Type an amount to see how much sooner it is paid off and the interest saved.
+                </span>
+              )}
+            </p>
+          </section>
+
+          <section className={styles.panel} aria-label="Pay it off by a date">
+            <span className={styles.panelLabel}>Or pay it off by a date</span>
+            <label className={`${styles.field} ${styles.dateField}`}>
+              <span>Paid off by</span>
+              <input
+                type="date"
+                value={target}
+                min={next.date}
+                onChange={(e) => {
+                  setTarget(e.target.value);
+                  setExtraNow('');
+                  setExtraEach('');
+                  setExtraPaycheque('');
+                }}
+              />
+            </label>
+            {target && !goal && <p className={styles.muted}>Pick a day after the next payment.</p>}
+            {goal?.alreadyBy && (
+              <p className={styles.whatIfResult}>
+                No extra needed: the regular payments pay it off by{' '}
+                <strong>{statementDate(goal.alreadyBy)}</strong>.
+              </p>
+            )}
+            {goal && !goal.alreadyBy && (
+              <>
+                <p className={styles.muted}>
+                  {goal.payments} {goal.payments === 1 ? 'payment' : 'payments'}, the last on{' '}
+                  {statementDate(goal.lastPayment)}. Pick one:
+                </p>
+                <div
+                  className={`${styles.goalOptions} tabular-nums`}
+                  role="radiogroup"
+                  aria-label="How to reach it"
+                >
+                  <label
+                    className={`${styles.goalOption} ${choice === 'each' ? styles.goalChosen : ''}`}
+                  >
+                    <input
+                      type="radio"
+                      name={`goal-${loan.id}`}
+                      checked={choice === 'each'}
+                      onChange={() => setChoice('each')}
+                    />
+                    <span className={styles.panelLabel}>Extra each payment</span>
+                    <strong>{money(goal.extraEach)}</strong>
+                    <span className={styles.statNote}>
+                      {money(goal.extraPerYear)} a year · saves{' '}
+                      <span className={styles.interestAmount}>{money(goal.interestSavedEach)}</span>{' '}
+                      interest
+                    </span>
+                  </label>
+                  {goal.lumpDates.length > 1 && (
+                    <label
+                      className={`${styles.goalOption} ${choice === 'yearly' ? styles.goalChosen : ''}`}
+                    >
+                      <input
+                        type="radio"
+                        name={`goal-${loan.id}`}
+                        checked={choice === 'yearly'}
+                        onChange={() => setChoice('yearly')}
+                      />
+                      <span className={styles.panelLabel}>The same lump sum each year</span>
+                      <strong>{money(goal.yearlyLump)}</strong>
+                      <span className={styles.statNote}>
+                        {goal.lumpDates.length} times, on{' '}
+                        {goal.lumpDates.map((d) => statementDate(d)).join(', ')} · saves{' '}
+                        <span className={styles.interestAmount}>
+                          {money(goal.interestSavedYearly)}
+                        </span>{' '}
+                        interest
+                      </span>
+                    </label>
+                  )}
+                  <label
+                    className={`${styles.goalOption} ${choice === 'lump' ? styles.goalChosen : ''}`}
+                  >
+                    <input
+                      type="radio"
+                      name={`goal-${loan.id}`}
+                      checked={choice === 'lump'}
+                      onChange={() => setChoice('lump')}
+                    />
+                    <span className={styles.panelLabel}>One lump sum now</span>
+                    <strong>{money(goal.lumpNow)}</strong>
+                    <span className={styles.statNote}>
+                      saves{' '}
+                      <span className={styles.interestAmount}>{money(goal.interestSavedLump)}</span>{' '}
+                      interest
+                    </span>
+                  </label>
+                </div>
+              </>
+            )}
+          </section>
+        </div>
+      </PlanSheet>
 
       <PlanSheet
         open={showAll}
@@ -185,23 +464,28 @@ function LoanPlan({ loan, money, showAll, onClose }) {
           <p className={`${styles.sheetLive} tabular-nums`}>
             Paid off <strong>{statementDate((faster || plan).paidOffOn)}</strong> after{' '}
             {(faster || plan).payments} payments, with{' '}
-            <strong>{money((faster || plan).interest)}</strong> interest
+            <strong className={styles.interestAmount}>{money((faster || plan).interest)}</strong>{' '}
+            interest
             {faster ? ', with the extra you typed in' : ''}.
           </p>
         }
       >
         <div className={styles.sheetTable}>
+          <p className={styles.muted}>
+            {faster ? 'With the extra in your plan. ' : ''}About: the lender’s own figures may
+            differ by a few cents.
+          </p>
           <table className={`${styles.table} tabular-nums`}>
-            <caption className={styles.muted}>
-              {faster ? 'With the extra above. ' : ''}About: the lender’s own figures may differ by
-              a few cents.
-            </caption>
             <thead>
               <tr>
                 <th scope="col">Date</th>
                 <th scope="col">Payment</th>
-                <th scope="col">Interest</th>
-                <th scope="col">Pays down</th>
+                <th scope="col">
+                  <span className={styles.interestInk}>Interest</span>
+                </th>
+                <th scope="col">
+                  <span className={styles.principalInk}>Pays down</span>
+                </th>
                 <th scope="col">Left to pay</th>
               </tr>
             </thead>
@@ -210,8 +494,8 @@ function LoanPlan({ loan, money, showAll, onClose }) {
                 <tr key={r.date}>
                   <td>{statementDate(r.date)}</td>
                   <td>{money(r.payment)}</td>
-                  <td>{money(r.interest)}</td>
-                  <td>{money(r.principal)}</td>
+                  <td className={styles.interestAmount}>{money(r.interest)}</td>
+                  <td className={styles.principalAmount}>{money(r.principal)}</td>
                   <td>{money(r.balance)}</td>
                 </tr>
               ))}
@@ -223,8 +507,161 @@ function LoanPlan({ loan, money, showAll, onClose }) {
   );
 }
 
+/**
+ * A saved payoff target and how it is going: ahead of the plan or behind it, and for each year the
+ * extra the plan pays against the extra recorded as paid.
+ */
+function TargetProgress({ loan, money, saving, onRemove, onRecord }) {
+  const progress = targetProgress(loan, today());
+  if (!progress) return null;
+  const ahead = progress.ahead >= -1;
+  const totalPct =
+    progress.totalPlanned > 0
+      ? Math.min(100, (progress.totalPaid / progress.totalPlanned) * 100)
+      : null;
+  return (
+    <section className={styles.target} aria-label="Payoff target">
+      <div className={styles.targetHead}>
+        <div>
+          <span className={styles.panelLabel}>Target</span>
+          <strong className={styles.targetDate}>Paid off by {statementDate(progress.date)}</strong>
+          <span className={styles.statNote}>
+            With{' '}
+            {[
+              loan.target.lumps?.length
+                ? loan.target.mode === 'paycheque'
+                  ? `${money(loan.target.lumps[0].amount)} in each month with three paydays (${loan.target.lumps.length} times)`
+                  : `${money(loan.target.lumps[0].amount)} once a year (${loan.target.lumps.length} times)`
+                : null,
+              progress.lumpNow > 0 ? `a lump sum of ${money(progress.lumpNow)}` : null,
+              progress.extraEach > 0 ? `${money(progress.extraEach)} extra each payment` : null,
+            ]
+              .filter(Boolean)
+              .join(' and ')}
+          </span>
+        </div>
+        <div className={styles.targetStatus}>
+          <span
+            className={`${styles.statusPill} ${ahead ? styles.statusGood : styles.statusBehind}`}
+          >
+            {ahead ? 'On track' : 'Behind'}
+          </span>
+          <span className={`${styles.statNote} tabular-nums`}>
+            {Math.abs(progress.ahead) < 1
+              ? `Owing ${money(progress.owed)}, as planned`
+              : ahead
+                ? `${money(progress.ahead)} ahead of the plan`
+                : `${money(-progress.ahead)} behind the plan`}
+          </span>
+        </div>
+      </div>
+
+      {totalPct !== null && (
+        <div className={styles.progress}>
+          <div
+            className={styles.track}
+            role="img"
+            aria-label={`${Math.round(totalPct)}% of the extra paid`}
+          >
+            <div className={styles.fill} style={{ width: `${totalPct}%` }} />
+          </div>
+          <span className={`${styles.muted} tabular-nums`}>
+            {money(progress.totalPaid)} of {money(progress.totalPlanned)} extra paid so far
+          </span>
+        </div>
+      )}
+
+      <table className={`${styles.table} ${styles.yearTable} tabular-nums`}>
+        <thead>
+          <tr>
+            <th scope="col">Year</th>
+            <th scope="col">Extra to pay</th>
+            <th scope="col">Extra paid</th>
+            <th scope="col" aria-label="Progress" />
+            <th scope="col">Owed at year end (plan)</th>
+          </tr>
+        </thead>
+        <tbody>
+          {progress.years.map((y) => (
+            <tr key={y.year} className={y.current ? styles.currentYear : undefined}>
+              <td>
+                {y.year}
+                {y.current ? ' · this year' : ''}
+              </td>
+              <td>
+                {money(y.planned)}
+                {y.due.length > 0 && (
+                  <span className={styles.dueList}>
+                    {y.due.map((d) =>
+                      d.paidOn ? (
+                        <span
+                          key={d.date}
+                          className={styles.duePaid}
+                          title={`Paid ${statementDate(d.paidOn)}`}
+                        >
+                          <Check size={12} aria-hidden="true" /> {shortDate(d.date)}
+                        </span>
+                      ) : (
+                        <button
+                          key={d.date}
+                          type="button"
+                          className={styles.dueButton}
+                          onClick={() => onRecord(d)}
+                          aria-haspopup="dialog"
+                          aria-label={`Record ${money(d.amount)} due ${statementDate(d.date)}`}
+                          title="Record this payment"
+                        >
+                          {shortDate(d.date)} · Record
+                        </button>
+                      ),
+                    )}
+                  </span>
+                )}
+              </td>
+              <td>{money(y.paid)}</td>
+              <td className={styles.yearBarCell}>
+                {y.pct !== null && (
+                  <div
+                    className={styles.track}
+                    role="img"
+                    aria-label={`${Math.round(y.pct)}% paid`}
+                  >
+                    <div
+                      className={`${styles.fill} ${y.past && y.pct < 100 ? styles.fillShort : ''}`}
+                      style={{ width: `${y.pct}%` }}
+                    />
+                  </div>
+                )}
+              </td>
+              <td>{money(y.endBalance)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <p className={styles.muted}>
+        Extra paid counts what you record with Record a payment from{' '}
+        {statementDate(loan.target.setOn)}.{' '}
+        <button type="button" className={styles.linkButton} onClick={onRemove} disabled={saving}>
+          Remove target
+        </button>
+      </p>
+    </section>
+  );
+}
+
 /** A payment besides the regular ones, in a side panel: what is owed before and after it. */
-function PaymentSheet({ loan, amount, onAmount, onSave, onClose, saving, error, money }) {
+function PaymentSheet({
+  loan,
+  amount,
+  onAmount,
+  paidOn,
+  onPaidOn,
+  onSave,
+  onClose,
+  saving,
+  error,
+  money,
+}) {
   const now = loan ? loanToday(loan) : null;
   const paid = amountOf(amount);
   return (
@@ -272,6 +709,16 @@ function PaymentSheet({ loan, amount, onAmount, onSave, onClose, saving, error, 
               autoFocus
             />
           </label>
+          <label className={styles.field}>
+            <span>Paid on</span>
+            <input
+              type="date"
+              value={paidOn}
+              max={today()}
+              onChange={(e) => onPaidOn(e.target.value || today())}
+              disabled={saving}
+            />
+          </label>
           <dl className={`${styles.stats} tabular-nums`}>
             <div>
               <dt>Owed today</dt>
@@ -304,6 +751,7 @@ export function LiabilitiesSection() {
   const [paying, setPaying] = useState(null); // { id, amount }
   const [scheduleFor, setScheduleFor] = useState(null); // the loan whose payments are shown
   const [deleting, setDeleting] = useState(null); // the loan asked to be deleted, until confirmed
+  const [removingTarget, setRemovingTarget] = useState(null); // the loan whose target goes, once confirmed
   const fileRef = useRef(null);
   const formRef = useRef(null);
   // When the form opens, the cursor goes in the field asked for
@@ -320,6 +768,7 @@ export function LiabilitiesSection() {
   const closePaying = useCallback(() => setPaying(null), []);
   const closeSchedule = useCallback(() => setScheduleFor(null), []);
   const closeDeleting = useCallback(() => setDeleting(null), []);
+  const closeRemovingTarget = useCallback(() => setRemovingTarget(null), []);
   const confirmDelete = async () => {
     setSaving(true);
     setError('');
@@ -442,8 +891,24 @@ export function LiabilitiesSection() {
   };
 
   // A payment besides the regular ones: taken off today's balance, from today
+  // A payoff target saved for a loan, or taken off it (null)
+  const saveTarget = async (loan, target) => {
+    if (target === undefined) return;
+    setSaving(true);
+    setError('');
+    try {
+      await send('PATCH', { id: loan.id, target });
+      setRemovingTarget(null);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const recordPayment = async (loan) => {
     const amount = Number(String(paying?.amount || '').replace(/[$,\s]/g, ''));
+    const paidOn = paying?.paidOn || today();
     if (!(amount > 0)) {
       setError('Enter the amount you paid.');
       return;
@@ -456,6 +921,8 @@ export function LiabilitiesSection() {
         id: loan.id,
         balance: Math.max(0, now.balance - amount),
         asOf: today(),
+        // Kept, so a target's progress can count it in its year
+        extraPayments: [...(loan.extraPayments || []), { amount, paidOn }],
       });
       setPaying(null);
     } catch (err) {
@@ -557,7 +1024,7 @@ export function LiabilitiesSection() {
             </>
           )}
           {interestSoFar > 0 && (
-            <div>
+            <div className={styles.totalWarn}>
               <dt>Interest paid so far (about)</dt>
               <dd>{money(interestSoFar)}</dd>
             </div>
@@ -601,7 +1068,7 @@ export function LiabilitiesSection() {
                 <button
                   type="button"
                   className={styles.iconButton}
-                  onClick={() => setPaying({ id: loan.id, amount: '' })}
+                  onClick={() => setPaying({ id: loan.id, amount: '', paidOn: today() })}
                   aria-label="Record a payment"
                   title="Record a payment"
                   aria-haspopup="dialog"
@@ -666,7 +1133,7 @@ export function LiabilitiesSection() {
                   </div>
                 )}
                 {now.paymentsLeft !== null && (
-                  <div>
+                  <div className={`${styles.highlight} ${styles.highlightGood}`}>
                     <dt>Paid off, as it stands</dt>
                     <dd>{now.paidOffOn ? statementDate(now.paidOffOn) : '—'}</dd>
                     <span className={styles.statNote}>
@@ -702,7 +1169,7 @@ export function LiabilitiesSection() {
                   </div>
                 )}
                 {extraPaid && extraPaid.amount > 0 && (
-                  <div>
+                  <div className={`${styles.highlight} ${styles.highlightGood}`}>
                     <dt>Extra paid so far (about)</dt>
                     <dd>{money(extraPaid.amount)}</dd>
                     <span className={styles.statNote}>
@@ -711,7 +1178,7 @@ export function LiabilitiesSection() {
                   </div>
                 )}
                 {extraPaid && extraPaid.interestPaid > 0 && (
-                  <div>
+                  <div className={`${styles.highlight} ${styles.highlightWarn}`}>
                     <dt>Interest paid so far (about)</dt>
                     <dd>{money(extraPaid.interestPaid)}</dd>
                     <span className={styles.statNote}>
@@ -720,7 +1187,7 @@ export function LiabilitiesSection() {
                   </div>
                 )}
                 {plan && (
-                  <div>
+                  <div className={`${styles.highlight} ${styles.highlightWarn}`}>
                     <dt>Interest still to pay</dt>
                     <dd>{money(plan.interest)}</dd>
                     <span className={styles.statNote}>
@@ -734,7 +1201,26 @@ export function LiabilitiesSection() {
                 money={money}
                 showAll={scheduleFor === loan.id}
                 onClose={closeSchedule}
+                saving={saving}
+                onSaveTarget={(target) => saveTarget(loan, target)}
+                onRemoveTarget={() => setRemovingTarget(loan)}
               />
+              {loan.target && (
+                <TargetProgress
+                  loan={loan}
+                  money={money}
+                  saving={saving}
+                  onRemove={() => setRemovingTarget(loan)}
+                  onRecord={(due) =>
+                    setPaying({
+                      id: loan.id,
+                      amount: String(due.amount),
+                      // A payment cannot be dated ahead of today
+                      paidOn: due.date <= today() ? due.date : today(),
+                    })
+                  }
+                />
+              )}
               {loan.payment === null && (
                 <p className={styles.muted}>
                   Add its payment (Update) to see where each payment goes, when it is paid off and
@@ -865,10 +1351,46 @@ export function LiabilitiesSection() {
         )}
       </Modal>
 
+      <Modal
+        open={Boolean(removingTarget)}
+        onClose={closeRemovingTarget}
+        title="Remove this target?"
+      >
+        {removingTarget && (
+          <div className={styles.sheetForm}>
+            <p>
+              The target to pay off {removingTarget.name} by{' '}
+              {removingTarget.target ? statementDate(removingTarget.target.date) : ''} and its
+              yearly plan will be removed. The extra payments you recorded stay with the loan.
+            </p>
+            {error && (
+              <p className={styles.error} role="alert">
+                {error}
+              </p>
+            )}
+            <div className={styles.sheetFoot}>
+              <Button size="sm" onClick={closeRemovingTarget} disabled={saving}>
+                Cancel
+              </Button>
+              <Button
+                size="sm"
+                variant="danger"
+                onClick={() => saveTarget(removingTarget, null)}
+                disabled={saving}
+              >
+                {saving ? 'Removing…' : 'Remove target'}
+              </Button>
+            </div>
+          </div>
+        )}
+      </Modal>
+
       <PaymentSheet
         loan={(loans || []).find((l) => l.id === paying?.id) || null}
         amount={paying?.amount || ''}
         onAmount={(amount) => setPaying((p) => ({ ...p, amount }))}
+        paidOn={paying?.paidOn || today()}
+        onPaidOn={(paidOn) => setPaying((p) => ({ ...p, paidOn }))}
         onSave={recordPayment}
         onClose={closePaying}
         saving={saving}

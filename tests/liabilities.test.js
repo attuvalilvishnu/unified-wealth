@@ -2,6 +2,10 @@ import { describe, expect, it } from 'vitest';
 import {
   loanPayoff,
   loanSchedule,
+  loanTargetPlan,
+  threePaydayDates,
+  buildTarget,
+  targetProgress,
   extraPaidSoFar,
   loanToday,
   mapLiabilityRow,
@@ -155,5 +159,138 @@ describe('extraPaidSoFar', () => {
       interestPaid: 0,
     });
     expect(extraPaidSoFar({ ...made, endDate: null }, '2026-12-20')).toBeNull();
+  });
+});
+
+describe('loanTargetPlan', () => {
+  it('finds the extra each payment, or the lump sum, that closes the loan by a day', () => {
+    const goal = loanTargetPlan(loan, '2026-12-15', '2029-12-01');
+    expect(goal.payments).toBe(36);
+    expect(goal.extraPerYear).toBeCloseTo(goal.extraEach * 12, 2);
+    const each = loanSchedule(loan, '2026-12-15', { extraEach: goal.extraEach });
+    const lump = loanSchedule(loan, '2026-12-15', { extraNow: goal.lumpNow });
+    expect(each.at(-1).date).toBe('2029-12-01');
+    expect(lump.at(-1).date).toBe('2029-12-01');
+    expect(goal.interestSavedEach).toBeGreaterThan(0);
+    expect(goal.interestSavedLump).toBeGreaterThan(goal.interestSavedEach);
+  });
+
+  it('needs no extra when the regular payments get there first', () => {
+    expect(loanTargetPlan(loan, '2026-12-15', '2040-01-01')).toMatchObject({
+      alreadyBy: loanSchedule(loan, '2026-12-15').at(-1).date,
+    });
+  });
+
+  it('cannot be worked out before the next payment', () => {
+    expect(loanTargetPlan(loan, '2026-12-15', '2026-12-20')).toBeNull();
+  });
+});
+
+describe('payoff targets', () => {
+  const goal = loanTargetPlan(loan, '2026-12-15', '2029-12-01');
+  const target = buildTarget(loan, '2026-12-15', '2029-12-01', 'each', goal);
+
+  it('splits the extra the plan pays into years, ending at nothing owed', () => {
+    expect(target.years.map((y) => y.year)).toEqual([2027, 2028, 2029]);
+    expect(target.years[0].extra).toBeCloseTo(goal.extraEach * 12, 2);
+    expect(target.years.at(-1).endBalance).toBe(0);
+  });
+
+  it('puts a lump sum in the year it is paid', () => {
+    const lump = buildTarget(loan, '2026-12-15', '2029-12-01', 'lump', goal);
+    expect(lump.years[0]).toMatchObject({ year: 2026, extra: goal.lumpNow });
+    expect(lump.years.slice(1).every((y) => y.extra === 0)).toBe(true);
+  });
+
+  it('tracks the extra paid each year and whether the loan is ahead or behind', () => {
+    // Two regular payments later, the balance kept up without any extra: behind the plan
+    const later = { ...loan, target, extraPayments: [] };
+    const behind = targetProgress(later, '2027-02-15');
+    expect(behind.ahead).toBeLessThan(0);
+    expect(behind.years[0]).toMatchObject({ year: 2027, paid: 0, current: true });
+
+    // The extra recorded and taken off the balance: back on the plan
+    const paidExtra = round(goal.extraEach * 2);
+    const onPlan = {
+      ...later,
+      balance: round(loanToday(later, '2027-02-15').balance - paidExtra),
+      asOf: '2027-02-15',
+      extraPayments: [
+        { amount: goal.extraEach, paidOn: '2027-01-01' },
+        { amount: goal.extraEach, paidOn: '2027-02-01' },
+        { amount: 999, paidOn: '2026-11-01' }, // before the target was set: not counted
+      ],
+    };
+    const progress = targetProgress(onPlan, '2027-02-15');
+    expect(progress.years[0].paid).toBeCloseTo(paidExtra, 2);
+    expect(progress.totalPaid).toBeCloseTo(paidExtra, 2);
+    expect(Math.abs(progress.ahead)).toBeLessThan(15);
+  });
+});
+
+function round(n) {
+  return Math.round(n * 100) / 100;
+}
+
+describe('equal yearly lump sums', () => {
+  it('splits the lump sum into the same amount each year, closing the loan by the day', () => {
+    const goal = loanTargetPlan(loan, '2026-12-15', '2029-06-01');
+    // One a year, with the first payment of each year; none in what is left of this year
+    expect(goal.lumpDates).toEqual(['2027-01-01', '2028-01-01', '2029-01-01']);
+    const lumps = goal.lumpDates.map((date) => ({ date, amount: goal.yearlyLump }));
+    expect(loanSchedule(loan, '2026-12-15', { lumps }).at(-1).date <= '2029-06-01').toBe(true);
+    expect(goal.yearlyLump).toBeLessThan(goal.lumpNow);
+
+    const target = buildTarget(loan, '2026-12-15', '2029-06-01', { lumps });
+    expect(target.mode).toBe('yearly');
+    expect(target.years.filter((y) => y.extra > 0).map((y) => y.extra)).toEqual([
+      goal.yearlyLump,
+      goal.yearlyLump,
+      goal.yearlyLump,
+    ]);
+  });
+
+  it('does not count a planned lump sum as late until 30 days after its day', () => {
+    const goal = loanTargetPlan(loan, '2026-12-15', '2029-06-01');
+    const target = buildTarget(loan, '2026-12-15', '2029-06-01', 'lump', goal);
+    const set = { ...loan, target, extraPayments: [] };
+    expect(targetProgress(set, '2026-12-15').ahead).toBe(0);
+    expect(targetProgress(set, '2027-02-15').ahead).toBeLessThan(-goal.lumpNow + 1);
+  });
+});
+
+describe('months with three paydays', () => {
+  it('finds the third payday of each month that has three, paid every two weeks', () => {
+    // Made-up payday: every second Friday from Jan 1, 2027
+    expect(threePaydayDates('2027-01-01', '2026-12-28', '2028-12-31')).toEqual([
+      '2027-01-29',
+      '2027-07-30',
+      '2027-12-31',
+      '2028-06-30',
+      '2028-12-29',
+    ]);
+    expect(threePaydayDates('', '2026-12-28', '2028-12-31')).toEqual([]);
+  });
+
+  it('pays the loan off sooner with an amount in those months, and saves it as a target', () => {
+    const lumps = threePaydayDates('2027-01-01', '2026-12-15', '2030-12-31').map((date) => ({
+      date,
+      amount: 1000,
+    }));
+    const faster = loanPayoff(loan, '2026-12-15', { lumps }).withExtra;
+    expect(faster.paymentsSooner).toBeGreaterThan(0);
+    const target = buildTarget(loan, '2026-12-15', faster.paidOffOn, {
+      lumps,
+      mode: 'paycheque',
+      payday: '2027-01-01',
+    });
+    expect(target).toMatchObject({ mode: 'paycheque', payday: '2027-01-01' });
+    expect(target.lumps.every((l) => l.date <= faster.paidOffOn)).toBe(true);
+    const progress = targetProgress({ ...loan, target, extraPayments: [] }, '2026-12-15');
+    expect(progress.years.find((y) => y.year === 2027).dates).toEqual([
+      '2027-01-29',
+      '2027-07-30',
+      '2027-12-31',
+    ]);
   });
 });
