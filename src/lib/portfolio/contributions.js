@@ -178,6 +178,9 @@ export function listCraImports(entries = []) {
           broker: true,
           covers: brokerDocumentCovers(rows),
           savedCount: rows.length,
+          institution: rows[0].institution || '',
+          // Read from a screenshot: not proof until the receipt is uploaded
+          fromScreenshot: rows.every((row) => row.source === 'screenshot'),
           createdAt,
         };
       }

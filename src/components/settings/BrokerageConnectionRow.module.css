@@ -75,3 +75,29 @@
   color: var(--text-muted);
   font-size: 12px;
 }
+
+.statements {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 13px;
+}
+
+.statements li {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 12px;
+}
+
+.statements a {
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+.statements span {
+  color: var(--text-secondary);
+}

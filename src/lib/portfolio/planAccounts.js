@@ -58,7 +58,8 @@ export function planStatementHoldings(account, { funds = [], value, asOf = null 
     ticker: `${account.ticker}-${f.code}`.slice(0, 24),
     securityName: dated(f.name),
     quantity: f.units,
-    price: f.price,
+    // The unit price is rounded on the statement: the one its value gives, so they agree
+    price: f.value > 0 ? f.value / f.units : f.price,
   }));
 }
 
@@ -109,4 +110,23 @@ export function planFundOf(holding) {
     .replace(/\s*\(statement of [^)]*\)\s*$/, '')
     .trim();
   return { name, asOf: statementDateOfName(holding.securityName) };
+}
+
+/**
+ * The quarterly statements still to come after the latest one (`asOf`), up to the end of the last
+ * year money went in: each by its last day ("2026-12-31"). A statement covers a quarter and comes
+ * out after it ends.
+ */
+export function expectedStatements(asOf, lastYear) {
+  const m = String(asOf || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!m) return [];
+  const until = Math.max(Number(m[1]), Number(lastYear) || 0);
+  const ends = [];
+  for (let year = Number(m[1]); year <= until; year += 1) {
+    for (const end of ['03-31', '06-30', '09-30', '12-31']) {
+      const day = `${year}-${end}`;
+      if (day > asOf) ends.push(day);
+    }
+  }
+  return ends;
 }

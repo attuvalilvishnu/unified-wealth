@@ -15,6 +15,7 @@ import {
   Eye,
   EyeOff,
   PieChart,
+  FileText,
   GraduationCap,
   Pencil,
   Settings,
@@ -25,6 +26,8 @@ import { CurrencySwitch } from '@/components/common/CurrencySwitch';
 import { ActivityFeed } from '@/components/common/ActivityFeed';
 import { PauseRecurringButton } from '@/components/recurring/PauseRecurringButton';
 import { Badge } from '@/components/common/Badge';
+import { AccountDocumentsModal } from './AccountDocumentsModal';
+import { CsvImportModal } from '@/components/brokerage/CsvImportModal';
 import { Button } from '@/components/common/Button';
 import { Card } from '@/components/common/Card';
 import { EmptyState } from '@/components/common/EmptyState';
@@ -279,6 +282,8 @@ export function AccountDetailClient({
     setRecurringStatus,
   } = usePreferences();
   const [brokerFilter, setBrokerFilter] = useState('ALL');
+  const [documentsOpen, setDocumentsOpen] = useState(false);
+  const [statementUploadOpen, setStatementUploadOpen] = useState(false);
   const [activityFilter, setActivityFilter] = useState('ALL');
   const [dividendPeriod, setDividendPeriod] = useState('ALL');
   const [showAllActivity, setShowAllActivity] = useState(false);
@@ -326,6 +331,19 @@ export function AccountDetailClient({
     }
     return targetAccount ? [targetAccount] : [];
   }, [isTypeView, aggregateAccounts, brokerFilter, targetAccount]);
+  // A broker added by hand (a group plan): its statements and documents are kept here, as there
+  // is nothing to sync
+  const isHandAdded = (account) => String(account?.id || '').startsWith('manual:');
+  const documentsBroker = targetAccount
+    ? isHandAdded(targetAccount)
+      ? targetAccount.brokerageName
+      : null
+    : isTypeView &&
+        brokerFilter !== 'ALL' &&
+        scopedAccounts.length > 0 &&
+        scopedAccounts.every(isHandAdded)
+      ? brokerFilter
+      : null;
 
   const scopedHoldings = useMemo(() => {
     if (isTypeView) {
@@ -1695,6 +1713,17 @@ export function AccountDetailClient({
             )}
           </div>
           <div className={styles.stockAccountActions}>
+            {documentsBroker && (
+              <button
+                type="button"
+                className={styles.stockAllocationButton}
+                aria-label="Statements & documents"
+                title="Statements & documents"
+                onClick={() => setDocumentsOpen(true)}
+              >
+                <FileText size={20} aria-hidden="true" />
+              </button>
+            )}
             {isStockAccountView && (
               <button
                 type="button"
@@ -2992,6 +3021,27 @@ export function AccountDetailClient({
           {stockRecurringGroups.map((group) => renderStockRecurringCard(group, true))}
         </div>
       </Modal>
+
+      {documentsBroker && (
+        <AccountDocumentsModal
+          open={documentsOpen}
+          onClose={() => setDocumentsOpen(false)}
+          brokerage={documentsBroker}
+          brokerageLabel={brokerageLabel(documentsBroker)}
+          onUploadStatements={() => {
+            setDocumentsOpen(false);
+            setStatementUploadOpen(true);
+          }}
+        />
+      )}
+      {documentsBroker && (
+        <CsvImportModal
+          open={statementUploadOpen}
+          accounts={accounts}
+          onClose={() => setStatementUploadOpen(false)}
+          onImported={() => refreshPages()}
+        />
+      )}
 
       <Modal
         open={allocationOpen}

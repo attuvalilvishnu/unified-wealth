@@ -242,6 +242,7 @@ describe('Account detail page', () => {
     expect(card).toHaveTextContent('Contributions to this account only');
     expect(card).not.toHaveTextContent('No contributions made');
     expect(screen.queryByRole('tablist', { name: 'Brokerage' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Statements & documents' })).not.toBeInTheDocument();
   });
 
   it('counts a saved receipt of its broker in the account it went into, own or spousal', () => {
@@ -301,6 +302,8 @@ describe('Account detail page', () => {
     expect(within(holdings).getByText('Made-up Fund')).toBeInTheDocument();
     expect(holdings).toHaveTextContent('10.12345 units × $20.00 · as of Sep 30, 2026');
     expect(holdings).not.toHaveTextContent('GROUP-RRSP');
+    // A broker added by hand keeps its statements and documents on its page
+    expect(screen.getByRole('button', { name: 'Statements & documents' })).toBeInTheDocument();
   });
 
   it('shows a pension plan’s contributions by year in the same card, without room', () => {

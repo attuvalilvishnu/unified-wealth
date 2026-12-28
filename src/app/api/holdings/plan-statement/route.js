@@ -54,6 +54,7 @@ export async function POST(request) {
       .slice(0, 120),
     units: num(f?.units),
     price: num(f?.price),
+    value: num(f?.value),
   }));
 
   // The day the statement gives the value for, shown with the holdings (a later one replaces it)

@@ -1,6 +1,6 @@
 import { SAMPLE_CONNECTIONS } from '@/lib/sample/portfolioSample';
 import { contributionBrokerages, listCraImports } from './contributions';
-import { PLAN_ACCOUNTS, savedPlanStatements } from './planAccounts';
+import { expectedStatements, PLAN_ACCOUNTS, savedPlanStatements } from './planAccounts';
 import { mapConnectionRow, mapContributionEntryRow, mapCsvImportRow } from './repository';
 
 /** The brokerages and imports for Settings, without the rest of the portfolio, so it opens quickly. */
@@ -41,7 +41,9 @@ export async function loadSettingsData({ supabase, user }) {
     // Brokerages added by hand
     supabase
       .from('manual_holdings')
-      .select('brokerage, ticker, security_name, quantity, current_price, updated_at, created_at')
+      .select(
+        'brokerage, account_name, ticker, security_name, quantity, current_price, updated_at, created_at',
+      )
       .eq('user_id', user.id)
       .then(
         ({ data }) => data || [],
@@ -56,7 +58,16 @@ export async function loadSettingsData({ supabase, user }) {
   return {
     connections: [
       ...connections.map((row) => mapConnectionRow(row, accountCounts)),
-      ...otherBrokerages(connections, accounts, manual, entries.map(mapContributionEntryRow)),
+      ...otherBrokerages(connections, accounts, manual, entries.map(mapContributionEntryRow)).map(
+        (c) => {
+          const statements = planStatementsOf(
+            manual,
+            c.brokerageName,
+            user.user_metadata?.account_nicknames,
+          );
+          return statements.length > 0 ? { ...c, planStatements: statements } : c;
+        },
+      ),
     ],
     csvHistory: withHeldStatements(imports.map(mapCsvImportRow), manual),
     craImports: listCraImports(entries.map(mapContributionEntryRow)),
@@ -159,4 +170,26 @@ export function withHeldStatements(history, manual = []) {
     }
   }
   return [...history, ...held];
+}
+
+/**
+ * A broker's group plan accounts with the statement each was last updated from: its name (as
+ * shown), value and the statement's date (null when its balance was typed in).
+ */
+export function planStatementsOf(manual = [], brokerage, nicknames = {}) {
+  const rows = manual.filter((row) => row.brokerage === brokerage);
+  const saved = savedPlanStatements(rows);
+  return PLAN_ACCOUNTS.filter((account) => saved[account.key]).map((account) => {
+    const own = rows.find((row) => String(row.ticker || '').startsWith(account.ticker));
+    const accountName = own?.account_name || account.accountName;
+    const accountId = `manual:${brokerage}:${accountName}`;
+    return {
+      accountId,
+      name: nicknames?.[accountId] || accountName,
+      value: saved[account.key].value,
+      asOf: saved[account.key].asOf,
+      // The statements of the rest of that year
+      expected: expectedStatements(saved[account.key].asOf, 0),
+    };
+  });
 }

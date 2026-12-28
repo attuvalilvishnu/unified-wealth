@@ -1,5 +1,8 @@
 'use client';
 
+import Link from 'next/link';
+import { statementDate } from '@/lib/portfolio/planAccounts';
+import { formatCurrency } from '@/utils/format';
 import { useState } from 'react';
 import { Badge } from '@/components/common/Badge';
 import { RelativeTime } from '@/components/common/RelativeTime';
@@ -69,9 +72,7 @@ export function BrokerageConnectionRow({ connection }) {
         <span className={styles.badges}>
           {isHidden && <Badge tone="amber">Hidden</Badge>}
           {imported ? (
-            <Badge tone="neutral">
-              {IMPORTED_BADGES[connection.provider] || 'Statements'}
-            </Badge>
+            <Badge tone="neutral">{IMPORTED_BADGES[connection.provider] || 'Statements'}</Badge>
           ) : (
             <Badge tone={connected ? 'emerald' : 'neutral'} dot>
               {connected ? 'Connected' : connection.connectionStatus}
@@ -79,6 +80,27 @@ export function BrokerageConnectionRow({ connection }) {
           )}
         </span>
       </div>
+      {connection.planStatements?.length > 0 && (
+        <ul
+          className={styles.statements}
+          aria-label={`${shown} accounts and their latest statements`}
+        >
+          {connection.planStatements.map((item) => (
+            <li key={item.accountId}>
+              <Link href={`/accounts/${encodeURIComponent(item.accountId)}`}>{item.name}</Link>
+              <span className="tabular-nums">
+                {formatCurrency(item.value, 'CAD')} ·{' '}
+                {item.asOf
+                  ? `latest statement of ${statementDate(item.asOf)}`
+                  : 'balance added by hand'}
+                {item.expected?.length > 0
+                  ? ` · ${statementDate(item.expected.at(-1))} statement still to come`
+                  : ''}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
       <BrokerageNameField name={name} />
       <label className={styles.hide}>
         <input
