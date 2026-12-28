@@ -15,7 +15,12 @@ import { Button } from '@/components/common/Button';
 import { Modal } from '@/components/common/Modal';
 import { parseCraDocumentText } from '@/lib/portfolio/craParser';
 import { isPhotoFile, isReadablePhoto, readPhotoText } from '@/lib/tax/readPhoto';
-import { isCraFinalEntry, isVerifiedEntry, needsReceipt } from '@/lib/portfolio/contributions';
+import {
+  contributionBrokerages,
+  isCraFinalEntry,
+  isVerifiedEntry,
+  needsReceipt,
+} from '@/lib/portfolio/contributions';
 import { getRoomOverridesSnapshot, setRoomOverride } from '@/lib/portfolio/contributionLimits';
 import { candidateKey, reconcileContributionRows } from '@/lib/portfolio/contributionImport';
 import { formatCurrency, formatShortDate } from '@/utils/format';
@@ -156,7 +161,7 @@ export function ContributionUploadModal({
     });
     const rowsWithActions = base.rows.map((row) => ({
       ...row,
-      action: row.lockedAction || rowActions[row.key] || row.defaultAction,
+      action: row.lockedAction || rowActions[row.key] || row.action,
     }));
     return {
       ...base,
@@ -247,6 +252,15 @@ export function ContributionUploadModal({
       const text = await readPhotoText(file, { onProgress: setPhotoProgress });
       setPhotoProgress(null);
       const parsed = parseCraDocumentText(text, { fileName: file.name, sourceKind: 'screenshot' });
+      // A plan's app may not name its broker: the one your receipts come from, when there is one
+      const brokers = contributionBrokerages(savedEntries);
+      if (brokers.length === 1) {
+        parsed.rows = parsed.rows.map((row) =>
+          row.institution && !/^(rrsp receipt|pension plan)$/i.test(row.institution)
+            ? row
+            : { ...row, institution: brokers[0] }
+        );
+      }
       const soFar = parsed.rows.some((r) => /\bso far\b/i.test(r.description || ''));
       return {
         rows: asSpousal(parsed.rows),
@@ -956,10 +970,28 @@ export function ContributionUploadModal({
             {reconciliation.rows.some((row) => row.duplicate) && (
               <div className={styles.infoBanner}>
                 {reconciliation.rows.filter((row) => row.duplicate).length === 1
-                  ? 'One receipt here is already saved, so it is not added again.'
-                  : `${reconciliation.rows.filter((row) => row.duplicate).length} receipts here are already saved, so they are not added again.`}
+                  ? 'One amount here is already saved (or proved by your saved receipts), so it is not added again.'
+                  : `${reconciliation.rows.filter((row) => row.duplicate).length} amounts here are already saved (or proved by your saved receipts), so they are not added again.`}
               </div>
             )}
+            {/* A screenshot's period that receipts prove: not added, but checked against them */}
+            {reconciliation.rows
+              .filter(
+                (row) =>
+                  row.receiptsTotal !== null &&
+                  row.receiptsTotal !== undefined &&
+                  Math.abs(row.receiptsTotal - row.amount) >= 0.01
+              )
+              .map((row) => (
+                <div key={`proved-${row.key}`} className={styles.warningBanner}>
+                  {row.description}: the screenshot shows{' '}
+                  {formatCurrency(row.amount, displayCurrency)}, and your saved receipts for it add up
+                  to {formatCurrency(row.receiptsTotal, displayCurrency)}. The receipts are kept. If
+                  one of them is marked own or spousal by mistake, delete it in Upload history and
+                  upload it again with the spousal box set right.
+                </div>
+              ))}
+
             {/* A year the CRA already gave the total for: a receipt changes nothing there */}
             {[
               ...new Set(

@@ -232,6 +232,15 @@ export async function POST(request) {
           ),
         ));
     }
+    if (insertError && /account_type_check/.test(String(insertError.message || ''))) {
+      return NextResponse.json(
+        {
+          error:
+            'RPP amounts cannot be saved yet: the database needs its update for them (migration 0024). The other rows were not saved either: try again once it is done, or remove the RPP rows.',
+        },
+        { status: 409 },
+      );
+    }
     if (insertError) {
       throw insertError;
     }

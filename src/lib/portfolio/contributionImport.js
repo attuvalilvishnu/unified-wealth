@@ -283,6 +283,30 @@ export function findSavedReceipts(row, saved = []) {
   );
 }
 
+const kindOf = (entry) => (/\bspousal\b/i.test(entry?.description || '') ? 'spousal' : 'own');
+
+/** The saved receipts (PDFs) of the broker, tax year, kind and period of an RRSP row. */
+export function savedReceiptsOfPeriod(row, saved = []) {
+  const period = entryPeriod(row);
+  if (row?.accountType !== 'RRSP' || !period) return [];
+  const from = String(row.institution || '')
+    .trim()
+    .toLowerCase();
+  if (!from) return [];
+  return (saved || []).filter(
+    (entry) =>
+      entry.accountType === 'RRSP' &&
+      entry.source === 'cra_pdf' &&
+      !isCraFinalEntry(entry) &&
+      Number(entry.taxYear) === Number(row.taxYear) &&
+      entryPeriod(entry) === period &&
+      kindOf(entry) === kindOf(row) &&
+      String(entry.institution || '')
+        .trim()
+        .toLowerCase() === from,
+  );
+}
+
 /**
  * Reconciles candidate uploaded/manual contribution rows against pure auto-synced
  * SnapTrade totals for each (accountType, taxYear).
@@ -447,7 +471,15 @@ export function reconcileContributionRows({
     const savedCraTotal = savedCraTotals.get(row.baseKey);
     // A receipt saved before (the same broker, year, kind, period and amount): not added again.
     // Own and spousal receipts of one amount are two receipts.
-    const duplicate = !row.craFinal && findSavedReceipts(row, existingManualEntries).length > 0;
+    // A screenshot of a period whose receipts are saved: proved by them already
+    const receipts =
+      row.source === 'screenshot' ? savedReceiptsOfPeriod(row, existingManualEntries) : [];
+    const receiptsTotal = receipts.length
+      ? Number(receipts.reduce((sum, e) => sum + Number(e.amount || 0), 0).toFixed(2))
+      : null;
+    const duplicate =
+      !row.craFinal &&
+      (receipts.length > 0 || findSavedReceipts(row, existingManualEntries).length > 0);
     const alreadySaved =
       duplicate ||
       (row.craFinal &&
@@ -496,6 +528,8 @@ export function reconcileContributionRows({
       craFinal: row.craFinal,
       alreadySaved,
       duplicate,
+      // What the saved receipts of this period add up to, when a screenshot shows it
+      receiptsTotal,
       fileIndex: row.fileIndex,
       lockedAction,
       recordOnly,

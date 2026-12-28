@@ -952,6 +952,94 @@ function statesCraTotal(row, documentType, text, warnings) {
   );
 }
 
+// A group plan's contribution history, as its app shows it: a heading per plan (RRSP, RPP),
+// then "2026 - First 60 days 1,560.86", "2026 - March to December 666.33", "2025 - Total
+// 951.90", "2026 - Year-to-date 3,996.45" (read from a screenshot, so dashes and spaces vary)
+const HISTORY_ROW_RE =
+  /^((?:19|20)\d{2})\s*[-–—:]?\s*(total|first\s*60\s*days|march\s*(?:to|-|–)\s*december|mar\s*(?:to|-|–)\s*dec|year\s*[-–]?\s*to\s*[-–]?\s*date|ytd)\b[^\d$]*\$?\s*([\d,]+\.\d{2})\s*$/i;
+const HISTORY_PLAN_RE = /^(spousal\s+rrsp|rrsp|rpp|dpsp|tfsa|pension)\b/i;
+
+function parsePlanHistory(lines, defaultInstitution, sourceKind) {
+  const rows = [];
+  const warnings = [];
+  let plan = null;
+  for (const raw of lines) {
+    const line = String(raw).trim();
+    const heading = line.match(HISTORY_PLAN_RE);
+    if (heading && !HISTORY_ROW_RE.test(line)) {
+      const name = heading[1].toLowerCase();
+      plan = name === 'pension' ? 'rpp' : name.replace(/\s+/g, ' ');
+      continue;
+    }
+    const m = line.match(HISTORY_ROW_RE);
+    if (!m || !plan) continue;
+    const year = Number(m[1]);
+    const kind = m[2].toLowerCase().replace(/\s+/g, ' ');
+    const amount = Number(m[3].replace(/,/g, ''));
+    if (!(amount > 0)) continue;
+    const base = {
+      withdrawals: 0,
+      currency: 'CAD',
+      institution: defaultInstitution || '',
+      source: sourceKind,
+      confidence: 'medium',
+    };
+    if (plan === 'rpp') {
+      const soFar = /year|ytd/.test(kind);
+      rows.push({
+        ...base,
+        accountType: 'RPP',
+        taxYear: year,
+        amount,
+        mode: 'override',
+        description: soFar
+          ? `Your RPP contributions so far in ${year}`
+          : `Your RPP contributions in ${year}`,
+      });
+      continue;
+    }
+    if (plan !== 'rrsp' && plan !== 'spousal rrsp') continue;
+    const label = plan === 'spousal rrsp' ? 'Spousal RRSP' : 'RRSP';
+    if (/first/.test(kind)) {
+      rows.push({
+        ...base,
+        accountType: 'RRSP',
+        taxYear: year - 1,
+        amount,
+        description: `${label} · First 60 days of ${year}`,
+      });
+    } else if (/year|ytd/.test(kind)) {
+      rows.push({
+        ...base,
+        accountType: 'RRSP',
+        taxYear: year,
+        amount,
+        description: `${label} · So far in ${year}`,
+      });
+    } else {
+      // "Total" of a past year: what its receipt for March to December shows
+      rows.push({
+        ...base,
+        accountType: 'RRSP',
+        taxYear: year,
+        amount,
+        description: `${label} · Mar–Dec ${year}`,
+      });
+      if (/total/.test(kind)) {
+        warnings.push(
+          `${year} total is taken as March to December ${year}. If it also holds January and February (which count for ${year - 1}), change the amount.`,
+        );
+      }
+    }
+  }
+  if (rows.some((row) => row.accountType === 'RPP')) {
+    warnings.push(
+      'RPP: only your own part counts. If an amount includes your employer’s part, change it.',
+    );
+  }
+  return { rows, warnings };
+}
+
 export function parseCraDocumentText(rawText, { fileName = '', sourceKind = 'cra_text' } = {}) {
   const redactedText = redactSensitiveText(rawText);
   const lines = normalizeTextLines(redactedText);
@@ -963,7 +1051,11 @@ export function parseCraDocumentText(rawText, { fileName = '', sourceKind = 'cra
   let roomLimits = [];
   const warnings = [];
 
-  if (documentType === 'RRSP_BOX_RECEIPT') {
+  const history = parsePlanHistory(lines, defaultInstitution, sourceKind);
+  if (history.rows.length > 0) {
+    rows = history.rows;
+    warnings.push(...history.warnings);
+  } else if (documentType === 'RRSP_BOX_RECEIPT') {
     rows = parseRrspBoxReceipt(redactedText, defaultInstitution, sourceKind);
   } else if (documentType === 'CRA_TFSA_SUMMARY') {
     rows = parseTfsaSummary(lines, defaultInstitution, sourceKind);

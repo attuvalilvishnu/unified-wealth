@@ -124,3 +124,41 @@ describe('opening the window again', () => {
     expect(screen.getByRole('checkbox', { name: /Spousal RRSP/ })).not.toBeChecked();
   });
 });
+
+describe('an RPP total so far from a screenshot', () => {
+  const realFetch = globalThis.fetch;
+  afterEach(() => {
+    globalThis.fetch = realFetch;
+  });
+
+  it('is saved to replace the one before, not added to it', async () => {
+    globalThis.fetch = vi.fn(async (url) =>
+      url === '/api/contributions'
+        ? Response.json({ entries: [], insertedCount: 1 })
+        : Response.json({
+            documentLabel: 'Pension statement',
+            rows: [
+              {
+                accountType: 'RPP',
+                taxYear: 2026,
+                amount: 3900.75,
+                withdrawals: 0,
+                currency: 'CAD',
+                mode: 'override',
+                institution: 'Example Life',
+                source: 'cra_pdf',
+                description: 'Your RPP contributions so far in 2026',
+              },
+            ],
+          }),
+    );
+    render(<ContributionUploadModal open kind="receipt" onClose={() => {}} savedEntries={[]} />);
+    fireEvent.change(document.querySelector('input[type="file"]'), {
+      target: { files: [new File(['a'], 'rpp.pdf', { type: 'application/pdf' })] },
+    });
+    fireEvent.click(await screen.findByRole('button', { name: /Save & Update Contributions/ }));
+    await screen.findByText(/Saved 1 contribution entry/);
+    const body = JSON.parse(globalThis.fetch.mock.calls.at(-1)[1].body);
+    expect(body.entries[0]).toMatchObject({ accountType: 'RPP', mode: 'override' });
+  });
+});
