@@ -205,7 +205,7 @@ describe('Schedule in Settings', () => {
     expect(choice('Default')).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByText('8:45 a.m.')).toBeInTheDocument();
     expect(ownTime()).toBeNull();
-    expect(screen.getByText('Deposits, dividends, stocks bought and sold')).toBeInTheDocument();
+    expect(screen.getByText('Deposits, dividends, stocks bought and sold, portfolio milestones')).toBeInTheDocument();
     expect(screen.getByText('Every 30 min')).toBeInTheDocument();
     // Turned off, so not listed.
     expect(screen.queryByText('9:30 a.m. · 4 p.m.')).toBeNull();
@@ -248,7 +248,7 @@ describe('Schedule in Settings', () => {
   it('leaves the schedule out when every timed notification is off', () => {
     render(
       <PreferencesProvider
-        initialUser={{ id: 'u', displayName: 'Sam', pushOff: ['low_cash', 'deposits', 'dividends', 'trades'] }}
+        initialUser={{ id: 'u', displayName: 'Sam', pushOff: ['low_cash', 'deposits', 'dividends', 'trades', 'milestones'] }}
       >
         <SettingsView />
       </PreferencesProvider>
