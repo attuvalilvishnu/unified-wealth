@@ -932,3 +932,34 @@
   margin: 0;
   font-weight: 600;
 }
+
+.lockBar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--surface-raised, rgba(255, 255, 255, 0.05));
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+
+.lockBar span {
+  flex: 1;
+  min-width: 180px;
+}
+
+.lockSet {
+  display: contents;
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+}
+
+.lockSet:disabled input,
+.lockSet:disabled select {
+  opacity: 0.6;
+  cursor: not-allowed;
+}

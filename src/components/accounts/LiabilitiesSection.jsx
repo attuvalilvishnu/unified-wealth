@@ -1,7 +1,17 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Check, Goal, HandCoins, ListOrdered, Pencil, Plus, Trash2 } from 'lucide-react';
+import {
+  Check,
+  Goal,
+  HandCoins,
+  ListOrdered,
+  Lock,
+  LockOpen,
+  Pencil,
+  Plus,
+  Trash2,
+} from 'lucide-react';
 import { Button } from '@/components/common/Button';
 import { PlanSheet } from '@/components/calculator/PlanSheet';
 import { Card } from '@/components/common/Card';
@@ -847,6 +857,8 @@ export function LiabilitiesSection() {
   const [loans, setLoans] = useState(null);
   const [error, setError] = useState('');
   const [form, setForm] = useState(null); // { ...fields, id? } while adding or updating
+  // A saved loan's figures open locked, so they are not changed by mistake
+  const [unlocked, setUnlocked] = useState(false);
   const [reading, setReading] = useState('');
   const [saving, setSaving] = useState(false);
   const [paying, setPaying] = useState(null); // { id, amount }
@@ -1036,6 +1048,8 @@ export function LiabilitiesSection() {
   // The form, filled in from a saved loan, with today's balance
   const openUpdate = (loan, now, focus = null) => {
     setFocusField(focus);
+    // Opened to fill in one missing figure: open to typing
+    setUnlocked(Boolean(focus));
     setForm({
       ...EMPTY,
       ...Object.fromEntries(
@@ -1348,7 +1362,12 @@ export function LiabilitiesSection() {
               <Button size="sm" onClick={closeForm} disabled={saving}>
                 Cancel
               </Button>
-              <Button variant="primary" size="sm" onClick={save} disabled={saving || !form.balance}>
+              <Button
+                variant="primary"
+                size="sm"
+                onClick={save}
+                disabled={saving || !form.balance || (form.id && !unlocked)}
+              >
                 {saving ? 'Saving…' : form.id ? 'Save changes' : 'Save loan'}
               </Button>
             </div>
@@ -1362,70 +1381,89 @@ export function LiabilitiesSection() {
                 {error}
               </p>
             )}
-            <div className={styles.row}>
-              <input
-                ref={fileRef}
-                type="file"
-                accept="image/png,image/jpeg,application/pdf"
-                aria-label="Screenshot or statement of the loan"
-                onChange={(e) => readFile(e.target.files?.[0])}
-                disabled={saving || Boolean(reading)}
-              />
-              <span className={styles.muted}>
-                {reading ||
-                  'Fill in from a screenshot of your lender’s app or a PDF statement, then check the figures. Its account number is not kept.'}
-              </span>
-            </div>
-            <div className={styles.grid}>
-              {field('name', 'Name')}
-              {field('lender', 'Lender')}
-              {field('balance', 'Balance owing', { inputMode: 'decimal', required: true })}
-              {field('asOf', 'Balance as of', { type: 'date' })}
-              {field('interestRate', 'Interest rate (%)', { inputMode: 'decimal' })}
-              {field('payment', 'Payment', { inputMode: 'decimal' })}
-              <label className={styles.field}>
-                <span>How often</span>
-                <select
-                  value={form.paymentFrequency}
-                  onChange={(e) => setForm((f) => ({ ...f, paymentFrequency: e.target.value }))}
-                  disabled={saving}
-                >
-                  {PAYMENT_FREQUENCIES.map((f) => (
-                    <option key={f.value} value={f.value}>
-                      {f.label}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              {field('nextPaymentDate', 'Next payment on', { type: 'date' })}
-              {field('startDate', 'Loan started', {
-                type: 'date',
-                title: 'The day the loan was taken out, not its first payment',
-              })}
-              {field('termMonths', 'Term (months)', { inputMode: 'numeric' })}
-              <div className={styles.fieldWithNote}>
-                {field(
-                  'endDate',
-                  form.endAuto ? 'Term ends (from start and term)' : 'Term ends (maturity)',
-                  { type: 'date' },
+            {form.id && (
+              <div className={styles.lockBar}>
+                {unlocked ? (
+                  <LockOpen size={15} aria-hidden="true" />
+                ) : (
+                  <Lock size={15} aria-hidden="true" />
                 )}
-                {formTermEnd && formTermEnd !== form.endDate && (
-                  <span className={styles.statNote}>
-                    The start and term give {statementDate(formTermEnd)}.{' '}
-                    <button
-                      type="button"
-                      className={styles.linkButton}
-                      onClick={() =>
-                        setForm((f) => ({ ...f, endDate: formTermEnd, endAuto: true }))
-                      }
-                    >
-                      Use it
-                    </button>
-                  </span>
-                )}
+                <span>
+                  {unlocked
+                    ? 'Unlocked: changes are saved when you press Save changes.'
+                    : 'Locked, so these figures are not changed by mistake.'}
+                </span>
+                <Button size="sm" onClick={() => setUnlocked((u) => !u)} disabled={saving}>
+                  {unlocked ? 'Lock' : 'Unlock to edit'}
+                </Button>
               </div>
-              {field('originalAmount', 'Amount borrowed (if known)', { inputMode: 'decimal' })}
-            </div>
+            )}
+            <fieldset className={styles.lockSet} disabled={Boolean(form.id) && !unlocked}>
+              <div className={styles.row}>
+                <input
+                  ref={fileRef}
+                  type="file"
+                  accept="image/png,image/jpeg,application/pdf"
+                  aria-label="Screenshot or statement of the loan"
+                  onChange={(e) => readFile(e.target.files?.[0])}
+                  disabled={saving || Boolean(reading)}
+                />
+                <span className={styles.muted}>
+                  {reading ||
+                    'Fill in from a screenshot of your lender’s app or a PDF statement, then check the figures. Its account number is not kept.'}
+                </span>
+              </div>
+              <div className={styles.grid}>
+                {field('name', 'Name')}
+                {field('lender', 'Lender')}
+                {field('balance', 'Balance owing', { inputMode: 'decimal', required: true })}
+                {field('asOf', 'Balance as of', { type: 'date' })}
+                {field('interestRate', 'Interest rate (%)', { inputMode: 'decimal' })}
+                {field('payment', 'Payment', { inputMode: 'decimal' })}
+                <label className={styles.field}>
+                  <span>How often</span>
+                  <select
+                    value={form.paymentFrequency}
+                    onChange={(e) => setForm((f) => ({ ...f, paymentFrequency: e.target.value }))}
+                    disabled={saving}
+                  >
+                    {PAYMENT_FREQUENCIES.map((f) => (
+                      <option key={f.value} value={f.value}>
+                        {f.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                {field('nextPaymentDate', 'Next payment on', { type: 'date' })}
+                {field('startDate', 'Loan started', {
+                  type: 'date',
+                  title: 'The day the loan was taken out, not its first payment',
+                })}
+                {field('termMonths', 'Term (months)', { inputMode: 'numeric' })}
+                <div className={styles.fieldWithNote}>
+                  {field(
+                    'endDate',
+                    form.endAuto ? 'Term ends (from start and term)' : 'Term ends (maturity)',
+                    { type: 'date' },
+                  )}
+                  {formTermEnd && formTermEnd !== form.endDate && (
+                    <span className={styles.statNote}>
+                      The start and term give {statementDate(formTermEnd)}.{' '}
+                      <button
+                        type="button"
+                        className={styles.linkButton}
+                        onClick={() =>
+                          setForm((f) => ({ ...f, endDate: formTermEnd, endAuto: true }))
+                        }
+                      >
+                        Use it
+                      </button>
+                    </span>
+                  )}
+                </div>
+                {field('originalAmount', 'Amount borrowed (if known)', { inputMode: 'decimal' })}
+              </div>
+            </fieldset>
           </div>
         )}
       </PlanSheet>

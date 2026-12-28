@@ -110,6 +110,12 @@ describe('LiabilitiesSection', () => {
     render(<LiabilitiesSection />);
     fireEvent.click(await screen.findByRole('button', { name: 'Update' }));
     expect(screen.getByText(/The start and term give Sep 1, 2031/)).toBeInTheDocument();
+    // A saved loan opens locked
+    expect(screen.getByLabelText('Loan started')).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Save changes' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Unlock to edit' }));
+    expect(screen.getByLabelText('Loan started')).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Save changes' })).toBeEnabled();
     fireEvent.change(screen.getByLabelText('Loan started'), { target: { value: '2025-08-01' } });
     expect(screen.getByLabelText(/Term ends/)).toHaveValue('2031-08-01');
   });
