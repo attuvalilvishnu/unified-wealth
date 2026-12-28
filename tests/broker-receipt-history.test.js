@@ -69,12 +69,12 @@ describe('uploading receipts again', () => {
     expect(rows[0]).toMatchObject({ duplicate: true, action: 'skip' });
   });
 
-  it('changes one saved as the other kind, without adding it twice', () => {
+  it('adds a spousal receipt of the same amount as a saved own one: they are two', () => {
     const { rows } = reconcileContributionRows({
       candidateRows: [upload({ description: 'Spousal RRSP · First 60 days of 2026' })],
       existingManualEntries: saved,
     });
-    expect(rows[0]).toMatchObject({ duplicate: false, replacesKind: 'own', action: 'additive' });
+    expect(rows[0]).toMatchObject({ duplicate: false, action: 'additive' });
   });
 
   it('keeps receipts of several files apart, even of one period', () => {
@@ -85,28 +85,5 @@ describe('uploading receipts again', () => {
       ],
     });
     expect(rows.map((row) => row.amount)).toEqual([222.11, 95.19]);
-  });
-});
-
-describe('a receipt saved as both kinds', () => {
-  it('is saved once more as the kind picked now, so one copy is left', () => {
-    const both = [
-      receipt({ id: 'a', amount: 1338.75, description: 'RRSP · First 60 days of 2026' }),
-      receipt({ id: 'b', amount: 1338.75, description: 'Spousal RRSP · First 60 days of 2026' }),
-    ];
-    const { rows } = reconcileContributionRows({
-      candidateRows: [
-        {
-          accountType: 'RRSP',
-          taxYear: 2025,
-          amount: 1338.75,
-          source: 'cra_pdf',
-          institution: 'Example Life',
-          description: 'Spousal RRSP · First 60 days of 2026',
-        },
-      ],
-      existingManualEntries: both,
-    });
-    expect(rows[0]).toMatchObject({ duplicate: false, replacesKind: 'own', action: 'additive' });
   });
 });

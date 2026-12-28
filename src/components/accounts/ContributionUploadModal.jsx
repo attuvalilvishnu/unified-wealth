@@ -49,7 +49,8 @@ function ProofBadge({ entry }) {
   );
 }
 
-function statusBadge({ status, alreadySaved }) {
+function statusBadge({ status, alreadySaved, duplicate }) {
+  if (duplicate) return { tone: 'emerald', label: 'Saved' };
   if (alreadySaved) return { tone: 'emerald', label: 'Updated' };
   if (status === 'record') return { tone: 'neutral', label: 'Record' };
   if (status === 'matched') return { tone: 'emerald', label: 'Matched' };
@@ -934,17 +935,6 @@ export function ContributionUploadModal({
                   : `${reconciliation.rows.filter((row) => row.duplicate).length} receipts here are already saved, so they are not added again.`}
               </div>
             )}
-            {reconciliation.rows
-              .filter((row) => row.replacesKind)
-              .map((row) => (
-                <div key={`kind-${row.key}`} className={styles.infoBanner}>
-                  {formatCurrency(row.amount, displayCurrency)} {row.taxYear} was saved before as{' '}
-                  {row.replacesKind === 'spousal' ? 'a spousal RRSP' : 'your own RRSP'}. Saving
-                  changes it to {row.replacesKind === 'spousal' ? 'your own RRSP' : 'a spousal RRSP'}
-                  , without counting it twice.
-                </div>
-              ))}
-
             {/* A year the CRA already gave the total for: a receipt changes nothing there */}
             {[
               ...new Set(

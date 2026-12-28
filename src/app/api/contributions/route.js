@@ -13,11 +13,6 @@ const ALLOWED_SOURCES = new Set(['manual', 'csv', 'cra_pdf', 'cra_text', 'screen
 // Read from the member's own documents, as opposed to typed in
 const DOCUMENT_SOURCES = ['cra_pdf', 'cra_text', 'screenshot'];
 
-const withoutSpousal = (text) =>
-  String(text || '')
-    .replace(/^spousal\s+/i, '')
-    .trim() || null;
-
 async function fetchUserEntries(supabase, userId) {
   const { data, error } = await supabase
     .from('contribution_entries')
@@ -154,8 +149,8 @@ export async function POST(request) {
           entry.mode === 'additive' &&
           entry.source === row.source &&
           Number(entry.taxYear) === row.tax_year &&
-          // The same receipt marked spousal (or not) on another upload is still that receipt
-          withoutSpousal(entry.description) === withoutSpousal(row.description) &&
+          // Own and spousal receipts of one amount are two receipts: only the same kind is replaced
+          (entry.description || null) === row.description &&
           (entry.institution || null) === row.institution &&
           Number(entry.amount) === row.amount;
         if (sameReceipt) replaced.add(entry.id);
