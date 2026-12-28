@@ -220,6 +220,8 @@ export function ContributionUploadModal({
       }
       // Only what a file gave: a row typed in says its own kind
       if (r.accountType !== 'RRSP' || r.source === 'manual') return r;
+      // A receipt that says which plan it is (its spouse contributor box) keeps it
+      if (r.planKnown) return r;
       if (/\bspousal\b/i.test(r.description || '')) return r;
       return {
         ...r,

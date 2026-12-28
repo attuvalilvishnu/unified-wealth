@@ -734,8 +734,16 @@ function parseRrspBoxReceipt(text, defaultInstitution, sourceKind) {
   if (!yearMatch || !boxes) return [];
   const taxYear = Number(yearMatch[1]);
   const amount = (raw) => Number(String(raw).replace(/,/g, '')) || 0;
-  // Filled in only for a spousal RRSP: the name of the spouse who paid
-  const spousal = /\bspousal\s+(?:rrsp|plan)\b/i.test(flat);
+  // A spousal RRSP: said in words, or the receipt's "Name of spouse contributor" box filled in,
+  // which puts the spouse's SIN beside the owner's: two SINs for each copy of the receipt (they
+  // are blanked out before this is read, so they are counted). A receipt with that box left empty
+  // is the owner's own. Either way the receipt says which plan it is (planKnown)
+  const saysSpousal = /\bspousal\s+(?:rrsp|plan)\b/i.test(flat);
+  const copies = (flat.match(/\bname\s+of\s+spouse\s+contributor\b/gi) || []).length;
+  const hasContributorBox = copies > 0;
+  const sinCount = (flat.match(/\*{3}-\*{3}-\*{3}|\b\d{3}[-\s]\d{3}[-\s]\d{3}\b/g) || []).length;
+  const spousal = saysSpousal || (hasContributorBox && sinCount >= 2 * copies);
+  const planKnown = saysSpousal || hasContributorBox;
   const kind = spousal ? 'Spousal RRSP' : 'RRSP';
   const row = (value, period) => ({
     accountType: 'RRSP',
@@ -747,6 +755,7 @@ function parseRrspBoxReceipt(text, defaultInstitution, sourceKind) {
     description: `${kind} · ${period}`,
     source: sourceKind,
     confidence: 'high',
+    ...(planKnown ? { planKnown: true } : {}),
   });
   const rows = [];
   if (amount(boxes[1]) > 0) rows.push(row(amount(boxes[1]), `Mar–Dec ${taxYear}`));
