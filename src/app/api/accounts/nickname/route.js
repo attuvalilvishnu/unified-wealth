@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { revalidatePath } from 'next/cache';
 import { getAuthenticatedContext } from '@/lib/supabase/server';
 
 export async function PATCH(request) {
@@ -43,6 +44,8 @@ export async function PATCH(request) {
     if (saveError) {
       return NextResponse.json({ error: 'Failed to update account nickname.' }, { status: 500 });
     }
+    // Other pages show it when next opened; the open one updates itself
+    revalidatePath('/', 'layout');
     return NextResponse.json({ account: { id: accountId, nickname: normalizedNickname } });
   }
 
@@ -60,6 +63,10 @@ export async function PATCH(request) {
       { status: error?.code === 'PGRST116' ? 404 : 500 }
     );
   }
+
+  // Other pages show it when next opened; the open one updates itself
+
+  revalidatePath('/', 'layout');
 
   return NextResponse.json({ account: data });
 }

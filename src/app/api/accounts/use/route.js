@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { revalidatePath } from 'next/cache';
 import { ACCOUNT_USES } from '@/lib/portfolio/accountLabel';
 import { getAuthenticatedContext } from '@/lib/supabase/server';
 
@@ -40,5 +41,7 @@ export async function PATCH(request) {
   if (error) {
     return NextResponse.json({ error: 'Could not save your choice.' }, { status: 500 });
   }
+  // Other pages show it when next opened; the open one updates itself
+  revalidatePath('/', 'layout');
   return NextResponse.json({ accountId, use: body.use });
 }

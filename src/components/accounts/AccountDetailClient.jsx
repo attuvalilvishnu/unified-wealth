@@ -675,6 +675,8 @@ export function AccountDetailClient({
   const [transferOverrides, setTransferOverrides] = useState({});
   const [transferError, setTransferError] = useState('');
   const [nicknameOverride, setNicknameOverride] = useState(undefined);
+  // A use saved on this page, shown without reloading it
+  const [useOverride, setUseOverride] = useState(null);
   const [editingNickname, setEditingNickname] = useState(false);
   const [nicknameDraft, setNicknameDraft] = useState('');
   const [savingNickname, setSavingNickname] = useState(false);
@@ -869,9 +871,10 @@ export function AccountDetailClient({
 
   const displayTargetAccount = useMemo(() => {
     if (!targetAccount) return null;
-    if (nicknameOverride === undefined) return targetAccount;
+    const saved = useOverride ? { ...targetAccount, accountUse: useOverride } : targetAccount;
+    if (nicknameOverride === undefined) return saved;
     return {
-      ...targetAccount,
+      ...saved,
       nickname: nicknameOverride,
       accountName: getAccountDisplayName({
         ...targetAccount,
@@ -879,7 +882,7 @@ export function AccountDetailClient({
         accountName: targetAccount.rawAccountName || targetAccount.accountName,
       }),
     };
-  }, [targetAccount, nicknameOverride]);
+  }, [targetAccount, nicknameOverride, useOverride]);
 
   const handleSaveAccountNickname = async (e) => {
     e.preventDefault();
@@ -908,12 +911,8 @@ export function AccountDetailClient({
       if (!res.ok) {
         throw new Error('Could not save account nickname.');
       }
-      // Reloads this page and drops the copies kept of the others, which show the old name.
-      // The saved name then takes over from the local one in the same update.
-      startTransition(() => {
-        refreshPages();
-        setNicknameOverride(undefined);
-      });
+      // The name shows here at once, without reloading the page; the save marks the other
+      // pages to load it when next opened
     } catch (err) {
       setNicknameOverride(undefined);
       setTransferError(err?.message || 'Could not save account nickname.');
@@ -2818,6 +2817,10 @@ export function AccountDetailClient({
               investedAccountIds={scopedInvestedIds}
               isSample={isSample}
               onSampleRename={setNicknameOverride}
+              onSaved={({ nickname, use }) => {
+                if (nickname !== undefined) setNicknameOverride(nickname);
+                if (use !== undefined) setUseOverride(use);
+              }}
             />
 
             <dl className={styles.stockAccountDetailGrid}>

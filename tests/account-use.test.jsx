@@ -5,6 +5,7 @@ import { AccountSettingsForm } from '@/components/accounts/AccountSettingsForm';
 
 const mocks = vi.hoisted(() => ({ refresh: vi.fn(), getAuthenticatedContext: vi.fn() }));
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: mocks.refresh }) }));
+vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }));
 vi.mock('@/lib/supabase/server', () => ({
   getAuthenticatedContext: mocks.getAuthenticatedContext,
 }));
@@ -31,7 +32,8 @@ describe('Account settings form', () => {
   it('saves the use and the name together', async () => {
     const save = vi.fn(async () => Response.json({}));
     vi.stubGlobal('fetch', save);
-    open();
+    const onSaved = vi.fn();
+    open({ onSaved });
     // Renaming also keeps the use, which was only guessed from the old name.
     expect(button('Cash only')).toHaveAttribute('aria-pressed', 'true');
     fireEvent.change(screen.getByLabelText('Display name'), { target: { value: 'Holiday' } });
@@ -42,7 +44,9 @@ describe('Account settings form', () => {
       ['/api/accounts/use', { accountId: 'a', use: 'cash' }],
       ['/api/accounts/nickname', { accountId: 'a', nickname: 'Holiday' }],
     ]);
-    expect(mocks.refresh).toHaveBeenCalled();
+    // Shown on the page at once, without reloading it
+    expect(onSaved).toHaveBeenCalledWith({ nickname: 'Holiday', use: 'cash' });
+    expect(mocks.refresh).not.toHaveBeenCalled();
   });
 
   it('sends only what changed, and says when it is not saved', async () => {

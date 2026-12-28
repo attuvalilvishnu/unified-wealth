@@ -149,6 +149,8 @@ export function AccountsView({
   const [transferOverrides, setTransferOverrides] = useState({});
   const router = useRouter();
   const [nicknameOverrides, setNicknameOverrides] = useState({});
+  // A use saved here, shown before the page next loads
+  const [useOverrides, setUseOverrides] = useState({});
   const [accountDetailsId, setAccountDetailsId] = useState(null);
   const [savedEntries, setSavedEntries] = useState(contributionEntries);
   const [contribModalOpen, setContribModalOpen] = useState(initialCraUploadOpen);
@@ -166,7 +168,8 @@ export function AccountsView({
 
   const effectiveAccounts = useMemo(
     () =>
-      accounts.map((acct) => {
+      accounts.map((saved) => {
+        const acct = useOverrides[saved.id] ? { ...saved, accountUse: useOverrides[saved.id] } : saved;
         if (!Object.prototype.hasOwnProperty.call(nicknameOverrides, acct.id)) {
           return acct;
         }
@@ -181,7 +184,7 @@ export function AccountsView({
           }),
         };
       }),
-    [accounts, nicknameOverrides]
+    [accounts, nicknameOverrides, useOverrides]
   );
 
   const accountsWithReturn = useMemo(() => {
@@ -1452,6 +1455,11 @@ export function AccountsView({
               onSampleRename={(nickname) =>
                 setNicknameOverrides((prev) => ({ ...prev, [accountDetailsAccount.id]: nickname }))
               }
+              onSaved={({ nickname, use }) => {
+                const id = accountDetailsAccount.id;
+                if (nickname !== undefined) setNicknameOverrides((prev) => ({ ...prev, [id]: nickname }));
+                if (use !== undefined) setUseOverrides((prev) => ({ ...prev, [id]: use }));
+              }}
             />
 
             <dl className={styles.accountDetailsGrid}>

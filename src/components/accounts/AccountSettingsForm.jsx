@@ -1,7 +1,6 @@
 'use client';
 
-import { useId, useState, useTransition } from 'react';
-import { useRefreshPages } from '@/lib/hooks/useRefreshPages';
+import { useId, useState } from 'react';
 import { Save } from 'lucide-react';
 import { ModalHeaderAction } from '@/components/common/Modal';
 import { isSavingsAccount } from '@/lib/portfolio/accountLabel';
@@ -32,13 +31,12 @@ export function AccountSettingsForm({
   investedAccountIds,
   isSample = false,
   onSampleRename,
+  onSaved,
 }) {
-  const refreshPages = useRefreshPages();
   const formId = useId();
   const [pickedUse, setPickedUse] = useState(null);
   const [nameDraft, setNameDraft] = useState(name);
   const [saving, setSaving] = useState(false);
-  const [refreshing, startTransition] = useTransition();
   const [message, setMessage] = useState(null);
 
   const hasInvestments = investedAccountIds.has(account.id);
@@ -49,7 +47,7 @@ export function AccountSettingsForm({
   const useChanged = !isSample && !hasInvestments && use !== account.accountUse;
   const nickname = nameDraft.trim().slice(0, 60) || null;
   const nameChanged = nickname !== name;
-  const busy = saving || refreshing;
+  const busy = saving;
 
   const save = async (event) => {
     event.preventDefault();
@@ -66,12 +64,13 @@ export function AccountSettingsForm({
         await patch('/api/accounts/nickname', { accountId: account.id, nickname });
       }
       setMessage({ text: 'Saved' });
+      // Shown on this page straight away, without reloading it; the other pages show it when
+      // next opened
+      onSaved?.({ nickname: nameChanged ? nickname : undefined, use: useChanged ? use : undefined });
     } catch (err) {
       setMessage({ text: err?.message, isError: true });
     } finally {
       setSaving(false);
-      // Reloads this page and drops the copies kept of the others, which show the old values.
-      startTransition(() => refreshPages());
     }
   };
 
