@@ -545,6 +545,15 @@ describe('comparing portfolio mixes', () => {
     await waitFor(() => expect(onSavedMix).toHaveBeenCalledTimes(2));
     fireEvent.click(screen.getByRole('button', { name: 'Compare Bonds tilt' }));
     expect(screen.getByRole('group', { name: /Bonds tilt/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Compare Bonds tilt' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    // Tapped again it goes, rather than coming twice; and back
+    fireEvent.click(screen.getByRole('button', { name: 'Compare Bonds tilt' }));
+    expect(screen.queryByRole('group', { name: /Bonds tilt/ })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Compare Bonds tilt' }));
+    expect(screen.getAllByRole('group', { name: /Bonds tilt/ })).toHaveLength(1);
     fireEvent.click(screen.getByRole('button', { name: 'Delete saved mix Bonds tilt' }));
     expect(onSavedMix).toHaveBeenLastCalledWith({ removeId: 'mix-old' });
   });

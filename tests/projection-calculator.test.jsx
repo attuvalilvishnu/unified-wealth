@@ -445,6 +445,7 @@ describe('Portfolio Return Projection Calculator', () => {
 
     // One account: the RESP takes the mix made for it
     fireEvent.click(plan.getByRole('checkbox', { name: 'Split by account' }));
+    fireEvent.change(plan.getByRole('spinbutton', { name: 'Add each year' }), { target: { value: '12000' } });
     fireEvent.click(plan.getByRole('button', { name: 'Saving for a child? Add an RESP' }));
     const pickResp = plan.getByRole('combobox', { name: 'RESP return from a saved mix' });
     // Made for an RESP first
@@ -452,6 +453,13 @@ describe('Portfolio Return Projection Calculator', () => {
     fireEvent.change(pickResp, { target: { value: 'mix-r' } });
     expect(plan.getByRole('spinbutton', { name: 'RESP expected return a year' })).toHaveValue(6.2);
     expect(plan.getByRole('note')).toHaveTextContent(/For school: what it made a year over 20 years/);
+    // The plan's 7% for the TFSA, 6.2% for the RESP: together a little under 7%
+    const together = plan
+      .getAllByRole('status')
+      .find((el) => /Together, your accounts make about/.test(el.textContent));
+    expect(together).toHaveTextContent(/RESP has its own return, the rest 7%, RESP grants included\./);
+    const blended = Number(together.querySelector('strong').textContent.match(/[\d.]+/)[0]);
+    expect(blended).not.toBe(7);
   });
 
   it('plans an RESP in the split, with its grant, when asked', () => {

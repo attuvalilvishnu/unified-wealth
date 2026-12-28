@@ -396,7 +396,7 @@
 
 .splitHead {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   justify-content: space-between;
   gap: 8px;
   color: var(--text-primary);
@@ -808,17 +808,46 @@
   gap: 4px;
 }
 
+.splitName {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+/* Which saved mix an account's return comes from, by its name */
 .mixSelect {
-  min-height: 36px;
-  padding: 6px 8px;
+  flex-shrink: 1;
+  max-width: 60%;
+  min-height: 30px;
+  padding: 4px 8px;
   border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-md);
-  color: var(--text-primary);
+  border-radius: var(--radius-pill);
+  color: var(--text-secondary);
   background: var(--bg-surface);
   font: inherit;
-  font-size: 13px;
+  font-size: 12px;
+  text-overflow: ellipsis;
+}
+
+.mixSelectOn {
+  border-color: var(--accent-emerald-bright);
+  color: var(--accent-emerald-bright);
 }
 
 .mixWarn {
   color: var(--accent-amber-text, var(--text-secondary));
+}
+
+.blended {
+  padding: 8px 10px;
+  border-radius: var(--radius-md);
+  color: var(--text-secondary);
+  background: var(--bg-surface);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.blended strong {
+  color: var(--text-primary);
 }

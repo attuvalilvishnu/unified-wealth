@@ -528,6 +528,35 @@ export function CalculatorView({
       ? buildSplitProjection({ ...assumptions, ...splitInputs(), annualContribution: yearlyAdded, maxYears })
       : buildReturnProjection({ ...assumptions, annualContribution: yearlyAdded, maxYears });
   const projection = project(yearsShown);
+  // Split, with accounts at their own returns: the one return a year that gives the same value
+  // for all of it together (RESP grants included), to read next to the plan's
+  const blendedPct = useMemo(() => {
+    if (!split) return null;
+    const target = projection.schedule[yearsShown].endingBalance;
+    const valueAt = (pct) =>
+      buildReturnProjection({
+        ...assumptions,
+        annualReturnPct: pct - (assumptions.reinvestDividends ? assumptions.dividendYieldPct : 0),
+        annualContribution: yearlyAdded,
+        maxYears: yearsShown,
+      }).schedule[yearsShown].endingBalance;
+    let low = -50;
+    let high = 100;
+    if (!(valueAt(low) <= target && valueAt(high) >= target)) return null;
+    for (let i = 0; i < 40; i += 1) {
+      const mid = (low + high) / 2;
+      if (valueAt(mid) < target) low = mid;
+      else high = mid;
+    }
+    return Math.round(((low + high) / 2) * 10) / 10;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [split, JSON.stringify(projection.schedule[yearsShown]), JSON.stringify(assumptions), yearlyAdded, yearsShown]);
+  const ownReturns = split
+    ? SPLIT_TYPES.filter((name) => {
+        const own = accountReturn[name];
+        return own !== null && own !== undefined && own !== '' && projection.byAccount[name][yearsShown].endingBalance >= 0.5;
+      })
+    : [];
 
   // For the mixes on the Plan page: the plan's years and, in the first year, what it puts in
   // each kind of account, split by the room as the plan does (also when it isn't shown split).
@@ -874,6 +903,8 @@ export function CalculatorView({
       <PlanSheet
         open={planOpen}
         onClose={closePlan}
+        // As wide as the mixes' panel, so the Plan page's panels match
+        wide
         title="Your plan"
         action={
           unsaved ? (
@@ -1048,9 +1079,32 @@ export function CalculatorView({
                     return (
                       <div key={name} className={styles.splitRow}>
                         <div className={styles.splitHead}>
-                          <strong>{name}</strong>
-                          {madeSoFar !== null && (
-                            <span className={styles.hint}>Made {madeSoFar}% a year so far</span>
+                          <span className={styles.splitName}>
+                            <strong>{name}</strong>
+                            {madeSoFar !== null && (
+                              <span className={styles.hint}>Made {madeSoFar}% a year so far</span>
+                            )}
+                          </span>
+                          {savedMixes.length > 0 && (
+                            <select
+                              className={`${styles.mixSelect} ${mixFor(`${name.toLowerCase()}ReturnMix`, own) ? styles.mixSelectOn : ''}`}
+                              title="Take this account's return from a saved mix"
+                              aria-label={`${name} return from a saved mix`}
+                              value={mixFor(`${name.toLowerCase()}ReturnMix`, own)?.id || ''}
+                              onChange={(e) => {
+                                const mix = savedMixes.find((m) => m.id === e.target.value);
+                                set(returnField, mix ? mix.returnPct : '');
+                                set(`${name.toLowerCase()}ReturnMix`, mix ? mix.id : '');
+                              }}
+                            >
+                              <option value="">Return: the plan&rsquo;s</option>
+                              {mixesFirstFor(savedMixes, name).map((mix) => (
+                                <option key={mix.id} value={mix.id}>
+                                  {mix.name} · {mix.returnPct}%
+                                  {mix.account && mix.account !== name ? ` (made for ${mix.account === 'ALL' ? 'all accounts' : mix.account})` : ''}
+                                </option>
+                              ))}
+                            </select>
                           )}
                         </div>
                         <div className={styles.splitInputs}>
@@ -1100,29 +1154,6 @@ export function CalculatorView({
                             <span className={styles.affix}>%</span>
                           </span>
                         </div>
-                        {savedMixes.length > 0 && (
-                          <label className={styles.mixPick}>
-                            <span className={styles.hint}>Return from a saved mix</span>
-                            <select
-                              className={styles.mixSelect}
-                              aria-label={`${name} return from a saved mix`}
-                              value={mixFor(`${name.toLowerCase()}ReturnMix`, own)?.id || ''}
-                              onChange={(e) => {
-                                const mix = savedMixes.find((m) => m.id === e.target.value);
-                                set(returnField, mix ? mix.returnPct : '');
-                                set(`${name.toLowerCase()}ReturnMix`, mix ? mix.id : '');
-                              }}
-                            >
-                              <option value="">None: the plan&rsquo;s return</option>
-                              {mixesFirstFor(savedMixes, name).map((mix) => (
-                                <option key={mix.id} value={mix.id}>
-                                  {mix.name} · {mix.returnPct}%
-                                  {mix.account && mix.account !== name ? ` (made for ${mix.account === 'ALL' ? 'all accounts' : mix.account})` : ''}
-                                </option>
-                              ))}
-                            </select>
-                          </label>
-                        )}
                         {mixFor(`${name.toLowerCase()}ReturnMix`, own) && (
                           <MixReturnNote mix={mixFor(`${name.toLowerCase()}ReturnMix`, own)} years={yearsShown} />
                         )}
@@ -1230,6 +1261,14 @@ export function CalculatorView({
                 ` Your portfolio has made ${live.yearlyReturnPct}% a year so far.`}
             </span>
             {returnMix && <MixReturnNote mix={returnMix} years={yearsShown} />}
+            {blendedPct !== null && ownReturns.length > 0 && Math.abs(blendedPct - (Number(returnPct) || 0)) >= 0.05 && (
+              <span className={styles.blended} role="status">
+                Together, your accounts make about <strong>{blendedPct}% a year</strong>:{' '}
+                {ownReturns.join(', ')} {ownReturns.length > 1 ? 'have' : 'has'} {ownReturns.length > 1 ? 'their' : 'its'} own
+                return{ownReturns.length > 1 ? 's' : ''}, the rest {Number(returnPct) || 0}%
+                {projection.schedule[yearsShown].cumulativeGrants >= 0.5 ? ', RESP grants included' : ''}.
+              </span>
+            )}
           </div>
 
           <div className={styles.field}>

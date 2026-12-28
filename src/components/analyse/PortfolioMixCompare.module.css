@@ -640,6 +640,10 @@
   font-weight: 400;
 }
 
+.savedChip:has(.savedShown) {
+  border-color: var(--accent-emerald-bright);
+}
+
 .savedChip {
   display: inline-flex;
   align-items: center;
@@ -1237,4 +1241,14 @@
   font-size: 12px;
   font-weight: 600;
   cursor: pointer;
+}
+
+.savedLoad strong {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.savedShown strong {
+  color: var(--accent-emerald-bright);
 }

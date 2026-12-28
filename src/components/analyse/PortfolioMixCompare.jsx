@@ -1328,6 +1328,17 @@ export function PortfolioMixCompare({
     setSaveStates((prev) => ({ ...prev, [tag]: { state: ok ? 'saved' : 'failed', sig } }));
   };
   // A saved mix taken back in: a new mix with its name, or in place of the last when full
+  // Where a saved mix is being compared already (the same holdings), or -1
+  const shownAt = (saved) => {
+    const sig = saved.rows.map((r) => `${r.symbol}:${Math.round(r.weight * 10)}`).join();
+    return mixes.findIndex((_, k) => holdingSig(k) === sig);
+  };
+  // Tapped again, a saved mix being compared is taken out: never a second copy
+  const toggleSaved = (saved) => {
+    const at = shownAt(saved);
+    if (at < 0) loadSaved(saved);
+    else if (mixes.length > 1) removeMix(at);
+  };
   const loadSaved = (saved) => {
     const rows = saved.rows.map((r) => ({ symbol: r.symbol, weight: String(r.weight) }));
     const at = mixes.length < MAX_MIXES ? mixes.length : mixes.length - 1;
@@ -2093,7 +2104,8 @@ export function PortfolioMixCompare({
               <span className={styles.fieldLabel} id="saved-mixes-label">
                 Saved mixes{' '}
                 <span className={styles.savedHint}>
-                  · tap one to compare it{mixes.length >= MAX_MIXES ? ', in place of the last' : ''}
+                  · tap to compare, tap again to take out
+                  {mixes.length >= MAX_MIXES ? '; a new one takes the last place' : ''}
                 </span>
               </span>
               <span className={styles.chips}>
@@ -2101,11 +2113,22 @@ export function PortfolioMixCompare({
                   <span key={m.id} className={styles.savedChip}>
                     <button
                       type="button"
-                      className={styles.savedLoad}
+                      className={`${styles.savedLoad} ${shownAt(m) >= 0 ? styles.savedShown : ''}`}
                       aria-label={`Compare ${m.name}`}
-                      onClick={() => loadSaved(m)}
+                      aria-pressed={shownAt(m) >= 0}
+                      title={
+                        shownAt(m) >= 0
+                          ? mixes.length > 1
+                            ? 'Being compared: tap to take it out'
+                            : 'Being compared'
+                          : 'Tap to compare it'
+                      }
+                      onClick={() => toggleSaved(m)}
                     >
-                      <strong>{m.name}</strong>
+                      <strong>
+                        {shownAt(m) >= 0 && <Check size={12} aria-hidden="true" />}
+                        {m.name}
+                      </strong>
                       <span>
                         {SAVED_FOR[m.account] || 'Any account'} · {m.returnPct}% a year
                       </span>
