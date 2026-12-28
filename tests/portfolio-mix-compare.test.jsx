@@ -611,6 +611,37 @@ describe('comparing portfolio mixes', () => {
     expect(rows.at(-1)).toHaveTextContent(/in dividends/);
   });
 
+  it('looks back over the years picked, from January, with the amounts in Edit mixes', async () => {
+    window.localStorage.setItem(
+      'uw_analyse_mixes_v1',
+      JSON.stringify({ mixes: [[{ symbol: 'VFV', weight: '100' }]], years: 2 }),
+    );
+    open();
+    await waitFor(() => expect(screen.getByText(/Based on/)).toBeInTheDocument(), {
+      timeout: 3000,
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'The past' }));
+    expect(
+      screen.getByRole('heading', { name: /would have done, 2025 to 2026$/ }),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/Jan 2025 to Dec 2026, the 2 years picked/)).toBeInTheDocument();
+    const rows = within(
+      screen.getByRole('table', { name: 'The past run, a year at a time' }),
+    ).getAllByRole('row');
+    expect(rows.slice(1).map((r) => r.querySelector('th').textContent)).toEqual(['2025', '2026']);
+  });
+
+  it('says when the prices go back less far than the years picked', async () => {
+    open();
+    await waitFor(() => expect(screen.getByText(/ended highest in/)).toBeInTheDocument(), {
+      timeout: 3000,
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'The past' }));
+    expect(
+      screen.getByText(/go back only this far, 4 years, not the 10 years picked/),
+    ).toBeInTheDocument();
+  });
+
   it('splits the past run into calendar years, each with its own return', () => {
     const r = (total, price = total) => ({ total, price });
     // 20 months, May 2024 to Dec 2025: 8 in 2024, then 12; 1% a month of price, and 0.5% more
@@ -732,7 +763,7 @@ describe('comparing portfolio mixes', () => {
     expect(rows[1]).toHaveTextContent('+$3,000 in these months');
     expect(rows.at(-1)).toHaveTextContent('$0 that year');
     expect(screen.getByText(/Not in yet: \+\$400 put in since Dec 2026/)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Amounts in Edit mixes' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Last 10 years' }));
     expect(screen.getByRole('heading', { name: /^What \$10,000/ })).toBeInTheDocument();
   });
 

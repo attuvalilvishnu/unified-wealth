@@ -1201,13 +1201,22 @@ export function PortfolioMixCompare({
     let pastLater = 0;
     if (real) for (const [m, amount] of byMonth) if (m > months.at(-1)) pastLater += amount;
     // With real money, the past starts at the first month any went in, not with months of nothing
-    const firstIn =
-      real && real.start <= 0
+    // With the amounts typed, the past covers the years picked, whole calendar years as far as
+    // the prices go, and the months of the year under way: 10 years to Nov 2026 is Jan 2016 to
+    // Nov 2026, and to Dec 2026, Jan 2017 to Dec 2026
+    const latest = String(months.at(-1));
+    const pastFrom = `${Number(latest.slice(0, 4)) - years + (latest.endsWith('-12') ? 1 : 0)}-01`;
+    const firstIn = real
+      ? real.start <= 0
         ? Math.max(
             0,
             real.each.findIndex((d) => d > 0),
           )
-        : 0;
+        : 0
+      : Math.max(
+          0,
+          months.findIndex((m) => m >= pastFrom),
+        );
     const pastMonths = months.slice(firstIn);
     const pastSeries = series.map((s) => s.slice(firstIn));
     const pastStart = real ? real.start : startAmount;
@@ -1228,6 +1237,8 @@ export function PortfolioMixCompare({
       months,
       stats: series.map((s) => mixStats(s)),
       pastReal: Boolean(real),
+      // The years picked go back further than the prices
+      pastShort: !real && months[0] > pastFrom,
       pastStart,
       pastMoneyIn,
       pastMonths,
@@ -1979,7 +1990,7 @@ export function PortfolioMixCompare({
                   <h3 className={styles.subTitle}>
                     {result.pastReal
                       ? `What your real deposits${allAccounts ? '' : ` to your ${accountWord}`} would have done`
-                      : `What ${money(Number(start) || 0)}${Number(added) > 0 ? ` and ${addedText}` : ''} would have done`}
+                      : `What ${money(Number(start) || 0)}${Number(added) > 0 ? ` and ${addedText}` : ''} would have done, ${result.pastMonths[0].slice(0, 4)} to ${result.pastMonths.at(-1).slice(0, 4)}`}
                   </h3>
                   <ChartViewSwitch value={chartView} onChange={setChartView} />
                 </div>
@@ -1989,11 +2000,20 @@ export function PortfolioMixCompare({
                     value={pastMoney}
                     options={[
                       ['real', 'Your real deposits'],
-                      ['typed', 'Amounts in Edit mixes'],
+                      ['typed', `Last ${years} ${years === 1 ? 'year' : 'years'}`],
                     ]}
                     onChange={setPastMoney}
                     className={styles.pastMoney}
                   />
+                )}
+                {!result.pastReal && (
+                  <p className={styles.chartNote}>
+                    {monthLabel(result.pastMonths[0])} to {monthLabel(result.pastMonths.at(-1))}
+                    {result.pastShort
+                      ? `: the prices of these mixes go back only this far, ${span(result.pastMonths.length)}, not the ${years} years picked.`
+                      : `, the ${years} ${years === 1 ? 'year' : 'years'} picked, from January.`}{' '}
+                    Change the years in Edit mixes to look back further or less far.
+                  </p>
                 )}
                 {pastMoney === 'real' && !result.pastReal && (
                   <p className={styles.chartNote}>
