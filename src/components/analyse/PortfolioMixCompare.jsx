@@ -37,6 +37,7 @@ import {
   reachMonths,
   spreadMixReturns,
   wholeYears,
+  withStandIn,
   realDeposits,
   previousMonth,
   recentVolatility,
@@ -58,6 +59,7 @@ import { MAX_SAVED_MIXES, newMixId } from '@/lib/portfolio/savedMixes';
 import styles from './PortfolioMixCompare.module.css';
 // The amount boxes look as they do on My plan
 import calc from '@/components/calculator/CalculatorView.module.css';
+import { standInFor, standInName } from '@/lib/market/standIns';
 
 const MIX_NAMES = ['Mix A', 'Mix B', 'Mix C', 'Mix D', 'Mix E'];
 // A long mix shows its first holdings, so the others can be seen without scrolling far
@@ -1027,8 +1029,25 @@ export function PortfolioMixCompare({
     return () => clearTimeout(timer);
   }, [typedSymbols]);
 
+  // Older funds on the same index as the young ones, to look further back in the past
+  const standInSymbols = useMemo(
+    () => [
+      ...new Set(
+        symbolsKey
+          .split(',')
+          .filter(Boolean)
+          .flatMap((s) => (standInFor(s) || []).map((p) => p.symbol)),
+      ),
+    ],
+    [symbolsKey],
+  );
+
   useEffect(() => {
-    for (const symbol of [...symbolsKey.split(',').filter(Boolean), ...suggestionSymbols]) {
+    for (const symbol of [
+      ...symbolsKey.split(',').filter(Boolean),
+      ...suggestionSymbols,
+      ...standInSymbols,
+    ]) {
       if (requested.has(symbol)) continue;
       requested.add(symbol);
       fetch(`/api/instruments/${encodeURIComponent(symbol)}`)
@@ -1042,7 +1061,7 @@ export function PortfolioMixCompare({
           }));
         });
     }
-  }, [symbolsKey, suggestionSymbols, requested]);
+  }, [symbolsKey, suggestionSymbols, standInSymbols, requested]);
 
   const currencyOf = useCallback(
     (symbol) =>
@@ -1059,9 +1078,11 @@ export function PortfolioMixCompare({
         : withholdingFor(symbol, currencyOf(symbol), account),
     [account, currencyOf, held],
   );
-  const needsUsd = [...symbolsKey.split(',').filter(Boolean), ...suggestionSymbols].some(
-    (s) => market[s] && !market[s].failed && currencyOf(s) === 'USD',
-  );
+  const needsUsd = [
+    ...symbolsKey.split(',').filter(Boolean),
+    ...suggestionSymbols,
+    ...standInSymbols,
+  ].some((s) => market[s] && !market[s].failed && currencyOf(s) === 'USD');
   useEffect(() => {
     if (!needsUsd || usdCad) return;
     let live = true;
@@ -1213,10 +1234,44 @@ export function PortfolioMixCompare({
         : 0;
     // With the amounts typed, the past is the years picked, whole calendar years, as far back as
     // each mix goes: a security not listed yet has its share spread over the rest of its mix
+    // A young security reaches back with its stand-in, where there is one and its prices are in;
+    // without, its share is spread over the rest of its mix until its own prices start
+    const pastReturns = { ...returnsBySymbol };
+    const standIns = [];
+    if (!real) {
+      for (const sym of used) {
+        const parts = standInFor(sym);
+        const ready =
+          parts &&
+          parts.every(
+            (p) =>
+              market[p.symbol]?.history?.length >= 2 &&
+              (currencyOf(p.symbol) === 'CAD' || (usdCad && !usdCad.failed)),
+          );
+        if (!ready) continue;
+        const lengthened = withStandIn(
+          returnsBySymbol[sym],
+          parts.map((p) => ({
+            share: p.share,
+            returns: monthlyReturns({
+              history: market[p.symbol].history,
+              dividends: market[p.symbol].dividends || [],
+              currency: currencyOf(p.symbol),
+              withholding: withholdingOf(p.symbol),
+              usdCad: usdCad && !usdCad.failed ? usdCad : {},
+            }),
+          })),
+        );
+        if (lengthened.size > returnsBySymbol[sym].size) {
+          pastReturns[sym] = lengthened;
+          standIns.push({ symbol: sym, parts, until: firstMonth(sym) });
+        }
+      }
+    }
     const reach = real
       ? []
       : reachMonths(
-          returnsBySymbol,
+          pastReturns,
           kept.map((p) => p.weights),
           months.at(-1),
         );
@@ -1224,13 +1279,13 @@ export function PortfolioMixCompare({
     const pastMonths = real ? months.slice(firstIn) : whole.length ? whole : reach;
     const pastSeries = real
       ? series.map((s) => s.slice(firstIn))
-      : kept.map((p) => spreadMixReturns(p.weights, returnsBySymbol, pastMonths));
+      : kept.map((p) => spreadMixReturns(p.weights, pastReturns, pastMonths));
     // The securities that came later than the past's start, and from when
     const pastSpread = real
       ? []
       : used
-          .filter((sym) => firstMonth(sym) > pastMonths[0])
-          .map((sym) => ({ symbol: sym, from: firstMonth(sym) }))
+          .filter((sym) => [...pastReturns[sym].keys()].sort()[0] > pastMonths[0])
+          .map((sym) => ({ symbol: sym, from: [...pastReturns[sym].keys()].sort()[0] }))
           .sort((a, b) => a.from.localeCompare(b.from));
     const pastStart = real ? real.start : startAmount;
     const pastDeposits = real ? real.each.slice(firstIn) : null;
@@ -1252,6 +1307,8 @@ export function PortfolioMixCompare({
       pastReal: Boolean(real),
       // The years picked go back further than the prices
       pastSpread,
+      // Stand-ins used in the months shown
+      pastStandIns: standIns.filter((x) => x.until > pastMonths[0]),
       // Fewer whole years there than picked
       pastShort: !real && pastMonths.length < years * 12,
       pastStart,
@@ -1951,10 +2008,14 @@ export function PortfolioMixCompare({
                     </thead>
                     <tbody>
                       {shownYears(years).map((y) => {
+                        // Year 1 is the year from now: the next calendar year
+                        const thisYear = new Date().getFullYear();
                         const moneyIn = result.startAmount + result.monthlyAmount * 12 * y;
                         return (
                           <tr key={y}>
-                            <th scope="row">Year {y}</th>
+                            <th scope="row">
+                              Year {y} ({thisYear + y})
+                            </th>
                             <td className="tabular-nums">{money(moneyIn)}</td>
                             {names.map((name, k) => {
                               const paid = result.dividendYears[k].years[y - 1].paid;
@@ -2029,6 +2090,13 @@ export function PortfolioMixCompare({
                       : `, the last ${years} whole ${years === 1 ? 'year' : 'years'}.`}{' '}
                     {result.pastMonths.at(-1) < result.months.at(-1) &&
                       `${result.months.at(-1).slice(0, 4)} shows once December is over. `}
+                    {result.pastStandIns.length > 0 &&
+                      `Stand-ins for the years before a fund began: ${result.pastStandIns
+                        .map(
+                          (x) =>
+                            `${standInName(x.parts)} for ${x.symbol.replace(/\.(TO|NE)$/, '')} until ${monthLabel(x.until)}`,
+                        )
+                        .join(', ')}, older funds on the same index. `}
                     {result.pastSpread.length > 0 &&
                       `Prices only from: ${result.pastSpread
                         .map((x) => `${x.symbol.replace(/\.TO$/, '')} ${monthLabel(x.from)}`)

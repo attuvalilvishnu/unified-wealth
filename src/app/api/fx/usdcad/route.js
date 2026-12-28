@@ -15,7 +15,12 @@ export async function GET(request) {
   const params = new URL(request.url).searchParams;
   if (params.get('months') === '1') {
     const rates = await fetchUsdCadMonthEnds();
-    return NextResponse.json({ rates }, { headers: { 'Cache-Control': 'private, max-age=3600' } });
+    // Rates from before 2017 missing: a part answer, not kept by the browser
+    const whole = Object.keys(rates).some((month) => month < '2017-01');
+    return NextResponse.json(
+      { rates },
+      { headers: { 'Cache-Control': whole ? 'private, max-age=3600' : 'no-store' } }
+    );
   }
   const rates = await fetchUsdCadHistory(params.get('start'), params.get('end'));
   return NextResponse.json({ rates }, { headers: { 'Cache-Control': 'private, max-age=3600' } });

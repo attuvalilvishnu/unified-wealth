@@ -259,7 +259,9 @@ export async function fetchUsdCadMonthEnds({ fetchImpl = fetch, timeoutMs = 1200
     const rates = {};
     // Oldest first, so each month keeps its last day's rate
     for (const [d, rate] of [...noon, ...daily].sort(([a], [b]) => a.localeCompare(b))) rates[d.slice(0, 7)] = rate;
-    if (Object.keys(rates).length) monthEndCache = { rates, at: now };
+    // Kept only whole: with the older rates missing (a failed call), US-dollar securities would
+    // look back only to 2017 for the hours it is kept
+    if (noon.length && daily.length) monthEndCache = { rates, at: now };
     return rates;
   } catch {
     return {};

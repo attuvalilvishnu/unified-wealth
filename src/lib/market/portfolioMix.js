@@ -232,6 +232,32 @@ export function spreadMixReturns(weights, returnsBySymbol, months) {
 }
 
 /**
+ * A security's monthly returns lengthened back with a stand-in's: before its own first month,
+ * the months in which every part of the stand-in has a return, at the parts' shares. Its own
+ * months are kept as they are. `parts` is [{ returns: Map, share }].
+ */
+export function withStandIn(own, parts) {
+  if (!own?.size || !parts?.length || parts.some((p) => !p.returns?.size)) return own;
+  const first = [...own.keys()].sort()[0];
+  const out = new Map();
+  for (const month of [...parts[0].returns.keys()].sort()) {
+    if (month >= first || !parts.every((p) => p.returns.has(month))) continue;
+    out.set(
+      month,
+      parts.reduce(
+        (acc, p) => {
+          const r = p.returns.get(month);
+          return { total: acc.total + p.share * r.total, price: acc.price + p.share * r.price };
+        },
+        { total: 0, price: 0 },
+      ),
+    );
+  }
+  for (const [month, r] of own) out.set(month, r);
+  return out;
+}
+
+/**
  * Whole calendar years, January to December, the last `years` of them that `months` hold: the
  * months to look back over. Empty when not one whole year is there.
  */

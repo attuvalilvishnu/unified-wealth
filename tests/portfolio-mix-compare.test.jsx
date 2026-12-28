@@ -15,6 +15,7 @@ import {
   realDeposits,
   spreadMixReturns,
   wholeYears,
+  withStandIn,
 } from '@/lib/market/portfolioMix';
 import {
   niceTicks,
@@ -68,6 +69,21 @@ const DATA = {
     currency: 'CAD',
     history: series(10, 0.01, -0.01).slice(-20),
     dividends: [],
+    merPct: 0.2,
+    type: 'ETF',
+  },
+  // A young fund with an older one on the same index to stand in for it
+  'QQC.TO': {
+    currency: 'CAD',
+    history: series(20, 0.012, -0.01).slice(-20),
+    dividends: [],
+    merPct: 0.2,
+    type: 'ETF',
+  },
+  QQQ: {
+    currency: 'USD',
+    history: series(300, 0.013, -0.04),
+    dividends: quarterly(0.5),
     merPct: 0.2,
     type: 'ETF',
   },
@@ -173,19 +189,16 @@ describe('comparing portfolio mixes', () => {
       .map((r) => r.textContent);
     // 10 years: each of the first 5, then the 10th, then the total
     expect(
-      yearRows.slice(1).map((r) => r.match(/^(Year \d+|Total dividends over \d+ years)/)[0]),
+      yearRows
+        .slice(1)
+        .map((r) => r.match(/^(Year \d+ \(\d{4}\)|Total dividends over \d+ years)/)[0]),
     ).toEqual([
-      'Year 1',
-      'Year 2',
-      'Year 3',
-      'Year 4',
-      'Year 5',
-      'Year 10',
+      ...[1, 2, 3, 4, 5, 10].map((y) => `Year ${y} (${new Date().getFullYear() + y})`),
       'Total dividends over 10 years',
     ]);
     // Each year: the money in by then, and for each mix its value, gain and dividends
     expect(yearRows[1]).toMatch(
-      /^Year 1\$[\d,]+\$[\d,]+[+-]?\$[\d,]+ gain\$[\d,]+ a year in dividends · \$[\d,]+ a month/,
+      /^Year 1 \(\d{4}\)\$[\d,]+\$[\d,]+[+-]?\$[\d,]+ gain\$[\d,]+ a year in dividends · \$[\d,]+ a month/,
     );
     expect(screen.queryByRole('table', { name: 'The mixes side by side' })).toBeNull();
 
@@ -666,6 +679,63 @@ describe('comparing portfolio mixes', () => {
       '2025',
       '2026',
     ]);
+  });
+
+  it('looks back with a stand-in on the same index before a young fund began', async () => {
+    window.localStorage.setItem(
+      'uw_analyse_mixes_v1',
+      JSON.stringify({
+        mixes: [
+          [
+            { symbol: 'VFV', weight: '70' },
+            { symbol: 'QQC.TO', weight: '30' },
+          ],
+          [{ symbol: 'XEQT', weight: '100' }],
+        ],
+        pastMoney: 'typed',
+      }),
+    );
+    open();
+    await screen.findByText(/These mixes go back only to/, {}, { timeout: 3000 });
+    fireEvent.click(screen.getByRole('button', { name: 'The past' }));
+    await screen.findByText(
+      /Stand-ins for the years before a fund began: QQQ for QQC until/,
+      {},
+      {
+        timeout: 3000,
+      },
+    );
+    // Its share isn't spread: QQQ stands in for it
+    expect(screen.queryByText(/Prices only from: .*QQC/)).toBeNull();
+    const rows = within(
+      screen.getByRole('table', { name: 'The past run, a year at a time' }),
+    ).getAllByRole('row');
+    expect(rows.slice(1).map((r) => r.querySelector('th').textContent)).toEqual([
+      '2023',
+      '2024',
+      '2025',
+      '2026',
+    ]);
+  });
+
+  it('lengthens a young fund with its stand-in, its own months kept', () => {
+    const r = (total) => ({ total, price: total });
+    const own = new Map([['2024-03', r(0.2)]]);
+    const a = new Map([
+      ['2024-01', r(0.1)],
+      ['2024-02', r(0.1)],
+      ['2024-03', r(0)],
+    ]);
+    const b = new Map([['2024-02', r(0.3)]]);
+    const out = withStandIn(own, [
+      { returns: a, share: 0.5 },
+      { returns: b, share: 0.5 },
+    ]);
+    // Jan has only one part: not filled; Feb takes both parts; Mar is its own
+    expect([...out.keys()].sort()).toEqual(['2024-02', '2024-03']);
+    expect(out.get('2024-02').total).toBeCloseTo(0.2, 10);
+    expect(out.get('2024-03').total).toBe(0.2);
+    expect(withStandIn(own, [{ returns: new Map(), share: 1 }])).toBe(own);
   });
 
   it('spreads a missing share over the rest, and keeps whole calendar years', () => {
