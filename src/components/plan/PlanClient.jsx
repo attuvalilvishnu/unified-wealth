@@ -62,6 +62,8 @@ export function PlanClient({
       return false;
     }
   }, []);
+  // A saved mix sent to My plan from Compare mixes
+  const [mixToUse, setMixToUse] = useState(null);
   const [compareView, setCompareView] = useState(tab === 'securities' ? 'securities' : 'mixes');
   const pick = (next) => {
     setTab(next);
@@ -69,6 +71,10 @@ export function PlanClient({
     if (next !== 'plan') setCompareView(next);
     // The address follows without a reload, as on the Dividends page
     window.history.replaceState(null, '', planHref(next));
+  };
+  const useInPlan = (mix) => {
+    setMixToUse({ mix, at: Date.now() });
+    pick('plan');
   };
   const tabs = (
     <PillSwitch
@@ -95,6 +101,7 @@ export function PlanClient({
             fxRate={fxRate}
             savedPlans={savedPlans}
             savedMixes={savedMixes}
+            mixToUse={mixToUse}
             onPlan={setPlan}
           />
         </div>
@@ -108,6 +115,7 @@ export function PlanClient({
             plan={plan}
             savedMixes={savedMixes}
             onSavedMix={isSample ? null : changeSavedMix}
+            onUseInPlan={useInPlan}
             holdings={holdings}
             accounts={accounts}
             fxRate={fxRate}

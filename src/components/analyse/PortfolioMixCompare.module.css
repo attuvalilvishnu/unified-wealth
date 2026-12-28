@@ -1223,3 +1223,18 @@
 .foldUp {
   transform: rotate(180deg);
 }
+
+.usePlan {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  gap: 3px;
+  margin-top: auto;
+  padding: 12px 0 0;
+  border: 0;
+  color: var(--accent-blue-text);
+  background: transparent;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}

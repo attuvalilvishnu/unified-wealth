@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ArrowUpRight,
   Bookmark,
   BookmarkCheck,
   Check,
@@ -728,6 +729,7 @@ export function PortfolioMixCompare({
   plan = null,
   savedMixes = [],
   onSavedMix = null,
+  onUseInPlan = null,
 }) {
   // What was last entered on this device, else your example to start from
   const [saved] = useState(readSavedMixes);
@@ -1681,6 +1683,16 @@ export function PortfolioMixCompare({
                       </dd>
                     </div>
                   </dl>
+                  {onUseInPlan && isSaved(k) && savedMatch(k) && (
+                    <button
+                      type="button"
+                      className={styles.usePlan}
+                      onClick={() => onUseInPlan(savedMatch(k))}
+                    >
+                      Use in My plan
+                      <ArrowUpRight size={13} aria-hidden="true" />
+                    </button>
+                  )}
                 </article>
               ))}
             </div>
@@ -1745,7 +1757,7 @@ export function PortfolioMixCompare({
                       <tr>
                         <th scope="col">Year</th>
                         {names.map((name, k) => (
-                          <th key={name} scope="col" style={{ '--mix-color': colors[k] }}>
+                          <th key={tags[k]} scope="col" style={{ '--mix-color': colors[k] }}>
                             <span className={styles.swatch} aria-hidden="true" />
                             {name}
                           </th>
@@ -1759,7 +1771,7 @@ export function PortfolioMixCompare({
                           {names.map((name, k) => {
                             const paid = result.dividendYears[k].years[y - 1].paid;
                             return (
-                              <td key={name} className="tabular-nums">
+                              <td key={tags[k]} className="tabular-nums">
                                 {money(paid)} a year
                                 <span className={styles.perMonth}>
                                   {' '}
@@ -1773,7 +1785,7 @@ export function PortfolioMixCompare({
                       <tr className={styles.totalRow}>
                         <th scope="row">Total over {years} years</th>
                         {names.map((name, k) => (
-                          <td key={name} className="tabular-nums">
+                          <td key={tags[k]} className="tabular-nums">
                             {money(result.dividendYears[k].total)}
                           </td>
                         ))}
@@ -1843,7 +1855,7 @@ export function PortfolioMixCompare({
                       <tr>
                         <th scope="col" />
                         {names.map((name, k) => (
-                          <th key={name} scope="col" style={{ '--mix-color': colors[k] }}>
+                          <th key={tags[k]} scope="col" style={{ '--mix-color': colors[k] }}>
                             <span className={styles.swatch} aria-hidden="true" />
                             {name}
                           </th>
@@ -1867,7 +1879,7 @@ export function PortfolioMixCompare({
                                 {label}
                               </th>
                               {names.map((name, k) => (
-                                <td key={name} className="tabular-nums">
+                                <td key={tags[k]} className="tabular-nums">
                                   {cell(result, k)}
                                 </td>
                               ))}
@@ -2098,6 +2110,20 @@ export function PortfolioMixCompare({
                         {SAVED_FOR[m.account] || 'Any account'} · {m.returnPct}% a year
                       </span>
                     </button>
+                    {onUseInPlan && (
+                      <button
+                        type="button"
+                        className={styles.iconBtn}
+                        aria-label={`Use ${m.name} in My plan`}
+                        title="Use its return in My plan"
+                        onClick={() => {
+                          closeEdit();
+                          onUseInPlan(m);
+                        }}
+                      >
+                        <ArrowUpRight size={14} aria-hidden="true" />
+                      </button>
+                    )}
                     <button
                       type="button"
                       className={styles.iconBtn}

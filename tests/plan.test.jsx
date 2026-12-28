@@ -116,6 +116,61 @@ describe('the Plan page', () => {
     );
   });
 
+  it('sends a saved mix to My plan: its return, for the plan or the account it was made for', () => {
+    const mixes = [
+      {
+        id: 'mix-a',
+        name: 'Steady',
+        rows: [{ symbol: 'XEQT.TO', weight: 100 }],
+        returnPct: 8.4,
+        yieldPct: 2,
+        months: 180,
+        account: 'ALL',
+      },
+      {
+        id: 'mix-t',
+        name: 'TFSA growth',
+        rows: [{ symbol: 'VFV.TO', weight: 100 }],
+        returnPct: 12.6,
+        yieldPct: 1,
+        months: 60,
+        account: 'TFSA',
+      },
+    ];
+    render(
+      <PreferencesProvider initialCurrency="CAD" initialTheme="dark">
+        <PlanClient savedMixes={mixes} />
+      </PreferencesProvider>,
+    );
+    const useFromMixes = (name) => {
+      fireEvent.click(screen.getByRole('button', { name: 'Compare mixes' }));
+      fireEvent.click(screen.getByRole('button', { name: /Edit mixes/ }));
+      fireEvent.click(screen.getByRole('button', { name: `Use ${name} in My plan` }));
+    };
+
+    useFromMixes('Steady');
+    expect(screen.getByRole('button', { name: 'My plan' })).toHaveAttribute('aria-pressed', 'true');
+    let sheet = within(screen.getByRole('dialog', { name: 'Your plan' }));
+    expect(sheet.getByRole('spinbutton', { name: 'Expected return a year' })).toHaveValue(8.4);
+    expect(sheet.getByRole('button', { name: /8\.4%\s*Steady/ })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    fireEvent.click(sheet.getByRole('button', { name: 'Close plan' }));
+
+    // Made for a TFSA: the TFSA's own return in the split
+    useFromMixes('TFSA growth');
+    sheet = within(screen.getByRole('dialog', { name: 'Your plan' }));
+    expect(sheet.getByRole('checkbox', { name: 'Split by account' })).toBeChecked();
+    expect(sheet.getByRole('spinbutton', { name: 'TFSA expected return a year' })).toHaveValue(
+      12.6,
+    );
+    expect(sheet.getByRole('combobox', { name: 'TFSA return from a saved mix' })).toHaveValue(
+      'mix-t',
+    );
+    expect(sheet.getByRole('spinbutton', { name: 'Expected return a year' })).toHaveValue(8.4);
+  });
+
   it('reads the tab, and takes the old Calculator and Analyse addresses to it', async () => {
     expect(planTabOf('securities')).toBe('securities');
     expect(planTabOf('nope')).toBe('plan');

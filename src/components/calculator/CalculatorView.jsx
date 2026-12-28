@@ -120,6 +120,8 @@ export function CalculatorView({
   savedPlans = {},
   // Mixes saved from Compare mixes: a return to take for the plan, or for one account
   savedMixes = [],
+  // A saved mix to use now, from Compare mixes ({ mix, at }): its return goes in, and the plan opens
+  mixToUse = null,
   // On the Plan page: its title and its tabs
   title = 'Calculator',
   tabs = null,
@@ -432,6 +434,23 @@ export function CalculatorView({
     FHSA: pick('fhsaReturnPct', null),
     RESP: pick('respReturnPct', null),
   };
+  // A mix sent from Compare mixes: one made for a kind of account sets that account's return in
+  // the split, any other the plan's return. Done once for each time it is sent.
+  const [mixUsedAt, setMixUsedAt] = useState(null);
+  if (mixToUse && mixToUse.at !== mixUsedAt) {
+    setMixUsedAt(mixToUse.at);
+    const { mix } = mixToUse;
+    if (canSplit && SPLIT_TYPES.includes(mix.account)) {
+      const field = `${mix.account.toLowerCase()}Return`;
+      set('splitByAccount', true);
+      set(`${field}Pct`, mix.returnPct);
+      set(`${field}Mix`, mix.id);
+      if (mix.account === 'RESP' && !(Number(respYearly) > 0)) set('respYearly', RESP_GRANT_YEARLY);
+    } else {
+      setReturn(mix.returnPct, mix);
+    }
+    setPlanOpen(true);
+  }
   const todaysDollars = pick('todaysDollars', false);
   const inflationPct = pick('inflationPct', 2);
 
