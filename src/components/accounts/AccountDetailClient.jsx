@@ -255,6 +255,33 @@ function ReturnLine({ label, value, pct, currency, hideBalances, note = '' }) {
   );
 }
 
+// The accounts added by hand in view, together: the gain their statements show (exact, or
+// estimated from each plan's own rate of return) and the money put in, in CAD
+export function planGainTotal(holdings = []) {
+  if (holdings.length === 0 || holdings.some((h) => h.source !== 'manual')) return null;
+  const byAccount = new Map();
+  for (const h of holdings) byAccount.set(h.accountId, [...(byAccount.get(h.accountId) || []), h]);
+  let gain = 0;
+  let putIn = 0;
+  let approximate = false;
+  let any = false;
+  for (const own of byAccount.values()) {
+    const shown = documentedGain(own);
+    if (!shown || shown.estimate === null) continue;
+    any = true;
+    gain += shown.estimate;
+    putIn += shown.putIn;
+    approximate = approximate || shown.approximate;
+  }
+  if (!any) return null;
+  return {
+    gain: Math.round(gain * 100) / 100,
+    putIn: Math.round(putIn * 100) / 100,
+    pct: putIn > 0 ? (gain / putIn) * 100 : null,
+    approximate,
+  };
+}
+
 // A group plan's account: the gain its statements show (exact, or estimated from its own rate of
 // return since the first contribution), and the statements still missing
 export function planGainLine(holdings) {
@@ -1111,6 +1138,10 @@ export function AccountDetailClient({
     Number.isFinite(Number(targetAccount.brokerAllTimeReturnPct))
       ? Number(targetAccount.brokerAllTimeReturnPct)
       : null;
+
+  const handAddedGain = planGainTotal(scopedHoldings);
+  const fromCad = (cad) =>
+    displayCurrency === 'USD' && fxRate?.rate ? cad / fxRate.rate : cad;
 
   const hasSideBySideContrib = Boolean(registeredType && accountContribution);
 
@@ -1994,6 +2025,23 @@ export function AccountDetailClient({
                   ) <span className={styles.heroReturnLabel}>all time</span>
                 </div>
               )}
+            {isStockAccountView && !hideBalances && handAddedGain && (
+              <div
+                className={`${styles.stockHeroReturn} ${
+                  handAddedGain.gain >= 0 ? styles.gainPos : styles.gainNeg
+                }`}
+                title="From the plan statements: the gain since the first contribution, estimated from each plan's own rate of return until every statement is in. The rest of the value is money put in."
+              >
+                {formatSignedCurrency(fromCad(handAddedGain.gain), displayCurrency)}
+                {handAddedGain.pct !== null
+                  ? ` (${formatPercent(handAddedGain.pct, { signed: true, decimals: 2 })})`
+                  : ''}{' '}
+                <span className={styles.heroReturnLabel}>
+                  gain{handAddedGain.approximate ? ' (approx.)' : ''} ·{' '}
+                  {formatCurrency(fromCad(handAddedGain.putIn), displayCurrency)} put in
+                </span>
+              </div>
+            )}
           </div>
         ) : (
           <div className={styles.heroValueBlock}>
