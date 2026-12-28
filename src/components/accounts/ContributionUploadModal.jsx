@@ -110,6 +110,12 @@ export function ContributionUploadModal({
     setFileViews(files.map((file) => ({ name: file.name, file, image: isPhotoFile(file) })));
     setViewing(null);
   };
+  // The file a preview row was read from: the only one, or its place among several
+  const fileOfRow = (row) => {
+    if (row.source === 'manual') return null;
+    if (fileViews.length === 1) return 0;
+    return Number.isInteger(row.fileIndex) && fileViews[row.fileIndex] ? row.fileIndex : null;
+  };
   // A link to the file looked at, made when it is opened and let go when it is closed
   const viewFile = fileViews[viewing]?.file || null;
   const viewUrl = useMemo(
@@ -117,6 +123,11 @@ export function ContributionUploadModal({
     [viewFile]
   );
   useEffect(() => () => viewUrl && URL.revokeObjectURL(viewUrl), [viewUrl]);
+  // Opened from a row below it: brought into sight
+  const viewerRef = useRef(null);
+  useEffect(() => {
+    if (viewUrl) viewerRef.current?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' });
+  }, [viewUrl]);
   const [roomLimits, setRoomLimits] = useState([]);
   const [warnings, setWarnings] = useState([]);
   const [previewLines, setPreviewLines] = useState([]);
@@ -828,7 +839,7 @@ export function ContributionUploadModal({
           </div>
         )}
         {docMeta && fileViews[viewing] && viewUrl && (
-          <div className={styles.fileViewer}>
+          <div ref={viewerRef} className={styles.fileViewer}>
             <div className={styles.rowBetween}>
               <span className={styles.fileViewerName}>{fileViews[viewing].name}</span>
               <span className={styles.fileViewerLinks}>
@@ -998,13 +1009,16 @@ export function ContributionUploadModal({
                               {[row.institution, row.description].filter(Boolean).join(' · ')}
                             </span>
                           )}
-                          {fileViews.length > 1 && fileViews[row.fileIndex] && (
+                          {fileOfRow(row) !== null && (
                             <button
                               type="button"
                               className={styles.rowViewBtn}
-                              onClick={() => setViewing(row.fileIndex)}
+                              onClick={() => setViewing(fileOfRow(row))}
                             >
-                              <Eye size={12} /> Receipt {row.fileIndex + 1}
+                              <Eye size={12} />{' '}
+                              {fileViews.length > 1
+                                ? `Receipt ${fileOfRow(row) + 1}`
+                                : 'View receipt'}
                             </button>
                           )}
                         </td>
@@ -1108,6 +1122,21 @@ export function ContributionUploadModal({
                           : ''}
                       </span>
                     </div>
+                    {(row.institution || row.description || fileOfRow(row) !== null) && (
+                      <div className={styles.historyCardNotes}>
+                        {[row.institution, row.description].filter(Boolean).join(' · ')}
+                        {fileOfRow(row) !== null && (
+                          <button
+                            type="button"
+                            className={styles.rowViewBtn}
+                            onClick={() => setViewing(fileOfRow(row))}
+                          >
+                            <Eye size={12} />{' '}
+                            {fileViews.length > 1 ? `Receipt ${fileOfRow(row) + 1}` : 'View receipt'}
+                          </button>
+                        )}
+                      </div>
+                    )}
                     <div className={styles.stagedGrid}>
                       <label className={styles.stagedField}>
                         <span className={styles.stagedFieldLabel}>Account</span>

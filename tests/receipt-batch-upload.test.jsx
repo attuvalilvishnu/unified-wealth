@@ -43,7 +43,8 @@ describe('several receipts at once', () => {
 
     expect(await screen.findByRole('button', { name: /1\. one\.pdf/ })).toBeInTheDocument();
     expect(globalThis.fetch).toHaveBeenCalledTimes(2);
-    expect(screen.getAllByRole('button', { name: /Receipt [12]/ })).toHaveLength(2);
+    // Each row's, in the table and in the phone layout
+    expect(screen.getAllByRole('button', { name: /Receipt [12]/ })).toHaveLength(4);
 
     fireEvent.click(screen.getByRole('button', { name: /2\. two\.pdf/ }));
     const frame = screen.getByTitle('Receipt two.pdf');
@@ -95,6 +96,10 @@ describe('ticking the spousal box after the receipts are read', () => {
       target: { files: [new File(['a'], 'one.pdf', { type: 'application/pdf' })] },
     });
     expect(await screen.findAllByText(/Example Life · RRSP · First 60 days/)).not.toHaveLength(0);
+
+    // One receipt: its row opens it too
+    fireEvent.click(screen.getAllByRole('button', { name: /View receipt/ })[0]);
+    expect(screen.getByTitle('Receipt one.pdf')).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('checkbox', { name: /Spousal RRSP/ }));
     expect(screen.getAllByText(/Example Life · Spousal RRSP · First 60 days/)).not.toHaveLength(0);
