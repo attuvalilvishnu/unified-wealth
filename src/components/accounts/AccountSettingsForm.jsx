@@ -1,6 +1,7 @@
 'use client';
 
 import { useId, useState, useTransition } from 'react';
+import { usePathname, useRouter } from 'next/navigation';
 import { useRefreshPages } from '@/lib/hooks/useRefreshPages';
 import { Save } from 'lucide-react';
 import { ModalHeaderAction } from '@/components/common/Modal';
@@ -19,6 +20,7 @@ async function patch(url, body) {
     body: JSON.stringify(body),
   });
   if (!res.ok) throw new Error('Could not save. Please try again.');
+  return res.json().catch(() => ({}));
 }
 
 /**
@@ -34,6 +36,8 @@ export function AccountSettingsForm({
   onSampleRename,
 }) {
   const refreshPages = useRefreshPages();
+  const router = useRouter();
+  const pathname = usePathname();
   const formId = useId();
   const [pickedUse, setPickedUse] = useState(null);
   const [nameDraft, setNameDraft] = useState(name);
@@ -63,7 +67,18 @@ export function AccountSettingsForm({
     try {
       if (useChanged) await patch('/api/accounts/use', { accountId: account.id, use });
       if (nameChanged) {
-        await patch('/api/accounts/nickname', { accountId: account.id, nickname });
+        const saved = await patch('/api/accounts/nickname', { accountId: account.id, nickname });
+        // An account of holdings added by hand is known by its name: its page moves with it
+        const movedTo = saved?.account?.id;
+        let path = pathname || '';
+        try {
+          path = decodeURIComponent(path);
+        } catch {
+          // Kept as it is
+        }
+        if (movedTo && movedTo !== account.id && path === `/accounts/${account.id}`) {
+          router.replace(`/accounts/${encodeURIComponent(movedTo)}`);
+        }
       }
       setMessage({ text: 'Saved' });
     } catch (err) {

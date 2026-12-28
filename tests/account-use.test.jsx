@@ -4,8 +4,13 @@ import { Modal } from '@/components/common/Modal';
 import { AccountSettingsForm } from '@/components/accounts/AccountSettingsForm';
 
 const mocks = vi.hoisted(() => ({ refresh: vi.fn(), getAuthenticatedContext: vi.fn() }));
-vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: mocks.refresh }) }));
-vi.mock('@/lib/supabase/server', () => ({ getAuthenticatedContext: mocks.getAuthenticatedContext }));
+vi.mock('next/navigation', () => ({
+  useRouter: () => ({ refresh: mocks.refresh, replace: vi.fn() }),
+  usePathname: () => '/accounts',
+}));
+vi.mock('@/lib/supabase/server', () => ({
+  getAuthenticatedContext: mocks.getAuthenticatedContext,
+}));
 
 const { PATCH } = await import('@/app/api/accounts/use/route');
 
@@ -16,8 +21,13 @@ describe('Account settings form', () => {
   const open = (props) =>
     render(
       <Modal open onClose={() => {}} title="Account details">
-        <AccountSettingsForm account={account} name="TFSA savings" investedAccountIds={new Set()} {...props} />
-      </Modal>
+        <AccountSettingsForm
+          account={account}
+          name="TFSA savings"
+          investedAccountIds={new Set()}
+          {...props}
+        />
+      </Modal>,
     );
   const sent = (save) => save.mock.calls.map(([url, { body }]) => [url, JSON.parse(body)]);
 
@@ -59,7 +69,12 @@ describe('Account settings form', () => {
 
 describe('Saving the account use', () => {
   const save = (body) =>
-    PATCH(new Request('http://localhost/api/accounts/use', { method: 'PATCH', body: JSON.stringify(body) }));
+    PATCH(
+      new Request('http://localhost/api/accounts/use', {
+        method: 'PATCH',
+        body: JSON.stringify(body),
+      }),
+    );
 
   it('saves only for your own accounts, and drops accounts that are gone', async () => {
     const updateUser = vi.fn().mockResolvedValue({ error: null });
@@ -68,13 +83,51 @@ describe('Saving the account use', () => {
       user: { id: 'u', user_metadata: { account_uses: { b: 'trading', gone: 'cash' } } },
       supabase: {
         auth: { updateUser },
-        from: () => ({ select: () => ({ eq: async () => ({ data: [{ id: 'a' }, { id: 'b' }] }) }) }),
+        from: () => ({
+          select: () => ({ eq: async () => ({ data: [{ id: 'a' }, { id: 'b' }] }) }),
+        }),
       },
     });
     expect((await save({ accountId: 'a', use: 'other' })).status).toBe(400);
     expect((await save({ accountId: 'someone-else', use: 'cash' })).status).toBe(404);
     expect(updateUser).not.toHaveBeenCalled();
     expect((await save({ accountId: 'a', use: 'cash' })).status).toBe(200);
-    expect(updateUser).toHaveBeenCalledWith({ data: { account_uses: { a: 'cash', b: 'trading' } } });
+    expect(updateUser).toHaveBeenCalledWith({
+      data: { account_uses: { a: 'cash', b: 'trading' } },
+    });
+  });
+});
+
+describe('renaming an account of holdings added by hand', () => {
+  it('renames its holdings, as their account name, and gives its new id', async () => {
+    const { PATCH: rename, parseManualAccountId } =
+      await import('@/app/api/accounts/nickname/route');
+    expect(parseManualAccountId('acc-1')).toBeNull();
+    const calls = [];
+    const chain = {
+      update: (v) => (calls.push(['update', v]), chain),
+      eq: (k, v) => (calls.push([k, v]), chain),
+      select: async () => ({ data: [{ id: 'h1' }], error: null }),
+    };
+    mocks.getAuthenticatedContext.mockResolvedValue({
+      configured: true,
+      user: { id: 'u1' },
+      supabase: { from: (table) => (calls.push(['from', table]), chain) },
+    });
+    const res = await rename(
+      new Request('http://x/api/accounts/nickname', {
+        method: 'PATCH',
+        body: JSON.stringify({ accountId: 'manual:Example Life:Group RRSP', nickname: 'My RRSP' }),
+      }),
+    );
+    expect(res.status).toBe(200);
+    expect((await res.json()).account.id).toBe('manual:Example Life:My RRSP');
+    expect(calls).toEqual([
+      ['from', 'manual_holdings'],
+      ['update', { account_name: 'My RRSP' }],
+      ['user_id', 'u1'],
+      ['brokerage', 'Example Life'],
+      ['account_name', 'Group RRSP'],
+    ]);
   });
 });
