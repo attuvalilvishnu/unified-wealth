@@ -50,12 +50,26 @@ export function handAddedBrokerages(holdings = []) {
  * The value of brokers added by hand (`handAdded`) counts as put in when it comes or changes:
  * from each day's split by broker, none before it was recorded.
  */
-export function createFlowBetween({ points, transactions, currency, usdToCadRate, handAdded = [] }) {
+export function createFlowBetween({
+  points,
+  transactions,
+  currency,
+  usdToCadRate,
+  handAdded = [],
+  // Growth in value their statements show ([{ addedOn, growth }], CAD): a gain, not put in
+  handAddedGrowth = [],
+}) {
   const flows = excludeOwnTransfers(transactions);
   const valueKey = currency === 'USD' ? 'valueUsd' : 'valueCad';
   const handAddedValue = (point) =>
     handAdded.reduce((sum, name) => sum + (Number(point?.byBrokerage?.[name]?.[valueKey]) || 0), 0);
-  const handAddedFlow = (from, to) => handAddedValue(to) - handAddedValue(from);
+  const toCurrency = (cad) => (currency === 'USD' && usdToCadRate ? cad / usdToCadRate : cad);
+  const growthBetween = (from, to) =>
+    handAddedGrowth
+      .filter((item) => item.addedOn && item.addedOn > from.date && item.addedOn <= to.date)
+      .reduce((sum, item) => sum + toCurrency(item.growth), 0);
+  const handAddedFlow = (from, to) =>
+    handAddedValue(to) - handAddedValue(from) - growthBetween(from, to);
   const lastRebuiltPoint = points.filter((p) => p.isRebuilt).at(-1);
   return (from, to) => {
     // Rebuilt values also count holdings that were moved in or were there from the start.
@@ -86,12 +100,20 @@ export function computePeriodReturn({
   usdToCadRate,
   days,
   handAdded = [],
+  handAddedGrowth = [],
 }) {
   const points = pointsWithin(recordedPoints(snapshots, currency), days);
   if (points.length < 2) return null;
   const first = points[0];
   const last = points[points.length - 1];
-  const flowBetween = createFlowBetween({ points, transactions, currency, usdToCadRate, handAdded });
+  const flowBetween = createFlowBetween({
+    points,
+    transactions,
+    currency,
+    usdToCadRate,
+    handAdded,
+    handAddedGrowth,
+  });
   const deposits = flowBetween(first, last);
   if (deposits === null) return null;
 

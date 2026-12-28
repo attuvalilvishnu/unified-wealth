@@ -44,6 +44,7 @@ import {
   formatPayoutCount,
 } from '@/lib/portfolio/dividends';
 import { buildFocusBreakdown } from '@/lib/portfolio/focus';
+import { planFundOf, statementGrowthOf } from '@/lib/portfolio/planAccounts';
 import { computePeriodReturn, handAddedBrokerages } from '@/lib/portfolio/valuePoints';
 import { analyzeTaxLocation } from '@/lib/portfolio/taxLocation';
 import {
@@ -383,6 +384,7 @@ export function PortfolioBreakdownView({
       days: PERIOD_OPTIONS.find((opt) => opt.value === returnPeriod)?.days,
       // A group plan added by hand: its value is money put in, not a gain
       handAdded: handAddedBrokerages(holdings),
+      handAddedGrowth: statementGrowthOf(holdings),
     });
     return result
       ? { ...result, note: `since ${formatShortDate(result.since)}` }
@@ -420,6 +422,9 @@ export function PortfolioBreakdownView({
         hasDayChange: false,
         hasReliableCost: false,
         assetType: h.assetType || 'Other',
+        // A group plan's fund: its mix by asset class, and its name for the breakdown
+        assetMix: h.assetMix || null,
+        focusLabel: planFundOf(h)?.name || null,
         brokerages: new Set(),
       };
 

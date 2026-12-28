@@ -24,7 +24,12 @@ const MONTHS = {
 };
 function isoDate(text) {
   const m = String(text || '').match(/([A-Za-z]+)\.?\s+(\d{1,2}),\s*((?:19|20)\d{2})/);
-  const month = m && MONTHS[m[1].toLowerCase()];
+  // "September" or "Sep"
+  const word = m && m[1].toLowerCase();
+  const month =
+    m &&
+    (MONTHS[word] ||
+      Object.entries(MONTHS).find(([name]) => name.startsWith(word) && word.length >= 3)?.[1]);
   if (!month) return null;
   return `${m[3]}-${String(month).padStart(2, '0')}-${String(m[2]).padStart(2, '0')}`;
 }
@@ -49,6 +54,17 @@ const COLUMN_RE = /\b(member|flex|company|employer|total)\b/gi;
 
 const FUND_RE =
   /(?:^|\s)(\d{3,6})\s+(.+?)\s+([\d,]+\.\d{3,6})\s+\$\s*([\d,]+\.\d{2,6})\s+\$\s*([\d,]+\.\d{2})\s+[\d.]+%\s*$/;
+
+/** The market an asset class of a fund's mix puts money into (focus.js keys). */
+export function focusOfAssetClass(name) {
+  const text = String(name || '');
+  if (/fixed income|bond|money market|cash/i.test(text))
+    return /money market|cash/i.test(text) ? 'cash' : 'bond';
+  if (/\b(cdn|canad)/i.test(text)) return 'canada';
+  if (/\bu\.?s\.?\b|american/i.test(text)) return 'us';
+  if (/int'?l|international|global|world|foreign|emerging/i.test(text)) return 'world';
+  return 'other';
+}
 
 export function parsePlanStatement(text) {
   const raw = String(text || '');
@@ -98,6 +114,55 @@ export function parsePlanStatement(text) {
   }
   const allPlans = flat.match(/group savings \(all plans\)\s*\$\s*([\d,]+(?:\.\d{2})?)/i);
 
+  // The period in full: opening value, what came out, and growth in value (the market's part,
+  // after fees), each the statement's total column
+  const totalOf = (re) => {
+    const line = lines.find((l) => re.test(l));
+    return line ? (amounts(line).at(-1) ?? null) : null;
+  };
+  const opening = totalOf(/^opening value/i);
+  const cameOut = totalOf(/^less money that came out/i);
+  const growth = totalOf(/^plus growth in value/i);
+
+  // Personal rates of return: this period, 1, 3, 5 and 10 years, and since the first
+  // contribution (with its date); "–" when there is none
+  const returnsLine = lines.find((l) => /^your personal rates of return\s+[\d–-]/i.test(l));
+  const cells = returnsLine
+    ? returnsLine
+        .replace(/^your personal rates of return\s+/i, '')
+        .trim()
+        .split(/\s+/)
+    : [];
+  const pctOf = (cell) =>
+    /^-?\d+(?:\.\d+)?%$/.test(cell || '') ? Number(cell.slice(0, -1)) : null;
+  const firstLine = lines.find((l) => /^period\s+1 year/i.test(l)) || '';
+  const returns =
+    cells.length === 6
+      ? {
+          period: pctOf(cells[0]),
+          oneYear: pctOf(cells[1]),
+          threeYears: pctOf(cells[2]),
+          fiveYears: pctOf(cells[3]),
+          tenYears: pctOf(cells[4]),
+          sinceFirst: pctOf(cells[5]),
+          firstContribution: isoDate(firstLine),
+        }
+      : null;
+
+  // The funds' target mix by asset class ("Asset Class  Percentage of your investment"), each
+  // with the market it puts money into
+  const assetMix = [];
+  const mixAt = lines.findIndex((l) => /^asset class\s+percentage of your investment/i.test(l));
+  if (mixAt >= 0) {
+    for (const line of lines.slice(mixAt + 1, mixAt + 15)) {
+      const m = line.match(/^(.+?)\s+(\d{1,3}(?:\.\d+)?)%$/);
+      // The mix ends at the first line that is not a class (a fund row, with its $), or at 100%
+      if (!m || m[1].includes('$')) break;
+      assetMix.push({ name: m[1].trim(), pct: Number(m[2]), focus: focusOfAssetClass(m[1]) });
+      if (assetMix.reduce((sum, row) => sum + row.pct, 0) >= 99.95) break;
+    }
+  }
+
   return {
     brokerage: 'Manulife',
     plan: planOf(flat),
@@ -112,7 +177,12 @@ export function parsePlanStatement(text) {
           columns: byColumn,
         }
       : null,
+    opening,
+    cameOut,
+    growth,
+    returns,
     funds,
+    assetMix,
     allPlansValue: allPlans ? Number(allPlans[1].replace(/,/g, '')) : null,
   };
 }

@@ -74,9 +74,21 @@ export function buildFocusBreakdown({ holdings = [], cash = 0 } = {}) {
   const sorted = [...holdings].sort((a, b) => b.marketValueDisplay - a.marketValueDisplay);
   for (const holding of sorted) {
     if (!(holding.marketValueDisplay > 0)) continue;
+    const label = holding.focusLabel || holding.symbol;
+    // A fund whose statement gives its mix (a group plan's): split by what each part puts into
+    const mix = (holding.assetMix || []).filter((part) => part.pct > 0 && byKey.has(part.focus));
+    const mixTotal = mix.reduce((sum, part) => sum + part.pct, 0);
+    if (mixTotal > 0) {
+      for (const part of mix) {
+        const group = byKey.get(part.focus);
+        group.value += (holding.marketValueDisplay * part.pct) / mixTotal;
+        if (!group.symbols.includes(label)) group.symbols.push(label);
+      }
+      continue;
+    }
     const group = byKey.get(focusOf({ ...holding, ticker: holding.rawTicker }));
     group.value += holding.marketValueDisplay;
-    group.symbols.push(holding.symbol);
+    group.symbols.push(label);
   }
   if (cash > 0) {
     byKey.get('cash').value += cash;

@@ -142,8 +142,8 @@ describe('plan statements in the brokerage statement window', () => {
       },
     ];
     expect(savedPlanStatements(rows)).toEqual({
-      rrsp: { asOf: '2026-09-30', value: 300 },
-      spousal: { asOf: null, value: 500 },
+      rrsp: { asOf: '2026-09-30', value: 300, documented: false },
+      spousal: { asOf: null, value: 500, documented: false },
     });
     const history = withHeldStatements([], rows);
     expect(

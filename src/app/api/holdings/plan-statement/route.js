@@ -60,11 +60,24 @@ export async function POST(request) {
   // The day the statement gives the value for, shown with the holdings (a later one replaces it)
   const asOf = /^\d{4}-\d{2}-\d{2}$/.test(String(body?.asOf || '')) ? body.asOf : null;
 
+  // The funds' mix by asset class, kept with each fund's holding
+  const FOCUS = ['canada', 'us', 'world', 'bond', 'cash', 'other'];
+  const assetMix = (Array.isArray(body?.assetMix) ? body.assetMix : [])
+    .slice(0, 12)
+    .map((part) => ({
+      name: String(part?.name || '')
+        .trim()
+        .slice(0, 40),
+      pct: num(part?.pct),
+      focus: FOCUS.includes(part?.focus) ? part.focus : 'other',
+    }))
+    .filter((part) => part.name && part.pct > 0 && part.pct <= 100);
+
   const { supabase, user } = ctx;
   // The account as it is now: found by its holdings' symbols, whatever it is named
   const { data: existing, error: findError } = await supabase
     .from('manual_holdings')
-    .select('id, account_name')
+    .select('id, account_name, notes')
     .eq('user_id', user.id)
     .eq('brokerage', brokerage)
     .like('ticker', `${account.ticker}%`);
@@ -72,6 +85,30 @@ export async function POST(request) {
     return NextResponse.json({ error: 'Could not update the account.' }, { status: 500 });
   }
   const accountName = existing?.[0]?.account_name || account.accountName;
+
+  // Growth in value each statement gives (the market's part, after fees): kept from one upload
+  // to the next, once a statement, so the account's gain is only what statements show
+  const growth = num(body?.growth);
+  const today = new Date().toISOString().slice(0, 10);
+  const earlier =
+    (existing || []).map((row) => readNotes(row.notes).growthLog || []).find((log) => log.length) ||
+    [];
+  const growthLog = [
+    ...earlier.filter((item) => item.asOf !== asOf),
+    ...(asOf && growth !== null
+      ? [{ asOf, growth, addedOn: earlier.find((item) => item.asOf === asOf)?.addedOn || today }]
+      : []),
+  ]
+    .sort((a, b) => String(a.asOf).localeCompare(String(b.asOf)))
+    .slice(-40);
+  const returns =
+    body?.returns && typeof body.returns === 'object' ? cleanReturns(body.returns) : null;
+  const notesObject = {
+    ...(assetMix.length > 0 ? { assetMix } : {}),
+    ...(growthLog.length > 0 ? { growthLog } : {}),
+    ...(returns ? { returns } : {}),
+  };
+  const notes = Object.keys(notesObject).length > 0 ? JSON.stringify(notesObject) : null;
 
   const rows = planStatementHoldings(account, { funds, value, asOf }).map((h) => ({
     user_id: user.id,
@@ -84,6 +121,7 @@ export async function POST(request) {
     quantity: h.quantity,
     current_price: h.price,
     currency: 'CAD',
+    notes,
   }));
   const { error: insertError } = await supabase.from('manual_holdings').insert(rows);
   if (insertError) {
@@ -121,7 +159,16 @@ export async function POST(request) {
       import_status: 'completed',
       imported_rows: rows.length,
       error_summary: [
-        { kind: 'plan_statement', plan: account.key, label: account.label, value, asOf },
+        {
+          kind: 'plan_statement',
+          plan: account.key,
+          label: account.label,
+          value,
+          asOf,
+          growth,
+          wentIn: num(body?.wentIn),
+          returns,
+        },
       ],
     })
     .then(
@@ -129,4 +176,26 @@ export async function POST(request) {
       () => null,
     );
   return NextResponse.json({ accountName, value, added: oldIds.length === 0 });
+}
+
+function readNotes(notes) {
+  try {
+    return notes && String(notes).startsWith('{') ? JSON.parse(notes) || {} : {};
+  } catch {
+    return {};
+  }
+}
+
+// The statement's personal rates of return, as numbers (null when it gives none)
+function cleanReturns(returns) {
+  const pct = (value) => (value !== null && Number.isFinite(Number(value)) ? Number(value) : null);
+  const first = /^\d{4}-\d{2}-\d{2}$/.test(String(returns.firstContribution || ''))
+    ? returns.firstContribution
+    : null;
+  return {
+    period: pct(returns.period),
+    oneYear: pct(returns.oneYear),
+    sinceFirst: pct(returns.sinceFirst),
+    firstContribution: first,
+  };
 }

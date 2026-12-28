@@ -1,5 +1,6 @@
 'use client';
 
+import { statementGrowthOf } from '@/lib/portfolio/planAccounts';
 import { useState } from 'react';
 import Link from 'next/link';
 import { ChevronRight } from 'lucide-react';
@@ -67,6 +68,8 @@ export function KpiGrid({
   ).size;
 
   const { estimate, status, since, mayMissOlderDeposits, leftOut = [] } = investmentReturn;
+  // The gain the statements of accounts added by hand show (estimated), not in the return
+  const handAddedGain = statementGrowthOf(holdings).reduce((sum, item) => sum + item.growth, 0);
   const holdingsLabel = `${holdingsCount} ${holdingsCount === 1 ? 'holding' : 'holdings'}`;
   const needsTransferMark = status === 'unmarked-transfer';
 
@@ -96,7 +99,11 @@ export function KpiGrid({
               : 'Return includes sales and dividends'
           }${
             leftOut.length > 0
-              ? ` · ${leftOut.map((name) => brokerageLabel(name)).join(', ')} left out: added by hand, its value is money put in`
+              ? ` · ${leftOut.map((name) => brokerageLabel(name)).join(', ')} left out (added by hand)${
+                  handAddedGain
+                    ? `: about ${formatSignedCurrency(handAddedGain, 'CAD')} gain, from its statements`
+                    : ': its value is money put in'
+                }`
               : ''
           }`
         : needsTransferMark

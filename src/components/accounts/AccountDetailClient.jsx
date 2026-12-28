@@ -1,6 +1,11 @@
 'use client';
 
-import { planFundOf, statementDate } from '@/lib/portfolio/planAccounts';
+import {
+  assetMixText,
+  documentedGain,
+  planFundOf,
+  statementDate,
+} from '@/lib/portfolio/planAccounts';
 import { startTransition, useEffect, useMemo, useState, useSyncExternalStore, useRef } from 'react';
 import { useSwipeTabs } from '@/lib/hooks/useSwipeTabs';
 import Link from 'next/link';
@@ -248,6 +253,31 @@ function ReturnLine({ label, value, pct, currency, hideBalances, note = '' }) {
       {note}
     </span>
   );
+}
+
+// A group plan's account: the gain its statements show (exact, or estimated from its own rate of
+// return since the first contribution), and the statements still missing
+export function planGainLine(holdings) {
+  const shown = documentedGain(holdings);
+  if (!shown || shown.estimate === null) return null;
+  const first = statementDate(shown.returns?.firstContribution);
+  const money = (n) => formatCurrency(n, 'CAD');
+  const parts = [
+    `${shown.estimate >= 0 ? '+' : ''}${money(shown.estimate)} gain${
+      shown.approximate ? ' (approx.)' : ''
+    }${first ? ` since ${first}` : ''}, ${money(shown.putIn)} put in`,
+  ];
+  if (shown.approximate && Number.isFinite(Number(shown.returns?.sinceFirst))) {
+    parts.push(`from the statement's ${shown.returns.sinceFirst}% return`);
+  }
+  if (shown.missing.length > 0) {
+    parts.push(
+      `exact with the ${shown.missing.map((day) => statementDate(day)).join(', ')} ${
+        shown.missing.length === 1 ? 'statement' : 'statements'
+      }`
+    );
+  }
+  return parts.join(' · ');
 }
 
 // A group plan's fund, as its statement gives it: units × unit price, and the statement's date
@@ -1608,6 +1638,14 @@ export function AccountDetailClient({
                     ? ` · Avg ${formatCurrency(holding.averageCost, holding.currency)}`
                     : ''}
                 </div>
+                {holding.assetMix?.length > 0 && (
+                  <div className={styles.wsRowSub}>Mix: {assetMixText(holding.assetMix)}</div>
+                )}
+                {planGainLine(scopedHoldings.filter((h) => h.accountId === holding.accountId)) && (
+                  <div className={styles.wsRowSub}>
+                    {planGainLine(scopedHoldings.filter((h) => h.accountId === holding.accountId))}
+                  </div>
+                )}
               </div>
             </div>
 

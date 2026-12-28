@@ -45,7 +45,7 @@ export async function POST(request) {
     // What its accounts hold now, so a statement already saved is not offered again
     const { data: rows } = await ctx.supabase
       .from('manual_holdings')
-      .select('ticker, security_name, quantity, current_price')
+      .select('ticker, security_name, quantity, current_price, notes')
       .eq('user_id', ctx.user.id)
       .eq('brokerage', planStatement.brokerage)
       .like('ticker', 'GROUP-%');

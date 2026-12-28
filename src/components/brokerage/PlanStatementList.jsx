@@ -3,7 +3,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Badge } from '@/components/common/Badge';
 import { Button } from '@/components/common/Button';
-import { PLAN_ACCOUNTS, planAccount, statementDate } from '@/lib/portfolio/planAccounts';
+import {
+  assetMixText,
+  PLAN_ACCOUNTS,
+  planAccount,
+  statementDate,
+} from '@/lib/portfolio/planAccounts';
 import { formatCurrency } from '@/utils/format';
 import styles from './PlanStatementList.module.css';
 
@@ -53,7 +58,9 @@ export function PlanStatementList({ items = [], onUpdated }) {
     const { asOf, value } = items[index].statement;
     if (!saved?.asOf || !asOf) return null;
     if (saved.asOf > asOf) return { later: true, asOf: saved.asOf };
-    if (saved.asOf === asOf && Math.abs(saved.value - value) < 0.01) return { same: true };
+    if (saved.asOf === asOf && Math.abs(saved.value - value) < 0.01 && saved.documented !== false) {
+      return { same: true };
+    }
     return null;
   };
   const usable = items
@@ -78,6 +85,10 @@ export function PlanStatementList({ items = [], onUpdated }) {
           asOf: statement.asOf,
           fileName: items[index].fileName,
           funds: statement.funds,
+          assetMix: statement.assetMix || [],
+          growth: statement.growth,
+          wentIn: statement.wentIn?.total ?? null,
+          returns: statement.returns || null,
         }),
       });
       const data = await res.json().catch(() => ({}));
@@ -181,6 +192,10 @@ export function PlanStatementList({ items = [], onUpdated }) {
                   </li>
                 ))}
               </ul>
+            )}
+
+            {statement.assetMix?.length > 0 && (
+              <div className={styles.meta}>Mix: {assetMixText(statement.assetMix)}</div>
             )}
 
             {statement.wentIn && (

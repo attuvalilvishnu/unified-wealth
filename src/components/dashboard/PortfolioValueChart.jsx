@@ -1,5 +1,6 @@
 'use client';
 
+import { statementGrowthOf } from '@/lib/portfolio/planAccounts';
 import { Fragment, useEffect, useId, useMemo, useState } from 'react';
 import { Card } from '@/components/common/Card';
 import { FilterPillDropdown } from '@/components/common/FilterPillDropdown';
@@ -221,6 +222,7 @@ export function PortfolioValueChart({
     usdToCadRate: fxRate?.rate || null,
     // A group plan added by hand: its value is money put in, not a gain
     handAdded: handAddedBrokerages(holdings),
+    handAddedGrowth: statementGrowthOf(holdings),
   });
 
   // ALL from the first brokerage record: that day's value is the first deposit (nothing was there

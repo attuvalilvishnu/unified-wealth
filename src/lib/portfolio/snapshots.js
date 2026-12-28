@@ -118,6 +118,24 @@ export function mapManualHoldingRow(row) {
     marketValue: currentPrice !== null ? Number((qty * currentPrice).toFixed(4)) : null,
     source: 'manual',
     priceAsOf: row.updated_at || row.created_at || null,
+    // A group plan's fund, from its statements: its mix by asset class, each statement's growth
+    // in value, and the plan's own rates of return
+    ...planNotesOf(row.notes),
+  };
+}
+
+function planNotesOf(notes) {
+  let parsed = {};
+  try {
+    parsed = notes && String(notes).startsWith('{') ? JSON.parse(notes) || {} : {};
+  } catch {
+    parsed = {};
+  }
+  const list = (value) => (Array.isArray(value) && value.length > 0 ? value : null);
+  return {
+    assetMix: list(parsed.assetMix),
+    growthLog: list(parsed.growthLog),
+    planReturns: parsed.returns && typeof parsed.returns === 'object' ? parsed.returns : null,
   };
 }
 
