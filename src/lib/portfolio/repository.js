@@ -237,7 +237,12 @@ async function loadCore(supabase, user, { snapshots, csvHistory, contributionEnt
   }));
   const accountMap = new Map(accounts.map((a) => [a.id, a]));
 
-  const manualHoldings = (rawManual || []).map(mapManualHoldingRow);
+  // Display names given to accounts added by hand, kept with the login by account id
+  const manualNicknames = user.user_metadata?.account_nicknames || {};
+  const manualHoldings = (rawManual || []).map(mapManualHoldingRow).map((mh) => {
+    const shown = manualNicknames[mh.accountId];
+    return shown ? { ...mh, nickname: shown, accountName: shown } : mh;
+  });
 
   // Include synthetic account cards for manual holdings grouped by brokerage + account name
   const manualAccountMap = new Map();
@@ -251,6 +256,7 @@ async function loadCore(supabase, user, { snapshots, csvHistory, contributionEnt
         id: mh.accountId,
         brokerageName: mh.brokerageName,
         accountName: mh.accountName,
+        // The display name given to it, else the account name given when it was added
         nickname: mh.nickname,
         accountType: mh.accountType || 'Manual',
         currency: mh.currency,

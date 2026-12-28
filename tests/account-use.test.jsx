@@ -4,10 +4,7 @@ import { Modal } from '@/components/common/Modal';
 import { AccountSettingsForm } from '@/components/accounts/AccountSettingsForm';
 
 const mocks = vi.hoisted(() => ({ refresh: vi.fn(), getAuthenticatedContext: vi.fn() }));
-vi.mock('next/navigation', () => ({
-  useRouter: () => ({ refresh: mocks.refresh, replace: vi.fn() }),
-  usePathname: () => '/accounts',
-}));
+vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: mocks.refresh }) }));
 vi.mock('@/lib/supabase/server', () => ({
   getAuthenticatedContext: mocks.getAuthenticatedContext,
 }));
@@ -99,20 +96,14 @@ describe('Saving the account use', () => {
 });
 
 describe('renaming an account of holdings added by hand', () => {
-  it('renames its holdings, as their account name, and gives its new id', async () => {
-    const { PATCH: rename, parseManualAccountId } =
-      await import('@/app/api/accounts/nickname/route');
-    expect(parseManualAccountId('acc-1')).toBeNull();
-    const calls = [];
-    const chain = {
-      update: (v) => (calls.push(['update', v]), chain),
-      eq: (k, v) => (calls.push([k, v]), chain),
-      select: async () => ({ data: [{ id: 'h1' }], error: null }),
-    };
+  it('keeps its account name, and saves the name shown with the login', async () => {
+    const { PATCH: rename } = await import('@/app/api/accounts/nickname/route');
+    const updateUser = vi.fn(async () => ({ error: null }));
+    const from = vi.fn();
     mocks.getAuthenticatedContext.mockResolvedValue({
       configured: true,
-      user: { id: 'u1' },
-      supabase: { from: (table) => (calls.push(['from', table]), chain) },
+      user: { id: 'u1', user_metadata: { account_nicknames: { 'manual:B:Other': 'Kept' } } },
+      supabase: { from, auth: { updateUser } },
     });
     const res = await rename(
       new Request('http://x/api/accounts/nickname', {
@@ -121,13 +112,15 @@ describe('renaming an account of holdings added by hand', () => {
       }),
     );
     expect(res.status).toBe(200);
-    expect((await res.json()).account.id).toBe('manual:Example Life:My RRSP');
-    expect(calls).toEqual([
-      ['from', 'manual_holdings'],
-      ['update', { account_name: 'My RRSP' }],
-      ['user_id', 'u1'],
-      ['brokerage', 'Example Life'],
-      ['account_name', 'Group RRSP'],
-    ]);
+    expect((await res.json()).account.id).toBe('manual:Example Life:Group RRSP');
+    expect(from).not.toHaveBeenCalled();
+    expect(updateUser).toHaveBeenCalledWith({
+      data: {
+        account_nicknames: {
+          'manual:B:Other': 'Kept',
+          'manual:Example Life:Group RRSP': 'My RRSP',
+        },
+      },
+    });
   });
 });
