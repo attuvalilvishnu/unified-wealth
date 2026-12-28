@@ -28,6 +28,7 @@ import { PauseRecurringButton } from '@/components/recurring/PauseRecurringButto
 import { Badge } from '@/components/common/Badge';
 import { AccountDocumentsModal } from './AccountDocumentsModal';
 import { CsvImportModal } from '@/components/brokerage/CsvImportModal';
+import { ContributionUploadModal } from './ContributionUploadModal';
 import { Button } from '@/components/common/Button';
 import { Card } from '@/components/common/Card';
 import { EmptyState } from '@/components/common/EmptyState';
@@ -283,7 +284,14 @@ export function AccountDetailClient({
   } = usePreferences();
   const [brokerFilter, setBrokerFilter] = useState('ALL');
   const [documentsOpen, setDocumentsOpen] = useState(false);
-  const [statementUploadOpen, setStatementUploadOpen] = useState(false);
+  // An upload opened from Statements & documents, which shows again (reloaded) once it closes
+  const [documentsUpload, setDocumentsUpload] = useState(null);
+  const [documentsReload, setDocumentsReload] = useState(0);
+  const backToDocuments = () => {
+    setDocumentsUpload(null);
+    setDocumentsReload((n) => n + 1);
+    setDocumentsOpen(true);
+  };
   const [activityFilter, setActivityFilter] = useState('ALL');
   const [dividendPeriod, setDividendPeriod] = useState('ALL');
   const [showAllActivity, setShowAllActivity] = useState(false);
@@ -331,6 +339,20 @@ export function AccountDetailClient({
     }
     return targetAccount ? [targetAccount] : [];
   }, [isTypeView, aggregateAccounts, brokerFilter, targetAccount]);
+  // What the receipt upload compares saved amounts with: the contributions seen in transactions
+  const autoOnlyContributions = useMemo(
+    () =>
+      documentsUpload === 'receipts'
+        ? buildRegisteredContributions({
+            accounts,
+            transactions,
+            manualEntries: [],
+            fxRate,
+            targetCurrency: displayCurrency,
+          })
+        : null,
+    [documentsUpload, accounts, transactions, fxRate, displayCurrency]
+  );
   // A broker added by hand (a group plan): its statements and documents are kept here, as there
   // is nothing to sync
   const isHandAdded = (account) => String(account?.id || '').startsWith('manual:');
@@ -3028,18 +3050,34 @@ export function AccountDetailClient({
           onClose={() => setDocumentsOpen(false)}
           brokerage={documentsBroker}
           brokerageLabel={brokerageLabel(documentsBroker)}
+          reloadKey={documentsReload}
           onUploadStatements={() => {
             setDocumentsOpen(false);
-            setStatementUploadOpen(true);
+            setDocumentsUpload('statements');
+          }}
+          onUploadReceipts={() => {
+            setDocumentsOpen(false);
+            setDocumentsUpload('receipts');
           }}
         />
       )}
       {documentsBroker && (
         <CsvImportModal
-          open={statementUploadOpen}
+          open={documentsUpload === 'statements'}
           accounts={accounts}
-          onClose={() => setStatementUploadOpen(false)}
+          onClose={backToDocuments}
           onImported={() => refreshPages()}
+        />
+      )}
+      {documentsBroker && documentsUpload === 'receipts' && (
+        <ContributionUploadModal
+          open
+          onClose={backToDocuments}
+          autoContributions={autoOnlyContributions}
+          savedEntries={contributionEntries}
+          fxRate={fxRate}
+          displayCurrency={displayCurrency}
+          onEntriesChange={() => refreshPages()}
         />
       )}
 

@@ -21,14 +21,17 @@ export function AccountDocumentsModal({
   brokerage,
   brokerageLabel = brokerage,
   onUploadStatements,
+  onUploadReceipts,
+  // Changed to load the lists again (after an upload)
+  reloadKey = 0,
 }) {
   const [state, setState] = useState({ key: null, data: null, error: '' });
-  const key = open ? brokerage : null;
+  const key = open ? `${brokerage}|${reloadKey}` : null;
 
   useEffect(() => {
     if (!key) return undefined;
     let cancelled = false;
-    fetch(`/api/accounts/documents?brokerage=${encodeURIComponent(key)}`)
+    fetch(`/api/accounts/documents?brokerage=${encodeURIComponent(brokerage)}`)
       .then(async (res) => {
         const data = await res.json().catch(() => ({}));
         if (!res.ok) throw new Error(data.error || 'Could not load the documents.');
@@ -38,6 +41,7 @@ export function AccountDocumentsModal({
     return () => {
       cancelled = true;
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key]);
 
   const loaded = state.key === key ? state : { data: null, error: '' };
@@ -65,9 +69,15 @@ export function AccountDocumentsModal({
               <Upload size={14} aria-hidden="true" /> Upload statements
             </Button>
           )}
-          <Link href="/accounts?action=cra" className={styles.actionLink}>
-            Upload receipts or screenshots
-          </Link>
+          {onUploadReceipts ? (
+            <Button variant="secondary" size="sm" onClick={onUploadReceipts}>
+              Upload receipts or screenshots
+            </Button>
+          ) : (
+            <Link href="/accounts?action=cra" className={styles.actionLink}>
+              Upload receipts or screenshots
+            </Link>
+          )}
         </div>
         {!data && !error && <p className={styles.muted}>Loading…</p>}
 

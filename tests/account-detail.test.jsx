@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('next/navigation', () => ({
@@ -342,6 +342,45 @@ describe('Account detail page', () => {
       `${year}$1,200.00`,
       `${year - 1}$1,000.00`,
     ]);
+  });
+
+  it('comes back to Statements & documents, reloaded, when an upload opened from it closes', async () => {
+    global.fetch = vi.fn(async () => ({
+      ok: true,
+      json: async () => ({ latest: [], statements: [], documents: [] }),
+    }));
+    const account = {
+      id: 'manual:Example Life:Group RRSP', brokerageName: 'Example Life',
+      accountName: 'Group RRSP', accountType: 'RRSP', currency: 'CAD', cashBalance: 0,
+      totalBalance: 100,
+    };
+    render(
+      <PreferencesProvider initialCurrency="CAD" initialTheme="dark">
+        <AccountDetailClient
+          accountId={account.id}
+          accounts={[account]}
+          holdings={[]}
+          transactions={[]}
+          fxRate={SAMPLE_FX_RATE}
+        />
+      </PreferencesProvider>
+    );
+    const documents = () => screen.queryByRole('dialog', { name: 'Example Life statements & documents' });
+    fireEvent.click(screen.getByRole('button', { name: 'Statements & documents' }));
+    expect(documents()).toBeInTheDocument();
+
+    for (const [button, upload] of [
+      [/Upload statements/, 'Import a brokerage statement'],
+      ['Upload receipts or screenshots', /./],
+    ]) {
+      fireEvent.click(screen.getByRole('button', { name: button }));
+      expect(documents()).not.toBeInTheDocument();
+      const dialog = screen.getByRole('dialog', { name: upload });
+      fireEvent.click(within(dialog).getAllByRole('button', { name: /close/i })[0]);
+      expect(documents()).toBeInTheDocument();
+    }
+    await waitFor(() => expect(global.fetch).toHaveBeenCalledTimes(3));
+    delete global.fetch;
   });
 
   it.each(['TFSA', 'acct-qt-tfsa'])('puts contributions above the holdings on %s', (accountId) => {
