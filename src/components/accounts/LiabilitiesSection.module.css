@@ -10,60 +10,6 @@
   margin: 0 0 8px;
 }
 
-.loan {
-  padding: 12px 0;
-  border-top: 1px solid var(--border-subtle, rgba(255, 255, 255, 0.08));
-}
-
-.loan:first-of-type {
-  border-top: none;
-}
-
-.loanHead {
-  display: flex;
-  justify-content: space-between;
-  gap: 12px;
-}
-
-.balance {
-  text-align: right;
-}
-
-.balance strong {
-  font-size: 18px;
-}
-
-.track {
-  height: 6px;
-  margin: 10px 0;
-  border-radius: 999px;
-  background: var(--surface-raised, rgba(255, 255, 255, 0.08));
-  overflow: hidden;
-}
-
-.fill {
-  height: 100%;
-  border-radius: 999px;
-  background: var(--accent-emerald-bright);
-}
-
-.stats {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
-  gap: 8px 16px;
-  margin: 8px 0;
-}
-
-.stats dt {
-  color: var(--text-secondary);
-  font-size: 12px;
-}
-
-.stats dd {
-  margin: 0;
-  font-size: 14px;
-}
-
 .row {
   display: flex;
   flex-wrap: wrap;
@@ -103,33 +49,6 @@
   font-size: 14px;
 }
 
-.plan {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  align-items: flex-start;
-  margin: 10px 0;
-  padding: 12px;
-  border-radius: 10px;
-  background: var(--surface-raised, rgba(255, 255, 255, 0.04));
-}
-
-.split {
-  width: 100%;
-}
-
-.split p {
-  margin: 0 0 6px;
-  font-size: 14px;
-}
-
-.splitBar {
-  display: flex;
-  gap: 2px;
-  height: 8px;
-  margin-bottom: 6px;
-}
-
 .principalPart,
 .interestPart {
   height: 100%;
@@ -167,15 +86,6 @@
   background: var(--accent-amber);
 }
 
-.whatIf {
-  width: 100%;
-  font-size: 14px;
-}
-
-.whatIf p {
-  margin: 8px 0 0;
-}
-
 .tableWrap {
   width: 100%;
   max-height: 320px;
@@ -211,4 +121,281 @@
   background: var(--surface, #111);
   color: var(--text-secondary);
   font-weight: 500;
+}
+
+.page {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.totals {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 12px;
+  margin: 0;
+}
+
+.totals > div {
+  padding: 16px 18px;
+  border-radius: var(--radius-xl, 16px);
+  border: 1px solid var(--border-default, rgba(255, 255, 255, 0.08));
+  background: var(--bg-surface, rgba(255, 255, 255, 0.04));
+}
+
+.totals dt {
+  color: var(--text-secondary);
+  font-size: 12px;
+  margin-bottom: 6px;
+}
+
+.totals dd {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 600;
+}
+
+.loan {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.loanHead {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 16px;
+}
+
+.loanHead strong {
+  display: block;
+  font-size: 16px;
+  margin-bottom: 4px;
+}
+
+.balance {
+  text-align: right;
+}
+
+.balance strong {
+  font-size: 24px;
+}
+
+.progress {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.track {
+  height: 6px;
+  border-radius: 999px;
+  background: var(--surface-raised, rgba(255, 255, 255, 0.08));
+  overflow: hidden;
+}
+
+.fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--accent-emerald-bright);
+}
+
+.stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 20px 24px;
+  margin: 0;
+}
+
+.stats dt {
+  color: var(--text-secondary);
+  font-size: 12px;
+  margin-bottom: 4px;
+}
+
+.stats dd {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 500;
+}
+
+.statNote {
+  display: block;
+  margin-top: 2px;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.linkButton {
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--accent-blue-text, var(--accent-primary));
+  font: inherit;
+  font-size: 14px;
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.plan {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  align-items: flex-start;
+}
+
+.panels {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 12px;
+  width: 100%;
+}
+
+.panel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px 18px;
+  border-radius: 12px;
+  background: var(--surface-raised, rgba(255, 255, 255, 0.04));
+}
+
+.panelLabel {
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.panelValue {
+  font-size: 22px;
+  font-weight: 600;
+  margin-top: -6px;
+}
+
+.splitBar {
+  display: flex;
+  gap: 2px;
+  height: 8px;
+}
+
+.legend {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 14px;
+}
+
+.legend li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.whatIfInputs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+.whatIfInputs input {
+  width: 100%;
+  min-width: 0;
+}
+
+.whatIfResult {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.sheetLive {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.sheetTable {
+  width: 100%;
+}
+
+.sheetTable .table thead th {
+  background: var(--bg-canvas);
+}
+
+.sheetForm {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.sheetForm .grid {
+  margin-top: 0;
+  gap: 14px;
+}
+
+.sheetFoot {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.fieldWithNote {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.fieldWithNote .linkButton {
+  font-size: 12px;
+}
+
+.iconRow {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.iconButton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 999px;
+  border: 1px solid var(--border-subtle, rgba(255, 255, 255, 0.12));
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.iconButton:hover,
+.iconButton:focus-visible {
+  color: var(--text-primary);
+  background: var(--surface-raised, rgba(255, 255, 255, 0.06));
+}
+
+.deleteButton,
+.deleteButton:hover,
+.deleteButton:focus-visible {
+  color: var(--accent-red-text);
+}
+
+.balanceRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+}
+
+.balanceRow strong {
+  font-size: 28px;
+  font-weight: 700;
+}
+
+.balanceRow .muted {
+  display: inline;
 }

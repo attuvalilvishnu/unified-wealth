@@ -47,6 +47,7 @@ export const DASHBOARD_SECTIONS = [
       choice('dayChange', 'Change today', [[true, 'Show'], [false, 'Hide']], true),
       choice('allTimeReturn', 'All-time return', [[true, 'Show'], [false, 'Hide']], true),
       choice('otherCurrency', 'Other currency and rate', [[true, 'Show'], [false, 'Hide']], true),
+      choice('liabilities', 'Loans owed', [[false, 'Leave out'], [true, 'Take off']], false),
     ],
   },
   {

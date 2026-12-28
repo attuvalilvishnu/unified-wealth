@@ -78,6 +78,7 @@ import { CashCard, NextDividendCard, StockPriceCard, TargetProgressCard } from '
 import { KpiGrid } from './KpiGrid';
 import { ComingUpCard } from './ComingUpCard';
 import { WatchlistCard } from '@/components/watchlist/WatchlistCard';
+import { totalOwed } from '@/lib/portfolio/liabilities';
 import { PortfolioValueChart } from './PortfolioValueChart';
 import { EditFavoritesModal } from './modals/EditFavoritesModal';
 import styles from './DashboardClient.module.css';
@@ -122,6 +123,22 @@ export function DashboardClient({
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
   // While the cards are dragged into another order on the page itself.
   const [arranging, setArranging] = useState(false);
+  // The user's loans, taken off the net worth
+  const [loans, setLoans] = useState([]);
+  const loansIncluded = optionsOf(dashboardLayout, 'netWorth').liabilities === true;
+  useEffect(() => {
+    if (isSample || generic || !loansIncluded) return undefined;
+    let alive = true;
+    fetch('/api/liabilities')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (alive && Array.isArray(data?.liabilities)) setLoans(data.liabilities);
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [isSample, generic, loansIncluded]);
   // Each card's settings from the layout: the user's in their own, else the default.
   const optionsFor = (id) => optionsOf(dashboardLayout, id);
   const transactionsLoading = transactionsProp === null;
@@ -336,6 +353,15 @@ export function DashboardClient({
     money: (tx) => /DEPOSIT|WITHDRAW|CONTRIBUTION/i.test(tx.transactionType || ''),
   };
   const netWorthOptions = optionsFor('netWorth');
+  // What is owed (loans, in CAD) comes off the net worth, in the shown currency
+  const owedCad = loansIncluded ? totalOwed(loans) : 0;
+  const owedIn = (currency) =>
+    currency === 'CAD' ? owedCad : summary.fxRate.rate ? owedCad / summary.fxRate.rate : null;
+  const lessOwed = (total, currency) => {
+    if (!(owedCad > 0) || total === null || total === undefined) return total;
+    const owed = owedIn(currency);
+    return owed === null ? null : total - owed;
+  };
   // The amount sits above its own percentage, so it is clear which period it is for.
   const returnCell = (pct, amount) => {
     if (pct === null || pct === undefined) return <span className={styles.holdingSub}>—</span>;
@@ -406,8 +432,10 @@ export function DashboardClient({
         : 'Largest accounts';
 
   const otherCurrency = displayCurrency === 'CAD' ? 'USD' : 'CAD';
-  const otherTotal =
-    otherCurrency === 'USD' ? summary.totals.totalPortfolioUsd : summary.totals.totalPortfolioCad;
+  const otherTotal = lessOwed(
+    otherCurrency === 'USD' ? summary.totals.totalPortfolioUsd : summary.totals.totalPortfolioCad,
+    otherCurrency,
+  );
   const moverGroups = [
     { key: 'gainers', label: 'Up', items: topMovers.gainers },
     { key: 'losers', label: 'Down', items: topMovers.losers },
@@ -678,11 +706,20 @@ export function DashboardClient({
         <div className={styles.heroRow}>
           <div className={styles.heroAmountRow}>
             <span className={`${styles.heroAmount} tabular-nums`}>
-              {maskOrFormat(summary.totals.totalPortfolioDisplay)}
+              {maskOrFormat(lessOwed(summary.totals.totalPortfolioDisplay, displayCurrency))}
             </span>
             <span className={styles.heroCurrency}>{displayCurrency}</span>
           </div>
         </div>
+        {owedCad > 0 && owedIn(displayCurrency) !== null && (
+          <p className={`${styles.heroMeta} tabular-nums`}>
+            <Link href="/liabilities">
+              {maskOrFormat(summary.totals.totalPortfolioDisplay)} you own −{' '}
+              {maskOrFormat(owedIn(displayCurrency))} owed on{' '}
+              {loans.length === 1 ? loans[0].name : `${loans.length} loans`}
+            </Link>
+          </p>
+        )}
         {netWorthOptions.dayChange && dayChange && !hideBalances && (
           <p className={`${styles.dayChange} tabular-nums`}>
             <span className={dayChange.amount >= 0 ? styles.positive : styles.negative}>

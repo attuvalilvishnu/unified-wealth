@@ -10,6 +10,7 @@ const PROTECTED_PREFIXES = [
   '/watchlist',
   '/dividends',
   '/accounts',
+  '/liabilities',
   '/transactions',
   '/community',
   '/settings',

@@ -2,8 +2,11 @@ import { describe, expect, it } from 'vitest';
 import {
   loanPayoff,
   loanSchedule,
+  extraPaidSoFar,
   loanToday,
+  mapLiabilityRow,
   parseLoanText,
+  termEndOf,
   totalOwed,
 } from '@/lib/portfolio/liabilities';
 
@@ -103,5 +106,54 @@ describe('loanToday', () => {
     expect(now.estimated).toBe(true);
     expect(now.balance).toBeCloseTo(19198, 0);
     expect(totalOwed([loan], '2027-02-10')).toBeCloseTo(now.balance, 2);
+  });
+});
+
+describe('termEndOf', () => {
+  it('ends the term its months after the start', () => {
+    expect(termEndOf('2025-08-01', 72)).toBe('2031-08-01');
+    expect(termEndOf('2024-01-31', 1)).toBe('2024-02-29');
+    expect(termEndOf('2024-11-15', 14)).toBe('2026-01-15');
+    expect(termEndOf('2025-07-28', 72, '2027-01-01')).toBe('2031-07-01');
+    expect(termEndOf('2024-01-15', 1, '2027-01-31')).toBe('2024-02-29');
+    expect(termEndOf('', 72)).toBeNull();
+    expect(termEndOf('2025-08-01', null)).toBeNull();
+  });
+
+  it("fills a saved loan's end from its start and term when none was given", () => {
+    const row = {
+      id: 'x',
+      name: 'Car loan',
+      balance: '100',
+      start_date: '2025-08-01',
+      term_months: 72,
+    };
+    expect(mapLiabilityRow(row)).toMatchObject({ endDate: '2031-08-01', endEstimated: true });
+    expect(mapLiabilityRow({ ...row, end_date: '2031-07-01' })).toMatchObject({
+      endDate: '2031-07-01',
+      endEstimated: false,
+    });
+  });
+});
+
+describe('extraPaidSoFar', () => {
+  it('finds the extra paid from what the schedule says would be owed', () => {
+    // Made-up: 24 monthly payments of 500 at 0%, 12 made, owing 4,000 instead of 6,000
+    const made = {
+      balance: 4000,
+      payment: 500,
+      paymentFrequency: 'monthly',
+      interestRate: 0,
+      termMonths: 24,
+      nextPaymentDate: '2027-01-01',
+      endDate: '2027-12-01',
+      asOf: '2026-12-20',
+    };
+    expect(extraPaidSoFar(made, '2026-12-20')).toEqual({
+      amount: 2000,
+      paymentsMade: 12,
+      interestPaid: 0,
+    });
+    expect(extraPaidSoFar({ ...made, endDate: null }, '2026-12-20')).toBeNull();
   });
 });

@@ -17,6 +17,7 @@ import {
   ShieldCheck,
   LayoutDashboard,
   Link2,
+  Landmark,
   Loader2,
   LogOut,
   Menu,
@@ -58,6 +59,7 @@ const NAV_ITEMS = [
   { href: '/watchlist', label: 'Watchlist', icon: Star },
   { href: '/dividends', label: 'Dividends', icon: Coins },
   { href: '/accounts', label: 'Accounts', icon: Wallet },
+  { href: '/liabilities', label: 'Liabilities', icon: Landmark },
   { href: '/transactions', label: 'Transactions', icon: ArrowLeftRight },
   { href: '/tax', label: 'Tax', icon: Receipt },
   { href: '/community', label: 'Community', icon: Users },
@@ -86,6 +88,7 @@ const PRIMARY_DESKTOP_HREFS = new Set([
 // A member with no portfolio yet sees only the pages that work without one.
 const GENERIC_HREFS = new Set([
   '/dashboard',
+  '/liabilities',
   '/plan',
   '/watchlist',
   '/tax',

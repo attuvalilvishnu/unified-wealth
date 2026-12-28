@@ -15,6 +15,24 @@ const perYearOf = (frequency) =>
 const round2 = (n) => Math.round(n * 100) / 100;
 const iso = (time) => new Date(time).toISOString().slice(0, 10);
 
+/**
+ * The day a loan's term ends, from the day it started and its term in months: on its payment day
+ * when known (the day of the month payments fall on, from `paymentDate`), else on the start's day
+ * of the month; the month's last day when it has fewer days. Null without a start and a term.
+ */
+export function termEndOf(startDate, termMonths, paymentDate = null) {
+  const months = Number(termMonths);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(startDate || '') || !(months > 0)) return null;
+  const [y, m] = startDate.split('-').map(Number);
+  let d = Number(startDate.slice(8, 10));
+  const total = m - 1 + Math.round(months);
+  const year = y + Math.floor(total / 12);
+  const month = (total % 12) + 1;
+  const lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(paymentDate || '')) d = Number(paymentDate.slice(8, 10));
+  return `${year}-${String(month).padStart(2, '0')}-${String(Math.min(d, lastDay)).padStart(2, '0')}`;
+}
+
 /** A saved row as the app uses it. */
 export function mapLiabilityRow(row) {
   const num = (v) => (v === null || v === undefined || v === '' ? null : Number(v));
@@ -29,7 +47,9 @@ export function mapLiabilityRow(row) {
     payment: num(row.payment),
     paymentFrequency: row.payment_frequency || 'monthly',
     startDate: row.start_date || null,
-    endDate: row.end_date || null,
+    // Typed in or read, else worked out from the start and the term
+    endDate: row.end_date || termEndOf(row.start_date, row.term_months, row.next_payment_date),
+    endEstimated: !row.end_date && Boolean(termEndOf(row.start_date, row.term_months)),
     nextPaymentDate: row.next_payment_date || null,
     termMonths: num(row.term_months),
     asOf: row.as_of || null,
@@ -311,4 +331,44 @@ export function loanPayoff(loan, today, extra = {}) {
     }
   }
   return result;
+}
+
+/**
+ * About how much was paid on top of the regular payments so far (lump sums), from the loan's
+ * schedule: what would be owed today with only the regular payments, less what is owed. Needs the
+ * term, the payment, the next payment day and the day the term ends, so the payments made so far
+ * can be counted. Lump sums paid long ago count with the interest they saved, so this is a little
+ * over what was paid. Null when it cannot be worked out, 0 when nothing extra shows.
+ */
+export function extraPaidSoFar(loan, today = new Date().toISOString().slice(0, 10)) {
+  const payment = Number(loan.payment) || 0;
+  const term = Number(loan.termMonths) || 0;
+  if (!(payment > 0) || !(term > 0) || !loan.nextPaymentDate || !loan.endDate) return null;
+  const perYear = perYearOf(loan.paymentFrequency);
+  const rate = Number(loan.interestRate) > 0 ? Number(loan.interestRate) / 100 / perYear : 0;
+  const total = Math.round((term * perYear) / 12);
+  // The regular payments still due, from the next one to the term's end
+  let due = loan.nextPaymentDate;
+  for (let i = 0; i < 1000 && due <= today; i += 1) due = nextDue(due, loan.paymentFrequency);
+  let left = 0;
+  for (let i = 0; i < 1000 && due <= loan.endDate; i += 1) {
+    left += 1;
+    due = nextDue(due, loan.paymentFrequency);
+  }
+  const made = total - left;
+  if (made < 0 || made > total) return null;
+  const original =
+    Number(loan.originalAmount) ||
+    (rate === 0 ? payment * total : (payment * (1 - (1 + rate) ** -total)) / rate);
+  let scheduled = original;
+  for (let i = 0; i < made; i += 1) scheduled = scheduled * (1 + rate) - payment;
+  const extra = scheduled - loanToday(loan, today).balance;
+  // The interest in the regular payments made: what they paid less what they took off the loan.
+  // Lump sums cut the interest a little after them, so this can be a little high.
+  const interestPaid = made * payment - (original - scheduled);
+  return {
+    amount: round2(Math.max(0, extra)),
+    paymentsMade: made,
+    interestPaid: round2(Math.max(0, interestPaid)),
+  };
 }

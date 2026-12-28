@@ -76,7 +76,6 @@ import { ContributionUploadModal } from './ContributionUploadModal';
 import { useRespBeneficiary } from './RespGrant';
 import { grantsByKindAndYear, respGrantForYear } from '@/lib/portfolio/respGrant';
 import { isSpousalRrspItem, spousalRrspFromDrafts } from '@/lib/portfolio/spousalRrsp';
-import { LiabilitiesSection } from './LiabilitiesSection';
 import styles from './AccountsView.module.css';
 
 // The Tax page's drafts as this browser last saved them (they can be newer than the account's)
@@ -1466,12 +1465,6 @@ export function AccountsView({
           </div>
         )}
       </section>
-      )}
-
-      {activeTab === 'accounts' && (
-        <section aria-label="Liabilities" className={styles.accountsSection}>
-          <LiabilitiesSection />
-        </section>
       )}
 
       <Modal
