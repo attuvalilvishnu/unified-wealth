@@ -262,27 +262,25 @@ const withoutSpousal = (text) =>
 const RECEIPT_SOURCES = new Set(['cra_pdf', 'cra_text', 'screenshot']);
 
 /**
- * The saved entry an uploaded RRSP receipt was saved as before: the same broker, tax year,
+ * The saved entries an uploaded RRSP receipt was saved as before: the same broker, tax year,
  * period and amount, whether it was marked own or spousal.
  */
-export function findSavedReceipt(row, saved = []) {
-  if (row?.accountType !== 'RRSP' || !RECEIPT_SOURCES.has(row.source)) return null;
+export function findSavedReceipts(row, saved = []) {
+  if (row?.accountType !== 'RRSP' || !RECEIPT_SOURCES.has(row.source)) return [];
   const from = String(row.institution || '')
     .trim()
     .toLowerCase();
-  return (
-    (saved || []).find(
-      (entry) =>
-        entry.accountType === 'RRSP' &&
-        RECEIPT_SOURCES.has(entry.source) &&
-        !isCraFinalEntry(entry) &&
-        Number(entry.taxYear) === Number(row.taxYear) &&
-        Math.abs(Number(entry.amount || 0) - Number(row.amount || 0)) < 0.01 &&
-        String(entry.institution || '')
-          .trim()
-          .toLowerCase() === from &&
-        withoutSpousal(entry.description) === withoutSpousal(row.description),
-    ) || null
+  return (saved || []).filter(
+    (entry) =>
+      entry.accountType === 'RRSP' &&
+      RECEIPT_SOURCES.has(entry.source) &&
+      !isCraFinalEntry(entry) &&
+      Number(entry.taxYear) === Number(row.taxYear) &&
+      Math.abs(Number(entry.amount || 0) - Number(row.amount || 0)) < 0.01 &&
+      String(entry.institution || '')
+        .trim()
+        .toLowerCase() === from &&
+      withoutSpousal(entry.description) === withoutSpousal(row.description),
   );
 }
 
@@ -450,8 +448,11 @@ export function reconcileContributionRows({
     const savedCraTotal = savedCraTotals.get(row.baseKey);
     // A receipt saved before (the same broker, year, period and amount): not added again. One
     // saved as the other kind (own or spousal) is that receipt too, and is replaced on save.
-    const savedCopy = row.craFinal ? null : findSavedReceipt(row, existingManualEntries);
-    const duplicate = Boolean(savedCopy) && isSpousal(savedCopy) === isSpousal(row);
+    // Saved twice, as both kinds: saving keeps one, of this kind
+    const copies = row.craFinal ? [] : findSavedReceipts(row, existingManualEntries);
+    const savedCopy = copies.find((copy) => isSpousal(copy) !== isSpousal(row)) || copies[0];
+    const duplicate =
+      copies.length === 1 && Boolean(savedCopy) && isSpousal(savedCopy) === isSpousal(row);
     const alreadySaved =
       duplicate ||
       (row.craFinal &&
