@@ -118,6 +118,10 @@ export function StockAnalyseClient({
   accounts = [],
   fxRate = null,
   isSample = false,
+  // On the Plan page: its title, its tabs, and which of the two views its tab shows
+  title = 'Analyse',
+  tabs = null,
+  view: viewShown,
 }) {
   const { displayCurrency, setDisplayCurrency, hideBalances } = usePreferences();
 
@@ -185,7 +189,8 @@ export function StockAnalyseClient({
 
   const [picks, setPicks] = useState(() => toPicks(defaultTickers));
   const selectedTickers = useMemo(() => picks.map((pick) => pick.ticker), [picks]);
-  const [view, setView] = useState('securities'); // 'securities' | 'mixes'
+  const [viewPicked, setView] = useState('securities'); // 'securities' | 'mixes'
+  const view = viewShown || viewPicked;
   const [sectorView, setSectorView] = useState('compare'); // 'compare' | 'rings'
   const [chartRange, setChartRange] = useState('1Y');
   const [chartMode, setChartMode] = useState('pct'); // 'pct' | 'growth'
@@ -767,20 +772,23 @@ export function StockAnalyseClient({
 
   return (
     <div className={styles.page}>
-      <PageHeader title="Analyse" isSample={isSample}>
+      <PageHeader title={title} isSample={isSample}>
         <CurrencySwitch value={displayCurrency} onChange={setDisplayCurrency} />
       </PageHeader>
 
-      <PillSwitch
-        label="What to compare"
-        value={view}
-        options={[
-          ['securities', 'Securities'],
-          ['mixes', 'Portfolio mixes'],
-        ]}
-        onChange={setView}
-        className={styles.viewSwitch}
-      />
+      {tabs}
+      {!viewShown && (
+        <PillSwitch
+          label="What to compare"
+          value={view}
+          options={[
+            ['securities', 'Securities'],
+            ['mixes', 'Portfolio mixes'],
+          ]}
+          onChange={setView}
+          className={styles.viewSwitch}
+        />
+      )}
 
       {view === 'mixes' ? (
         <PortfolioMixCompare holdingOptions={userHoldingOptions} catalog={catalogList} />

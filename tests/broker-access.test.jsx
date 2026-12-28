@@ -199,7 +199,7 @@ describe('menus for a member with no portfolio', () => {
   it('shows only the general pages', () => {
     nav({ hasPortfolio: false, brokerAccess: 'none' });
     const bar = screen.getByRole('navigation', { name: 'Primary' });
-    for (const name of ['Dashboard', 'Analyse', 'Watchlist', 'Tax', 'Community']) {
+    for (const name of ['Dashboard', 'Plan', 'Watchlist', 'Tax', 'Community']) {
       expect(bar).toHaveTextContent(name);
     }
     for (const name of ['Portfolio', 'Positions', 'Dividends', 'Accounts', 'Transactions']) {

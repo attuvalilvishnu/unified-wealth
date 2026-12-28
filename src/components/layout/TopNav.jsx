@@ -24,7 +24,6 @@ import {
   PieChart,
   Receipt,
   RefreshCw,
-  Scale,
   Search,
   Settings,
   Star,
@@ -53,13 +52,12 @@ import styles from './TopNav.module.css';
 const NAV_ITEMS = [
   { href: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
   { href: '/portfolio', label: 'Portfolio', icon: PieChart },
-  { href: '/analyse', label: 'Analyse', icon: Scale },
+  { href: '/plan', label: 'Plan', icon: Calculator },
   { href: '/positions', label: 'Positions', icon: Briefcase },
   { href: '/watchlist', label: 'Watchlist', icon: Star },
   { href: '/dividends', label: 'Dividends', icon: Coins },
   { href: '/accounts', label: 'Accounts', icon: Wallet },
   { href: '/transactions', label: 'Transactions', icon: ArrowLeftRight },
-  { href: '/calculator', label: 'Calculator', icon: Calculator },
   { href: '/tax', label: 'Tax', icon: Receipt },
   { href: '/community', label: 'Community', icon: Users },
   { href: '/settings', label: 'Settings', icon: Settings },
@@ -93,22 +91,20 @@ const PRIMARY_DESKTOP_HREFS = new Set([
 // A member with no portfolio yet sees only the pages that work without one.
 const GENERIC_HREFS = new Set([
   '/dashboard',
-  '/analyse',
+  '/plan',
   '/watchlist',
-  '/calculator',
   '/tax',
   '/community',
   '/settings',
 ]);
 const GENERIC_PRIMARY_HREFS = new Set([
   '/dashboard',
-  '/analyse',
+  '/plan',
   '/watchlist',
-  '/calculator',
   '/tax',
   '/community',
 ]);
-const GENERIC_BOTTOM_HREFS = ['/dashboard', '/analyse', '/watchlist', '/tax', '/community'];
+const GENERIC_BOTTOM_HREFS = ['/dashboard', '/plan', '/watchlist', '/tax', '/community'];
 
 function saveReadState(read) {
   fetch('/api/notifications', {

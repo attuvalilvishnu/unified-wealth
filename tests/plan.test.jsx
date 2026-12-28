@@ -1,0 +1,93 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+
+let query = '';
+vi.mock('next/navigation', () => ({
+  useRouter: () => ({ push: vi.fn(), replace: vi.fn(), refresh: vi.fn() }),
+  usePathname: () => '/plan',
+  useSearchParams: () => new URLSearchParams(query),
+}));
+
+import { PlanClient, planHref, planTabOf } from '@/components/plan/PlanClient';
+import { PreferencesProvider } from '@/components/layout/PreferencesContext';
+import nextConfig from '../next.config.mjs';
+
+const open = () =>
+  render(
+    <PreferencesProvider initialCurrency="CAD" initialTheme="dark">
+      <PlanClient />
+    </PreferencesProvider>,
+  );
+
+beforeEach(() => {
+  query = '';
+  window.localStorage.clear();
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () => ({ ok: true, json: async () => ({ history: [], dividends: [] }) })),
+  );
+});
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+describe('the Plan page', () => {
+  it('opens on My plan, the calculator, with the other two as tabs of the same page', () => {
+    open();
+    expect(screen.getByRole('heading', { name: 'Plan', level: 1 })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'My plan' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('region', { name: 'Where it could be' })).toBeInTheDocument();
+  });
+
+  it('moves between the tabs without a reload, the address following', () => {
+    const replace = vi.spyOn(window.history, 'replaceState');
+    open();
+    fireEvent.click(screen.getByRole('button', { name: 'Compare mixes' }));
+    expect(screen.getByRole('heading', { name: 'Compare portfolio mixes' })).toBeInTheDocument();
+    expect(replace).toHaveBeenLastCalledWith(null, '', '/plan?tab=mixes');
+    // The Securities and Portfolio mixes switch of the old page is now these tabs
+    expect(screen.queryByRole('group', { name: 'What to compare' })).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Securities' }));
+    expect(
+      screen.getByRole('region', { name: 'Select securities to compare' }),
+    ).toBeInTheDocument();
+    expect(replace).toHaveBeenLastCalledWith(null, '', '/plan?tab=securities');
+
+    // Back to My plan, as it was left
+    fireEvent.click(screen.getByRole('button', { name: 'My plan' }));
+    expect(screen.getByRole('region', { name: 'Where it could be' })).toBeInTheDocument();
+    expect(replace).toHaveBeenLastCalledWith(null, '', '/plan');
+    replace.mockRestore();
+  });
+
+  it('opens the tab in the address', () => {
+    query = 'tab=mixes';
+    open();
+    expect(screen.getByRole('button', { name: 'Compare mixes' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    expect(screen.getByRole('heading', { name: 'Compare portfolio mixes' })).toBeInTheDocument();
+  });
+
+  it('reads the tab, and takes the old Calculator and Analyse addresses to it', async () => {
+    expect(planTabOf('securities')).toBe('securities');
+    expect(planTabOf('nope')).toBe('plan');
+    expect(planTabOf(null)).toBe('plan');
+    expect(planHref('plan')).toBe('/plan');
+    expect(planHref('mixes')).toBe('/plan?tab=mixes');
+    const redirects = await nextConfig.redirects();
+    expect(redirects).toContainEqual({
+      source: '/calculator',
+      destination: '/plan',
+      permanent: true,
+    });
+    expect(redirects).toContainEqual({
+      source: '/analyse',
+      destination: '/plan?tab=securities',
+      permanent: true,
+    });
+  });
+});

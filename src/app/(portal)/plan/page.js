@@ -1,42 +1,41 @@
 import { Suspense } from 'react';
 import { PageSkeleton } from '@/components/common/PageSkeleton';
-import { CalculatorView } from '@/components/calculator/CalculatorView';
+import { PlanClient } from '@/components/plan/PlanClient';
 import { loadPortalPortfolioData } from '@/lib/portfolio/repository';
 import { getAuthenticatedContext } from '@/lib/supabase/server';
 
 export const metadata = {
-  title: 'Calculator — UnifiedWealth',
+  title: 'Plan — UnifiedWealth',
 };
 
-async function CalculatorDataLoader() {
+async function PlanDataLoader() {
   const ctx = await getAuthenticatedContext();
   const data = await loadPortalPortfolioData(ctx);
 
   return (
-    <CalculatorView
+    <PlanClient
       accounts={data.accounts}
       holdings={data.holdings}
       transactions={data.transactions}
-      snapshots={data.snapshots}
       contributionEntries={data.contributionEntries}
       fxRate={data.fxRate}
       savedPlans={ctx.user?.user_metadata?.calculator_plans || {}}
+      isSample={data.isSample}
     />
   );
 }
 
-export default function CalculatorPage() {
+export default function PlanPage() {
   return (
     <Suspense
       fallback={
         <PageSkeleton
-          title="Calculator"
-          subtitle="See what your portfolio could grow to, and what it would pay you each year."
-         
+          title="Plan"
+          subtitle="What your portfolio could grow to, and mixes and securities compared."
         />
       }
     >
-      <CalculatorDataLoader />
+      <PlanDataLoader />
     </Suspense>
   );
 }

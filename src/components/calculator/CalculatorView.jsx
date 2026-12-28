@@ -82,6 +82,9 @@ export function CalculatorView({
   contributionEntries = [],
   fxRate = null,
   savedPlans = {},
+  // On the Plan page: its title and its tabs
+  title = 'Calculator',
+  tabs = null,
 }) {
   const { displayCurrency, hideBalances, recurringStatus } = usePreferences();
   const [broker, setBroker] = useState('ALL');
@@ -505,7 +508,7 @@ export function CalculatorView({
   return (
     <div className={styles.page}>
       <PageHeader
-        title="Calculator"
+        title={title}
         subtitle="See what your portfolio could grow to, and what it would pay you each year."
       >
         {typesAt(broker).length > 0 && (
@@ -522,6 +525,8 @@ export function CalculatorView({
           />
         )}
       </PageHeader>
+
+      {tabs}
 
       <BrokerageTabs brokerages={brokerages} value={broker} onChange={handleBrokerChange} />
 

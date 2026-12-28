@@ -1,0 +1,4 @@
+.tabs {
+  align-self: flex-start;
+  margin-bottom: var(--space-4);
+}

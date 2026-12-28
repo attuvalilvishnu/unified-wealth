@@ -14,6 +14,9 @@ const nextConfig = {
       { source: '/holdings', destination: '/positions', permanent: true },
       { source: '/holdings/:symbol', destination: '/positions/:symbol', permanent: true },
       { source: '/messages', destination: '/community', permanent: true },
+      // Calculator and Analyse became the Plan page's tabs
+      { source: '/calculator', destination: '/plan', permanent: true },
+      { source: '/analyse', destination: '/plan?tab=securities', permanent: true },
     ];
   },
   async headers() {
