@@ -8,6 +8,7 @@ import {
   readLabels,
 } from '@/components/analyse/PortfolioMixCompare';
 import { StockAnalyseClient } from '@/components/analyse/StockAnalyseClient';
+import { pastByYear } from '@/lib/market/portfolioMix';
 import {
   niceTicks,
   shownYears,
@@ -581,6 +582,38 @@ describe('comparing portfolio mixes', () => {
       fireEvent.click(screen.getByRole('button', { name: /Add a mix/ }));
     expect(screen.getByRole('group', { name: 'Mix E' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Add a mix/ })).toBeNull();
+  });
+
+  it('shows the past a year at a time, with each year’s return and dividends', async () => {
+    open();
+    await waitFor(() => expect(screen.getByText(/ended highest in/)).toBeInTheDocument(), {
+      timeout: 3000,
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'The past' }));
+    const table = screen.getByRole('table', { name: 'The past run, a year at a time' });
+    const rows = within(table).getAllByRole('row');
+    // A header and a row for each year of the 4 years of made-up prices
+    expect(rows.length).toBeGreaterThanOrEqual(5);
+    expect(rows.at(-1)).toHaveTextContent(/[+-]\d+(\.\d)?% that year/);
+    expect(rows.at(-1)).toHaveTextContent(/in dividends/);
+  });
+
+  it('splits the past run into years ending at the latest month, each with its own return', () => {
+    const r = (total, price = total) => ({ total, price });
+    // 20 months: 8 first, then 12; 1% a month of price, and 0.5% more in dividends in the last 12
+    const first = [r(0.1), r(-0.1), r(0), r(0), r(0), r(0), r(0), r(0)];
+    const series = [...first, ...Array.from({ length: 12 }, () => r(0.015, 0.01))];
+    const months = Array.from({ length: 20 }, (_, i) => `m${i}`);
+    const years = pastByYear(series, months, { start: 1000, monthly: 100 });
+    expect(years.map((y) => y.months)).toEqual([8, 12]);
+    expect(years[0].returnRate).toBeCloseTo(1.1 * 0.9 - 1, 10);
+    expect(years[0].putIn).toBe(1800);
+    expect(years[1].returnRate).toBeCloseTo(1.015 ** 12 - 1, 10);
+    expect(years[1].putIn).toBe(3000);
+    // A month or two over joins the first year
+    expect(pastByYear(series.slice(6), months.slice(6)).map((y) => y.months)).toEqual([14]);
+    expect(years[1].dividends).toBeGreaterThan(0);
+    expect(years[0].dividends).toBe(0);
   });
 
   it('reads back only short names for known mixes', () => {

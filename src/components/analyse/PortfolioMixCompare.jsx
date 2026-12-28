@@ -33,6 +33,7 @@ import {
   mixWeights,
   monthlyReturns,
   pastDividends,
+  pastByYear,
   previousMonth,
   recentVolatility,
   SUGGESTION_BOND,
@@ -1166,6 +1167,9 @@ export function PortfolioMixCompare({
       dividends: series.map((s) =>
         pastDividends(s, { start: startAmount, monthly: monthlyAmount }),
       ),
+      pastYears: series.map((s) =>
+        pastByYear(s, months, { start: startAmount, monthly: monthlyAmount }),
+      ),
       mers: kept.map((p) => weighted(p.weights, merOf)),
       left: left
         .filter((s) => !pending.includes(s))
@@ -1855,6 +1859,65 @@ export function PortfolioMixCompare({
                     }))}
                   />
                 )}
+              </div>
+
+              <div className={styles.panel}>
+                <h3 className={styles.subTitle}>Year by year</h3>
+                <div className={styles.tableScroll}>
+                  <table className={styles.table}>
+                    <caption className={styles.srOnly}>The past run, a year at a time</caption>
+                    <thead>
+                      <tr>
+                        <th scope="col">Year</th>
+                        <th scope="col">Put in by then</th>
+                        {names.map((name, k) => (
+                          <th key={tags[k]} scope="col" style={{ '--mix-color': colors[k] }}>
+                            <span className={styles.swatch} aria-hidden="true" />
+                            {name}
+                          </th>
+                        ))}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {result.pastYears[0].map((y, i) => (
+                        <tr key={y.to}>
+                          <th scope="row">
+                            {monthLabel(y.from)} – {monthLabel(y.to)}
+                            {y.months !== 12 && (
+                              <span className={styles.yearNote}>
+                                {y.months} month{y.months > 1 ? 's' : ''}
+                              </span>
+                            )}
+                          </th>
+                          <td className="tabular-nums">{money(y.putIn)}</td>
+                          {result.pastYears.map((years, k) => {
+                            const row = years[i];
+                            return (
+                              <td key={tags[k]} className="tabular-nums">
+                                {money(row.value)}
+                                <span
+                                  className={`${styles.yearReturn} ${row.returnRate < 0 ? styles.yearDown : ''}`}
+                                >
+                                  {pct(row.returnRate, 1, true)}
+                                  {y.months !== 12 ? ` in these ${y.months} months` : ' that year'}
+                                </span>
+                                <span className={styles.yearNote}>
+                                  {money(row.dividends)} in dividends
+                                </span>
+                              </td>
+                            );
+                          })}
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                <p className={styles.chartNote}>
+                  Each mix&rsquo;s own return each year, dividends in, and the dividends it paid,
+                  for {money(result.startAmount)} at the start
+                  {result.monthlyAmount > 0 ? ` and ${money(result.monthlyAmount)} a month` : ''}.
+                  The yearly return, past, is these years averaged: the ups and downs smoothed out.
+                </p>
               </div>
 
               <div className={styles.panel}>

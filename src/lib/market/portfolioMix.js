@@ -376,6 +376,43 @@ export function pastDividends(series, { start = 0, monthly = 0 } = {}) {
 }
 
 /**
+ * The past run, a year at a time: 12-month stretches ending at the latest month. Months left
+ * over at the start make a first stretch of their own when there are 6 or more, else join the
+ * first year (up to 17 months). For each, the value at its end, its own return (the months chained, deposits aside),
+ * the dividends paid in it, and what had been put in by its end.
+ */
+export function pastByYear(series, months, { start = 0, monthly = 0 } = {}) {
+  const out = [];
+  let value = start;
+  let putIn = start;
+  const extra = series.length % 12;
+  let i = 0;
+  while (i < series.length) {
+    const size = out.length === 0 && extra ? (extra >= 6 || series.length < 12 ? extra : 12 + extra) : 12;
+    let chained = 1;
+    let dividends = 0;
+    for (let m = i; m < i + size; m += 1) {
+      const r = series[m];
+      dividends += value * Math.max(0, r.total - r.price);
+      chained *= 1 + r.total;
+      value = value * (1 + r.total) + monthly;
+      putIn += monthly;
+    }
+    out.push({
+      from: months[i],
+      to: months[i + size - 1],
+      months: size,
+      value,
+      putIn,
+      returnRate: chained - 1,
+      dividends,
+    });
+    i += size;
+  }
+  return out;
+}
+
+/**
  * The dividends each year ahead, at today's yield: the yield on the typical amount over the year
  * (the average of the typical amounts at its start and end, the start amount for the first), and
  * their total. An estimate: the yield and the amounts will both move.

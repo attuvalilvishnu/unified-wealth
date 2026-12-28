@@ -1252,3 +1252,21 @@
 .savedShown strong {
   color: var(--accent-emerald-bright);
 }
+
+.yearReturn {
+  display: block;
+  color: var(--accent-emerald-bright);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.yearDown {
+  color: var(--accent-red-text);
+}
+
+.yearNote {
+  display: block;
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 500;
+}
