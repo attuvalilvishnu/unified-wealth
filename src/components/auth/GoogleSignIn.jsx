@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { Button } from '@/components/common/Button';
 import { GoogleLogo } from '@/components/auth/GoogleLogo';
 import { createClient } from '@/lib/supabase/client';
+import { markSignedIn } from '@/lib/auth/biometric';
 import { getSupabaseConfig } from '@/lib/supabase/config';
 import styles from './AuthForm.module.css';
 
@@ -37,6 +38,7 @@ export function GoogleSignIn({ onError }) {
     onError('');
     setBusy(true);
     window.sessionStorage.setItem('uw_prompt_biometric', '1');
+    markSignedIn();
     const { error } = await createClient().auth.signInWithOAuth({
       provider: 'google',
       options: {

@@ -1,6 +1,29 @@
 const BIOMETRIC_ENABLED_KEY = 'uw_biometric_enabled';
 const BIOMETRIC_CRED_KEY = 'uw_biometric_cred_id';
 const BIOMETRIC_UNLOCKED_KEY = 'uw_biometric_unlocked_at';
+const SIGNED_IN_KEY = 'uw_signed_in';
+
+/**
+ * A sign-in with a password or Google is enough: the app opens unlocked after it, not asking
+ * for Touch ID / Face ID as well. Set when the sign-in is made (or, for Google, started); used
+ * once, by the first page after it.
+ */
+export function markSignedIn() {
+  if (typeof window === 'undefined') return;
+  window.sessionStorage.setItem(SIGNED_IN_KEY, String(Date.now()));
+}
+
+/** True once right after a sign-in (within 15 minutes of it), then false. */
+export function takeFreshSignIn(maxAgeMs = 15 * 60 * 1000) {
+  if (typeof window === 'undefined') return false;
+  const ts = Number(window.sessionStorage.getItem(SIGNED_IN_KEY)) || 0;
+  window.sessionStorage.removeItem(SIGNED_IN_KEY);
+  if (ts > 0 && Date.now() - ts < maxAgeMs) {
+    window.sessionStorage.setItem(BIOMETRIC_UNLOCKED_KEY, String(Date.now()));
+    return true;
+  }
+  return false;
+}
 
 function toBase64Url(buffer) {
   const bytes = new Uint8Array(buffer);
@@ -31,9 +54,8 @@ function randomBytes(len = 32) {
 export function isMobileOrTabletDevice() {
   if (typeof window === 'undefined' || typeof navigator === 'undefined') return false;
   const ua = navigator.userAgent || '';
-  const isMobileOrTabletUa = /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini|Mobile|Tablet/i.test(
-    ua
-  );
+  const isMobileOrTabletUa =
+    /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini|Mobile|Tablet/i.test(ua);
   // iPadOS 13+ reports Macintosh in UA with maxTouchPoints > 1
   const isIpadOs = /Macintosh/i.test(ua) && Number(navigator.maxTouchPoints || 0) > 1;
   return isMobileOrTabletUa || isIpadOs;
@@ -49,7 +71,9 @@ export async function isBiometricSupported() {
     return false;
   }
   try {
-    if (typeof window.PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable === 'function') {
+    if (
+      typeof window.PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable === 'function'
+    ) {
       return await window.PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable();
     }
     return true;

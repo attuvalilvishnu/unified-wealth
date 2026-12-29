@@ -4,9 +4,11 @@ import { useEffect, useState, useSyncExternalStore } from 'react';
 import { Fingerprint, LogOut } from 'lucide-react';
 import { Button } from '@/components/common/Button';
 import {
+  disableBiometricLock,
   isBiometricEnabled,
   isBiometricSupported,
   registerBiometricLock,
+  takeFreshSignIn,
   verifyBiometricLock,
   wasRecentlyUnlocked,
 } from '@/lib/auth/biometric';
@@ -20,7 +22,10 @@ const DISMISSED_KEY = 'uw_biometric_prompt_dismissed';
 // first renders as the server did and locks right after, without a mismatch.
 let lockedAtStart = null;
 const readLockedAtStart = () => {
-  if (lockedAtStart === null) lockedAtStart = isBiometricEnabled() && !wasRecentlyUnlocked();
+  // Just signed in with a password or Google: that is enough, no Touch ID on top of it
+  if (lockedAtStart === null) {
+    lockedAtStart = isBiometricEnabled() && !takeFreshSignIn() && !wasRecentlyUnlocked();
+  }
   return lockedAtStart;
 };
 const noSubscribe = () => () => {};
@@ -38,6 +43,8 @@ export function BiometricLockGuard() {
   const [showOptIn, setShowOptIn] = useState(false);
   const [verifying, setVerifying] = useState(false);
   const [error, setError] = useState('');
+  // Touch ID / Face ID did not work here (cancelled, or the passkey is gone from the device)
+  const [failed, setFailed] = useState(false);
 
   useEffect(() => {
     if (typeof window === 'undefined') return undefined;
@@ -96,8 +103,11 @@ export function BiometricLockGuard() {
     try {
       await verifyBiometricLock();
       setLocked(false);
-    } catch (err) {
-      setError(err?.message || 'Touch ID verification cancelled or failed.');
+    } catch {
+      setFailed(true);
+      setError(
+        'Touch ID / Face ID did not unlock. If this phone has no passkey for UnifiedWealth any more, sign in with your password or Google instead.',
+      );
     } finally {
       setVerifying(false);
     }
@@ -105,6 +115,9 @@ export function BiometricLockGuard() {
 
   const handleLogout = async () => {
     clearStoredActivity();
+    // Signing in another way after it failed: the password or Google is used instead, and
+    // Touch ID / Face ID is set up again afresh after, not asked for on top of it
+    if (failed) disableBiometricLock();
     try {
       await fetch('/api/auth/logout', { method: 'POST' });
     } finally {
@@ -326,7 +339,7 @@ export function BiometricLockGuard() {
           }}
         >
           <LogOut size={12} />
-          <span>Sign out instead</span>
+          <span>{failed ? 'Sign in with password or Google' : 'Sign out instead'}</span>
         </button>
       </div>
     </div>

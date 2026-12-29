@@ -6,6 +6,7 @@ import { Eye, EyeOff } from 'lucide-react';
 import { GoogleSignIn } from '@/components/auth/GoogleSignIn';
 import { Button } from '@/components/common/Button';
 import { createClient } from '@/lib/supabase/client';
+import { markSignedIn } from '@/lib/auth/biometric';
 import styles from '@/components/auth/AuthForm.module.css';
 
 const noopSubscribe = () => () => {};
@@ -49,6 +50,7 @@ export default function LoginPage() {
 
     if (typeof window !== 'undefined') {
       window.sessionStorage.setItem('uw_prompt_biometric', '1');
+      markSignedIn();
     }
     window.location.href = '/dashboard';
   };
