@@ -116,6 +116,290 @@ describe('Holding Detail & ETF Catalog', () => {
     expect(period()).toHaveTextContent('+$1.45 (+3.47%)Past 3M');
   });
 
+  it('switches the price chart to candlesticks, showing a bar’s open, high and low', async () => {
+    const base = await global.fetch().then((r) => r.json());
+    global.fetch = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        ...base,
+        history: [
+          { date: '2026-10-15', open: 41.0, high: 42.0, low: 40.8, close: 41.8 },
+          { date: '2026-11-15', open: 41.8, high: 42.9, low: 41.5, close: 42.6 },
+          { date: '2026-12-15', open: 43.5, high: 43.6, low: 43.0, close: 43.25, volume: 12500 },
+        ],
+      }),
+    });
+    render(
+      <PreferencesProvider initialCurrency="CAD" initialTheme="dark">
+        <HoldingDetailClient
+          symbol="XEQT.TO"
+          accounts={SAMPLE_ACCOUNTS}
+          holdings={SAMPLE_HOLDINGS}
+          transactions={SAMPLE_TRANSACTIONS}
+          fxRate={SAMPLE_FX_RATE}
+          isSample
+        />
+      </PreferencesProvider>
+    );
+    // 1M is the widest range this short history offers: its last two bars
+    const ranges = await screen.findByRole('group', { name: 'Price chart range' });
+    fireEvent.click(within(ranges).getAllByRole('button').at(-1));
+    fireEvent.click(screen.getByRole('button', { name: 'Candles' }));
+    const chart = await screen.findByRole('img', { name: /price history chart/ });
+    const candles = chart.querySelectorAll('[data-candle]');
+    expect(candles).toHaveLength(2);
+    // The last bar opened above its close: a falling (red) candle
+    expect(candles[1]).toHaveAttribute('data-candle', 'down');
+    chart.getBoundingClientRect = () => ({ left: 0, top: 0, width: 300, height: 100 });
+    fireEvent.mouseMove(chart, { clientX: 290, clientY: 50 });
+    const tip = screen.getByRole('status', { name: 'Candle details' });
+    expect(tip).toHaveTextContent('Open$43.50High$43.60Low$43.00Close$43.25');
+    expect(tip).toHaveTextContent('Change-$0.25 (-0.57%)');
+    expect(tip).toHaveTextContent('Volume12,500');
+    fireEvent.click(screen.getByRole('button', { name: 'Line' }));
+    expect(chart.querySelectorAll('[data-candle]')).toHaveLength(0);
+  });
+
+  it('marks the clock at an even step on the 1D chart', async () => {
+    const base = await global.fetch().then((r) => r.json());
+    // 9:30 to 4 PM in Toronto, a bar a minute
+    const intradayHistory = Array.from({ length: 391 }, (_, m) => ({
+      timestamp: new Date(Date.UTC(2026, 11, 15, 14, 30 + m)).toISOString(),
+      close: 43 + (m % 7) / 100,
+    }));
+    global.fetch = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({ ...base, intradayHistory }),
+    });
+    render(
+      <PreferencesProvider initialCurrency="CAD" initialTheme="dark">
+        <HoldingDetailClient
+          symbol="XEQT.TO"
+          accounts={SAMPLE_ACCOUNTS}
+          holdings={SAMPLE_HOLDINGS}
+          transactions={SAMPLE_TRANSACTIONS}
+          fxRate={SAMPLE_FX_RATE}
+          isSample
+        />
+      </PreferencesProvider>
+    );
+    const ranges = await screen.findByRole('group', { name: 'Price chart range' });
+    fireEvent.click(within(ranges).getByRole('button', { name: '1D' }));
+    const chart = await screen.findByRole('img', { name: /1D price history chart/ });
+    const labels = [...chart.querySelectorAll('text[data-time-tick]')].map((t) => t.textContent);
+    // A price scale of round prices runs up the right side
+    const prices = [...chart.querySelectorAll('[data-price-tick] text')].map((t) => t.textContent);
+    expect(prices.length).toBeGreaterThanOrEqual(2);
+    prices.forEach((p) => expect(p).toMatch(/^\d+\.\d{2}$/));
+    // Clock times every half hour on a wide screen (10:00, 10:30…), whatever the time zone
+    expect(labels.length).toBeGreaterThanOrEqual(10);
+    for (const label of labels) expect(label).toMatch(/^\d{1,2}:(00|30)$/);
+  });
+
+  it('marks a 24-hour day that crosses midnight once per step, not at every point', async () => {
+    const base = await global.fetch().then((r) => r.json());
+    // A day of crypto: every 5 minutes for 24 hours, so it passes midnight wherever this runs
+    const intradayHistory = Array.from({ length: 288 }, (_, i) => ({
+      timestamp: new Date(Date.UTC(2026, 11, 15, 12, 5 * i)).toISOString(),
+      close: 100 + (i % 9) / 10,
+    }));
+    global.fetch = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({ ...base, intradayHistory }),
+    });
+    render(
+      <PreferencesProvider initialCurrency="CAD" initialTheme="dark">
+        <HoldingDetailClient
+          symbol="XEQT.TO"
+          accounts={SAMPLE_ACCOUNTS}
+          holdings={SAMPLE_HOLDINGS}
+          transactions={SAMPLE_TRANSACTIONS}
+          fxRate={SAMPLE_FX_RATE}
+          isSample
+        />
+      </PreferencesProvider>
+    );
+    const chart = await screen.findByRole('img', { name: /1D price history chart/ });
+    await waitFor(() =>
+      expect(chart.querySelectorAll('text[data-time-tick]').length).toBeGreaterThan(2)
+    );
+    const labels = [...chart.querySelectorAll('text[data-time-tick]')].map((t) => t.textContent);
+    expect(labels.length).toBeLessThanOrEqual(16);
+    labels.forEach((label) => expect(label).toMatch(/^\d{1,2}:00$/));
+  });
+
+  it('reads the price each second on the live (1 sec) chart', async () => {
+    const base = await global.fetch().then((r) => r.json());
+    const intradayHistory = Array.from({ length: 30 }, (_, m) => ({
+      timestamp: new Date(Date.UTC(2026, 11, 15, 14, 30 + m)).toISOString(),
+      close: 43 + m / 100,
+    }));
+    let reads = 0;
+    global.fetch = vi.fn(async (url) =>
+      String(url).includes('/tick')
+        ? {
+            ok: true,
+            json: async () => ({ price: 44 + (reads++ % 2) / 10, marketState: 'REGULAR' }),
+          }
+        : { ok: true, json: async () => ({ ...base, intradayHistory }) }
+    );
+    render(
+      <PreferencesProvider initialCurrency="CAD" initialTheme="dark">
+        <HoldingDetailClient
+          symbol="XEQT.TO"
+          accounts={SAMPLE_ACCOUNTS}
+          holdings={SAMPLE_HOLDINGS}
+          transactions={SAMPLE_TRANSACTIONS}
+          fxRate={SAMPLE_FX_RATE}
+          isSample
+        />
+      </PreferencesProvider>
+    );
+    fireEvent.click(await screen.findByRole('button', { name: 'Interval' }));
+    fireEvent.click(screen.getByRole('option', { name: '1 sec (live)' }));
+    expect(screen.getByRole('status', { name: 'Live prices' })).toBeInTheDocument();
+    await waitFor(
+      () =>
+        expect(screen.getByRole('status', { name: 'Live prices' })).toHaveTextContent(
+          /a price each second/
+        ),
+      { timeout: 3500 }
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Candles' }));
+    const chart = screen.getByRole('img', { name: /1D price history chart/ });
+    // Each second's candle opens at the price before it
+    expect(chart.querySelectorAll('[data-candle]').length).toBeGreaterThanOrEqual(2);
+    expect(String(global.fetch.mock.calls.at(-1)[0])).toContain('/api/instruments/');
+  }, 8000);
+
+  it('shows an hour of the day at a time and moves through it', async () => {
+    const base = await global.fetch().then((r) => r.json());
+    // 9:30 to 4 PM, a bar a minute
+    const intradayHistory = Array.from({ length: 391 }, (_, m) => ({
+      timestamp: new Date(Date.UTC(2026, 11, 15, 14, 30 + m)).toISOString(),
+      open: 43,
+      high: 43.1,
+      low: 42.9,
+      close: 43 + (m % 7) / 100,
+    }));
+    global.fetch = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({ ...base, intradayHistory }),
+    });
+    render(
+      <PreferencesProvider initialCurrency="CAD" initialTheme="dark">
+        <HoldingDetailClient
+          symbol="XEQT.TO"
+          accounts={SAMPLE_ACCOUNTS}
+          holdings={SAMPLE_HOLDINGS}
+          transactions={SAMPLE_TRANSACTIONS}
+          fxRate={SAMPLE_FX_RATE}
+          isSample
+        />
+      </PreferencesProvider>
+    );
+    const ranges = await screen.findByRole('group', { name: 'Price chart range' });
+    fireEvent.click(within(ranges).getByRole('button', { name: '1D' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Candles' }));
+    const chart = await screen.findByRole('img', { name: /1D price history chart/ });
+    expect(chart.querySelectorAll('[data-candle]')).toHaveLength(79);
+    // The latest hour at 5 minutes a candle
+    fireEvent.click(screen.getByRole('button', { name: 'How much of the day' }));
+    fireEvent.click(screen.getByRole('option', { name: '1 hour' }));
+    expect(chart.querySelectorAll('[data-candle]')).toHaveLength(12);
+    expect(screen.getByRole('button', { name: 'Later' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Earlier' }));
+    expect(screen.getByRole('button', { name: 'Later' })).not.toBeDisabled();
+    expect(chart.querySelectorAll('[data-candle]')).toHaveLength(12);
+    // Finer clock marks in an hour: every 5 or 10 minutes
+    const labels = [...chart.querySelectorAll('text[data-time-tick]')].map((t) => Number(t.textContent.split(':')[1]));
+    expect(labels.some((m) => m % 15 !== 0)).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Show all' }));
+    expect(chart.querySelectorAll('[data-candle]')).toHaveLength(79);
+    // Zoom works on any range: in halves, out again
+    fireEvent.click(screen.getByRole('button', { name: 'Zoom in' }));
+    expect(chart.querySelectorAll('[data-candle]').length).toBeLessThan(45);
+    fireEvent.click(screen.getByRole('button', { name: 'Zoom out' }));
+    expect(chart.querySelectorAll('[data-candle]')).toHaveLength(79);
+  });
+
+  it('places a day’s candles at their time, so the clock marks are evenly spaced', async () => {
+    const base = await global.fetch().then((r) => r.json());
+    // 9:30 to 4 PM a bar a minute, but no trade (no bar) in many minutes before 11
+    const intradayHistory = Array.from({ length: 391 }, (_, m) => ({
+      timestamp: new Date(Date.UTC(2026, 11, 15, 14, 30 + m)).toISOString(),
+      open: 43,
+      high: 43.1,
+      low: 42.9,
+      close: 43 + (m % 7) / 100,
+    })).filter((_, m) => m > 90 || m % 3 === 0);
+    global.fetch = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({ ...base, intradayHistory }),
+    });
+    render(
+      <PreferencesProvider initialCurrency="CAD" initialTheme="dark">
+        <HoldingDetailClient
+          symbol="XEQT.TO"
+          accounts={SAMPLE_ACCOUNTS}
+          holdings={SAMPLE_HOLDINGS}
+          transactions={SAMPLE_TRANSACTIONS}
+          fxRate={SAMPLE_FX_RATE}
+          isSample
+        />
+      </PreferencesProvider>
+    );
+    const ranges = await screen.findByRole('group', { name: 'Price chart range' });
+    fireEvent.click(within(ranges).getByRole('button', { name: '1D' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Interval' }));
+    fireEvent.click(screen.getByRole('option', { name: '1 min' }));
+    const chart = await screen.findByRole('img', { name: /1D price history chart/ });
+    const xs = [...chart.querySelectorAll('text[data-time-tick]')].map((t) => Number(t.getAttribute('x')));
+    const gaps = xs.slice(1).map((x, i) => x - xs[i]);
+    // Every half hour the same width, quiet minutes or not
+    for (const gap of gaps) expect(Math.abs(gap - gaps[0])).toBeLessThan(1);
+  });
+
+  it('lets the 1D chart be drawn at another interval', async () => {
+    const base = await global.fetch().then((r) => r.json());
+    const intradayHistory = Array.from({ length: 30 }, (_, m) => ({
+      timestamp: new Date(Date.UTC(2026, 11, 15, 14, 30 + m)).toISOString(),
+      open: 43 + m / 100,
+      high: 43.05 + m / 100,
+      low: 42.95 + m / 100,
+      close: 43.02 + m / 100,
+    }));
+    global.fetch = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({ ...base, intradayHistory }),
+    });
+    render(
+      <PreferencesProvider initialCurrency="CAD" initialTheme="dark">
+        <HoldingDetailClient
+          symbol="XEQT.TO"
+          accounts={SAMPLE_ACCOUNTS}
+          holdings={SAMPLE_HOLDINGS}
+          transactions={SAMPLE_TRANSACTIONS}
+          fxRate={SAMPLE_FX_RATE}
+          isSample
+        />
+      </PreferencesProvider>
+    );
+    const ranges = await screen.findByRole('group', { name: 'Price chart range' });
+    fireEvent.click(within(ranges).getByRole('button', { name: '1D' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Candles' }));
+    const chart = await screen.findByRole('img', { name: /1D price history chart/ });
+    // 30 minutes at 5 minutes a bar, then at 10
+    expect(screen.getByRole('button', { name: 'Interval' })).toHaveTextContent('5 min');
+    expect(chart.querySelectorAll('[data-candle]')).toHaveLength(6);
+    fireEvent.click(screen.getByRole('button', { name: 'Interval' }));
+    fireEvent.click(screen.getByRole('option', { name: '10 min' }));
+    expect(chart.querySelectorAll('[data-candle]')).toHaveLength(3);
+    // Only the 1D chart has an interval
+    fireEvent.click(within(ranges).getByRole('button', { name: '1W' }));
+    expect(screen.queryByRole('button', { name: 'Interval' })).toBeNull();
+  });
+
   it('draws the week every 30 minutes when the market data has it', async () => {
     const base = await global.fetch().then((r) => r.json());
     global.fetch = vi.fn().mockResolvedValue({
@@ -620,7 +904,7 @@ describe('Holding Detail & ETF Catalog', () => {
     const summaryCall = calls.find((c) => c.url.includes('/v10/finance/quoteSummary/'));
     expect(chartCall?.url).toContain('range=10y');
     expect(maxCall?.url).toContain('interval=1wk');
-    expect(intradayCall?.url).toContain('interval=5m');
+    expect(intradayCall?.url).toContain('interval=1m');
     expect(chartCall?.headers['User-Agent']).toBe('Mozilla/5.0');
     expect(chartCall?.headers.Cookie).toContain('A3=testcookie123');
     expect(summaryCall?.headers['User-Agent']).toBe('Mozilla/5.0');

@@ -2,7 +2,18 @@
 
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
-import { ArrowLeft, ChevronRight, TrendingDown, TrendingUp } from 'lucide-react';
+import {
+  ArrowLeft,
+  ChartCandlestick,
+  ChartLine,
+  ChevronLeft,
+  ChevronRight,
+  RotateCcw,
+  ZoomIn,
+  ZoomOut,
+  TrendingDown,
+  TrendingUp,
+} from 'lucide-react';
 import { CurrencySwitch } from '@/components/common/CurrencySwitch';
 import { ActivityFeed } from '@/components/common/ActivityFeed';
 import { Badge } from '@/components/common/Badge';
@@ -36,10 +47,33 @@ import { marketDayName, marketDayOf, quoteSymbolOf } from '@/lib/portfolio/dayCh
 import { assetMixText, documentedGain, planFundOf, statementDate } from '@/lib/portfolio/planAccounts';
 import { useMarketRefresh } from '@/lib/hooks/useMarketRefresh';
 import { allTimeHigh } from '@/lib/market/allTimeHigh';
+import { addTrade, barToPoint, groupByMinutes, toCandles } from '@/lib/market/candles';
+import { FilterPillDropdown } from '@/components/common/FilterPillDropdown';
 import styles from './HoldingDetailClient.module.css';
 
 const ACTIVITY_PREVIEW = 6;
 const INSIDE_PREVIEW = 5;
+// How much of the 1D chart to show at once (the latest first; ‹ › or a drag moves it)
+const DAY_WINDOWS = [
+  { value: 'all', label: 'Full day' },
+  { value: 120, label: '2 hours' },
+  { value: 60, label: '1 hour' },
+  { value: 30, label: '30 min' },
+];
+const FULL_VIEW = { span: 1, end: 1 };
+
+// The 1D chart's intervals, in minutes, as trading apps offer them; 1 second is live: the price
+// read each second while the page is open (Yahoo keeps nothing finer than a minute)
+const LIVE_INTERVAL = 1 / 60;
+const LIVE_TICK_MS = 1000;
+const LIVE_MAX_TICKS = 3600;
+const DAY_INTERVALS = [
+  { value: LIVE_INTERVAL, label: '1 sec (live)' },
+  ...[1, 2, 5, 10, 15, 30, 60].map((minutes) => ({
+    value: minutes,
+    label: minutes === 60 ? '1 hour' : `${minutes} min`,
+  })),
+];
 
 const CHART_RANGES = [
   { value: '1D', label: '1D', days: 1 },
@@ -53,7 +87,7 @@ const CHART_RANGES = [
   { value: 'MAX', label: 'MAX', days: null },
 ];
 
-function formatIntradayTime(isoStr) {
+function formatIntradayTime(isoStr, withSeconds = false) {
   if (!isoStr) return '—';
   const dt = new Date(isoStr);
   if (Number.isNaN(dt.getTime())) return String(isoStr);
@@ -62,6 +96,7 @@ function formatIntradayTime(isoStr) {
     day: 'numeric',
     hour: 'numeric',
     minute: '2-digit',
+    ...(withSeconds ? { second: '2-digit' } : {}),
   }).format(dt);
 }
 
@@ -137,8 +172,16 @@ export function HoldingDetailClient({
 }) {
   const brokerageLabel = useBrokerageLabel();
   const { displayCurrency: globalDisplayCurrency, hideBalances } = usePreferences();
-  const [chartRange, setChartRange] = useState('3M');
+  // The price chart opens on today (1D); with no prices for today, on 3M
+  const [chartRange, setChartRange] = useState('1D');
   const [hoverIdx, setHoverIdx] = useState(null);
+  // The price chart as a line or as candlesticks (each bar's open, high, low and close)
+  const [chartType, setChartType] = useState('line');
+  // The 1D chart's interval in minutes (the day comes minute by minute and is grouped)
+  const [dayInterval, setDayInterval] = useState(5);
+  // The part of the chart shown: `span` of it (1 = all), ending `end` of the way along
+  const [view, setView] = useState(FULL_VIEW);
+  const chartDragRef = useRef(null);
   const isCompact = useCompactViewport(640);
   const isMedium = useCompactViewport(960);
   const chartTouchRef = useRef({ x: 0, y: 0, scrubbing: false });
@@ -190,7 +233,7 @@ export function HoldingDetailClient({
     const controller = new AbortController();
 
     // `v` changes with what the data holds, so the browser's saved copy is not used
-    fetch(`/api/instruments/${encodeURIComponent(lookupTicker)}?v=2`, {
+    fetch(`/api/instruments/${encodeURIComponent(lookupTicker)}?v=5`, {
       signal: controller.signal,
     })
       .then((res) => (res.ok ? res.json() : null))
@@ -221,6 +264,65 @@ export function HoldingDetailClient({
     () => (Array.isArray(liveData?.intradayHistory) ? liveData.intradayHistory : []),
     [liveData]
   );
+  // Live (1 second): the price read each second while the page shows today's chart
+  const isLive = dayInterval === LIVE_INTERVAL;
+  const [liveTicks, setLiveTicks] = useState({ ticker: null, ticks: [], marketState: null });
+  // Crypto: this second's trades from Coinbase's trade stream (in US dollars) and the last
+  // trade's price, which with each second's price in the listing's currency converts them
+  const streamBarRef = useRef(null);
+  const lastTradeRef = useRef(null);
+  useEffect(() => {
+    if (!isLive || chartRange !== '1D' || !lookupTicker) return undefined;
+    let cancelled = false;
+    let busy = false;
+    const read = async () => {
+      if (busy || document.visibilityState === 'hidden') return;
+      busy = true;
+      try {
+        const res = await fetch(`/api/instruments/${encodeURIComponent(lookupTicker)}/tick`, {
+          cache: 'no-store',
+        });
+        const tick = res.ok ? await res.json() : null;
+        if (cancelled || !Number.isFinite(tick?.price)) return;
+        const date = new Date().toISOString();
+        // With trades this second: its open, high, low and close, at the price now; the next
+        // second opens where this one closed
+        const bar = streamBarRef.current;
+        const point =
+          bar && lastTradeRef.current > 0
+            ? barToPoint(bar, tick.price / lastTradeRef.current, date)
+            : null;
+        if (bar) {
+          streamBarRef.current = { open: bar.close, high: bar.close, low: bar.close, close: bar.close };
+        }
+        setLiveTicks((prev) => {
+          const ticks = prev.ticker === lookupTicker ? prev.ticks : [];
+          const next = [...ticks, point || { date, close: tick.price }];
+          return {
+            ticker: lookupTicker,
+            ticks: next.slice(-LIVE_MAX_TICKS),
+            marketState: tick.marketState || null,
+            streamed: Boolean(point) || (prev.ticker === lookupTicker && prev.streamed),
+          };
+        });
+      } catch {
+        // A missed second is skipped; the next one is read as usual
+      } finally {
+        busy = false;
+      }
+    };
+    read();
+    const timer = setInterval(read, LIVE_TICK_MS);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, [isLive, chartRange, lookupTicker]);
+  const ticksNow = useMemo(
+    () => (liveTicks.ticker === lookupTicker ? liveTicks.ticks : []),
+    [liveTicks, lookupTicker]
+  );
+
   // The past week every 30 minutes, for the 1W chart
   const liveWeek = useMemo(
     () => (Array.isArray(liveData?.weekHistory) ? liveData.weekHistory : []),
@@ -528,11 +630,68 @@ export function HoldingDetailClient({
   const issuerLabel = effectiveProfile?.issuer || null;
 
   const syncedPrice = primaryHolding?.currentPrice ?? null;
-  const headlinePrice =
+  // Crypto, live: every trade from Coinbase's public trade stream (no account), so each second's
+  // candle has its true high and low. Coinbase trades coins in US dollars; each second's price
+  // in the listing's currency converts them. Without the stream, seconds are the prices read.
+  const streamProduct =
+    assetType === 'Crypto' && lookupTicker
+      ? `${lookupTicker.split(/[-.]/)[0].toUpperCase()}-USD`
+      : null;
+  useEffect(() => {
+    if (!isLive || chartRange !== '1D' || !streamProduct || typeof WebSocket === 'undefined') {
+      return undefined;
+    }
+    streamBarRef.current = null;
+    lastTradeRef.current = null;
+    let socket;
+    try {
+      socket = new WebSocket('wss://ws-feed.exchange.coinbase.com');
+    } catch {
+      return undefined;
+    }
+    socket.onopen = () => {
+      socket.send(
+        JSON.stringify({ type: 'subscribe', product_ids: [streamProduct], channels: ['matches'] })
+      );
+    };
+    socket.onmessage = (event) => {
+      try {
+        const msg = JSON.parse(event.data);
+        if (msg.type !== 'match' && msg.type !== 'last_match') return;
+        const price = Number(msg.price);
+        if (!(price > 0)) return;
+        lastTradeRef.current = price;
+        if (msg.type === 'match') streamBarRef.current = addTrade(streamBarRef.current, price);
+      } catch {
+        // A message that is not a trade is ignored
+      }
+    };
+    return () => {
+      socket.onmessage = null;
+      socket.onopen = null;
+      socket.close();
+      streamBarRef.current = null;
+      lastTradeRef.current = null;
+    };
+  }, [isLive, chartRange, streamProduct]);
+
+  // Live (1 second): the price and today's change follow the latest second read
+  const lastTick = isLive && chartRange === '1D' ? ticksNow.at(-1) || null : null;
+  const quotedPrice =
     liveQuote?.price !== null && liveQuote?.price !== undefined ? liveQuote.price : syncedPrice;
-  const dayChange = liveQuote?.dayChange ?? null;
+  const priorClose =
+    liveQuote?.previousClose ??
+    (Number.isFinite(liveQuote?.price) && Number.isFinite(liveQuote?.dayChange)
+      ? liveQuote.price - liveQuote.dayChange
+      : null);
+  const headlinePrice = lastTick ? lastTick.close : quotedPrice;
+  const dayChange =
+    lastTick && priorClose > 0 ? lastTick.close - priorClose : (liveQuote?.dayChange ?? null);
   const dayName = marketDayName(liveQuote?.marketTime ? marketDayOf(liveQuote.marketTime) : null);
-  const dayChangePct = liveQuote?.dayChangePct ?? primaryHolding?.dayChangePct ?? null;
+  const dayChangePct =
+    lastTick && priorClose > 0
+      ? (dayChange / priorClose) * 100
+      : (liveQuote?.dayChangePct ?? primaryHolding?.dayChangePct ?? null);
 
   // 52-week range position
   const week52Progress = useMemo(() => {
@@ -576,13 +735,24 @@ export function HoldingDetailClient({
   const chartData = useMemo(() => {
     const isIntradayMode = effectiveChartRange === '1D';
     let filtered = [];
-    if (isIntradayMode) {
+    // Live with two seconds read: the seconds; until then, the day's minutes
+    const liveNow = isIntradayMode && isLive && ticksNow.length >= 2;
+    const stepMinutes = liveNow ? LIVE_INTERVAL : Math.max(1, dayInterval);
+    if (liveNow) {
+      filtered = ticksNow.map((pt) => ({ ...pt, isIntraday: true, isLive: true }));
+    } else if (isIntradayMode) {
       if (liveIntraday.length >= 2) {
-        filtered = liveIntraday.map((pt) => ({
-          date: pt.timestamp,
-          close: pt.close,
-          isIntraday: true,
-        }));
+        filtered = groupByMinutes(
+          liveIntraday.map((pt) => ({
+            date: pt.timestamp,
+            close: pt.close,
+            open: pt.open,
+            high: pt.high,
+            low: pt.low,
+            isIntraday: true,
+          })),
+          stepMinutes
+        );
       } else if (liveHistory.length >= 2) {
         filtered = liveHistory.slice(-2).map((pt) => ({
           ...pt,
@@ -590,40 +760,113 @@ export function HoldingDetailClient({
         }));
       }
     } else if (effectiveChartRange === '1W' && liveWeek.length >= 2) {
-      filtered = liveWeek.map((pt) => ({ date: pt.timestamp, close: pt.close, isWeek: true }));
+      filtered = liveWeek.map((pt) => ({
+        date: pt.timestamp,
+        close: pt.close,
+        open: pt.open,
+        high: pt.high,
+        low: pt.low,
+        isWeek: true,
+      }));
     } else {
       filtered = filterPriceHistory(liveHistory, effectiveChartRange);
     }
 
     if (filtered.length < 2) return null;
 
-    const sampled = downsampleHistory(filtered, 260);
+    // Zoomed in: only the window of the points (before long ranges are grouped, so a zoom shows
+    // more detail)
+    const zoomed = view.span < 1;
+    let fullMinutes = null;
+    if (isIntradayMode && filtered[0].isIntraday) {
+      fullMinutes = (Date.parse(filtered.at(-1).date) - Date.parse(filtered[0].date)) / 60000;
+    }
+    const totalPoints = filtered.length;
+    if (zoomed) {
+      const n = filtered.length;
+      const count = Math.max(2, Math.round(view.span * n));
+      const endIdx = Math.max(count, Math.min(n, Math.round(view.end * n)));
+      filtered = filtered.slice(endIdx - count, endIdx);
+    }
+
     const width = isCompact ? 380 : isMedium ? 720 : 1080;
+    const asCandles = chartType === 'candles';
+    const sampled = asCandles
+      ? // The 1D chart draws the interval chosen; longer ranges group bars to stay readable
+        toCandles(filtered, isIntradayMode ? Infinity : isCompact ? 40 : isMedium ? 60 : 80)
+      : downsampleHistory(filtered, 260);
     const height = isCompact ? 210 : 250;
     const padX = isCompact ? 6 : 8;
     const padTop = 14;
     const padBottom = 28;
     const plotH = height - padTop - padBottom;
 
-    const baseClose = isIntradayMode
-      ? (liveQuote?.previousClose ?? filtered[0].close)
-      : filtered[0].close;
+    const baseClose =
+      isIntradayMode && !zoomed
+        ? (liveQuote?.previousClose ?? filtered[0].close)
+        : filtered[0].close;
 
-    const prices = sampled.map((d) => d.close);
-    if (isIntradayMode && Number.isFinite(baseClose) && baseClose > 0) {
+    const prices = asCandles
+      ? sampled.flatMap((d) => [d.high, d.low])
+      : sampled.map((d) => d.close);
+    // Live seconds move by cents: the scale fits them, without stretching to the last close
+    if (isIntradayMode && !zoomed && !liveNow && Number.isFinite(baseClose) && baseClose > 0) {
       prices.push(baseClose);
     }
-    const minPrice = Math.min(...prices);
-    const maxPrice = Math.max(...prices);
-    const span = maxPrice - minPrice || maxPrice * 0.02 || 1;
+    // Prices that all match sit mid-chart, with a little room above and below
+    const lowest = Math.min(...prices);
+    const highest = Math.max(...prices);
+    const flatPad = highest > lowest ? 0 : Math.max(highest * 0.0005, 0.01);
+    const minPrice = lowest - flatPad;
+    const maxPrice = highest + flatPad;
+    const span = maxPrice - minPrice || 1;
 
     const toY = (val) => padTop + plotH - ((val - minPrice) / span) * plotH;
 
+    // Price scale: about four round prices across the chart's range
+    const rawStep = span / 4;
+    const magnitude = 10 ** Math.floor(Math.log10(rawStep));
+    const yStep =
+      [1, 2, 2.5, 5, 10].map((m) => m * magnitude).find((m) => m >= rawStep) || 10 * magnitude;
+    // Cents, or finer when the steps are smaller than a cent (a penny stock)
+    const priceDecimals = yStep >= 0.01 ? 2 : Math.min(4, Math.ceil(-Math.log10(yStep)));
+    const yTicks = [];
+    for (let v = Math.ceil(minPrice / yStep - 1e-9) * yStep; v <= maxPrice + 1e-9; v += yStep) {
+      yTicks.push({
+        y: toY(v),
+        label: v.toLocaleString('en-CA', {
+          minimumFractionDigits: priceDecimals,
+          maximumFractionDigits: priceDecimals,
+        }),
+      });
+    }
+
+    // A day's points sit at their time, so each 5 minutes is as wide as the next (a minute with
+    // no trade, which Yahoo leaves out, is a gap); other charts put points side by side. Candles
+    // sit in equal slots, the first and last a half slot in from the edges.
+    // Room on the right for the price scale
+    const axisW = isCompact ? 44 : 58;
+    const plotW = width - padX * 2 - axisW;
+    const byTime = isIntradayMode && sampled[0]?.isIntraday && sampled.length > 1;
+    const t0 = byTime ? Date.parse(sampled[0].date) : 0;
+    const stepMs = stepMinutes * 60000;
+    const slotCount = byTime
+      ? Math.round((Date.parse(sampled.at(-1).date) - t0) / stepMs) + 1
+      : sampled.length;
+    const slot = plotW / slotCount;
     const points = sampled.map((pt, index) => {
-      const x = padX + (index / (sampled.length - 1)) * (width - padX * 2);
+      const at = byTime ? (Date.parse(pt.date) - t0) / stepMs : index;
+      const x = asCandles
+        ? padX + slot * (Math.round(at) + 0.5)
+        : byTime
+          ? padX + (at / Math.max(1e-9, slotCount - 1)) * plotW
+          : padX + (index / (sampled.length - 1)) * plotW;
       const y = toY(pt.close);
-      return { ...pt, x, y, index };
+      return asCandles
+        ? { ...pt, x, y, index, yOpen: toY(pt.open), yHigh: toY(pt.high), yLow: toY(pt.low) }
+        : { ...pt, x, y, index };
     });
+    const candleWidth = asCandles ? Math.max(1.5, Math.min(14, slot * 0.62)) : 0;
 
     const linePath = points
       .map((p, idx) => `${idx === 0 ? 'M' : 'L'} ${p.x.toFixed(2)} ${p.y.toFixed(2)}`)
@@ -635,7 +878,55 @@ export function HoldingDetailClient({
     const tickCount = Math.min(5, points.length);
     const xTicks = [];
     const seenTickIdx = new Set();
-    for (let i = 0; i < tickCount; i += 1) {
+    // A day's axis marks the clock every 5 to 120 minutes (10:00, 10:30…): the finest step whose
+    // labels have room to read easily, so a zoomed-in hour shows every 5 or 10 minutes
+    const hourTicks = [];
+    if (isIntradayMode && points.length > 2 && points[0].isIntraday) {
+      // In seconds of the day; the live chart can mark every 5 seconds (10:05:05), a day's
+      // minutes every 5 minutes at the finest
+      // Counted in local time without wrapping at midnight (crypto's 24 hours cross it)
+      const secondOf = (date) => {
+        const ms = Date.parse(date);
+        return Math.floor((ms - new Date(ms).getTimezoneOffset() * 60000) / 1000);
+      };
+      const first = secondOf(points[0].date);
+      const span = secondOf(points[points.length - 1].date) - first;
+      const labelWidth = liveNow ? 80 : 64;
+      const steps = liveNow
+        ? [5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600]
+        : [300, 600, 900, 1800, 3600, 7200];
+      const step = steps.find((sec) => (span / sec) * labelWidth <= plotW) || 10800;
+      let prev = Math.floor(first / step);
+      for (const pt of points.slice(1)) {
+        const bucket = Math.floor(secondOf(pt.date) / step);
+        if (bucket !== prev) {
+          const at = bucket * step;
+          const hour12 = Math.floor((at % 86400) / 3600) % 12 || 12;
+          const mm = String(Math.floor(at / 60) % 60).padStart(2, '0');
+          const ss = step < 60 || at % 60 ? `:${String(at % 60).padStart(2, '0')}` : '';
+          // At its own time when the day is placed by time, else on the first point after it
+          const sinceStart = (at - first) / (stepMinutes * 60);
+          const x = !byTime
+            ? pt.x
+            : asCandles
+              ? padX + slot * (sinceStart + 0.5)
+              : padX + (sinceStart / Math.max(1e-9, slotCount - 1)) * plotW;
+          hourTicks.push({ x, label: `${hour12}:${mm}${ss}` });
+          prev = bucket;
+        }
+      }
+    }
+    const shownHours = hourTicks;
+    if (shownHours.length >= 2) {
+      const edge = 16;
+      for (const tick of shownHours) {
+        xTicks.push({
+          ...tick,
+          anchor: tick.x < edge ? 'start' : tick.x > width - edge ? 'end' : 'middle',
+        });
+      }
+    }
+    for (let i = 0; i < (shownHours.length >= 2 ? 0 : tickCount); i += 1) {
       const idx =
         tickCount === 1 ? 0 : Math.round((i / (tickCount - 1)) * (points.length - 1));
       if (seenTickIdx.has(idx)) continue;
@@ -672,7 +963,15 @@ export function HoldingDetailClient({
     }
 
     const prevCloseY =
-      isIntradayMode && Number.isFinite(baseClose) && baseClose > 0 ? toY(baseClose) : null;
+      isIntradayMode && !zoomed && !liveNow && Number.isFinite(baseClose) && baseClose > 0
+        ? toY(baseClose)
+        : null;
+    // A zoomed chart's change runs across the window shown
+    if (zoomed) {
+      const fmt = (pt) =>
+        pt.isIntraday || pt.isWeek ? formatIntradayTime(pt.date, pt.isLive) : formatShortDate(pt.date);
+      rangeLabel = `${fmt(filtered[0])} to ${fmt(filtered.at(-1))}`;
+    }
 
     return {
       width,
@@ -681,7 +980,14 @@ export function HoldingDetailClient({
       points,
       linePath,
       areaPath,
+      asCandles,
+      candleWidth,
+      zoomed,
+      fullMinutes,
+      totalPoints,
       xTicks,
+      yTicks,
+      gridRight: width - axisW - padX,
       minPrice,
       maxPrice,
       baseClose,
@@ -690,8 +996,49 @@ export function HoldingDetailClient({
       isPositive: periodDelta >= 0,
       rangeLabel,
       prevCloseY,
+      liveNow,
+      isDay: isIntradayMode && Boolean(filtered[0]?.isIntraday),
     };
-  }, [liveHistory, liveIntraday, liveWeek, effectiveChartRange, liveQuote, assetType, isCompact, isMedium]);
+  }, [liveHistory, liveIntraday, liveWeek, ticksNow, isLive, effectiveChartRange, liveQuote, assetType, isCompact, isMedium, chartType, dayInterval, view]);
+
+  // Zoom: narrow or widen the window (to no fewer than about 10 points), or move it along
+  const clampView = (span, end) => {
+    const least = Math.min(1, 10 / Math.max(1, chartData?.totalPoints || 1));
+    const nextSpan = Math.max(least, Math.min(1, span));
+    if (nextSpan >= 1) return FULL_VIEW;
+    return { span: nextSpan, end: Math.max(nextSpan, Math.min(1, end)) };
+  };
+  const zoomBy = (factor) => {
+    setView((v) => clampView(v.span * factor, v.end));
+    setHoverIdx(null);
+  };
+  const panBy = (direction) => {
+    setView((v) => clampView(v.span, v.end + (direction * v.span) / 2));
+    setHoverIdx(null);
+  };
+  const dayWindowValue = (() => {
+    if (view.span >= 1) return 'all';
+    const minutes = chartData?.fullMinutes ? view.span * chartData.fullMinutes : null;
+    const preset = DAY_WINDOWS.find(
+      (w) => w.value !== 'all' && minutes && Math.abs(w.value - minutes) < 2
+    );
+    return preset ? preset.value : 'zoomed';
+  })();
+  const dayWindowOptions =
+    dayWindowValue === 'zoomed' ? [...DAY_WINDOWS, { value: 'zoomed', label: 'Zoomed' }] : DAY_WINDOWS;
+
+  // The point under the pointer: the candle whose slot it is in, else the nearest point
+  const pointIndexAt = (ratio) => {
+    const points = chartData?.points || [];
+    if (!points.length) return null;
+    // The point nearest the pointer (points can sit unevenly: a day's are placed by time)
+    const x = ratio * chartData.width;
+    let best = 0;
+    for (let i = 1; i < points.length; i += 1) {
+      if (Math.abs(points[i].x - x) < Math.abs(points[best].x - x)) best = i;
+    }
+    return best;
+  };
 
   const activeHoverPoint =
     hoverIdx !== null && chartData?.points[hoverIdx] ? chartData.points[hoverIdx] : null;
@@ -700,6 +1047,23 @@ export function HoldingDetailClient({
   const shownPeriod = useMemo(() => {
     if (!chartData) return null;
     const base = chartData.baseClose;
+    // Today's chart, untouched: the change since the last close is already under the price, so
+    // live shows the move since live began, and the day its low and high
+    if (!activeHoverPoint && chartData.isDay && !chartData.zoomed) {
+      const pts = chartData.points;
+      if (chartData.liveNow) {
+        const start = pts[0];
+        const delta = pts.at(-1).close - start.close;
+        return {
+          delta,
+          pct: start.close > 0 ? (delta / start.close) * 100 : 0,
+          label: `Since live began at ${formatIntradayTime(start.date, true)}`,
+        };
+      }
+      const lows = pts.map((p) => (Number.isFinite(p.low) ? p.low : p.close));
+      const highs = pts.map((p) => (Number.isFinite(p.high) ? p.high : p.close));
+      return { low: Math.min(...lows), high: Math.max(...highs), label: chartData.rangeLabel };
+    }
     if (!activeHoverPoint || !(base > 0)) {
       return {
         delta: chartData.periodDelta,
@@ -713,9 +1077,9 @@ export function HoldingDetailClient({
       delta,
       pct: (delta / base) * 100,
       label: activeHoverPoint.isIntraday
-        ? `Since the last close, to ${formatIntradayTime(activeHoverPoint.date)}`
+        ? `Since the last close, to ${formatIntradayTime(activeHoverPoint.date, activeHoverPoint.isLive)}`
         : activeHoverPoint.isWeek
-          ? `${formatIntradayTime(first.date)} to ${formatIntradayTime(activeHoverPoint.date)}`
+          ? `${formatIntradayTime(first.date, first.isLive)} to ${formatIntradayTime(activeHoverPoint.date, activeHoverPoint.isLive)}`
           : `${formatShortDate(first.date)} to ${formatShortDate(activeHoverPoint.date)}`,
     };
   }, [chartData, activeHoverPoint]);
@@ -923,8 +1287,10 @@ export function HoldingDetailClient({
         {activeHoverPoint ? (
           <div className={styles.priceSub}>
             {activeHoverPoint.isIntraday || activeHoverPoint.isWeek
-              ? formatIntradayTime(activeHoverPoint.date)
-              : `Close on ${formatShortDate(activeHoverPoint.date)}`}
+              ? formatIntradayTime(activeHoverPoint.date, activeHoverPoint.isLive)
+              : chartData?.asCandles && activeHoverPoint.from && activeHoverPoint.from !== activeHoverPoint.date
+                ? `${formatShortDate(activeHoverPoint.from)} – ${formatShortDate(activeHoverPoint.date)}`
+                : `Close on ${formatShortDate(activeHoverPoint.date)}`}
           </div>
         ) : dayChangePct !== null && dayChangePct !== undefined ? (
           <div
@@ -955,31 +1321,253 @@ export function HoldingDetailClient({
         {chartData ? (
           <>
             <div className={styles.chartPeriodMeta}>
-              <span
-                className={`${
-                  shownPeriod.delta >= 0 ? styles.gainGreen : styles.gainRed
-                } ${styles.chartReturnText} tabular-nums`}
-              >
-                {formatSignedCurrency(shownPeriod.delta, nativeCurrency)} (
-                {formatPercent(shownPeriod.pct, { signed: true, decimals: 2 })})
-              </span>
-              <span className={styles.chartRangeLabel}>{shownPeriod.label}</span>
+              {shownPeriod.low !== undefined ? (
+                <>
+                  <span className={`${styles.chartDayRange} tabular-nums`}>
+                    <span className={styles.chartRangeLabel}>Low</span>{' '}
+                    {formatCurrency(shownPeriod.low, nativeCurrency)}
+                    <span className={styles.chartRangeLabel}> · High</span>{' '}
+                    {formatCurrency(shownPeriod.high, nativeCurrency)}
+                  </span>
+                  <span className={styles.chartRangeLabel}>{shownPeriod.label}</span>
+                </>
+              ) : (
+                <>
+                  <span
+                    className={`${
+                      shownPeriod.delta >= 0 ? styles.gainGreen : styles.gainRed
+                    } ${styles.chartReturnText} tabular-nums`}
+                  >
+                    {formatSignedCurrency(shownPeriod.delta, nativeCurrency)} (
+                    {formatPercent(shownPeriod.pct, { signed: true, decimals: 2 })})
+                  </span>
+                  <span className={styles.chartRangeLabel}>{shownPeriod.label}</span>
+                </>
+              )}
+              <div className={styles.chartControls}>
+                {effectiveChartRange === '1D' && liveIntraday.length >= 2 && !chartData.liveNow && (
+                  <FilterPillDropdown
+                    prefix="Show:"
+                    ariaLabel="How much of the day"
+                    compact
+                    isActive={false}
+                    value={dayWindowValue}
+                    options={dayWindowOptions}
+                    onChange={(value) => {
+                      if (value === 'zoomed') return;
+                      setHoverIdx(null);
+                      setView(
+                        value === 'all' || !chartData?.fullMinutes
+                          ? FULL_VIEW
+                          : clampView(value / chartData.fullMinutes, 1)
+                      );
+                    }}
+                  />
+                )}
+                <div className={styles.zoomGroup} role="group" aria-label="Zoom">
+                  <button
+                    type="button"
+                    className={styles.zoomBtn}
+                    aria-label="Zoom in"
+                    title="Zoom in"
+                    onClick={() => zoomBy(0.5)}
+                    disabled={chartData?.zoomed && view.span <= 10 / Math.max(1, chartData.totalPoints)}
+                  >
+                    <ZoomIn size={15} aria-hidden="true" />
+                  </button>
+                  <button
+                    type="button"
+                    className={styles.zoomBtn}
+                    aria-label="Zoom out"
+                    title="Zoom out"
+                    onClick={() => zoomBy(2)}
+                    disabled={!chartData?.zoomed}
+                  >
+                    <ZoomOut size={15} aria-hidden="true" />
+                  </button>
+                  {chartData?.zoomed && (
+                    <>
+                      <button
+                        type="button"
+                        className={styles.zoomBtn}
+                        aria-label="Earlier"
+                        title="Earlier"
+                        onClick={() => panBy(-1)}
+                        disabled={view.end <= view.span + 1e-9}
+                      >
+                        <ChevronLeft size={15} aria-hidden="true" />
+                      </button>
+                      <button
+                        type="button"
+                        className={styles.zoomBtn}
+                        aria-label="Later"
+                        title="Later"
+                        onClick={() => panBy(1)}
+                        disabled={view.end >= 1}
+                      >
+                        <ChevronRight size={15} aria-hidden="true" />
+                      </button>
+                      <button
+                        type="button"
+                        className={styles.zoomBtn}
+                        aria-label="Show all"
+                        title="Show all"
+                        onClick={() => {
+                          setView(FULL_VIEW);
+                          setHoverIdx(null);
+                        }}
+                      >
+                        <RotateCcw size={14} aria-hidden="true" />
+                      </button>
+                    </>
+                  )}
+                </div>
+                {effectiveChartRange === '1D' && liveIntraday.length >= 2 && (
+                  <FilterPillDropdown
+                    prefix="Interval:"
+                    ariaLabel="Interval"
+                    compact
+                    isActive={false}
+                    value={dayInterval}
+                    options={DAY_INTERVALS}
+                    onChange={(minutes) => {
+                      setDayInterval(minutes);
+                      setHoverIdx(null);
+                    }}
+                  />
+                )}
+              <div className={styles.chartTypeSwitch} role="group" aria-label="Chart type">
+                {[
+                  { value: 'line', label: 'Line', Icon: ChartLine },
+                  { value: 'candles', label: 'Candles', Icon: ChartCandlestick },
+                ].map(({ value, label, Icon }) => (
+                  <button
+                    key={value}
+                    type="button"
+                    className={`${styles.rangeBtn} ${styles.chartTypeBtn} ${
+                      chartType === value ? styles.rangeBtnActive : ''
+                    }`}
+                    aria-pressed={chartType === value}
+                    aria-label={label}
+                    title={label === 'Candles' ? 'Candlesticks: each bar’s open, high, low and close' : 'Line'}
+                    onClick={() => {
+                      setChartType(value);
+                      setHoverIdx(null);
+                    }}
+                  >
+                    <Icon size={14} aria-hidden="true" />
+                    <span>{label}</span>
+                  </button>
+                ))}
+              </div>
+              </div>
             </div>
+            {isLive && effectiveChartRange === '1D' && (
+              <div className={styles.liveNote} role="status" aria-label="Live prices">
+                <span
+                  className={`${styles.liveDot} ${
+                    liveTicks.marketState === 'REGULAR' ? styles.liveDotOn : ''
+                  }`}
+                  aria-hidden="true"
+                />
+                {!chartData.liveNow
+                  ? 'Live: reading the price each second; the chart starts in a moment'
+                  : liveTicks.marketState === 'REGULAR'
+                    ? `Live: a price each second since you chose it (${ticksNow.length.toLocaleString('en-CA')} so far)${
+                        assetType === 'Crypto'
+                          ? liveTicks.streamed
+                            ? ', with every trade from Coinbase.'
+                            : ', from Coinbase.'
+                          : '. The quote can trail the market by a few minutes.'
+                      }`
+                    : 'The market is closed, so the price is not moving now'}
+              </div>
+            )}
+            {chartData.asCandles && (
+              <div
+                className={`${styles.candleStrip} ${
+                  activeHoverPoint
+                    ? activeHoverPoint.close >= activeHoverPoint.open
+                      ? styles.candleStripUp
+                      : styles.candleStripDown
+                    : ''
+                } tabular-nums`}
+                role="status"
+                aria-label="Candle details"
+              >
+                {activeHoverPoint ? (() => {
+                  const pt = activeHoverPoint;
+                  const change = pt.close - pt.open;
+                  const changePct = pt.open > 0 ? (change / pt.open) * 100 : null;
+                  const when =
+                    pt.isIntraday || pt.isWeek
+                      ? formatIntradayTime(pt.date, pt.isLive)
+                      : pt.from && pt.from !== pt.date
+                        ? `${formatShortDate(pt.from)} – ${formatShortDate(pt.date)}`
+                        : formatShortDate(pt.date);
+                  return (
+                    <>
+                      <span className={styles.candleStripWhen}>{when}</span>
+                      <dl>
+                        <div><dt>Open</dt><dd>{formatCurrency(pt.open, nativeCurrency)}</dd></div>
+                        <div><dt>High</dt><dd>{formatCurrency(pt.high, nativeCurrency)}</dd></div>
+                        <div><dt>Low</dt><dd>{formatCurrency(pt.low, nativeCurrency)}</dd></div>
+                        <div><dt>Close</dt><dd>{formatCurrency(pt.close, nativeCurrency)}</dd></div>
+                        <div>
+                          <dt>Change</dt>
+                          <dd className={change >= 0 ? styles.gainGreen : styles.gainRed}>
+                            {formatSignedCurrency(change, nativeCurrency)}
+                            {changePct !== null &&
+                              ` (${formatPercent(changePct, { signed: true, decimals: 2 })})`}
+                          </dd>
+                        </div>
+                        {Number.isFinite(pt.volume) && (
+                          <div><dt>Volume</dt><dd>{pt.volume.toLocaleString('en-CA')}</dd></div>
+                        )}
+                      </dl>
+                    </>
+                  );
+                })() : (
+                  <span className={styles.candleStripHint}>
+                    Move over a candle to see its open, high, low, close and volume
+                  </span>
+                )}
+              </div>
+            )}
             <div className={styles.chartBox}>
               <svg
                 viewBox={`0 0 ${chartData.width} ${chartData.height}`}
-                className={styles.chartSvg}
+                className={`${styles.chartSvg} ${chartData.zoomed ? styles.chartPannable : ''}`}
                 role="img"
                 aria-label={`${displaySymbol} ${effectiveChartRange} price history chart`}
-                onMouseLeave={() => setHoverIdx(null)}
+                onMouseLeave={() => {
+                  setHoverIdx(null);
+                  chartDragRef.current = null;
+                }}
+                onMouseDown={(e) => {
+                  // Zoomed in, a drag moves the window along (earlier to the right)
+                  if (!chartData.zoomed) return;
+                  const rect = e.currentTarget.getBoundingClientRect();
+                  chartDragRef.current = { x: e.clientX, end: view.end, width: rect.width };
+                }}
+                onMouseUp={() => {
+                  chartDragRef.current = null;
+                }}
                 onMouseMove={(e) => {
+                  const drag = chartDragRef.current;
+                  if (drag && drag.width > 0) {
+                    const moved = (e.clientX - drag.x) / drag.width;
+                    setView((v) => clampView(v.span, drag.end - moved * v.span));
+                    setHoverIdx(null);
+                    return;
+                  }
                   const rect = e.currentTarget.getBoundingClientRect();
                   if (rect.width <= 0) return;
                   const ratio = Math.max(
                     0,
                     Math.min(1, (e.clientX - rect.left) / rect.width)
                   );
-                  const idx = Math.round(ratio * (chartData.points.length - 1));
+                  const idx = pointIndexAt(ratio);
                   setHoverIdx(idx);
                 }}
                 onTouchStart={(e) => {
@@ -1006,7 +1594,7 @@ export function HoldingDetailClient({
                     0,
                     Math.min(1, (touch.clientX - rect.left) / rect.width)
                   );
-                  setHoverIdx(Math.round(ratio * (chartData.points.length - 1)));
+                  setHoverIdx(pointIndexAt(ratio));
                 }}
                 onTouchEnd={() => {
                   chartTouchRef.current.scrubbing = false;
@@ -1036,7 +1624,7 @@ export function HoldingDetailClient({
                   <line
                     x1={8}
                     y1={chartData.prevCloseY}
-                    x2={chartData.width - 8}
+                    x2={chartData.gridRight}
                     y2={chartData.prevCloseY}
                     stroke="rgba(255, 255, 255, 0.22)"
                     strokeDasharray="4 4"
@@ -1044,24 +1632,80 @@ export function HoldingDetailClient({
                   />
                 )}
 
-                <path d={chartData.areaPath} fill={`url(#${gradientId})`} />
-                <path
-                  d={chartData.linePath}
-                  fill="none"
-                  stroke={chartData.isPositive ? '#4cd964' : '#f43f5e'}
-                  strokeWidth="2.5"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                />
+                {chartData.asCandles ? (
+                  <g aria-hidden="true">
+                    {chartData.points.map((pt) => {
+                      const up = pt.close >= pt.open;
+                      const color = up ? '#4cd964' : '#f43f5e';
+                      // A bar whose price did not move (open = close) still shows, as a thick dash
+                      const bodyH = Math.max(2.5, Math.abs(pt.yOpen - pt.y));
+                      const top = Math.min(pt.yOpen, pt.y) - (bodyH - Math.abs(pt.yOpen - pt.y)) / 2;
+                      return (
+                        <g key={`candle-${pt.index}`} data-candle={up ? 'up' : 'down'}>
+                          <line
+                            x1={pt.x}
+                            x2={pt.x}
+                            y1={pt.yHigh}
+                            y2={pt.yLow}
+                            stroke={color}
+                            strokeWidth="1"
+                          />
+                          <rect
+                            x={pt.x - chartData.candleWidth / 2}
+                            y={top}
+                            width={chartData.candleWidth}
+                            height={bodyH}
+                            rx="1"
+                            fill={color}
+                          />
+                        </g>
+                      );
+                    })}
+                  </g>
+                ) : (
+                  <>
+                    <path d={chartData.areaPath} fill={`url(#${gradientId})`} />
+                    <path
+                      d={chartData.linePath}
+                      fill="none"
+                      stroke={chartData.isPositive ? '#4cd964' : '#f43f5e'}
+                      strokeWidth="2.5"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
+                  </>
+                )}
+
+                {chartData.yTicks.map((tick, idx) => (
+                  <g key={`ytick-${idx}`} data-price-tick>
+                    <line
+                      x1={0}
+                      x2={chartData.gridRight}
+                      y1={tick.y}
+                      y2={tick.y}
+                      stroke="rgba(255, 255, 255, 0.07)"
+                    />
+                    <text
+                      x={chartData.width - 2}
+                      y={tick.y + 4}
+                      textAnchor="end"
+                      fill="#8e8e93"
+                      fontSize="12"
+                    >
+                      {tick.label}
+                    </text>
+                  </g>
+                ))}
 
                 {chartData.xTicks.map((tick, idx) => (
                   <text
                     key={`xtick-${idx}`}
+                    data-time-tick
                     x={tick.x}
                     y={chartData.height - 6}
                     textAnchor={tick.anchor}
                     fill="#8e8e93"
-                    fontSize="11"
+                    fontSize="12"
                     suppressHydrationWarning
                   >
                     {tick.label}
@@ -1102,6 +1746,7 @@ export function HoldingDetailClient({
                   onClick={() => {
                     setChartRange(range.value);
                     setHoverIdx(null);
+                    setView(FULL_VIEW);
                   }}
                 >
                   {range.label}

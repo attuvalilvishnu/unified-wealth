@@ -6,9 +6,25 @@ const SUMMARY_TIMEOUT_MS = 4500;
 const COINGECKO_TIMEOUT_MS = 4500;
 const AUTH_TTL_MS = 20 * 60 * 1000;
 const SYMBOL_CACHE_TTL_MS = 5 * 60 * 1000;
+/**
+ * A bar's open, high and low beside its close (for candlesticks), rounded like the close, and
+ * its volume; each left out when Yahoo has none for the bar.
+ */
+function barExtras(quote, i) {
+  const out = {};
+  for (const key of ['open', 'high', 'low']) {
+    const value = Number(quote?.[key]?.[i]);
+    if (Number.isFinite(value) && value > 0) out[key] = Number(value.toFixed(4));
+  }
+  // Shares traded in the bar
+  const volume = Number(quote?.volume?.[i]);
+  if (Number.isFinite(volume) && volume >= 0) out.volume = Math.round(volume);
+  return out;
+}
+
 // Raised when what a symbol's market data holds changes (the 30-minute week, the 4 PM close),
 // so copies saved before are not served
-const MARKET_DATA_VERSION = 2;
+const MARKET_DATA_VERSION = 5;
 const MAX_SYMBOL_CACHE = 100;
 
 const UA = 'Mozilla/5.0';
@@ -324,12 +340,15 @@ async function fetchYahooChart(yahooSymbol, auth = null, retried = false) {
       const closeVal = Number(closes[i]);
       if (!Number.isFinite(ts) || !Number.isFinite(closeVal) || closeVal <= 0) continue;
       const dateStr = new Date(ts * 1000).toISOString().slice(0, 10);
-      byDate.set(dateStr, Number(closeVal.toFixed(4)));
+      byDate.set(dateStr, {
+        close: Number(closeVal.toFixed(4)),
+        ...barExtras(result.indicators?.quote?.[0], i),
+      });
     }
 
     const history = Array.from(byDate.entries())
       .sort(([a], [b]) => a.localeCompare(b))
-      .map(([date, close]) => ({ date, close }));
+      .map(([date, bar]) => ({ date, ...bar }));
 
     const regularMarketPrice = Number(meta.regularMarketPrice);
     const previousClose = Number(
@@ -492,7 +511,8 @@ async function fetchCoinGeckoHistory(symbol) {
   }
 }
 
-async function fetchYahooIntraday(yahooSymbol, auth = null, retried = false, range = '1d', interval = '5m') {
+// The day comes every minute: the page groups the minutes into the interval chosen (5 min, 1 h…)
+async function fetchYahooIntraday(yahooSymbol, auth = null, retried = false, range = '1d', interval = '1m') {
   const resolvedAuth = auth || (await fetchYahooAuth(retried));
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), CHART_TIMEOUT_MS);
@@ -537,12 +557,15 @@ async function fetchYahooIntraday(yahooSymbol, auth = null, retried = false, ran
       const closeVal = Number(closes[i]);
       if (!Number.isFinite(ts) || !Number.isFinite(closeVal) || closeVal <= 0) continue;
       const isoStr = new Date(ts * 1000).toISOString();
-      byIso.set(isoStr, Number(closeVal.toFixed(4)));
+      byIso.set(isoStr, {
+        close: Number(closeVal.toFixed(4)),
+        ...barExtras(result.indicators?.quote?.[0], i),
+      });
     }
 
     const intradayHistory = Array.from(byIso.entries())
       .sort(([a], [b]) => a.localeCompare(b))
-      .map(([timestamp, close]) => ({ timestamp, close }));
+      .map(([timestamp, bar]) => ({ timestamp, ...bar }));
 
     const prevRaw = Number(meta.chartPreviousClose ?? meta.previousClose);
     const previousClose =
@@ -666,12 +689,15 @@ async function fetchYahooMaxHistory(yahooSymbol, auth = null, retried = false) {
       const closeVal = Number(closes[i]);
       if (!Number.isFinite(ts) || !Number.isFinite(closeVal) || closeVal <= 0) continue;
       const dateStr = new Date(ts * 1000).toISOString().slice(0, 10);
-      byDate.set(dateStr, Number(closeVal.toFixed(4)));
+      byDate.set(dateStr, {
+        close: Number(closeVal.toFixed(4)),
+        ...barExtras(result.indicators?.quote?.[0], i),
+      });
     }
 
     const weekly = Array.from(byDate.entries())
       .sort(([a], [b]) => a.localeCompare(b))
-      .map(([date, close]) => ({ date, close }));
+      .map(([date, bar]) => ({ date, ...bar }));
     // The dividends ride along on the list, so its callers keep treating it as the closes
     weekly.dividends = parseYahooDividends(result);
     return weekly;
@@ -1092,4 +1118,90 @@ export async function fetchInstrumentProfiles(symbols = []) {
     );
   }
   return out;
+}
+
+const tickCache = new Map();
+
+/** A coin's spot price from Coinbase's public price feed (no account), or null. */
+async function fetchCoinbaseSpot(base, currency) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 4000);
+  try {
+    const res = await fetch(`https://api.coinbase.com/v2/prices/${base}-${currency}/spot`, {
+      signal: controller.signal,
+      headers: { Accept: 'application/json' },
+      cache: 'no-store',
+    });
+    if (!res.ok) return null;
+    const price = Number((await res.json())?.data?.amount);
+    if (!Number.isFinite(price) || price <= 0) return null;
+    return { price, time: new Date().toISOString(), marketState: 'REGULAR' };
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+const TICK_TTL_MS = 1000;
+
+/**
+ * The latest price of one symbol for the live (1 second) chart: { price, time, marketState }
+ * or null. Read from Yahoo's chart summary (a small request); one read a second per symbol
+ * serves every viewer.
+ */
+export async function fetchLatestTick(ticker) {
+  const symbol = resolveYahooSymbol(ticker);
+  if (!symbol) return null;
+  const cached = tickCache.get(symbol);
+  if (cached && (cached.pending || cached.expiresAt > Date.now())) {
+    return cached.pending || cached.value;
+  }
+  const pending = (async () => {
+    // Crypto (BTC-CAD…): Coinbase's public spot price moves each second; Yahoo's about once a
+    // minute, a few minutes late
+    const pair = /^([A-Z0-9]{2,10})-(CAD|USD|EUR|GBP)$/.exec(symbol);
+    if (pair) {
+      const spot = await fetchCoinbaseSpot(pair[1], pair[2]);
+      if (spot) return spot;
+    }
+    const auth = await fetchYahooAuth().catch(() => null);
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), CHART_TIMEOUT_MS);
+    try {
+      const res = await fetch(
+        `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(
+          symbol
+        )}?range=1d&interval=1d`,
+        {
+          signal: controller.signal,
+          headers: {
+            'User-Agent': UA,
+            Accept: 'application/json',
+            ...(auth?.cookie ? { Cookie: auth.cookie } : {}),
+          },
+          cache: 'no-store',
+        }
+      );
+      if (!res.ok) return null;
+      const meta = (await res.json())?.chart?.result?.[0]?.meta;
+      const price = Number(meta?.regularMarketPrice);
+      if (!Number.isFinite(price) || price <= 0) return null;
+      const now = Date.now() / 1000;
+      const regular = meta?.currentTradingPeriod?.regular;
+      const open = regular && now >= regular.start && now < regular.end;
+      return {
+        price,
+        time: toIsoTime(meta.regularMarketTime),
+        marketState: open ? 'REGULAR' : 'CLOSED',
+      };
+    } catch {
+      return null;
+    } finally {
+      clearTimeout(timer);
+    }
+  })();
+  tickCache.set(symbol, { pending });
+  const value = await pending;
+  tickCache.set(symbol, { value, expiresAt: Date.now() + TICK_TTL_MS });
+  return value;
 }

@@ -95,6 +95,7 @@
 /* Chart */
 .chartPeriodMeta {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
   margin-bottom: 8px;
@@ -578,4 +579,172 @@ a.row[href]:active,
 .allocRowPressable:hover,
 .allocRowOpen {
   background: var(--bg-elevated, rgba(255, 255, 255, 0.04));
+}
+
+/* Above the chart, at the right: the 1D interval, and line or candlesticks */
+.chartControls {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+}
+
+.chartTypeSwitch {
+  display: flex;
+  gap: 2px;
+}
+
+.chartTypeBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+@media (max-width: 640px) {
+  .chartTypeBtn span {
+    display: none;
+  }
+}
+
+/* Zoom in and out, move earlier or later, show all */
+.zoomGroup {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.zoomBtn {
+  display: inline-grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: var(--radius-pill);
+  color: var(--text-muted);
+  background: transparent;
+  cursor: pointer;
+}
+
+.zoomBtn:hover:not(:disabled) {
+  color: var(--text-primary);
+  background: var(--bg-surface-elevated);
+}
+
+.zoomBtn:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.chartPannable {
+  cursor: grab;
+}
+
+.chartPannable:active {
+  cursor: grabbing;
+}
+
+/* The details of the candle under the pointer, beside it */
+.chartBox {
+  position: relative;
+}
+
+.candleStrip {
+  display: flex;
+  padding: 6px 12px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 18px;
+  min-height: 22px;
+  margin: 4px 0 6px;
+  font-size: 13px;
+}
+
+.candleStripUp {
+  border-color: rgba(76, 217, 100, 0.35);
+  background: rgba(76, 217, 100, 0.1);
+}
+
+.candleStripDown {
+  border-color: rgba(244, 63, 94, 0.35);
+  background: rgba(244, 63, 94, 0.1);
+}
+
+.candleStripUp dd {
+  color: #4cd964;
+}
+
+.candleStripDown dd {
+  color: #fb7185;
+}
+
+.liveNote {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 2px 0 4px;
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+
+.liveDot {
+  width: 8px;
+  height: 8px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--text-muted);
+}
+
+.liveDotOn {
+  background: #4cd964;
+  animation: livePulse 1.6s ease-in-out infinite;
+}
+
+@keyframes livePulse {
+  50% {
+    opacity: 0.35;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .liveDotOn {
+    animation: none;
+  }
+}
+
+.candleStripWhen {
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+.candleStripHint {
+  color: var(--text-muted);
+}
+
+.candleStrip dl {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin: 0;
+}
+
+.candleStrip dl > div {
+  display: flex;
+  gap: 6px;
+}
+
+.candleStrip dt {
+  color: var(--text-muted);
+}
+
+.candleStrip dd {
+  margin: 0;
+  color: var(--text-primary);
+}
+
+.chartDayRange {
+  color: var(--text-primary);
+  font-size: 15px;
+  font-weight: 600;
 }
