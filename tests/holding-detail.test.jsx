@@ -90,6 +90,72 @@ describe('Holding Detail & ETF Catalog', () => {
     }
   });
 
+  it('shows the change from the start of the range to the point the pointer is over', async () => {
+    render(
+      <PreferencesProvider initialCurrency="CAD" initialTheme="dark">
+        <HoldingDetailClient
+          symbol="XEQT.TO"
+          accounts={SAMPLE_ACCOUNTS}
+          holdings={SAMPLE_HOLDINGS}
+          transactions={SAMPLE_TRANSACTIONS}
+          fxRate={SAMPLE_FX_RATE}
+          isSample
+        />
+      </PreferencesProvider>
+    );
+    const ranges = await screen.findByRole('group', { name: 'Price chart range' });
+    fireEvent.click(within(ranges).getByRole('button', { name: '3M' }));
+    const chart = await screen.findByRole('img', { name: /price history chart/ });
+    chart.getBoundingClientRect = () => ({ left: 0, top: 0, width: 300, height: 100 });
+    const period = () => chart.closest('section');
+    expect(period()).toHaveTextContent('+$1.45 (+3.47%)Past 3M');
+    // Over the middle of three closes: 42.60 against 41.80 at the start of the range
+    fireEvent.mouseMove(chart, { clientX: 150, clientY: 50 });
+    expect(period()).toHaveTextContent('+$0.80 (+1.91%)Oct 15, 2026 to Nov 15, 2026');
+    fireEvent.mouseLeave(chart);
+    expect(period()).toHaveTextContent('+$1.45 (+3.47%)Past 3M');
+  });
+
+  it('draws the week every 30 minutes when the market data has it', async () => {
+    const base = await global.fetch().then((r) => r.json());
+    global.fetch = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        ...base,
+        intradayHistory: [
+          { timestamp: '2026-12-15T14:30:00.000Z', close: 43.1 },
+          { timestamp: '2026-12-15T21:00:00.000Z', close: 43.25 },
+        ],
+        weekHistory: [
+          { timestamp: '2026-12-11T14:30:00.000Z', close: 42.0 },
+          { timestamp: '2026-12-11T15:00:00.000Z', close: 42.4 },
+          { timestamp: '2026-12-12T15:00:00.000Z', close: 42.9 },
+          { timestamp: '2026-12-15T21:00:00.000Z', close: 43.25 },
+        ],
+      }),
+    });
+    render(
+      <PreferencesProvider initialCurrency="CAD" initialTheme="dark">
+        <HoldingDetailClient
+          symbol="XEQT.TO"
+          accounts={SAMPLE_ACCOUNTS}
+          holdings={SAMPLE_HOLDINGS}
+          transactions={SAMPLE_TRANSACTIONS}
+          fxRate={SAMPLE_FX_RATE}
+          isSample
+        />
+      </PreferencesProvider>
+    );
+    const ranges = await screen.findByRole('group', { name: 'Price chart range' });
+    fireEvent.click(within(ranges).getByRole('button', { name: '1W' }));
+    const chart = await screen.findByRole('img', { name: /1W price history chart/ });
+    expect(chart.closest('section')).toHaveTextContent('+$1.25 (+2.98%)Past 1W');
+    chart.getBoundingClientRect = () => ({ left: 0, top: 0, width: 300, height: 100 });
+    // The second point is 30 minutes after the first: the week has more than its daily closes
+    fireEvent.mouseMove(chart, { clientX: 100, clientY: 50 });
+    expect(chart.closest('section')).toHaveTextContent('+$0.40 (+0.95%)');
+  });
+
   it('renders HoldingDetailClient for XEQT with MER, dividend yield, underlying stocks/ETFs toggle, allocations, accounts, and dividends', async () => {
     const xeqtDividends = [
       {

@@ -6,6 +6,9 @@ const SUMMARY_TIMEOUT_MS = 4500;
 const COINGECKO_TIMEOUT_MS = 4500;
 const AUTH_TTL_MS = 20 * 60 * 1000;
 const SYMBOL_CACHE_TTL_MS = 5 * 60 * 1000;
+// Raised when what a symbol's market data holds changes (the 30-minute week, the 4 PM close),
+// so copies saved before are not served
+const MARKET_DATA_VERSION = 2;
 const MAX_SYMBOL_CACHE = 100;
 
 const UA = 'Mozilla/5.0';
@@ -489,7 +492,7 @@ async function fetchCoinGeckoHistory(symbol) {
   }
 }
 
-async function fetchYahooIntraday(yahooSymbol, auth = null, retried = false) {
+async function fetchYahooIntraday(yahooSymbol, auth = null, retried = false, range = '1d', interval = '5m') {
   const resolvedAuth = auth || (await fetchYahooAuth(retried));
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), CHART_TIMEOUT_MS);
@@ -498,7 +501,7 @@ async function fetchYahooIntraday(yahooSymbol, auth = null, retried = false) {
     const host = retried ? 'query2.finance.yahoo.com' : 'query1.finance.yahoo.com';
     const url = `https://${host}/v8/finance/chart/${encodeURIComponent(
       yahooSymbol
-    )}?range=1d&interval=5m`;
+    )}?range=${range}&interval=${interval}`;
 
     const headers = {
       'User-Agent': UA,
@@ -514,7 +517,7 @@ async function fetchYahooIntraday(yahooSymbol, auth = null, retried = false) {
 
     if ((res.status === 401 || res.status === 403 || res.status === 429) && !retried) {
       const freshAuth = await fetchYahooAuth(true);
-      return fetchYahooIntraday(yahooSymbol, freshAuth, true);
+      return fetchYahooIntraday(yahooSymbol, freshAuth, true, range, interval);
     }
 
     if (!res.ok) return null;
@@ -551,6 +554,25 @@ async function fetchYahooIntraday(yahooSymbol, auth = null, retried = false) {
         : intradayHistory.length > 0
           ? intradayHistory[intradayHistory.length - 1].close
           : null;
+
+    // Each bar is named by its start (the last is 3:55 PM): the last trade, at the close once
+    // the market has closed (4:00 PM), ends the line
+    const lastTrade = Number(meta.regularMarketTime);
+    const lastBar = intradayHistory.at(-1);
+    if (
+      regularMarketPrice &&
+      Number.isFinite(lastTrade) &&
+      lastBar &&
+      lastTrade * 1000 > Date.parse(lastBar.timestamp)
+    ) {
+      // A last trade in the final seconds (3:59:48 PM) is the close, at 4:00 PM
+      const close = Number(meta.currentTradingPeriod?.regular?.end);
+      const at = Number.isFinite(close) && close >= lastTrade && close - lastTrade < 120 ? close : lastTrade;
+      intradayHistory.push({
+        timestamp: new Date(at * 1000).toISOString(),
+        close: Number(regularMarketPrice.toFixed(4)),
+      });
+    }
 
     return {
       previousClose,
@@ -723,7 +745,7 @@ export async function fetchInstrumentMarketData(rawSymbol) {
 
   const useCache = process.env.NODE_ENV !== 'test';
   if (useCache) {
-    const cached = symbolCache.get(symbol);
+    const cached = symbolCache.get(`${MARKET_DATA_VERSION}:${symbol}`);
     if (cached && cached.expiresAt > Date.now()) {
       return cached.value;
     }
@@ -731,11 +753,13 @@ export async function fetchInstrumentMarketData(rawSymbol) {
 
   const auth = await fetchYahooAuth();
 
-  let [parsedChart, maxHist, intraday, fundamentals] = await Promise.all([
+  let [parsedChart, maxHist, intraday, fundamentals, week] = await Promise.all([
     fetchYahooChart(primaryYahooSymbol, auth),
     fetchYahooMaxHistory(primaryYahooSymbol, auth),
     fetchYahooIntraday(primaryYahooSymbol, auth),
     fetchYahooQuoteSummary(primaryYahooSymbol, catalogProfile?.currency || null, auth),
+    // The past week every 30 minutes, for the 1W chart (daily closes give it 5 points or fewer)
+    fetchYahooIntraday(primaryYahooSymbol, auth, false, '5d', '30m'),
   ]);
 
   let resolvedYahooSymbol = parsedChart?.yahooSymbol || primaryYahooSymbol;
@@ -746,16 +770,18 @@ export async function fetchInstrumentMarketData(rawSymbol) {
     !primaryYahooSymbol.includes('-')
   ) {
     const fallbackSym = `${primaryYahooSymbol}.TO`;
-    const [fbChart, fbMaxHist, fbIntraday, fbFundamentals] = await Promise.all([
+    const [fbChart, fbMaxHist, fbIntraday, fbFundamentals, fbWeek] = await Promise.all([
       fetchYahooChart(fallbackSym, auth),
       fetchYahooMaxHistory(fallbackSym, auth),
       fetchYahooIntraday(fallbackSym, auth),
       fetchYahooQuoteSummary(fallbackSym, catalogProfile?.currency || 'CAD', auth),
+      fetchYahooIntraday(fallbackSym, auth, false, '5d', '30m'),
     ]);
     if (fbChart || fbMaxHist.length > 0 || fbIntraday || fbFundamentals) {
       parsedChart = fbChart;
       maxHist = fbMaxHist.length > 0 ? fbMaxHist : maxHist;
       intraday = fbIntraday || intraday;
+      week = fbWeek || week;
       fundamentals = fbFundamentals || fundamentals;
       resolvedYahooSymbol = fbChart?.yahooSymbol || fallbackSym;
     }
@@ -794,6 +820,7 @@ export async function fetchInstrumentMarketData(rawSymbol) {
     history: mergedHistory,
     dividends: mergeDividends(parsedChart?.dividends, maxHist?.dividends),
     intradayHistory: intraday?.intradayHistory || [],
+    weekHistory: week?.intradayHistory || [],
     fundamentals: fundamentals || null,
   };
 
@@ -802,7 +829,7 @@ export async function fetchInstrumentMarketData(rawSymbol) {
       const oldestKey = symbolCache.keys().next().value;
       if (oldestKey) symbolCache.delete(oldestKey);
     }
-    symbolCache.set(symbol, {
+    symbolCache.set(`${MARKET_DATA_VERSION}:${symbol}`, {
       expiresAt: Date.now() + SYMBOL_CACHE_TTL_MS,
       value: result,
     });

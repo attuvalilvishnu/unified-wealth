@@ -171,3 +171,65 @@ a.row:hover strong {
 a.stock:hover strong {
   text-decoration: underline;
 }
+
+.common {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px;
+  border-radius: 12px;
+  background: var(--bg-elevated, rgba(255, 255, 255, 0.03));
+}
+
+.common h4 {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 0;
+  font-size: 14px;
+}
+
+.commonTable {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.commonTable th,
+.commonTable td {
+  padding: 6px 4px;
+  border-top: 1px solid var(--border-subtle);
+  text-align: left;
+  font-weight: 400;
+}
+
+.commonTable thead th {
+  border-top: 0;
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.commonTable .num {
+  width: 72px;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.commonName {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.commonLink {
+  display: block;
+  color: inherit;
+  text-decoration: none;
+}
+
+.commonLink:hover strong {
+  text-decoration: underline;
+}

@@ -37,8 +37,16 @@ export function HoldingsSearch({ value, onChange }) {
  * the list and shows the matches here, a top stock with its newer weight and place, while the
  * page hides its top rows so each stock shows once. `onOpen` tells the page the full list is
  * showing; `onUnavailable` that there is no full list, so it can show (and search) its top rows.
+ * `renderRow` lets the page draw each row as it draws its top rows, so the list reads as one.
  */
-export function FullHoldingsList({ symbol, query = '', onOpen, onUnavailable, topRows = [] }) {
+export function FullHoldingsList({
+  symbol,
+  query = '',
+  onOpen,
+  onUnavailable,
+  topRows = [],
+  renderRow = null,
+}) {
   const startAt = topRows.length;
   const [state, setState] = useState({ status: 'idle', data: null, error: '' });
   const [open, setOpen] = useState(false);
@@ -174,36 +182,60 @@ export function FullHoldingsList({ symbol, query = '', onOpen, onUnavailable, to
 
   const { data } = state;
   const count = data.holdings.length;
+  const visible = rows.slice(0, shown);
+  const source = (
+    <p className={styles.sourceNote}>
+      {startAt > 0 && !searching
+        ? `From ${startAt + 1} on, from the full list of all ${count.toLocaleString('en-CA')} holdings`
+        : `All ${count.toLocaleString('en-CA')} holdings`}
+      {data.funds?.length ? `, through the ${data.funds.length} funds it holds` : ''}:{' '}
+      <a href={data.sourceUrl} target="_blank" rel="noopener noreferrer">
+        {data.source}
+        <ExternalLink size={11} aria-hidden="true" />
+      </a>
+      {data.asOf ? `, as of ${formatShortDate(data.asOf)}` : ''}.
+      {startAt > 0 && ` The top ${startAt} are the latest, from the market data.`}
+      {data.partial?.length
+        ? ` ${data.partial
+            .map(
+              (p) =>
+                `${p.fund}: only its largest ${p.listed.toLocaleString('en-CA')} of ${p.total.toLocaleString('en-CA')} holdings`,
+            )
+            .join('; ')} (the most Vanguard gives).`
+        : ''}
+    </p>
+  );
+
   return (
     <div className={styles.full} aria-label="Every holding">
-      <div className={styles.head}>
-        <p className={styles.note}>
-          {searching &&
-            `${rows.length.toLocaleString('en-CA')} ${rows.length === 1 ? 'holding matches' : 'holdings match'} “${query.trim()}”. `}
-          All {count.toLocaleString('en-CA')} holdings
-          {data.funds?.length ? `, through the ${data.funds.length} funds it holds` : ''}, from{' '}
-          <a href={data.sourceUrl} target="_blank" rel="noopener noreferrer">
-            {data.source}
-            <ExternalLink size={11} aria-hidden="true" />
-          </a>
-          {data.asOf ? `, as of ${formatShortDate(data.asOf)}` : ''}.
-          {startAt > 0 &&
-            ` The top ${startAt} above are the latest; the rest come from this list, without the stocks already shown.`}
-          {data.partial?.length
-            ? ` ${data.partial
-                .map(
-                  (p) =>
-                    `${p.fund}: only its largest ${p.listed.toLocaleString('en-CA')} of ${p.total.toLocaleString('en-CA')} holdings`,
-                )
-                .join('; ')} (the most Vanguard gives).`
-            : ''}
+      {searching && rows.length > 0 && (
+        <p className={styles.matchNote}>
+          {rows.length.toLocaleString('en-CA')}{' '}
+          {rows.length === 1 ? 'holding matches' : 'holdings match'} “{query.trim()}”
         </p>
-      </div>
+      )}
       {rows.length === 0 ? (
-        <p className={styles.note}>No holding matches “{query}”.</p>
+        <p className={styles.note}>No holding matches “{query.trim()}”.</p>
+      ) : renderRow ? (
+        <div className={styles.rows}>
+          {visible.map((row, i) => {
+            const label = holdingLabel(row);
+            return renderRow({
+              key: `full-${row.symbol || ''}-${row.name}-${i}`,
+              rank: row.rank ?? i + 1,
+              logoSymbol: row.link || row.symbol || row.name,
+              title: label.title,
+              tag: row.sector,
+              name: label.name,
+              weightPct: row.weightPct,
+              href: row.link ? `/positions/${encodeURIComponent(row.link)}` : null,
+            });
+          })}
+        </div>
       ) : (
         <ol className={`${styles.list} tabular-nums`}>
-          {rows.slice(0, shown).map((row, i) => {
+          {visible.map((row, i) => {
+            const label = holdingLabel(row);
             const body = (
               <>
                 <span className={styles.rank}>{row.rank ?? i + 1}</span>
@@ -214,8 +246,8 @@ export function FullHoldingsList({ symbol, query = '', onOpen, onUnavailable, to
                   size={30}
                 />
                 <span className={styles.name}>
-                  <strong>{holdingLabel(row).title}</strong>
-                  {holdingLabel(row).name && <small>{holdingLabel(row).name}</small>}
+                  <strong>{label.title}</strong>
+                  {label.name && <small>{label.name}</small>}
                 </span>
                 {row.sector && <span className={styles.tag}>{row.sector}</span>}
                 <span className={styles.weight}>{row.weightPct.toFixed(2)}%</span>
@@ -252,6 +284,7 @@ export function FullHoldingsList({ symbol, query = '', onOpen, onUnavailable, to
           {((searching ? 0 : startAt) + rows.length).toLocaleString('en-CA')}
         </span>
       </div>
+      {source}
     </div>
   );
 }

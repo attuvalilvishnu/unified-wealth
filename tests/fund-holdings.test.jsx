@@ -109,7 +109,7 @@ describe('every holding, on request', () => {
     const { rerender } = render(list());
     expect(fetchMock).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'Show 10 more' }));
-    expect(await screen.findByText(/All 250 holdings/)).toBeInTheDocument();
+    expect(await screen.findByText(/full list of all 250 holdings/)).toBeInTheDocument();
     expect(fetchMock).toHaveBeenCalledWith(
       expect.stringMatching(/^\/api\/instruments\/ABC.TO\/holdings(\?|$)/),
     );
@@ -120,7 +120,7 @@ describe('every holding, on request', () => {
     expect(items[0]).toHaveTextContent(/^6/);
     expect(screen.queryByText('Stock 0')).toBeNull();
     expect(screen.queryByText('Stock 4')).toBeNull();
-    expect(screen.getByText(/The top 5 above are the latest/)).toBeInTheDocument();
+    expect(screen.getByText(/The top 5 are the latest/)).toBeInTheDocument();
     expect(screen.getByText('15 of 250')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: /S5/ })).toHaveAttribute('href', '/positions/S5');
     fireEvent.click(screen.getByRole('button', { name: 'Show 10 more' }));
@@ -237,6 +237,45 @@ describe('a sector opened on the compare page', () => {
     expect(names[0]).toContain('S2');
     expect(screen.getByRole('link', { name: /S1/ })).toHaveAttribute('href', '/positions/S1');
     expect(await screen.findByText(/cannot be shown/)).toBeInTheDocument();
+  });
+});
+
+describe('a sector opened for two funds that share stocks', () => {
+  it('shows the stocks in both first, with each fund’s weight side by side', async () => {
+    const lists = {
+      AAA: [
+        { symbol: 'S1', link: 'S1', name: 'One', sector: 'Energy', weightPct: 2 },
+        { symbol: 'S2', link: null, name: 'Two', sector: 'Energy', weightPct: 3 },
+        { symbol: 'S3', link: 'S3', name: 'Three', sector: 'Financials', weightPct: 5 },
+      ],
+      BBB: [
+        { symbol: 'S1', link: 'S1', name: 'One', sector: 'Energy', weightPct: 4.5 },
+        { symbol: 'S3', link: 'S3', name: 'Three', sector: 'Financials', weightPct: 1 },
+      ],
+    };
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url) => ({
+        ok: true,
+        json: async () => ({ holdings: lists[String(url).includes('AAA') ? 'AAA' : 'BBB'] }),
+      })),
+    );
+    render(
+      <SectorStocks
+        sector="Energy"
+        instruments={[
+          { symbol: 'AAA', displaySymbol: 'AAA' },
+          { symbol: 'BBB', displaySymbol: 'BBB' },
+        ]}
+      />,
+    );
+    const common = await screen.findByLabelText('Energy stocks held by both');
+    expect(common).toHaveTextContent('1 stock · 2.0% in common');
+    const row = screen.getByRole('row', { name: /One/ });
+    expect(row).toHaveTextContent('2.00%');
+    expect(row).toHaveTextContent('4.50%');
+    // Only this sector's: S3 (Financials) is in both funds but not here
+    expect(screen.queryByRole('row', { name: /Three/ })).toBeNull();
   });
 });
 
@@ -400,12 +439,12 @@ describe('a sector or region opened on a fund page', () => {
 describe('number codes', () => {
   it('shows a stock listed by number (Asian markets) by its name', () => {
     expect(holdingLabel({ symbol: '000660', name: 'SK HYNIX' })).toEqual({
-      title: 'SK HYNIX',
+      title: 'SK Hynix',
       name: null,
     });
     expect(holdingLabel({ symbol: 'AAPL', name: 'APPLE' })).toEqual({
       title: 'AAPL',
-      name: 'APPLE',
+      name: 'Apple',
     });
     expect(holdingLabel({ symbol: null, name: 'Big Co' })).toEqual({ title: 'Big Co', name: null });
   });
@@ -449,5 +488,17 @@ describe('Links for stocks listed outside North America', () => {
       'href',
       '/positions/ZEQT.TO',
     );
+  });
+});
+
+describe('readableName', () => {
+  it('writes names in capitals as people write them, keeping tickers and initials', async () => {
+    const { readableName } = await import('@/lib/market/holdingLabel');
+    expect(readableName('BANK OF MONTREAL', 'BMO')).toBe('Bank of Montreal');
+    expect(readableName('ASML HOLDING', 'ASML')).toBe('ASML Holding');
+    expect(readableName('BHP GROUP LTD', 'BHP')).toBe('BHP Group Ltd');
+    expect(readableName('AT&T INC', 'T')).toBe('AT&T Inc');
+    expect(readableName('Coca-Cola Co/The', 'KO')).toBe('Coca-Cola Co');
+    expect(readableName('Shopify Inc.', 'SHOP')).toBe('Shopify Inc.');
   });
 });

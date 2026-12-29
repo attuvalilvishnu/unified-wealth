@@ -77,6 +77,8 @@ export function InstrumentLogo({
       )}
       {logoUrl && (
         <Image
+          // A fresh image for each try, so a failed one does not stop the next from loading
+          key={logoUrl}
           src={logoUrl}
           alt=""
           fill

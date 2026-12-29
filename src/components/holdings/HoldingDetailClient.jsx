@@ -189,7 +189,8 @@ export function HoldingDetailClient({
     let cancelled = false;
     const controller = new AbortController();
 
-    fetch(`/api/instruments/${encodeURIComponent(lookupTicker)}`, {
+    // `v` changes with what the data holds, so the browser's saved copy is not used
+    fetch(`/api/instruments/${encodeURIComponent(lookupTicker)}?v=2`, {
       signal: controller.signal,
     })
       .then((res) => (res.ok ? res.json() : null))
@@ -218,6 +219,11 @@ export function HoldingDetailClient({
   );
   const liveIntraday = useMemo(
     () => (Array.isArray(liveData?.intradayHistory) ? liveData.intradayHistory : []),
+    [liveData]
+  );
+  // The past week every 30 minutes, for the 1W chart
+  const liveWeek = useMemo(
+    () => (Array.isArray(liveData?.weekHistory) ? liveData.weekHistory : []),
     [liveData]
   );
 
@@ -583,6 +589,8 @@ export function HoldingDetailClient({
           isIntraday: false,
         }));
       }
+    } else if (effectiveChartRange === '1W' && liveWeek.length >= 2) {
+      filtered = liveWeek.map((pt) => ({ date: pt.timestamp, close: pt.close, isWeek: true }));
     } else {
       filtered = filterPriceHistory(liveHistory, effectiveChartRange);
     }
@@ -676,17 +684,41 @@ export function HoldingDetailClient({
       xTicks,
       minPrice,
       maxPrice,
+      baseClose,
       periodDelta,
       periodPct,
       isPositive: periodDelta >= 0,
       rangeLabel,
       prevCloseY,
     };
-  }, [liveHistory, liveIntraday, effectiveChartRange, liveQuote, assetType, isCompact, isMedium]);
+  }, [liveHistory, liveIntraday, liveWeek, effectiveChartRange, liveQuote, assetType, isCompact, isMedium]);
 
   const activeHoverPoint =
     hoverIdx !== null && chartData?.points[hoverIdx] ? chartData.points[hoverIdx] : null;
   const shownPrice = activeHoverPoint ? activeHoverPoint.close : headlinePrice;
+  // Over the chart, the change line follows the pointer: from the start of the range to there
+  const shownPeriod = useMemo(() => {
+    if (!chartData) return null;
+    const base = chartData.baseClose;
+    if (!activeHoverPoint || !(base > 0)) {
+      return {
+        delta: chartData.periodDelta,
+        pct: chartData.periodPct,
+        label: chartData.rangeLabel,
+      };
+    }
+    const delta = activeHoverPoint.close - base;
+    const first = chartData.points[0];
+    return {
+      delta,
+      pct: (delta / base) * 100,
+      label: activeHoverPoint.isIntraday
+        ? `Since the last close, to ${formatIntradayTime(activeHoverPoint.date)}`
+        : activeHoverPoint.isWeek
+          ? `${formatIntradayTime(first.date)} to ${formatIntradayTime(activeHoverPoint.date)}`
+          : `${formatShortDate(first.date)} to ${formatShortDate(activeHoverPoint.date)}`,
+    };
+  }, [chartData, activeHoverPoint]);
 
   const hasUnderlyingStocks = Boolean(effectiveProfile?.topHoldings?.length);
   const hasUnderlyingEtfs = Boolean(effectiveProfile?.underlyingEtfs?.length);
@@ -774,6 +806,59 @@ export function HoldingDetailClient({
       ? hasGeography || referenceLists.sectors
       : referenceLists[activeUnderlyingView];
 
+  // One look for every row of what a fund holds: its top rows and the full list after them
+  const renderInsideRow = ({ key, rank, logoSymbol, title, tag, name, weightPct, href }) => {
+    const barScale = activeUnderlyingView === 'etfs' ? 1 : 4;
+    const widthPct = Math.min(100, Math.max(4, weightPct * barScale));
+    const body = (
+      <>
+        <div className={styles.underlyingLeft}>
+          <span className={`${styles.rankNum} tabular-nums`}>{rank}</span>
+          <InstrumentLogo
+            symbol={logoSymbol}
+            assetType={activeUnderlyingView === 'etfs' ? 'ETF' : 'Equity'}
+            securityName={name}
+            size={34}
+          />
+          <div className={styles.underlyingMeta}>
+            <div className={styles.underlyingSymbolRow}>
+              <span className={styles.underlyingSymbol}>{title}</span>
+              {tag && <span className={styles.underlyingTag}>{tag}</span>}
+            </div>
+            {name && <span className={styles.underlyingName}>{name}</span>}
+          </div>
+        </div>
+
+        <div className={styles.underlyingRight}>
+          <div className={styles.weightBarTrack} aria-hidden="true">
+            <div
+              className={styles.weightBarFill}
+              style={{
+                width: `${widthPct}%`,
+                backgroundColor: BAR_PALETTE[(rank - 1) % BAR_PALETTE.length],
+              }}
+            />
+          </div>
+          <span className={`${styles.underlyingPct} tabular-nums`}>{weightPct.toFixed(2)}%</span>
+          {href ? (
+            <ChevronRight size={15} className={styles.rowChevron} aria-hidden="true" />
+          ) : (
+            <span className={styles.rowChevron} aria-hidden="true" style={{ width: 15 }} />
+          )}
+        </div>
+      </>
+    );
+    return href ? (
+      <Link key={key} href={href} className={styles.underlyingRow}>
+        {body}
+      </Link>
+    ) : (
+      <div key={key} className={styles.underlyingRow}>
+        {body}
+      </div>
+    );
+  };
+
   return (
     <div className={styles.page}>
       <div className={styles.topRow}>
@@ -837,7 +922,7 @@ export function HoldingDetailClient({
         </div>
         {activeHoverPoint ? (
           <div className={styles.priceSub}>
-            {activeHoverPoint.isIntraday
+            {activeHoverPoint.isIntraday || activeHoverPoint.isWeek
               ? formatIntradayTime(activeHoverPoint.date)
               : `Close on ${formatShortDate(activeHoverPoint.date)}`}
           </div>
@@ -872,13 +957,13 @@ export function HoldingDetailClient({
             <div className={styles.chartPeriodMeta}>
               <span
                 className={`${
-                  chartData.isPositive ? styles.gainGreen : styles.gainRed
+                  shownPeriod.delta >= 0 ? styles.gainGreen : styles.gainRed
                 } ${styles.chartReturnText} tabular-nums`}
               >
-                {formatSignedCurrency(chartData.periodDelta, nativeCurrency)} (
-                {formatPercent(chartData.periodPct, { signed: true, decimals: 2 })})
+                {formatSignedCurrency(shownPeriod.delta, nativeCurrency)} (
+                {formatPercent(shownPeriod.pct, { signed: true, decimals: 2 })})
               </span>
-              <span className={styles.chartRangeLabel}>{chartData.rangeLabel}</span>
+              <span className={styles.chartRangeLabel}>{shownPeriod.label}</span>
             </div>
             <div className={styles.chartBox}>
               <svg
@@ -1288,57 +1373,18 @@ export function HoldingDetailClient({
             {searchesFullList && (
               <HoldingsSearch value={insideQuery} onChange={setInsideQuery} />
             )}
-            {!(searchesFullList && insideQuery.trim() && !fullUnavailable) && (insideQuery.trim() && searchesFullList ? insideRows.filter((row) => `${row.symbol} ${row.name}`.toLowerCase().includes(insideQuery.trim().toLowerCase())) : showAllInside ? insideRows : insideRows.slice(0, topCount)).map((row, idx) => {
-              const barScale = activeUnderlyingView === 'etfs' ? 1 : 4;
-              const widthPct = Math.min(100, Math.max(4, row.weightPct * barScale));
-
-              return (
-                <Link
-                  key={`${activeUnderlyingView}-${row.symbol}`}
-                  href={`/positions/${encodeURIComponent(row.symbol)}`}
-                  className={styles.underlyingRow}
-                >
-                  <div className={styles.underlyingLeft}>
-                    <span className={`${styles.rankNum} tabular-nums`}>{idx + 1}</span>
-                    <InstrumentLogo
-                      symbol={row.symbol}
-                      assetType={activeUnderlyingView === 'etfs' ? 'ETF' : 'Equity'}
-                      securityName={row.name}
-                      size={34}
-                    />
-                    <div className={styles.underlyingMeta}>
-                      <div className={styles.underlyingSymbolRow}>
-                        <span className={styles.underlyingSymbol}>
-                          {formatSymbol(row.symbol)}
-                        </span>
-                        {(row.sector || row.region) && (
-                          <span className={styles.underlyingTag}>
-                            {row.sector || row.region}
-                          </span>
-                        )}
-                      </div>
-                      <span className={styles.underlyingName}>{row.name}</span>
-                    </div>
-                  </div>
-
-                  <div className={styles.underlyingRight}>
-                    <div className={styles.weightBarTrack} aria-hidden="true">
-                      <div
-                        className={styles.weightBarFill}
-                        style={{
-                          width: `${widthPct}%`,
-                          backgroundColor: BAR_PALETTE[idx % BAR_PALETTE.length],
-                        }}
-                      />
-                    </div>
-                    <span className={`${styles.underlyingPct} tabular-nums`}>
-                      {row.weightPct.toFixed(2)}%
-                    </span>
-                    <ChevronRight size={15} className={styles.rowChevron} aria-hidden="true" />
-                  </div>
-                </Link>
-              );
-            })}
+            {!(searchesFullList && insideQuery.trim() && !fullUnavailable) && (insideQuery.trim() && searchesFullList ? insideRows.filter((row) => `${row.symbol} ${row.name}`.toLowerCase().includes(insideQuery.trim().toLowerCase())) : showAllInside ? insideRows : insideRows.slice(0, topCount)).map((row, idx) =>
+              renderInsideRow({
+                key: `${activeUnderlyingView}-${row.symbol}`,
+                rank: idx + 1,
+                logoSymbol: row.symbol,
+                title: formatSymbol(row.symbol),
+                tag: row.sector || row.region,
+                name: row.name,
+                weightPct: row.weightPct,
+                href: `/positions/${encodeURIComponent(row.symbol)}`,
+              })
+            )}
             {!(activeUnderlyingView === 'stocks' && assetType === 'ETF' && !showAllInside) && !(fullListOpen && activeUnderlyingView === 'stocks') && insideRows.length > INSIDE_PREVIEW && (
               <button
                 type="button"
@@ -1355,6 +1401,7 @@ export function HoldingDetailClient({
                 topRows={fullTopRows}
                 onOpen={setFullListOpen}
                 query={insideQuery}
+                renderRow={renderInsideRow}
                 onUnavailable={() => {
                   setShowAllInside(true);
                   setFullUnavailable(true);
