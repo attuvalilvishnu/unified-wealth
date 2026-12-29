@@ -113,6 +113,14 @@ describe('Holding Detail & ETF Catalog', () => {
     fireEvent.mouseMove(chart, { clientX: 150, clientY: 50 });
     expect(period()).toHaveTextContent('+$0.80 (+1.91%)Oct 15, 2026 to Nov 15, 2026');
     fireEvent.mouseLeave(chart);
+    // On a phone: a tap shows that point, a finger sliding sideways moves along, lifting it ends
+    fireEvent.touchStart(chart, { touches: [{ clientX: 10, clientY: 50 }] });
+    expect(period()).not.toHaveTextContent('Past 3M');
+    fireEvent.touchMove(chart, { touches: [{ clientX: 150, clientY: 52 }] });
+    expect(period()).toHaveTextContent('+$0.80 (+1.91%)Oct 15, 2026 to Nov 15, 2026');
+    fireEvent.touchEnd(chart);
+    expect(period()).toHaveTextContent('+$1.45 (+3.47%)Past 3M');
+    fireEvent.mouseLeave(chart);
     expect(period()).toHaveTextContent('+$1.45 (+3.47%)Past 3M');
   });
 

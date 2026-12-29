@@ -117,6 +117,11 @@
   height: auto;
   overflow: visible;
   cursor: crosshair;
+  /* A finger sliding sideways moves through the chart; up and down still scrolls the page */
+  touch-action: pan-y;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
 }
 
 .chartNotice {
@@ -584,7 +589,9 @@ a.row[href]:active,
 /* Above the chart, at the right: the 1D interval, and line or candlesticks */
 .chartControls {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
+  justify-content: flex-end;
   gap: 6px;
   margin-left: auto;
 }
@@ -603,6 +610,13 @@ a.row[href]:active,
 @media (max-width: 640px) {
   .chartTypeBtn span {
     display: none;
+  }
+
+  /* On a phone the controls take their own rows under the change, so none runs off the edge */
+  .chartControls {
+    width: 100%;
+    justify-content: flex-start;
+    margin-left: 0;
   }
 }
 

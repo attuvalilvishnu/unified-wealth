@@ -1466,13 +1466,19 @@ export function HoldingDetailClient({
               <div className={styles.liveNote} role="status" aria-label="Live prices">
                 <span
                   className={`${styles.liveDot} ${
-                    liveTicks.marketState === 'REGULAR' ? styles.liveDotOn : ''
+                    ['REGULAR', 'PRE', 'POST'].includes(liveTicks.marketState)
+                      ? styles.liveDotOn
+                      : ''
                   }`}
                   aria-hidden="true"
                 />
                 {!chartData.liveNow
                   ? 'Live: reading the price each second; the chart starts in a moment'
-                  : liveTicks.marketState === 'REGULAR'
+                  : liveTicks.marketState === 'PRE' || liveTicks.marketState === 'POST'
+                    ? `${
+                        liveTicks.marketState === 'PRE' ? 'Pre-market (4 to 9:30 AM ET)' : 'After hours (4 to 8 PM ET)'
+                      }: the latest trade each second (${ticksNow.length.toLocaleString('en-CA')} so far). Fewer shares trade now, so a price can stay put for a while.`
+                    : liveTicks.marketState === 'REGULAR'
                     ? `Live: a price each second since you chose it (${ticksNow.length.toLocaleString('en-CA')} so far)${
                         assetType === 'Crypto'
                           ? liveTicks.streamed
@@ -1574,6 +1580,13 @@ export function HoldingDetailClient({
                   const touch = e.touches?.[0];
                   if (!touch) return;
                   chartTouchRef.current = { x: touch.clientX, y: touch.clientY, scrubbing: false };
+                  // A tap shows the price at that time straight away
+                  const rect = e.currentTarget.getBoundingClientRect();
+                  if (rect.width > 0) {
+                    setHoverIdx(
+                      pointIndexAt(Math.max(0, Math.min(1, (touch.clientX - rect.left) / rect.width)))
+                    );
+                  }
                 }}
                 onTouchMove={(e) => {
                   const touch = e.touches?.[0];
@@ -1581,7 +1594,11 @@ export function HoldingDetailClient({
                   if (!chartTouchRef.current.scrubbing) {
                     const dx = Math.abs(touch.clientX - chartTouchRef.current.x);
                     const dy = Math.abs(touch.clientY - chartTouchRef.current.y);
-                    if (dy > 6 && dy >= dx) return;
+                    // Scrolling the page: no price under the finger
+                    if (dy > 6 && dy >= dx) {
+                      setHoverIdx(null);
+                      return;
+                    }
                     if (dx > 6 && dx > dy) {
                       chartTouchRef.current.scrubbing = true;
                     } else {

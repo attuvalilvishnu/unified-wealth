@@ -1122,6 +1122,45 @@ export async function fetchInstrumentProfiles(symbols = []) {
 
 const tickCache = new Map();
 
+/**
+ * The latest pre-market or after-hours trade at or after `since` (seconds), from Yahoo's
+ * minute bars with extended hours: { price, time } or null when none has traded.
+ */
+async function fetchExtendedTrade(symbol, auth, since) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), CHART_TIMEOUT_MS);
+  try {
+    const res = await fetch(
+      `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(
+        symbol
+      )}?range=1d&interval=1m&includePrePost=true`,
+      {
+        signal: controller.signal,
+        headers: {
+          'User-Agent': UA,
+          Accept: 'application/json',
+          ...(auth?.cookie ? { Cookie: auth.cookie } : {}),
+        },
+        cache: 'no-store',
+      }
+    );
+    if (!res.ok) return null;
+    const result = (await res.json())?.chart?.result?.[0];
+    const times = result?.timestamp || [];
+    const closes = result?.indicators?.quote?.[0]?.close || [];
+    for (let i = times.length - 1; i >= 0; i -= 1) {
+      if (times[i] < since) break;
+      const price = Number(closes[i]);
+      if (Number.isFinite(price) && price > 0) return { price, time: toIsoTime(times[i]) };
+    }
+    return null;
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /** A coin's spot price from Coinbase's public price feed (no account), or null. */
 async function fetchCoinbaseSpot(base, currency) {
   const controller = new AbortController();
@@ -1187,13 +1226,19 @@ export async function fetchLatestTick(ticker) {
       const price = Number(meta?.regularMarketPrice);
       if (!Number.isFinite(price) || price <= 0) return null;
       const now = Date.now() / 1000;
-      const regular = meta?.currentTradingPeriod?.regular;
-      const open = regular && now >= regular.start && now < regular.end;
-      return {
-        price,
-        time: toIsoTime(meta.regularMarketTime),
-        marketState: open ? 'REGULAR' : 'CLOSED',
-      };
+      const periods = meta?.currentTradingPeriod || {};
+      const within = (period) => period && now >= period.start && now < period.end;
+      if (within(periods.regular)) {
+        return { price, time: toIsoTime(meta.regularMarketTime), marketState: 'REGULAR' };
+      }
+      // Before the open or after the close, US stocks trade on (pre-market 4 to 9:30 AM,
+      // after hours 4 to 8 PM): the latest trade then, when there is one
+      const extended = within(periods.pre) ? 'PRE' : within(periods.post) ? 'POST' : null;
+      if (extended) {
+        const trade = await fetchExtendedTrade(symbol, auth, periods[extended.toLowerCase()].start);
+        if (trade) return { ...trade, marketState: extended };
+      }
+      return { price, time: toIsoTime(meta.regularMarketTime), marketState: 'CLOSED' };
     } catch {
       return null;
     } finally {
