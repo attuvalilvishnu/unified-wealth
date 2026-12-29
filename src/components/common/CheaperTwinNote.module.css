@@ -28,3 +28,16 @@
   margin-top: 1px;
   color: var(--accent-emerald-bright);
 }
+
+/* The twin's name opens its page */
+.twinLink {
+  color: inherit;
+  text-decoration: underline;
+  text-decoration-color: var(--accent-emerald-bright, #34d399);
+  text-underline-offset: 3px;
+}
+
+.twinLink:hover,
+.twinLink:focus-visible {
+  color: var(--accent-emerald-bright, #34d399);
+}

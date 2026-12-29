@@ -114,7 +114,7 @@ export function intradayValuePoints({ holdings = [], intraday = {}, currency = '
     const gain = convertCurrency((Number(holding.quantity) || 0) * (end - start), holding.currency || 'CAD', currency, usdToCad);
     if (gain === null) continue;
     const key = formatSymbol(String(holding.ticker || '').toUpperCase());
-    const row = byKey.get(key) || { key, symbol: quoteSymbolOf(holding), name: holding.securityName || '', assetClass: normalizeAssetClass(holding.assetType), gain: 0, estimated: false };
+    const row = byKey.get(key) || { key, ticker: holding.ticker, symbol: quoteSymbolOf(holding), name: holding.securityName || '', assetClass: normalizeAssetClass(holding.assetType), gain: 0, estimated: false };
     row.gain += gain;
     byKey.set(key, row);
   }

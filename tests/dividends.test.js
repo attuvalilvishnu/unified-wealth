@@ -78,4 +78,21 @@ describe('Dividend analytics & next-year projection engine', () => {
     expect(vdyDec.estimatedAmount).toBe(10.5);
     expect(withDecPayout.upcomingThisMonth.totalReceived).toBe(10.5);
   });
+
+  it('splits an upcoming dividend by account, by the shares each holds', () => {
+    // Made-up accounts and figures
+    const transactions = [
+      { id: '1', ticker: 'XEQT.TO', transactionType: 'DIVIDEND', totalAmount: 40, currency: 'CAD', transactionDate: '2026-09-29', brokerageName: 'Broker', accountName: 'TFSA', accountId: 'a1' },
+    ];
+    const holdings = [
+      { ticker: 'XEQT.TO', quantity: 300, marketValue: 9000, currency: 'CAD', accountId: 'a1', accountName: 'TFSA', brokerageName: 'Broker' },
+      { ticker: 'XEQT.TO', quantity: 100, marketValue: 3000, currency: 'CAD', accountId: 'a2', accountName: 'RRSP', brokerageName: 'Broker' },
+    ];
+    const res = buildDividendAnalytics({ transactions, holdings, fxRate, displayCurrency: 'CAD', referenceDate: '2026-12-14' });
+    const xeqt = res.upcomingThisMonth.items.find((i) => i.symbol === 'XEQT');
+    expect(xeqt.accounts.map((a) => a.accountName)).toEqual(['TFSA', 'RRSP']);
+    const [tfsa, rrsp] = xeqt.accounts;
+    expect(tfsa.amount).toBeCloseTo(xeqt.estimatedAmount * 0.75, 1);
+    expect(rrsp.amount).toBeCloseTo(xeqt.estimatedAmount * 0.25, 1);
+  });
 });

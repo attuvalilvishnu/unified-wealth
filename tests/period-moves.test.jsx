@@ -117,6 +117,8 @@ describe('the window from the chart', () => {
     expect(list.getByText('+$75.00')).toBeInTheDocument();
     expect(list.getByText('-$30.00')).toBeInTheDocument();
     expect(list.getByText('Together')).toBeInTheDocument();
+    // Each holding opens its own page
+    expect(list.getByRole('link', { name: /^AAA, Fund A/ })).toHaveAttribute('href', '/positions/AAA.TO');
 
     // Gains and losses both there, so either can be shown alone.
     fireEvent.click(dialog.getByRole('button', { name: 'Losses' }));

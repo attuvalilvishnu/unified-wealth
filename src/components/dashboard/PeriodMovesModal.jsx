@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import Link from 'next/link';
 import { Loader2 } from 'lucide-react';
 import { Modal } from '@/components/common/Modal';
 import { InstrumentLogo } from '@/components/common/InstrumentLogo';
@@ -186,7 +187,12 @@ export function PeriodMovesModal({
           )}
           <ul className={`${styles.list} tabular-nums`} aria-label="By holding">
             {rows.map((row) => (
-              <li key={row.key} className={styles.row}>
+              <li key={row.key} className={styles.linkRow}>
+                <Link
+                  href={`/positions/${encodeURIComponent(row.ticker || row.key)}`}
+                  className={styles.row}
+                  aria-label={`${row.key}${row.name ? `, ${row.name}` : ''}: ${signed(row.gain)}. Open it`}
+                >
                 <span className={styles.holding}>
                   <InstrumentLogo symbol={row.symbol || row.key} securityName={row.name} size={32} />
                   <span className={styles.name}>
@@ -198,6 +204,7 @@ export function PeriodMovesModal({
                   </span>
                 </span>
                 <span className={row.gain >= 0 ? styles.up : styles.down}>{signed(row.gain)}</span>
+                </Link>
               </li>
             ))}
             {showDividends && (

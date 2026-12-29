@@ -41,6 +41,8 @@ import {
 } from '@/lib/portfolio/calculator';
 import { getAccountCategory, getInvestedAccountIds } from '@/lib/portfolio/accountLabel';
 import { netDepositsByMonth } from '@/lib/portfolio/valuePoints';
+import { SectorStocks } from './SectorStocks';
+import { CommonStocks } from './CommonStocks';
 import styles from './StockAnalyseClient.module.css';
 
 const QUICK_PRESETS = [
@@ -224,7 +226,9 @@ export function StockAnalyseClient({
   const selectedTickers = useMemo(() => picks.map((pick) => pick.ticker), [picks]);
   const [viewPicked, setView] = useState('securities'); // 'securities' | 'mixes'
   const view = viewShown || viewPicked;
-  const [sectorView, setSectorView] = useState('compare'); // 'compare' | 'rings'
+  const [sectorView, setSectorView] = useState('compare'); // 'compare' | 'rings' | 'common'
+  // The sector opened to show its stocks, fund by fund
+  const [openSector, setOpenSector] = useState(null);
   const [chartRange, setChartRange] = useState('1Y');
   const [chartMode, setChartMode] = useState('pct'); // 'pct' | 'growth'
   const [hoverIndex, setHoverIndex] = useState(null);
@@ -1361,6 +1365,7 @@ export function StockAnalyseClient({
                   {[
                     ['compare', 'Compare'],
                     ['rings', 'Each one'],
+                    ['common', 'Common stocks'],
                   ].map(([view, label]) => (
                     <button
                       key={view}
@@ -1381,15 +1386,32 @@ export function StockAnalyseClient({
                 <ul className={styles.list}>
                   {sectorRows.map((sec) => (
                     <li key={sec.name} className={styles.barRow}>
-                      <span className={styles.rowTitle}>{sec.name}</span>
+                      <button
+                        type="button"
+                        className={styles.sectorToggle}
+                        aria-expanded={openSector === sec.name}
+                        onClick={() => setOpenSector((open) => (open === sec.name ? null : sec.name))}
+                      >
+                        <span className={styles.rowTitle}>{sec.name}</span>
+                        <span className={styles.sectorHint}>
+                          {openSector === sec.name ? 'Hide stocks' : 'See its stocks'}
+                        </span>
+                      </button>
                       <WeightBars
                         instruments={sectorEtfs}
                         weights={sec.weightsByInstrument}
                         scale={sectorScale}
                       />
+                      {openSector === sec.name && (
+                        <div className={styles.sectorStocks}>
+                          <SectorStocks sector={sec.name} instruments={sectorEtfs} />
+                        </div>
+                      )}
                     </li>
                   ))}
                 </ul>
+              ) : sectorView === 'common' ? (
+                <CommonStocks instruments={sectorEtfs} />
               ) : (
                 <div className={styles.rings}>
                   {sectorEtfs.map((inst) => (

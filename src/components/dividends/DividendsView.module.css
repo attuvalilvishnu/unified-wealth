@@ -415,3 +415,81 @@ a.row[href]:active {
     align-items: flex-start;
   }
 }
+
+/* A row with an account-by-account split under it, opened on request */
+.rowWithToggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.rowWithToggle > .row {
+  flex: 1;
+  min-width: 0;
+}
+
+.rowToggle {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 999px;
+  border: 1px solid var(--border-subtle);
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.rowToggle:hover,
+.rowToggle:focus-visible {
+  color: var(--text-primary);
+  background: var(--bg-elevated, rgba(255, 255, 255, 0.04));
+}
+
+.rowToggle svg {
+  transition: transform 0.15s ease;
+}
+
+.rowToggleOpen {
+  transform: rotate(180deg);
+}
+
+.accountSplit {
+  list-style: none;
+  margin: 0 0 12px 52px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: var(--bg-elevated, rgba(255, 255, 255, 0.03));
+  font-size: 13px;
+}
+
+.accountSplit li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 0;
+}
+
+.accountSplit li + li {
+  border-top: 1px solid var(--border-subtle);
+}
+
+.accountSplitName {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.accountSplitName small {
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+@media (max-width: 640px) {
+  .accountSplit {
+    margin-left: 0;
+  }
+}

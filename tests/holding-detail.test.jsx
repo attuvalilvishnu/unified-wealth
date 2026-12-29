@@ -136,10 +136,20 @@ describe('Holding Detail & ETF Catalog', () => {
     expect(screen.getByText('Approximate saved figures, not live data.')).toBeInTheDocument();
 
     // Underlying stocks shown initially; toggling Underlying ETFs shows ITOT / XEC
+    // A fund shows all its latest top holdings (the top 10) at once
     expect(screen.getByText('NVIDIA Corp.')).toBeInTheDocument();
-    expect(screen.queryByText('Toronto-Dominion Bank')).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Show all (10)' }));
     expect(screen.getByText('Toronto-Dominion Bank')).toBeInTheDocument();
+    // One button goes on past them: here no full list comes back, so the page says so
+    fireEvent.click(screen.getByRole('button', { name: 'Show 10 more' }));
+    expect(await screen.findByRole('status')).toHaveTextContent('not available');
+    // The search sits above the top rows; with no full list it searches those
+    fireEvent.change(screen.getByLabelText('Search the holdings'), {
+      target: { value: 'toronto' },
+    });
+    expect(screen.getByText('Toronto-Dominion Bank')).toBeInTheDocument();
+    expect(screen.queryByText('NVIDIA Corp.')).toBeNull();
+    fireEvent.change(screen.getByLabelText('Search the holdings'), { target: { value: '' } });
+    expect(screen.getByText('NVIDIA Corp.')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('tab', { name: 'ETFs' }));
     expect(screen.getAllByText('ITOT').length).toBeGreaterThan(0);
     expect(screen.getAllByText('XEC').length).toBeGreaterThan(0);
@@ -150,6 +160,18 @@ describe('Holding Detail & ETF Catalog', () => {
     expect(
       screen.getByRole('img', { name: 'Sector breakdown pie chart' })
     ).toBeInTheDocument();
+
+    // A tap on a region opens its list and scrolls to it; changing tabs closes it, so coming
+    // back to the tab does not scroll down again
+    const scroll = vi.fn();
+    Element.prototype.scrollIntoView = scroll;
+    const regionRows = screen.getAllByTitle(/See the holdings in/);
+    fireEvent.click(regionRows[regionRows.length - 1]);
+    expect(scroll).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole('tab', { name: 'ETFs' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Sectors & regions' }));
+    expect(scroll).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('region', { name: / holdings$/ })).toBeNull();
 
     // Held across accounts & personal dividends
     expect(screen.getByRole('heading', { name: 'Your accounts (1)' })).toBeInTheDocument();

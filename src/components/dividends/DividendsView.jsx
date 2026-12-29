@@ -3,7 +3,7 @@
 import { useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
-import { Download, Pencil } from 'lucide-react';
+import { ChevronDown, Download, Pencil } from 'lucide-react';
 import { PageHeader } from '@/components/common/PageHeader';
 import { CurrencySwitch } from '@/components/common/CurrencySwitch';
 import { Badge } from '@/components/common/Badge';
@@ -74,7 +74,9 @@ function SectionHeading({ id, title, children }) {
   );
 }
 
-function SymbolRow({ ticker, symbol, assetType, badge, sub, value, valueSub, positive, href }) {
+function SymbolRow({ ticker, symbol, assetType, badge, sub, value, valueSub, positive, href, details }) {
+  // Account by account, shown on request (closed to start with)
+  const [open, setOpen] = useState(false);
   const content = (
     <>
       <div className={styles.rowLeft}>
@@ -93,14 +95,40 @@ function SymbolRow({ ticker, symbol, assetType, badge, sub, value, valueSub, pos
       </div>
     </>
   );
+  const row = href ? (
+    <Link href={href} className={styles.row}>
+      {content}
+    </Link>
+  ) : (
+    <div className={styles.row}>{content}</div>
+  );
+  if (!details || details.length === 0) return <li>{row}</li>;
   return (
     <li>
-      {href ? (
-        <Link href={href} className={styles.row}>
-          {content}
-        </Link>
-      ) : (
-        <div className={styles.row}>{content}</div>
+      <div className={styles.rowWithToggle}>
+        {row}
+        <button
+          type="button"
+          className={styles.rowToggle}
+          aria-expanded={open}
+          aria-label={`${open ? 'Hide' : 'Show'} ${symbol} by account`}
+          onClick={() => setOpen((o) => !o)}
+        >
+          <ChevronDown size={16} aria-hidden="true" className={open ? styles.rowToggleOpen : ''} />
+        </button>
+      </div>
+      {open && (
+        <ul className={`${styles.accountSplit} tabular-nums`} aria-label={`${symbol} by account`}>
+          {details.map((d) => (
+            <li key={d.key}>
+              <span className={styles.accountSplitName}>
+                {d.label}
+                {d.sub && <small>{d.sub}</small>}
+              </span>
+              <span>{d.value}</span>
+            </li>
+          ))}
+        </ul>
       )}
     </li>
   );
@@ -727,6 +755,17 @@ export function DividendsView({
                   )} · ${item.cadence}`}
                   value={maskOrFormat(item.estimatedAmount)}
                   positive
+                  details={(item.accounts || []).map((a) => ({
+                    key: a.key,
+                    label: a.accountName,
+                    sub: [
+                      brokerageLabel(a.brokerageName),
+                      a.quantity ? `${Number(a.quantity.toFixed(4))} shares` : null,
+                    ]
+                      .filter(Boolean)
+                      .join(' · '),
+                    value: `${item.status !== 'Received' ? '~' : ''}${maskOrFormat(a.amount)}`,
+                  }))}
                 />
               ))}
             </ul>

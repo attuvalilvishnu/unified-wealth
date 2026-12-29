@@ -164,3 +164,24 @@
     gap: 16px;
   }
 }
+
+/* A row that opens the sector's holdings */
+.pressable {
+  width: 100%;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.pressable:focus-visible {
+  outline: 2px solid var(--accent-emerald-bright, #34d399);
+  outline-offset: 2px;
+}
+
+/* Slices open their sector's holdings */
+.pieSelectable circle {
+  cursor: pointer;
+}

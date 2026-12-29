@@ -12,6 +12,8 @@ import { EmptyState } from '@/components/common/EmptyState';
 import { InstrumentLogo } from '@/components/common/InstrumentLogo';
 import { SectorPieChart } from '@/components/charts/SectorPieChart';
 import { WatchButton } from '@/components/watchlist/WatchButton';
+import { FullHoldingsList, HoldingsSearch } from './FullHoldingsList';
+import { GroupStocks } from './GroupStocks';
 import { PriceAlertButton } from './PriceAlertButton';
 import { usePreferences, useBrokerageLabel } from '@/components/layout/PreferencesContext';
 import { useCompactViewport } from '@/lib/hooks/useCompactViewport';
@@ -33,6 +35,7 @@ import {
 import { marketDayName, marketDayOf, quoteSymbolOf } from '@/lib/portfolio/dayChange';
 import { assetMixText, documentedGain, planFundOf, statementDate } from '@/lib/portfolio/planAccounts';
 import { useMarketRefresh } from '@/lib/hooks/useMarketRefresh';
+import { allTimeHigh } from '@/lib/market/allTimeHigh';
 import styles from './HoldingDetailClient.module.css';
 
 const ACTIVITY_PREVIEW = 6;
@@ -142,6 +145,14 @@ export function HoldingDetailClient({
   const [underlyingTab, setUnderlyingTab] = useState('stocks');
   const [activityTab, setActivityTab] = useState(null);
   const [showAllInside, setShowAllInside] = useState(false);
+  // Every holding of the fund is showing (asked for), in place of the top ones
+  const [fullListOpen, setFullListOpen] = useState(false);
+  // The search above a fund's stocks: it searches every holding (the full list shows the
+  // matches, so the top rows hide), or only the top rows when there is no full list
+  const [insideQuery, setInsideQuery] = useState('');
+  const [fullUnavailable, setFullUnavailable] = useState(false);
+  // A sector or region opened to show its holdings: { kind, name }
+  const [openGroup, setOpenGroup] = useState(null);
   const [showAllActivity, setShowAllActivity] = useState(false);
   const [marketState, setMarketState] = useState({ ticker: null, data: null });
   const [currencyOverride, setCurrencyOverride] = useState({ ticker: null, currency: null });
@@ -535,6 +546,12 @@ export function HoldingDetailClient({
     return { low, high, pct };
   }, [liveQuote, headlinePrice]);
 
+  // The highest close in the whole history (weekly closes before the last 10 years)
+  const highEver = useMemo(
+    () => allTimeHigh(liveHistory, headlinePrice),
+    [liveHistory, headlinePrice]
+  );
+
   const visibleChartRanges = useMemo(
     () =>
       getAvailableChartRanges(CHART_RANGES, liveHistory, {
@@ -742,6 +759,13 @@ export function HoldingDetailClient({
     (activeUnderlyingView === 'etfs'
       ? effectiveProfile?.underlyingEtfs
       : effectiveProfile?.topHoldings) || [];
+  // The top rows the page shows above the full list (the latest; the full list can be older)
+  // A fund's stocks show all the latest top holdings the market data gives (its top 10); the
+  // full list then goes on below them
+  const topCount =
+    activeUnderlyingView === 'stocks' && assetType === 'ETF' ? insideRows.length : INSIDE_PREVIEW;
+  const fullTopRows = insideRows.slice(0, topCount);
+  const searchesFullList = activeUnderlyingView === 'stocks' && assetType === 'ETF';
   const activeActivityTab = activityTab || (symbolDividends.length > 0 ? 'dividends' : 'trades');
   const activityItems = activeActivityTab === 'dividends' ? symbolDividends : symbolTrades;
   const referenceLists = effectiveProfile.referenceLists;
@@ -1040,6 +1064,27 @@ export function HoldingDetailClient({
               </div>
             </>
           )}
+          {highEver && (
+            <>
+              <div>
+                <dt>All-time high</dt>
+                <dd title="The highest closing price, adjusted for splits">
+                  {formatCurrency(highEver.price, nativeCurrency)}
+                  {highEver.atHigh ? ' · today' : highEver.date ? ` · ${formatShortDate(highEver.date)}` : ''}
+                </dd>
+              </div>
+              {highEver.fromHighPct !== null && (
+                <div>
+                  <dt>From all-time high</dt>
+                  <dd>
+                    {highEver.atHigh
+                      ? 'At its high'
+                      : formatPercent(highEver.fromHighPct, { signed: true, decimals: 2 })}
+                  </dd>
+                </div>
+              )}
+            </>
+          )}
           {avgCost > 0 && canComparePrice && headlinePrice > 0 && (
             <div>
               <dt>Price vs. your average cost</dt>
@@ -1219,6 +1264,9 @@ export function HoldingDetailClient({
                     onClick={() => {
                       setUnderlyingTab(opt.key);
                       setShowAllInside(false);
+                      // A sector or region list opens only from a tap on it, not with the tab
+                      setOpenGroup(null);
+                      setInsideQuery('');
                     }}
                   >
                     {opt.label}
@@ -1237,7 +1285,10 @@ export function HoldingDetailClient({
 
           {(activeUnderlyingView === 'stocks' || activeUnderlyingView === 'etfs') && (
             <div className={styles.insideList}>
-            {(showAllInside ? insideRows : insideRows.slice(0, INSIDE_PREVIEW)).map((row, idx) => {
+            {searchesFullList && (
+              <HoldingsSearch value={insideQuery} onChange={setInsideQuery} />
+            )}
+            {!(searchesFullList && insideQuery.trim() && !fullUnavailable) && (insideQuery.trim() && searchesFullList ? insideRows.filter((row) => `${row.symbol} ${row.name}`.toLowerCase().includes(insideQuery.trim().toLowerCase())) : showAllInside ? insideRows : insideRows.slice(0, topCount)).map((row, idx) => {
               const barScale = activeUnderlyingView === 'etfs' ? 1 : 4;
               const widthPct = Math.min(100, Math.max(4, row.weightPct * barScale));
 
@@ -1288,7 +1339,7 @@ export function HoldingDetailClient({
                 </Link>
               );
             })}
-            {insideRows.length > INSIDE_PREVIEW && (
+            {!(activeUnderlyingView === 'stocks' && assetType === 'ETF' && !showAllInside) && !(fullListOpen && activeUnderlyingView === 'stocks') && insideRows.length > INSIDE_PREVIEW && (
               <button
                 type="button"
                 className={styles.showAll}
@@ -1297,6 +1348,18 @@ export function HoldingDetailClient({
               >
                 {showAllInside ? 'Show less' : `Show all (${insideRows.length})`}
               </button>
+            )}
+            {activeUnderlyingView === 'stocks' && assetType === 'ETF' && (
+              <FullHoldingsList
+                symbol={targetUpper}
+                topRows={fullTopRows}
+                onOpen={setFullListOpen}
+                query={insideQuery}
+                onUnavailable={() => {
+                  setShowAllInside(true);
+                  setFullUnavailable(true);
+                }}
+              />
             )}
             </div>
           )}
@@ -1308,14 +1371,43 @@ export function HoldingDetailClient({
                   <SectorPieChart
                     sectors={effectiveProfile.sectorAllocation}
                     ariaLabel="Sector breakdown pie chart"
+                    {...(assetType === 'ETF'
+                      ? {
+                          onSelect: (name) =>
+                            setOpenGroup((g) =>
+                              g?.kind === 'sector' && g.name === name ? null : { kind: 'sector', name }
+                            ),
+                          selected: openGroup?.kind === 'sector' ? openGroup.name : null,
+                        }
+                      : {})}
                   />
                 </Card>
               )}
               {hasGeography && (
                 <Card title="Regions">
                   <div className={styles.allocList}>
-                    {effectiveProfile.geographicAllocation.map((geo, idx) => (
-                      <div key={geo.name} className={styles.allocRow}>
+                    {effectiveProfile.geographicAllocation.map((geo, idx) => {
+                      const RegionRow = assetType === 'ETF' ? 'button' : 'div';
+                      return (
+                      <RegionRow
+                        key={geo.name}
+                        className={`${styles.allocRow} ${assetType === 'ETF' ? styles.allocRowPressable : ''} ${
+                          openGroup?.kind === 'region' && openGroup.name === geo.name ? styles.allocRowOpen : ''
+                        }`}
+                        {...(assetType === 'ETF'
+                          ? {
+                              type: 'button',
+                              'aria-expanded': openGroup?.kind === 'region' && openGroup.name === geo.name,
+                              title: `See the holdings in ${geo.name}`,
+                              onClick: () =>
+                                setOpenGroup((g) =>
+                                  g?.kind === 'region' && g.name === geo.name
+                                    ? null
+                                    : { kind: 'region', name: geo.name }
+                                ),
+                            }
+                          : {})}
+                      >
                         <div className={styles.allocLabelRow}>
                           <span className={styles.allocName}>{geo.name}</span>
                           <span className={`${styles.allocPct} tabular-nums`}>
@@ -1331,12 +1423,22 @@ export function HoldingDetailClient({
                             }}
                           />
                         </div>
-                      </div>
-                    ))}
+                      </RegionRow>
+                      );
+                    })}
                   </div>
                 </Card>
               )}
             </div>
+          )}
+          {activeUnderlyingView === 'allocation' && openGroup && assetType === 'ETF' && (
+            <GroupStocks
+              key={`${openGroup.kind}-${openGroup.name}`}
+              symbol={targetUpper}
+              kind={openGroup.kind}
+              name={openGroup.name}
+              onClose={() => setOpenGroup(null)}
+            />
           )}
         </section>
       )}

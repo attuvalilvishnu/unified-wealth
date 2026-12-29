@@ -10,6 +10,9 @@ export function SectorPieChart({
   sectors = [],
   ariaLabel = 'Sector breakdown pie chart',
   compact = false,
+  // Given, each sector's row can be pressed (to show its holdings); `selected` is the one open
+  onSelect = null,
+  selected = null,
 }) {
   const [activeIndex, setActiveIndex] = useState(null);
 
@@ -69,7 +72,7 @@ export function SectorPieChart({
       <div className={compact ? styles.pieWrapCompact : styles.pieWrap}>
         <svg
           viewBox="0 0 180 180"
-          className={styles.pieSvg}
+          className={`${styles.pieSvg} ${onSelect ? styles.pieSelectable : ''}`}
           role="img"
           aria-label={ariaLabel}
         >
@@ -80,6 +83,15 @@ export function SectorPieChart({
             radius={68}
             activeIndex={activeIndex}
             onActiveChange={setActiveIndex}
+            // A slice opens its sector's holdings, as its row below does
+            onSelect={
+              onSelect
+                ? (arc) => {
+                    setActiveIndex(arc.index);
+                    onSelect(arc.name);
+                  }
+                : undefined
+            }
           />
         </svg>
 
@@ -96,12 +108,22 @@ export function SectorPieChart({
       <div className={compact ? styles.compactRows : styles.rows}>
         {displayRows.map((row) => {
           const isHovered = !row.isOther && activeIndex === row.index;
+          const pressable = Boolean(onSelect) && !row.isOther;
+          const Row = pressable ? 'button' : 'div';
           return (
-            <div
+            <Row
               key={`${row.name}-${row.index}`}
+              {...(pressable
+                ? {
+                    type: 'button',
+                    onClick: () => onSelect(row.name),
+                    'aria-expanded': selected === row.name,
+                    title: `See the holdings in ${row.name}`,
+                  }
+                : {})}
               className={`${compact ? styles.compactRow : styles.row} ${
-                isHovered ? styles.rowActive : ''
-              }`}
+                isHovered || (pressable && selected === row.name) ? styles.rowActive : ''
+              } ${pressable ? styles.pressable : ''}`}
               onMouseEnter={() => {
                 if (!row.isOther) setActiveIndex(row.index);
               }}
@@ -136,7 +158,7 @@ export function SectorPieChart({
                   />
                 </div>
               )}
-            </div>
+            </Row>
           );
         })}
       </div>

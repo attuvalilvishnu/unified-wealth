@@ -1,3 +1,4 @@
+import Link from 'next/link';
 import { PiggyBank } from 'lucide-react';
 import { twinName } from '@/lib/market/fundTwins';
 import { formatCurrency } from '@/utils/format';
@@ -21,7 +22,16 @@ export function CheaperTwinNote({ twin, symbol, held = false, currency = 'CAD', 
     <p className={styles.note}>
       <PiggyBank size={14} aria-hidden="true" className={styles.icon} />
       <span>
-        <strong>Cheaper twin: {name}</strong>{' '}
+        <strong>
+          Cheaper twin:{' '}
+          <Link
+            href={`/positions/${encodeURIComponent(twin.symbol)}`}
+            className={styles.twinLink}
+            title={`Open ${name}`}
+          >
+            {name}
+          </Link>
+        </strong>{' '}
         {twin.close ? `is a near twin (${twin.group})` : `follows the same ${twin.group}`} for{' '}
         {pct(twin.merPct)} a year, not {pct(twin.ownMerPct)} for {twinName(symbol)}.{saves}
         {held && ' Selling to switch can mean tax on the gain outside a TFSA, RRSP or FHSA.'}
@@ -34,10 +44,21 @@ export function CheaperTwinNote({ twin, symbol, held = false, currency = 'CAD', 
 /** Said of a fund that already has the lowest fee of its twins (cheapestOfTwins). */
 export function CheapestTwinNote({ cheapest, symbol }) {
   if (!cheapest) return null;
-  const others =
-    cheapest.twins.length > 1
-      ? `${cheapest.twins.slice(0, -1).join(', ')} and ${cheapest.twins.at(-1)}`
-      : cheapest.twins[0];
+  const symbols = cheapest.twinSymbols || cheapest.twins;
+  const links = cheapest.twins.map((name, i) => (
+    <Link
+      key={name}
+      href={`/positions/${encodeURIComponent(symbols[i] || name)}`}
+      className={styles.twinLink}
+      title={`Open ${name}`}
+    >
+      {name}
+    </Link>
+  ));
+  const others = links.flatMap((link, i) => [
+    i === 0 ? null : i === links.length - 1 ? ' and ' : ', ',
+    link,
+  ]);
   return (
     <p className={styles.note}>
       <PiggyBank size={14} aria-hidden="true" className={styles.icon} />

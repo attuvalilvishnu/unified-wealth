@@ -126,6 +126,7 @@ export function cheapestOfTwins(symbol, merOf) {
     close: Boolean(found.group.close),
     merPct: own,
     twins: twins.map((m) => keyOf(m.symbol)),
+    twinSymbols: twins.map((m) => m.symbol),
   };
 }
 

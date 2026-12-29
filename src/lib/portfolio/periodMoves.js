@@ -65,6 +65,7 @@ export function periodMoves({ holdings = [], transactions = [], histories = {}, 
     const key = keyOf(holding.ticker);
     const stock = byStock.get(key) || {
       key,
+      ticker: holding.ticker,
       symbol,
       name: holding.securityName || '',
       assetClass: normalizeAssetClass(holding.assetType),
@@ -122,7 +123,7 @@ export function periodMoves({ holdings = [], transactions = [], histories = {}, 
       unknown.push(stock.key);
       continue;
     }
-    rows.push({ key: stock.key, symbol: stock.symbol, name: stock.name, assetClass: stock.assetClass, gain: shown, estimated: traded });
+    rows.push({ key: stock.key, ticker: stock.ticker, symbol: stock.symbol, name: stock.name, assetClass: stock.assetClass, gain: shown, estimated: traded });
   }
   rows.sort((a, b) => Math.abs(b.gain) - Math.abs(a.gain));
 

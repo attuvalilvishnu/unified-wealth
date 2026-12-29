@@ -211,6 +211,7 @@ export function buildDividendAnalytics({
       date: dateStr,
       symbol,
       rawTicker: tx.ticker,
+      accountKey: acctKey,
       brokerageName: tx.brokerageName || 'Brokerage',
       accountName: tx.accountName || 'Account',
       nativeAmount: rawAmt,
@@ -294,9 +295,20 @@ export function buildDividendAnalytics({
       assetType: h.assetType,
       quantity: 0,
       marketValueDisplay: 0,
+      accounts: new Map(),
     };
     prev.quantity += qty;
     prev.marketValueDisplay += mvDisplay;
+    // The shares in each account, so an expected payout can be shown account by account
+    const acctKey = h.accountId || `${h.brokerageName || 'Brokerage'}|${h.accountName || 'Account'}`;
+    const acct = prev.accounts.get(acctKey) || {
+      key: acctKey,
+      accountName: h.accountName || 'Account',
+      brokerageName: h.brokerageName || 'Brokerage',
+      quantity: 0,
+    };
+    acct.quantity += qty;
+    prev.accounts.set(acctKey, acct);
     activeHoldingsBySymbol.set(sym, prev);
   }
 
@@ -330,6 +342,7 @@ export function buildDividendAnalytics({
       cadence,
       marketValueDisplay: Number(pos.marketValueDisplay.toFixed(2)),
       quantity: pos.quantity,
+      accounts: Array.from(pos.accounts.values()),
       expectedAnnual: Number(boundedAnnual.toFixed(2)),
       expectedMonthlyAvg: Number((boundedAnnual / 12).toFixed(2)),
       impliedYieldPct: Number(impliedYieldPct.toFixed(2)),
@@ -376,8 +389,16 @@ export function buildDividendAnalytics({
       payoutsByMonthAndSymbol.set(ym, new Map());
     }
     const symMap = payoutsByMonthAndSymbol.get(ym);
-    const prev = symMap.get(p.symbol) || { amount: 0, latestDate: p.date };
+    const prev = symMap.get(p.symbol) || { amount: 0, latestDate: p.date, byAccount: new Map() };
     prev.amount += Number(p.displayAmount || 0);
+    const acct = prev.byAccount.get(p.accountKey) || {
+      key: p.accountKey,
+      accountName: p.accountName,
+      brokerageName: p.brokerageName,
+      amount: 0,
+    };
+    acct.amount += Number(p.displayAmount || 0);
+    prev.byAccount.set(p.accountKey, acct);
     if (p.date > prev.latestDate) prev.latestDate = p.date;
     symMap.set(p.symbol, prev);
   }
@@ -444,9 +465,28 @@ export function buildDividendAnalytics({
       totalExpected += effectiveExpected;
       totalReceived += receivedAmt;
 
+      // Account by account: what each was paid, else the expected amount shared by the shares
+      // each holds (the same amount a share)
+      const accounts = (status === 'Received'
+        ? Array.from(receivedInfo.byAccount.values())
+        : (proj.accounts || []).map((a) => ({
+            ...a,
+            amount: proj.quantity > 0 ? (estAmt * a.quantity) / proj.quantity : 0,
+          }))
+      )
+        .map((a) => ({
+          key: a.key,
+          accountName: a.accountName,
+          brokerageName: a.brokerageName,
+          quantity: a.quantity ?? null,
+          amount: Number(a.amount.toFixed(2)),
+        }))
+        .sort((a, b) => b.amount - a.amount);
+
       items.push({
         symbol: sym,
         rawTicker: proj.rawTicker,
+        accounts,
         assetType: proj.assetType,
         cadence: proj.cadence,
         monthKey: ym,

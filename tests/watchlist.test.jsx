@@ -227,10 +227,12 @@ it('points out a fund that does the same job for less', async () => {
   window.localStorage.removeItem('uw_watchlist_kind_v1');
   window.localStorage.removeItem('uw_watchlist_owned_v1');
   show({ watchlist: ['AAPL', 'QQQ'], priceAlerts: [] });
-  const note = await screen.findByText(/Cheaper twin: QQQM/);
+  const note = await screen.findByText(/Cheaper twin:/);
   expect(note.closest('p')).toHaveTextContent(
     'Cheaper twin: QQQM follows the same Nasdaq-100, in USD for 0.15% a year, not 0.20% for QQQ.'
   );
+  // The twin's name opens its page
+  expect(screen.getByRole('link', { name: 'QQQM' })).toHaveAttribute('href', '/positions/QQQM');
   // Not owned: nothing about selling to switch
   expect(note.closest('p')).not.toHaveTextContent('Selling');
   expect(rows()[1]).not.toHaveTextContent('Cheaper twin');
