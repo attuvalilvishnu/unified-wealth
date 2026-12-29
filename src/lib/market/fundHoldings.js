@@ -630,9 +630,13 @@ export async function withSectors(holdings) {
  * weightPct }], funds (for a fund of funds, what it holds directly), total } or null when no
  * source has it.
  */
-export async function fetchFullHoldings(symbol) {
+export async function fetchFullHoldings(symbol, { preferSec = false } = {}) {
   const bare = bareTicker(symbol);
-  const kind = fullHoldingsSource(symbol);
+  // A US fund's SEC report is dated (Vanguard's own list carries no date), for comparing funds
+  const kind =
+    preferSec && !isCanadian(symbol) && process.env.SEC_CONTACT_EMAIL
+      ? 'sec'
+      : fullHoldingsSource(symbol);
   if (!kind) return null;
   return cached(`${kind}:${bare}`, async () => {
     try {

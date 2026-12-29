@@ -278,6 +278,14 @@ describe('Holding Detail & ETF Catalog', () => {
     // Each second's candle opens at the price before it
     expect(chart.querySelectorAll('[data-candle]').length).toBeGreaterThanOrEqual(2);
     expect(String(global.fetch.mock.calls.at(-1)[0])).toContain('/api/instruments/');
+    // 1 minute live: today's earlier minutes, then the live minute after them
+    fireEvent.click(screen.getByRole('button', { name: 'Interval' }));
+    fireEvent.click(screen.getByRole('option', { name: '1 min (live)' }));
+    expect(chart.querySelectorAll('[data-candle]').length).toBeGreaterThanOrEqual(31);
+    expect(screen.getByRole('status', { name: 'Live prices' })).toHaveTextContent(
+      /1-minute candles from a price read each second/
+    );
+    expect(screen.getByRole('button', { name: 'Interval' })).toHaveTextContent('1 min (live)');
   }, 8000);
 
   it('shows an hour of the day at a time and moves through it', async () => {

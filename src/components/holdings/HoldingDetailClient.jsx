@@ -47,7 +47,8 @@ import { marketDayName, marketDayOf, quoteSymbolOf } from '@/lib/portfolio/dayCh
 import { assetMixText, documentedGain, planFundOf, statementDate } from '@/lib/portfolio/planAccounts';
 import { useMarketRefresh } from '@/lib/hooks/useMarketRefresh';
 import { allTimeHigh } from '@/lib/market/allTimeHigh';
-import { addTrade, barToPoint, groupByMinutes, toCandles } from '@/lib/market/candles';
+import { addTrade, barToPoint, groupByClock, groupByMinutes, toCandles } from '@/lib/market/candles';
+import HeldByFunds from '@/components/holdings/HeldByFunds';
 import { FilterPillDropdown } from '@/components/common/FilterPillDropdown';
 import styles from './HoldingDetailClient.module.css';
 
@@ -64,11 +65,16 @@ const FULL_VIEW = { span: 1, end: 1 };
 
 // The 1D chart's intervals, in minutes, as trading apps offer them; 1 second is live: the price
 // read each second while the page is open (Yahoo keeps nothing finer than a minute)
-const LIVE_INTERVAL = 1 / 60;
+// Live candles of 1, 5 or 10 seconds or 1 minute, built from a price read each second (the
+// 1-minute one adds today's earlier minutes before them); each is its length in minutes
+const LIVE_STEPS = { 'live-1s': 1 / 60, 'live-5s': 5 / 60, 'live-10s': 10 / 60, 'live-1m': 1 };
 const LIVE_TICK_MS = 1000;
 const LIVE_MAX_TICKS = 3600;
 const DAY_INTERVALS = [
-  { value: LIVE_INTERVAL, label: '1 sec (live)' },
+  { value: 'live-1s', label: '1 sec (live)' },
+  { value: 'live-5s', label: '5 sec (live)' },
+  { value: 'live-10s', label: '10 sec (live)' },
+  { value: 'live-1m', label: '1 min (live)' },
   ...[1, 2, 5, 10, 15, 30, 60].map((minutes) => ({
     value: minutes,
     label: minutes === 60 ? '1 hour' : `${minutes} min`,
@@ -265,7 +271,8 @@ export function HoldingDetailClient({
     [liveData]
   );
   // Live (1 second): the price read each second while the page shows today's chart
-  const isLive = dayInterval === LIVE_INTERVAL;
+  const liveStep = LIVE_STEPS[dayInterval];
+  const isLive = liveStep !== undefined;
   const [liveTicks, setLiveTicks] = useState({ ticker: null, ticks: [], marketState: null });
   // Crypto: this second's trades from Coinbase's trade stream (in US dollars) and the last
   // trade's price, which with each second's price in the listing's currency converts them
@@ -735,11 +742,35 @@ export function HoldingDetailClient({
   const chartData = useMemo(() => {
     const isIntradayMode = effectiveChartRange === '1D';
     let filtered = [];
-    // Live with two seconds read: the seconds; until then, the day's minutes
-    const liveNow = isIntradayMode && isLive && ticksNow.length >= 2;
-    const stepMinutes = liveNow ? LIVE_INTERVAL : Math.max(1, dayInterval);
+    // Live: candles from the seconds read (with today's earlier minutes for 1 minute), once there
+    // are two to draw; until then, the day's minutes
+    let liveRows = null;
+    if (isIntradayMode && isLive && ticksNow.length >= 2) {
+      const seconds = groupByClock(
+        ticksNow.map((pt) => ({ ...pt, isIntraday: true, isLive: true })),
+        Math.round(liveStep * 60)
+      );
+      const firstLive = Math.floor(Date.parse(ticksNow[0].date) / 60000) * 60000;
+      const earlier =
+        liveStep === 1
+          ? liveIntraday
+              .filter((pt) => Date.parse(pt.timestamp) < firstLive)
+              .map((pt) => ({
+                date: pt.timestamp,
+                close: pt.close,
+                open: pt.open,
+                high: pt.high,
+                low: pt.low,
+                volume: pt.volume,
+                isIntraday: true,
+              }))
+          : [];
+      if (earlier.length + seconds.length >= 2) liveRows = [...earlier, ...seconds];
+    }
+    const liveNow = Boolean(liveRows);
+    const stepMinutes = liveNow ? liveStep : isLive ? 1 : Math.max(1, dayInterval);
     if (liveNow) {
-      filtered = ticksNow.map((pt) => ({ ...pt, isIntraday: true, isLive: true }));
+      filtered = liveRows;
     } else if (isIntradayMode) {
       if (liveIntraday.length >= 2) {
         filtered = groupByMinutes(
@@ -997,9 +1028,10 @@ export function HoldingDetailClient({
       rangeLabel,
       prevCloseY,
       liveNow,
+      liveSince: liveNow ? ticksNow[0].date : null,
       isDay: isIntradayMode && Boolean(filtered[0]?.isIntraday),
     };
-  }, [liveHistory, liveIntraday, liveWeek, ticksNow, isLive, effectiveChartRange, liveQuote, assetType, isCompact, isMedium, chartType, dayInterval, view]);
+  }, [liveHistory, liveIntraday, liveWeek, ticksNow, isLive, liveStep, effectiveChartRange, liveQuote, assetType, isCompact, isMedium, chartType, dayInterval, view]);
 
   // Zoom: narrow or widen the window (to no fewer than about 10 points), or move it along
   const clampView = (span, end) => {
@@ -1052,7 +1084,7 @@ export function HoldingDetailClient({
     if (!activeHoverPoint && chartData.isDay && !chartData.zoomed) {
       const pts = chartData.points;
       if (chartData.liveNow) {
-        const start = pts[0];
+        const start = pts.find((p) => p.isLive) || pts[0];
         const delta = pts.at(-1).close - start.close;
         return {
           delta,
@@ -1345,7 +1377,7 @@ export function HoldingDetailClient({
                 </>
               )}
               <div className={styles.chartControls}>
-                {effectiveChartRange === '1D' && liveIntraday.length >= 2 && !chartData.liveNow && (
+                {effectiveChartRange === '1D' && liveIntraday.length >= 2 && (!chartData.liveNow || liveStep === 1) && (
                   <FilterPillDropdown
                     prefix="Show:"
                     ariaLabel="How much of the day"
@@ -1479,7 +1511,11 @@ export function HoldingDetailClient({
                         liveTicks.marketState === 'PRE' ? 'Pre-market (4 to 9:30 AM ET)' : 'After hours (4 to 8 PM ET)'
                       }: the latest trade each second (${ticksNow.length.toLocaleString('en-CA')} so far). Fewer shares trade now, so a price can stay put for a while.`
                     : liveTicks.marketState === 'REGULAR'
-                    ? `Live: a price each second since you chose it (${ticksNow.length.toLocaleString('en-CA')} so far)${
+                    ? `Live: ${
+                        liveStep === 1 / 60
+                          ? 'a price each second'
+                          : `${liveStep === 1 ? '1-minute' : `${Math.round(liveStep * 60)}-second`} candles from a price read each second`
+                      } since you chose it (${ticksNow.length.toLocaleString('en-CA')} so far)${
                         assetType === 'Crypto'
                           ? liveTicks.streamed
                             ? ', with every trade from Coinbase.'
@@ -2262,6 +2298,10 @@ export function HoldingDetailClient({
             From the statement{planFund?.asOf ? ` of ${statementDate(planFund.asOf)}` : ''}: {assetMixText(planMix)}.
           </p>
         </Card>
+      )}
+
+      {assetType === 'Equity' && !planFund && lookupTicker && (
+        <HeldByFunds symbol={lookupTicker} displaySymbol={displaySymbol} />
       )}
 
       {matchedPositions.length > 0 && (

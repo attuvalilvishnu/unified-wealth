@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { addTrade, barToPoint, groupByMinutes, toCandles } from '@/lib/market/candles';
+import {
+  addTrade,
+  barToPoint,
+  groupByClock,
+  groupByMinutes,
+  toCandles,
+} from '@/lib/market/candles';
 
 describe('toCandles', () => {
   it('keeps each bar as a candle when there are few', () => {
@@ -90,5 +96,22 @@ describe('live trades', () => {
     });
     expect(barToPoint(null, 1.5, 'x')).toBeNull();
     expect(barToPoint({ open: 1, high: 1, low: 1, close: 1 }, 0, 'x')).toBeNull();
+  });
+});
+
+describe('groupByClock', () => {
+  it('groups live seconds into 30-second candles on the clock', () => {
+    const at = (s) => new Date(Date.UTC(2026, 11, 29, 15, 0, s)).toISOString();
+    const pts = [
+      { date: at(28), close: 10 },
+      { date: at(29), open: 10, high: 12, low: 9, close: 11 },
+      { date: at(30), close: 11.5 },
+      { date: at(45), close: 11 },
+    ];
+    const out = groupByClock(pts, 30);
+    expect(out).toHaveLength(2);
+    expect(out[0]).toMatchObject({ date: at(29), open: 10, high: 12, low: 9, close: 11 });
+    expect(out[1]).toMatchObject({ date: at(45), open: 11.5, high: 11.5, low: 11, close: 11 });
+    expect(groupByClock(pts, 1)).toBe(pts);
   });
 });

@@ -96,3 +96,32 @@ export function barToPoint(bar, ratio, date) {
     close: bar.close * ratio,
   };
 }
+
+/**
+ * Live seconds grouped into `seconds`-long candles on the clock (30 gives :00 to :29 and :30 to
+ * :59), each opening at its first price, closing at its last, with the high and low of them all,
+ * dated by its last price. Points are { date, close, open?, high?, low? }, oldest first.
+ */
+export function groupByClock(points, seconds) {
+  if (!Array.isArray(points) || points.length === 0 || !(seconds > 1)) return points || [];
+  const step = seconds * 1000;
+  const groups = new Map();
+  for (const pt of points) {
+    const key = Math.floor(Date.parse(pt.date) / step);
+    const close = Number(pt.close);
+    const open = Number(pt.open) > 0 ? Number(pt.open) : close;
+    const high = Math.max(Number(pt.high) || -Infinity, open, close);
+    const low = Math.min(Number(pt.low) > 0 ? Number(pt.low) : Infinity, open, close);
+    const group = groups.get(key);
+    if (!group) groups.set(key, { ...pt, open, high, low, close });
+    else
+      groups.set(key, {
+        ...pt,
+        open: group.open,
+        high: Math.max(group.high, high),
+        low: Math.min(group.low, low),
+        close,
+      });
+  }
+  return [...groups.values()];
+}
