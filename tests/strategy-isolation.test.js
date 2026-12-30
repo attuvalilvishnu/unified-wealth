@@ -71,6 +71,15 @@ describe('strategies never share money or trades', () => {
     },
   );
 
+  it("V2D's check at the open agrees with its check at the close over a long replay", () => {
+    const r = report('swing-v2d', base);
+    const all = Object.values(r.portfolios).flatMap((p) => p.cancelled);
+    // The limits judged at the close (held, the wait, 2 in 5, slots) never cancel at the open
+    for (const c of all) expect(['holding', 'cooldown', 'limit', 'full']).not.toContain(c.reason);
+    const trades = Object.values(r.portfolios).flatMap((p) => [...p.trades, ...p.open]);
+    expect(trades.length).toBeGreaterThan(0);
+  });
+
   it('Medium and Higher keep their own money: each runs on its own list only', () => {
     const r = report('swing-v2a', base);
     for (const list of Object.values(STRATEGIES)) {

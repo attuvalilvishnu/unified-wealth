@@ -98,6 +98,9 @@ export const CANCEL_REASONS = {
   cooldown: 'the wait after a sale',
   limit: '2 buys in 5 days',
   cash: 'not enough cash',
+  exposure: 'the cap on money in trades',
+  position: 'the cap on one trade',
+  risk: 'the 1% risk budget',
   'no-price': 'no opening price',
 };
 
@@ -372,7 +375,11 @@ export function simulateSwingV2(
         }
         continue;
       }
-      // V2D rechecks every existing limit at the open it buys at
+      // V2D rechecks every existing limit at the open it buys at. The limits are judged as of the
+      // signal close, as for V2A to V2C: the wait after a sale counts sessions from the sale to
+      // the signal, and the 5-day window already runs to the buy day (e > i + 1 - window).
+      // Nothing they count can change between that close and this open: no sale happens
+      // overnight, and no other entry of the stock can buy first
       const limit = p.candidate ? entryBlock(s, p.signalIndex) : null;
       if (limit) {
         cancel(p, limit, openAt, live);
@@ -382,9 +389,22 @@ export function simulateSwingV2(
       const riskBudget = (p.equity * rules.riskPct) / 100;
       const byRisk = v.stopPct ? riskBudget / (v.stopPct / 100) : Infinity;
       const room = (p.equity * rules.maxExposurePct) / 100 - invested;
-      const spend = Math.min(byRisk, (p.equity * rules.maxPositionPct) / 100, cash, room);
+      const caps = {
+        cash,
+        exposure: room,
+        position: (p.equity * rules.maxPositionPct) / 100,
+        risk: byRisk,
+      };
+      const spend = Math.min(...Object.values(caps));
       if (!(spend >= 1)) {
-        if (p.candidate) cancel(p, 'cash', openAt, live);
+        // The reason is the cap that left too little to buy (cash first when two are equal)
+        if (p.candidate)
+          cancel(
+            p,
+            Object.keys(caps).find((k) => caps[k] === spend),
+            openAt,
+            live,
+          );
         continue;
       }
       const qty = spend / (open * (1 + cost));

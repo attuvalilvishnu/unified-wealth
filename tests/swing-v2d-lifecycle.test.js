@@ -170,17 +170,39 @@ describe('V2D entry at the next open', () => {
     expect(r.cancelled).toMatchObject([{ symbol: 'A', reason: 'no-price' }]);
   });
 
-  it('cancels an entry the exposure cap leaves no room for (reported as cash)', () => {
-    const rules = { ...SWING_V2_RULES, maxExposurePct: 0 };
-    const r = run({ A: stock(240, ['up', ...flats(8)]) }, { rules });
-    expect(buysOf(r, 'A')).toEqual([]);
-    expect(r.cancelled[0].reason).toBe('cash');
-  });
-
-  it('cancels an entry when there is not enough cash, with that reason', () => {
-    const r = run({ A: stock(240, ['up', ...flats(8)]) }, { amount: 2 });
-    expect(buysOf(r, 'A')).toEqual([]);
-    expect(r.cancelled[0].reason).toBe('cash');
+  describe('names the cap that left too little to buy', () => {
+    const one = () => ({ A: stock(240, ['up', ...flats(8)]) });
+    it('cash: the first entry spends it all, the second has none left', () => {
+      const rules = {
+        ...SWING_V2_RULES,
+        slots: 2,
+        riskPct: 100,
+        maxPositionPct: 100,
+        maxExposurePct: 1000,
+      };
+      const r = run(
+        { A: stock(240, ['up', ...flats(8)]), B: stock(240, ['up', ...flats(8)]) },
+        { rules },
+      );
+      expect(r.trades.length + r.open.length).toBe(1);
+      expect(r.cancelled).toMatchObject([{ reason: 'cash' }]);
+    });
+    it('exposure: no room under the cap on money in trades', () => {
+      const r = run(one(), { rules: { ...SWING_V2_RULES, maxExposurePct: 0 } });
+      expect(buysOf(r, 'A')).toEqual([]);
+      expect(r.cancelled).toMatchObject([{ reason: 'exposure' }]);
+    });
+    it('position: the cap on one trade', () => {
+      const r = run(one(), { rules: { ...SWING_V2_RULES, maxPositionPct: 0.001 } });
+      expect(r.cancelled).toMatchObject([{ reason: 'position' }]);
+    });
+    it('risk: the risk budget', () => {
+      const r = run(one(), { rules: { ...SWING_V2_RULES, riskPct: 0.0001 } });
+      expect(r.cancelled).toMatchObject([{ reason: 'risk' }]);
+    });
+    it('the same prices and rules buy when no cap binds', () => {
+      expect(buysOf(run(one()), 'A')).toEqual([DAYS[242]]);
+    });
   });
 
   it('says why in the alert', () => {
