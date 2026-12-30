@@ -144,6 +144,60 @@ describe('the exchange calendar from the price data', () => {
   });
 });
 
+describe('bars outside the session, supplied directly', () => {
+  it('are never traded, even when they did not come through the price loader', () => {
+    const days = groupBars(
+      chart([
+        { day: '2026-11-30', bars: quietBars() },
+        { day: '2026-12-01', bars: breakoutBars() },
+      ]),
+      LATER,
+    );
+    const session = days['2026-12-01'][0].session;
+    // Pre-market and after-hours bars with a big jump and heavy volume, added by hand
+    const extra = (t) => ({ t, o: 120, h: 125, l: 119, c: 124, v: 99999, session });
+    const withExtended = {
+      ...days,
+      '2026-12-01': [
+        extra(session.open - 600),
+        extra(session.open - 300),
+        ...days['2026-12-01'],
+        extra(session.close),
+        extra(session.close + 300),
+      ],
+    };
+    const v1 = (bars) => simulateIntraday({ SPY: bars }, { now: LATER });
+    const v2 = (bars) => simulateIntradayV2({ SPY: bars }, { amount: 3000, now: LATER });
+    expect(v1(withExtended)).toEqual(v1(days));
+    expect(v2(withExtended).trades).toEqual(v2(days).trades);
+    expect(v2(withExtended).equity).toEqual(v2(days).equity);
+    // The day still ends at the 3:55 bar
+    expect(v2(withExtended).trades.at(-1).sellTime).toBe('2026-12-01T21:00:00.000Z');
+  });
+
+  it('a half day stops at 1:00 PM even if later bars are supplied', () => {
+    const days = groupBars(
+      chart([{ day: '2026-12-24', bars: breakoutBars(42), close: '13:00' }]),
+      LATER,
+    );
+    const session = days['2026-12-24'][0].session;
+    const late = Array.from({ length: 6 }, (_, k) => ({
+      t: session.close + k * 300,
+      o: 200,
+      h: 201,
+      l: 199,
+      c: 200,
+      v: 5000,
+      session,
+    }));
+    const run = simulateIntraday(
+      { SPY: { '2026-12-24': [...days['2026-12-24'], ...late] } },
+      { now: LATER },
+    );
+    expect(run.trades[0]).toMatchObject({ reason: 'close', sellTime: '2026-12-24T18:00:00.000Z' });
+  });
+});
+
 describe('the opening range by its times', () => {
   it('needs all six bars from 9:30 to 9:55', () => {
     const full = groupBars(chart([{ day: '2026-12-01', bars: breakoutBars() }]), LATER)[

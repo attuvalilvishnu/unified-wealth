@@ -134,6 +134,14 @@ export async function loadIntradayBars(now = Date.now()) {
 /** A day's regular session ({ open, close } in seconds) from its bars; null when not known. */
 export const sessionOfBars = (bars) => bars?.find((b) => b.session)?.session ?? null;
 
+/**
+ * Only the bars inside the session: starting at the open or later and before the close. The
+ * price loader already keeps only these; the replays check again, so bars from any other source
+ * (pre-market, after-hours, the closing-bell bar) are never traded.
+ */
+export const regularBars = (bars, session) =>
+  (bars || []).filter((b) => b.t >= session.open && b.t < session.close);
+
 /** The day's session from any symbol's bars that day. */
 const sessionOfDay = (barsBySymbol, symbols, day) =>
   symbols.map((s) => sessionOfBars(barsBySymbol[s]?.[day])).find(Boolean) ?? null;
@@ -258,7 +266,7 @@ export function simulateIntraday(
       continue;
     }
     // Every symbol's breakout that day, by the time it bought
-    const runs = symbols.map((s) => ({ s, bars: barsBySymbol[s][day] || [] }));
+    const runs = symbols.map((s) => ({ s, bars: regularBars(barsBySymbol[s][day], session) }));
     const finished = dayFinished(day, now, session);
     const found = runs.map((r) => ({ ...r, ...breakout(r.bars, rules, finished) }));
     for (const f of found) {

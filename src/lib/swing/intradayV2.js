@@ -14,7 +14,7 @@
  *
  * Like V1 the day is replayed from the start each time, from completed bars only.
  */
-import { INTRADAY, openingRange, sessionOfBars } from '@/lib/swing/intraday';
+import { INTRADAY, openingRange, regularBars, sessionOfBars } from '@/lib/swing/intraday';
 import { easternDayOf, inPause, nyMoment } from '@/lib/swing/clock';
 import { stepBar } from '@/lib/swing/swingV2';
 import { firstSeen } from '@/lib/swing/arrivals';
@@ -125,6 +125,8 @@ export function simulateIntradayV2(
       result.skipped.push({ day: D, symbol: null, reason: 'no-session' });
       continue;
     }
+    // Regular-session bars only, whatever was supplied
+    for (const s of symbols) day[s] = regularBars(day[s], session);
     // The actual close: 4:00 PM, or 1:00 PM on a half day
     const closeMs = session.close * 1000;
     const complete = D < today || now >= closeMs;
