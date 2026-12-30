@@ -99,39 +99,26 @@
   line-height: 1.5;
 }
 
-.setups,
-.setupsNone {
-  font-size: 13px;
-}
-
-.setupsNone {
-  margin: 0;
-  color: var(--text-muted);
-}
-
-.setupsLabel {
-  color: var(--text-secondary);
-  font-weight: 600;
-}
-
-.setups ul {
-  margin: 6px 0 0;
-  padding: 0;
-  list-style: none;
-}
-
-.setups li + li {
+.watch {
   margin-top: 4px;
 }
 
-.setups a,
+.watchTable td:last-child {
+  width: 100%;
+  white-space: normal;
+}
+
+.near {
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
 .table a {
   color: var(--text-primary);
   font-weight: 600;
   text-decoration: none;
 }
 
-.setups a:hover,
 .table a:hover {
   text-decoration: underline;
 }

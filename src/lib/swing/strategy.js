@@ -119,6 +119,7 @@ export function simulate(aligned, { slots = 3, start = null, rules = RULES } = {
     days: 0,
     worstDrop: 0,
     setupsToday: [],
+    watch: [],
   };
   if (first < 0 || first >= days.length) return result;
   const cashDay = (1 + rules.cashRate) ** (1 / TRADING_DAYS) - 1;
@@ -177,6 +178,7 @@ export function simulate(aligned, { slots = 3, start = null, rules = RULES } = {
         ...x,
         taken: taken.some((t) => t.symbol === x.symbol),
       }));
+      result.watch = watchList(aligned, i, open, setups, taken, rules);
     }
   }
   const last = days.length - 1;
@@ -195,6 +197,42 @@ export function simulate(aligned, { slots = 3, start = null, rules = RULES } = {
   result.growth = value;
   result.days = days.length - first;
   return result;
+}
+
+/**
+ * Every symbol of a list on day i, for the page: { symbol, price, changePct (that day),
+ * trendGapPct (above or below its long average), state, nextPct }. state is 'holding',
+ * 'bought' (at that close), 'full' (a buy signal, but every part was in a trade), 'possible'
+ * (a buy at the next close if the price ends below nextPct percent from here), 'trend' (below
+ * its long average: no buys) or 'far' (the fall it needs would take it below that average).
+ */
+export function watchList(aligned, i, open, setups, taken, rules = RULES) {
+  const { adj, close, symbols } = aligned;
+  // RSI under b means gains / losses < k over the 2 days
+  const k = rules.rsiBuyBelow / (100 - rules.rsiBuyBelow);
+  return symbols.map((s) => {
+    const c = adj[s];
+    const base = {
+      symbol: s,
+      price: close[s][i],
+      changePct: (c[i] / c[i - 1] - 1) * 100,
+      trendGapPct: (c[i] / average(c, i - rules.trendDays, i) - 1) * 100,
+      nextPct: null,
+    };
+    if (open.has(s)) {
+      return { ...base, state: taken.some((t) => t.symbol === s) ? 'bought' : 'holding' };
+    }
+    if (setups.some((x) => x.symbol === s)) return { ...base, state: 'full' };
+    // The next close's highest price that still makes a buy: after a rise today it must fall
+    // more than that rise / k; after a fall, it may rise by at most k times the fall
+    const move = c[i] - c[i - 1];
+    const highest = move > 0 ? c[i] - move / k : c[i] - move * k;
+    // ...and it must close above its long average of the days before it, known already
+    const nextTrend = average(c, i - rules.trendDays + 1, i + 1);
+    if (c[i] <= nextTrend) return { ...base, state: 'trend' };
+    if (highest <= nextTrend) return { ...base, state: 'far' };
+    return { ...base, state: 'possible', nextPct: (highest / c[i] - 1) * 100 };
+  });
 }
 
 /** A run's summary: { returnPct, perYearPct, trades, rightPct, avgWinPct, avgLossPct, monthsUpPct }. */

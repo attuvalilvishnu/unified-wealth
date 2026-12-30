@@ -240,7 +240,7 @@ export function SwingView() {
                 {pct(est?.rightPct, { signed: false, digits: 0 })} of {est?.trades} trades, deepest
                 fall {pct(est?.worstDropPct)}.
               </p>
-              <Setups strategy={s} />
+              <WatchList strategy={s} trendDays={rules.trendDays} />
             </Card>
           );
         })}
@@ -279,27 +279,73 @@ export function SwingView() {
   );
 }
 
-/** Today's buy setups of a list: the ones bought at today's close, and any left for lack of room. */
-function Setups({ strategy }) {
-  if (!strategy.setupsToday?.length) {
-    return (
-      <p className={styles.setupsNone}>No buy setups at the latest close ({day(strategy.asOf)}).</p>
-    );
+const ORDER = { bought: 0, holding: 1, full: 2, possible: 3, far: 4, trend: 5 };
+
+/** What a stock needs for a buy at the next close, in words. */
+function nextClose(w, trendDays) {
+  switch (w.state) {
+    case 'bought':
+      return 'Bought at this close';
+    case 'holding':
+      return 'In a trade';
+    case 'full':
+      return 'Buy signal, but 3 trades are open';
+    case 'possible':
+      if (w.nextPct >= 0.05)
+        return `Buys unless it rises more than ${pct(w.nextPct, { digits: 2 })}`;
+      if (w.nextPct > -0.05) return 'Buys if it ends flat or lower';
+      return `Buys if it falls more than ${pct(-w.nextPct, { signed: false })}`;
+    case 'far':
+      return 'No buy near: it rose too much';
+    default:
+      return `Below its ${trendDays}-day average: no buys`;
   }
+}
+
+/** Every stock of a list at the latest close, with what it needs for a buy at the next one. */
+function WatchList({ strategy, trendDays }) {
+  const rows = [...(strategy.watch ?? [])].sort(
+    (a, b) => ORDER[a.state] - ORDER[b.state] || (b.nextPct ?? 0) - (a.nextPct ?? 0),
+  );
+  if (rows.length === 0) return null;
   return (
-    <div className={styles.setups}>
-      <span className={styles.setupsLabel}>Buy setups at the {day(strategy.asOf)} close</span>
-      <ul>
-        {strategy.setupsToday.map((x) => (
-          <li key={x.symbol}>
-            <Link href={`/positions/${encodeURIComponent(x.symbol)}`}>{ticker(x.symbol)}</Link>
-            <span className={styles.muted}>
-              {' '}
-              {pct(x.dropPct)} in 2 days{x.taken ? '' : ' · no room (3 trades open)'}
-            </span>
-          </li>
-        ))}
-      </ul>
+    <div className={styles.watch}>
+      <h3 className={styles.subhead}>
+        Stocks it watches ({rows.length}) · at the {day(strategy.asOf)} close
+      </h3>
+      <table className={`${styles.table} ${styles.watchTable} tabular-nums`}>
+        <thead>
+          <tr>
+            <th scope="col">Stock</th>
+            <th scope="col" className={styles.num}>
+              Last move
+            </th>
+            <th scope="col">Next close</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((w) => (
+            <tr key={w.symbol}>
+              <td>
+                <Link href={`/positions/${encodeURIComponent(w.symbol)}`}>{ticker(w.symbol)}</Link>
+                <span className={styles.under}>${w.price.toFixed(2)}</span>
+              </td>
+              <td className={`${styles.num} ${tone(w.changePct)}`}>{pct(w.changePct)}</td>
+              <td
+                className={
+                  w.state === 'trend' || w.state === 'far'
+                    ? styles.muted
+                    : w.state === 'possible' && w.nextPct < -0.05
+                      ? ''
+                      : styles.near
+                }
+              >
+                {nextClose(w, trendDays)}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
     </div>
   );
 }

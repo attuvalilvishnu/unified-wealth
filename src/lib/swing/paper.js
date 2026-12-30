@@ -27,7 +27,7 @@ export function easternToday(now = Date.now()) {
 /**
  * Each strategy's paper trading from the start day (or, before it is started, today's setups
  * only): { [key]: { label, description, symbols, summary, open, trades, months, setupsToday,
- * asOf } }.
+ * watch, asOf } }.
  */
 export function paperReport(prices, start) {
   return Object.fromEntries(
@@ -48,6 +48,7 @@ export function paperReport(prices, start) {
             ? Object.entries(run.months).map(([month, g]) => ({ month, returnPct: (g - 1) * 100 }))
             : [],
           setupsToday: run.setupsToday,
+          watch: run.watch,
           asOf: aligned.days.at(-1) ?? null,
         },
       ];

@@ -85,6 +85,32 @@ describe('swing rules', () => {
   });
 });
 
+describe('the watch list', () => {
+  const run = (series) => simulate(alignSeries({ X: series }, ['X']), { slots: 1 }).watch[0];
+
+  it('after a small fall in an uptrend, a flat or lower close buys', () => {
+    const series = climbWithDips(260, []);
+    series.push({ date: '2027-01-04', close: series.at(-1).close * 0.995 });
+    const w = run(series);
+    expect(w.state).toBe('possible');
+    // RSI under 10: it may rise by at most 1/9 of the fall
+    expect(w.nextPct).toBeCloseTo((0.005 / 0.995 / 9) * 100, 3);
+  });
+
+  it('after a rise, it must fall more than 9 times that rise', () => {
+    const w = run(climbWithDips(260, []));
+    expect(w.state).toBe('possible');
+    expect(w.nextPct).toBeCloseTo(-0.9, 2);
+  });
+
+  it('marks a stock below its 200-day average, and a held one', () => {
+    const falling = days(260).map((date, i) => ({ date, close: 200 * 0.998 ** i }));
+    expect(run(falling).state).toBe('trend');
+    const dip = climbWithDips(242, [241]);
+    expect(run(dip).state).toBe('bought');
+  });
+});
+
 describe('paper trading', () => {
   it('reads the saved choices with safe defaults', () => {
     expect(readSwingPaper({ user_metadata: {} })).toEqual({
