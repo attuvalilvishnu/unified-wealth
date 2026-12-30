@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { loggedJob } from '@/lib/swing/jobLog';
 import {
   intradayAlert,
   intradayEventsAfter,
@@ -33,7 +34,7 @@ const easternMinute = (now) => {
  * before the opening range ends at 10), sends each member paper trading intraday with alerts on
  * the paper buys and sells made since the last alert.
  */
-export async function POST(request) {
+async function run(request) {
   const cronSecret = process.env.CRON_SECRET?.trim();
   if (!cronSecret)
     return NextResponse.json({ error: 'CRON_SECRET is not configured.' }, { status: 503 });
@@ -92,3 +93,6 @@ export async function POST(request) {
   }
   return NextResponse.json({ ok: true, sent });
 }
+
+// Each run is recorded for the paper-trading reviews (migration 0032)
+export const POST = loggedJob('swing-intraday', run);

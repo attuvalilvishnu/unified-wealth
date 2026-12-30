@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { loggedJob } from '@/lib/swing/jobLog';
 import { intradayReport, loadIntradayBars } from '@/lib/swing/intraday';
 import { loadSavedDays, saveDays } from '@/lib/swing/history';
 import { easternToday, readSwingPaper, storedSwingPaper } from '@/lib/swing/paper';
@@ -62,7 +63,7 @@ async function loadPaperUsers(admin) {
  * alert (when its alerts are on), warns once a day when prices could not be read or the rules
  * could not run, and saves the finished days of intraday runs (V1 and V2).
  */
-export async function POST(request) {
+async function run(request) {
   const cronSecret = process.env.CRON_SECRET?.trim();
   if (!cronSecret)
     return NextResponse.json({ error: 'CRON_SECRET is not configured.' }, { status: 503 });
@@ -91,6 +92,9 @@ export async function POST(request) {
   const cache = {};
   let sent = 0;
   let saved = 0;
+  // What went wrong, for the run's record: prices not read, rules that could not run, arrival
+  // times not kept, days not saved
+  const problems = [];
   for (const user of users.filter((u) => canViewPaperTrading(u))) {
     const settings = readSwingPaper(user);
     const changes = {};
@@ -100,8 +104,10 @@ export async function POST(request) {
       cache.intraday ||= loadIntradayBars(now);
       const past = await loadSavedDays(admin, user.id, 'intraday-v1', settings.intradayStart);
       const { toSave } = intradayReport(await cache.intraday, settings.intradayStart, past, now);
-      saved += (await saveDays(admin, user.id, 'intraday-v1', settings.intradayStart, toSave))
-        .saved;
+      const result = await saveDays(admin, user.id, 'intraday-v1', settings.intradayStart, toSave);
+      saved += result.saved;
+      if (result.error)
+        problems.push({ run: 'intraday-v1', kind: 'not-saved', message: result.error });
     }
 
     for (const key of RUN_KEYS) {
@@ -130,15 +136,20 @@ export async function POST(request) {
         const missing = report.failed?.length ? report.failed : report.feed?.missing || [];
         const stale = report.feed?.stale || [];
         if (missing.length || stale.length) {
+          problems.push({ run: key, kind: 'prices-missing', symbols: [...missing, ...stale] });
           await warnOnce(
             `Prices could not be read for ${[...missing, ...stale].join(', ')}. No paper buys rest on them until they come back.`,
           );
+        }
+        if (report.arrivals && report.arrivals !== 'recorded') {
+          problems.push({ run: key, kind: `arrivals-${report.arrivals}` });
         }
         const events = runEventsAfter(report, run.lastAlerted);
         if (events.length === 0) continue;
         if (run.alerts) await send(runAlert(report, events));
         changes[key] = { ...(changes[key] || {}), lastAlerted: events.at(-1).time };
-      } catch {
+      } catch (err) {
+        problems.push({ run: key, kind: 'rules-failed', message: String(err?.message || err) });
         await warnOnce('The rules could not run just now. The next run tries again in 5 minutes.');
       }
     }
@@ -155,5 +166,8 @@ export async function POST(request) {
       );
     }
   }
-  return NextResponse.json({ ok: true, sent, saved });
+  return NextResponse.json({ ok: true, sent, saved, problems });
 }
+
+// Each run is recorded for the paper-trading reviews (migration 0032)
+export const POST = loggedJob('paper-strategies', run);

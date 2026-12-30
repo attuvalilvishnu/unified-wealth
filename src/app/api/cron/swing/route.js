@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { loggedJob } from '@/lib/swing/jobLog';
 import { loadStrategyPrices } from '@/lib/swing/data';
 import {
   easternToday,
@@ -35,7 +36,7 @@ const easternMinute = (now) => {
  * paper buys and sells made at today's close, once a day. A day the market was closed has no
  * close of its own, so nothing is sent.
  */
-export async function POST(request) {
+async function run(request) {
   const cronSecret = process.env.CRON_SECRET?.trim();
   if (!cronSecret)
     return NextResponse.json({ error: 'CRON_SECRET is not configured.' }, { status: 503 });
@@ -85,3 +86,6 @@ export async function POST(request) {
   }
   return NextResponse.json({ ok: true, sent });
 }
+
+// Each run is recorded for the paper-trading reviews (migration 0032)
+export const POST = loggedJob('swing', run);
