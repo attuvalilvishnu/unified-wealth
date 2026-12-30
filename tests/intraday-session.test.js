@@ -5,6 +5,8 @@ import {
   groupBars,
   intradayReport,
   openingRange,
+  regularBars,
+  sessionOfDay,
   sessionsOf,
   simulateIntraday,
 } from '@/lib/swing/intraday';
@@ -195,6 +197,195 @@ describe('bars outside the session, supplied directly', () => {
       { now: LATER },
     );
     expect(run.trades[0]).toMatchObject({ reason: 'close', sellTime: '2026-12-24T18:00:00.000Z' });
+  });
+});
+
+describe('the regular-session filter, case by case', () => {
+  // A quiet day, then a breakout day with a 10:00 signal
+  const twoDays = () =>
+    groupBars(
+      chart([
+        { day: '2026-11-30', bars: quietBars() },
+        { day: '2026-12-01', bars: breakoutBars() },
+      ]),
+      LATER,
+    );
+  const bar = (t, session, [o, h, l, c, v]) => ({ t, o, h, l, c, v, session });
+  const v1 = (bars) => simulateIntraday({ SPY: bars }, { now: LATER });
+  const v2 = (bars) => simulateIntradayV2({ SPY: bars }, { amount: 3000, now: LATER });
+
+  it('keeps bars from the open up to, not including, a bar starting at the close', () => {
+    const session = { open: 1000, close: 2000 };
+    const bars = [700, 1000, 1700, 1999, 2000, 2300].map((t) => ({ t }));
+    expect(regularBars(bars, session).map((b) => b.t)).toEqual([1000, 1700, 1999]);
+    expect(regularBars(undefined, session)).toEqual([]);
+  });
+
+  it('a pre-market breakout makes no signal and leaves the opening range alone', () => {
+    const days = twoDays();
+    const flat = groupBars(
+      chart([
+        { day: '2026-11-30', bars: quietBars() },
+        { day: '2026-12-01', bars: quietBars() },
+      ]),
+      LATER,
+    );
+    const session = flat['2026-12-01'][0].session;
+    // Six pre-market bars breaking far above the range on heavy volume
+    const pre = Array.from({ length: 6 }, (_, k) =>
+      bar(session.open - (6 - k) * 300, session, [105, 110, 104, 109, 99999]),
+    );
+    const withPre = { ...flat, '2026-12-01': [...pre, ...flat['2026-12-01']] };
+    for (const run of [v1(withPre), v2(withPre)]) {
+      expect(run.trades).toEqual([]);
+      expect(run.skipped).toEqual([]);
+    }
+    expect(v2(withPre).events.filter((e) => e.kind === 'signal')).toEqual([]);
+    expect(v2(withPre).watch).toEqual(v2(flat).watch);
+    // The same day with a real breakout still trades: the quiet day above is not just inert
+    expect(v1(days).trades).toHaveLength(1);
+  });
+
+  it("after-hours and pre-market bars change neither V2's VWAP nor its volume average", () => {
+    const days = twoDays();
+    const s1 = days['2026-11-30'][0].session;
+    const s2 = days['2026-12-01'][0].session;
+    // Heavy after-hours volume the evening before: in the 20-bar average it would hide the
+    // 10:00 volume jump
+    const after = Array.from({ length: 24 }, (_, k) =>
+      bar(s1.close + k * 300, s1, [100, 100.2, 99.8, 100, 99999]),
+    );
+    // A pre-market print far above the day's prices: in the VWAP it would sink every close
+    // below it
+    const pre = [bar(s2.open - 300, s2, [200, 200, 200, 200, 99999])];
+    const noisy = {
+      '2026-11-30': [...days['2026-11-30'], ...after],
+      '2026-12-01': [...pre, ...days['2026-12-01']],
+    };
+    const clean = v2(days);
+    const run = v2(noisy);
+    expect(clean.trades).toHaveLength(1);
+    expect(run.trades).toEqual(clean.trades);
+    expect(run.events).toEqual(clean.events);
+    expect(run.watch).toEqual(clean.watch);
+    // The VWAP shown is the regular-session one, worked out here from the day's own bars
+    const regular = days['2026-12-01'];
+    const pv = regular.reduce((x, b) => x + ((b.h + b.l + b.c) / 3) * b.v, 0);
+    const v = regular.reduce((x, b) => x + b.v, 0);
+    expect(run.watch.find((w) => w.symbol === 'SPY').vwap).toBeCloseTo(pv / v, 10);
+  });
+
+  it('a bar starting exactly at the close is left out by both replays', () => {
+    const days = twoDays();
+    const session = days['2026-12-01'][0].session;
+    // A crash at 4:00: traded, it would stop V1 out and set V2's closing price
+    const crash = bar(session.close, session, [80, 80, 50, 50, 99999]);
+    const withBell = { ...days, '2026-12-01': [...days['2026-12-01'], crash] };
+    expect(v1(withBell)).toEqual(v1(days));
+    expect(v2(withBell).trades).toEqual(v2(days).trades);
+    for (const t of [...v1(withBell).trades, ...v2(withBell).trades]) {
+      expect(t.sellTime).toBe('2026-12-01T21:00:00.000Z');
+      expect(t.sellPrice).not.toBe(50);
+    }
+  });
+
+  it('a half day keeps its last real bar, 12:55, in both replays', () => {
+    const bars = breakoutBars(42);
+    const days = groupBars(
+      chart([
+        { day: '2026-11-30', bars: quietBars() },
+        { day: '2026-12-24', bars, close: '13:00' },
+      ]),
+      LATER,
+    );
+    const session = days['2026-12-24'][0].session;
+    const kept = regularBars(days['2026-12-24'], session);
+    expect(kept).toHaveLength(42);
+    expect(new Date(kept.at(-1).t * 1000).toISOString()).toBe('2026-12-24T17:55:00.000Z');
+    const last = bars[41][3];
+    const t1 = v1({ '2026-12-24': days['2026-12-24'] }).trades[0];
+    const t2 = v2(days).trades.find((t) => t.day === '2026-12-24');
+    for (const t of [t1, t2]) {
+      expect(t).toMatchObject({
+        reason: 'close',
+        sellTime: '2026-12-24T18:00:00.000Z',
+        sellPrice: last,
+      });
+    }
+  });
+
+  it('does not change the bars it is given', () => {
+    const days = twoDays();
+    const session = days['2026-12-01'][0].session;
+    const input = {
+      ...days,
+      '2026-12-01': [
+        bar(session.open - 300, session, [120, 125, 119, 124, 99999]),
+        ...days['2026-12-01'],
+        bar(session.close, session, [120, 125, 119, 124, 99999]),
+      ],
+    };
+    const before = structuredClone(input);
+    const lists = Object.values(input);
+    v1(input);
+    v2(input);
+    simulateIntradayV2({ SPY: input }, { amount: 3000, now: Date.parse('2026-12-01T16:00:00Z') });
+    expect(input).toEqual(before);
+    // The very same arrays, still holding the extended-hours bars
+    expect(Object.values(input)).toEqual(lists);
+    expect(input['2026-12-01']).toHaveLength(80);
+  });
+});
+
+describe("every symbol's hours must agree", () => {
+  const day = '2026-12-01';
+  const normal = groupBars(chart([{ day, bars: breakoutBars() }]), LATER)[day];
+  const half = groupBars(chart([{ day, bars: breakoutBars(42), close: '13:00' }]), LATER)[day];
+  const session = normal[0].session;
+
+  it('gives the common session when they agree, and none when no bar has one', () => {
+    expect(sessionOfDay({ SPY: normal, QQQ: normal, AAPL: [] }, ['SPY', 'QQQ', 'AAPL'])).toEqual({
+      session: { open: session.open, close: session.close },
+    });
+    expect(sessionOfDay({ SPY: [] }, ['SPY'])).toEqual({});
+  });
+
+  it("names each symbol whose hours differ, even within one symbol's bars", () => {
+    const r = sessionOfDay({ SPY: normal, QQQ: half }, ['SPY', 'QQQ']);
+    expect(r.session).toBeUndefined();
+    expect(r.mismatch).toEqual([
+      { symbol: 'SPY', ...session },
+      { symbol: 'QQQ', open: session.open, close: half[0].session.close },
+    ]);
+    const mixed = [...half.slice(0, 10), ...normal.slice(10)];
+    expect(sessionOfDay({ SPY: mixed }, ['SPY']).mismatch.map((m) => m.symbol)).toEqual([
+      'SPY',
+      'SPY',
+    ]);
+  });
+
+  it("skips the day in both replays rather than using one symbol's hours for all", () => {
+    const bars = { SPY: { [day]: normal }, QQQ: { [day]: half } };
+    const one = simulateIntraday(bars, { now: LATER });
+    const two = simulateIntradayV2(bars, { amount: 3000, now: LATER });
+    for (const run of [one, two]) {
+      expect(run.trades).toEqual([]);
+      expect(run.skipped).toEqual([
+        {
+          day,
+          symbol: null,
+          reason: 'session-mismatch',
+          sessions: [
+            { symbol: 'SPY', ...session },
+            { symbol: 'QQQ', open: session.open, close: half[0].session.close },
+          ],
+        },
+      ]);
+    }
+    // With the hours agreeing, the same day trades
+    const agreed = { SPY: { [day]: normal }, QQQ: { [day]: normal } };
+    expect(simulateIntraday(agreed, { now: LATER }).trades.length).toBeGreaterThan(0);
+    expect(simulateIntraday(agreed, { now: LATER }).skipped).toEqual([]);
   });
 });
 

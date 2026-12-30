@@ -142,9 +142,30 @@ export const sessionOfBars = (bars) => bars?.find((b) => b.session)?.session ?? 
 export const regularBars = (bars, session) =>
   (bars || []).filter((b) => b.t >= session.open && b.t < session.close);
 
-/** The day's session from any symbol's bars that day. */
-const sessionOfDay = (barsBySymbol, symbols, day) =>
-  symbols.map((s) => sessionOfBars(barsBySymbol[s]?.[day])).find(Boolean) ?? null;
+/**
+ * The day's session, from the hours on every bar of every symbol that day: { session } when they
+ * all agree, { mismatch } (each symbol's differing hours) when they do not, and {} when no bar
+ * carries them. The symbols are all US-listed, so their hours should agree; when they do not,
+ * the day is not traded, rather than one symbol's hours silently used for all of them.
+ */
+export function sessionOfDay(barsOfDay, symbols) {
+  const found = [];
+  for (const symbol of symbols) {
+    for (const b of barsOfDay[symbol] || []) {
+      const x = b.session;
+      if (x && !found.some((f) => f.symbol === symbol && f.open === x.open && f.close === x.close))
+        found.push({ symbol, open: x.open, close: x.close });
+    }
+  }
+  if (found.length === 0) return {};
+  const [first] = found;
+  const agree = found.every((f) => f.open === first.open && f.close === first.close);
+  return agree ? { session: { open: first.open, close: first.close } } : { mismatch: found };
+}
+
+/** sessionOfDay for one day of bars by symbol: { SYM: { day: bars } }. */
+const sessionOn = (barsBySymbol, symbols, day) =>
+  sessionOfDay(Object.fromEntries(symbols.map((s) => [s, barsBySymbol[s]?.[day]])), symbols);
 
 /**
  * The opening range from the bars starting 9:30 to 9:55 New York time, found by their times:
@@ -248,8 +269,8 @@ export function simulateIntraday(
     worstDrop: 0,
     watch: [],
     asOf: null,
-    // Days and symbols not traded, and why: no session from the calendar, or a bar missing
-    // from the opening range
+    // Days and symbols not traded, and why: no session from the calendar, symbols whose hours
+    // disagree, or a bar missing from the opening range
     skipped: [],
   };
   if (allDays.length === 0) return result;
@@ -260,9 +281,13 @@ export function simulateIntraday(
   for (const day of allDays) {
     // Without the day's hours from the calendar, the day is not traded: a normal day is never
     // assumed
-    const session = sessionOfDay(barsBySymbol, symbols, day);
+    const { session, mismatch } = sessionOn(barsBySymbol, symbols, day);
     if (!session) {
-      result.skipped.push({ day, symbol: null, reason: 'no-session' });
+      result.skipped.push(
+        mismatch
+          ? { day, symbol: null, reason: 'session-mismatch', sessions: mismatch }
+          : { day, symbol: null, reason: 'no-session' },
+      );
       continue;
     }
     // Every symbol's breakout that day, by the time it bought
@@ -425,13 +450,13 @@ export function intradayReport(bars, start, saved = [], now = Date.now()) {
     estimate: summarizeIntraday(all),
     since: all.days[0]?.day ?? null,
     holdPct,
-    // Over the 60 days: days with no session from the calendar, and symbols skipped for a bar
-    // missing from the opening range
+    // Over the 60 days: days with no session from the calendar or with symbols whose hours
+    // disagree, and symbols skipped for a bar missing from the opening range
     skipped: all.skipped,
     // Finished days of this run not saved yet (today counts once the market has closed)
     toSave: start
       ? replay.days
-          .filter((d) => dayFinished(d.day, now, sessionOfDay(bars, INTRADAY.symbols, d.day)))
+          .filter((d) => dayFinished(d.day, now, sessionOn(bars, INTRADAY.symbols, d.day).session))
           .map((d) => ({
             day: d.day,
             return_pct: d.returnPct,

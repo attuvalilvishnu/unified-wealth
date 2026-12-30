@@ -14,7 +14,7 @@
  *
  * Like V1 the day is replayed from the start each time, from completed bars only.
  */
-import { INTRADAY, openingRange, regularBars, sessionOfBars } from '@/lib/swing/intraday';
+import { INTRADAY, openingRange, regularBars, sessionOfDay } from '@/lib/swing/intraday';
 import { easternDayOf, inPause, nyMoment } from '@/lib/swing/clock';
 import { stepBar } from '@/lib/swing/swingV2';
 import { firstSeen } from '@/lib/swing/arrivals';
@@ -102,8 +102,8 @@ export function simulateIntradayV2(
     asOf: null,
     feed: { ok: true, stale: [], missing: INTRADAY_V2.symbols.filter((s) => !barsBySymbol[s]) },
     stoppedToday: false,
-    // Days and symbols not traded, and why: no session from the calendar, or a bar missing from
-    // the opening range
+    // Days and symbols not traded, and why: no session from the calendar, symbols whose hours
+    // disagree, or a bar missing from the opening range
     skipped: [],
     // Signals whose buy could not happen before the close, waiting for a bar after they were seen
     unfilled: [],
@@ -120,9 +120,13 @@ export function simulateIntradayV2(
     const day = Object.fromEntries(symbols.map((s) => [s, barsBySymbol[s][D] || []]));
     // The day's hours from the exchange calendar; without them the day is not traded, and a
     // normal day is never assumed
-    const session = symbols.map((s) => sessionOfBars(day[s])).find(Boolean);
+    const { session, mismatch } = sessionOfDay(day, symbols);
     if (!session) {
-      result.skipped.push({ day: D, symbol: null, reason: 'no-session' });
+      result.skipped.push(
+        mismatch
+          ? { day: D, symbol: null, reason: 'session-mismatch', sessions: mismatch }
+          : { day: D, symbol: null, reason: 'no-session' },
+      );
       continue;
     }
     // Regular-session bars only, whatever was supplied
