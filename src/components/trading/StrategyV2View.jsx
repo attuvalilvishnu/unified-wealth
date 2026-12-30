@@ -491,6 +491,13 @@ export function SwingV2View({ data, failed, saving, error, saveRun, panel, setPa
           come back.
         </p>
       )}
+      {r.hourlyFailed?.length > 0 && (
+        <p className={`${v2.banner} ${v2.bannerBad}`}>
+          Hourly prices could not be read for {r.hourlyFailed.map(tick).join(', ')}. Their stops and
+          targets are judged on daily bars until they come back, so the backtests using them are
+          marked incomplete. They are read again within the hour.
+        </p>
+      )}
 
       <div className={styles.grid}>
         {keys.map((k) => {
@@ -511,6 +518,12 @@ export function SwingV2View({ data, failed, saving, error, saveRun, panel, setPa
               {p.summary && p.trades.length > 0 && <ExitMix trades={p.trades} />}
               {e && (
                 <p className={styles.estimate}>
+                  {e.incomplete && (
+                    <strong>
+                      Incomplete: no hourly prices for {e.incomplete.hourly.map(tick).join(', ')}{' '}
+                      from {longDay(e.incomplete.from)}.{' '}
+                    </strong>
+                  )}
                   Backtest since {longDay(e.since)}: {pct(e.all.perYearPct)} a year, right{' '}
                   {pct(e.all.rightPct, { signed: false, digits: 0 })} of {e.all.trades} trades,
                   deepest fall {pct(e.all.worstDropPct)}.
@@ -712,12 +725,13 @@ export function SameStocks() {
 export function SwingV2Guide({ report }) {
   const v = report.version;
   const rules = report.rules;
+  const hourlySince = Object.values(report.estimates?.[report.key] ?? {})[0]?.hourlySince;
   return (
     <div className={guideStyles.guide}>
       <p className={guideStyles.lead}>
         {report.description}. The app does all of it on its own. Medium and Higher are two separate
-        portfolios, each with its own money; V1, V2A, V2B and V2C never share money or trades, and
-        the same stock can be held by several at once.
+        portfolios, each with its own money; V1, V2A, V2B, V2C and V2D never share money or trades,
+        and the same stock can be held by several at once.
       </p>
       <section>
         <h4>
@@ -735,25 +749,37 @@ export function SwingV2Guide({ report }) {
                 watchlist. Nothing is bought yet.
               </li>
               <li>
-                <strong>The recovery:</strong> a later completed close above the day before&apos;s
-                high, still above the {rules.trendDays}-day average, confirms it. It buys at the
-                next day&apos;s open.
+                <strong>The recovery:</strong> a completed close above the day before&apos;s high,
+                still above the {rules.trendDays}-day average, on any of the {v.candidateDays}{' '}
+                trading days after the dip, confirms it. It buys at the next day&apos;s open, and at
+                that open only.
               </li>
               <li>
-                Without a recovery in {v.candidateDays} trading days the stock leaves the watchlist;
-                a later dip can put it back. A stock is never on the watchlist twice.
+                A recovery the limits below block (3 trades open, the wait after a sale, 2 buys in 5
+                days) is not bought; the stock keeps watching and may recover again by day{' '}
+                {v.candidateDays}. After that day&apos;s close, a stock with no buy waiting leaves
+                the watchlist; a later dip can put it back. A stock is never on the watchlist twice,
+                and a second dip does not restart its days.
+              </li>
+              <li>
+                A confirmed buy that cannot happen at its open (new buys paused, not enough cash) is
+                cancelled with the reason, and is not tried again.
               </li>
             </>
           )}
-          <li hidden={v.entry === 'recovery'}>
-            At the close, a stock is above its {rules.trendDays}-day average and its 2-day RSI is
-            under {rules.rsiBuyBelow}: a sharp dip in an uptrend. The most oversold go first.
-          </li>
-          <li hidden={v.entry === 'recovery'}>
-            <strong>It buys at the next day&apos;s open</strong>, not at that close: the signal is
-            only known once the close is in. (V1 records its buy at the signal&apos;s close, which
-            makes V1 look a little better than anyone could really do.)
-          </li>
+          {v.entry !== 'recovery' && (
+            <>
+              <li>
+                At the close, a stock is above its {rules.trendDays}-day average and its 2-day RSI
+                is under {rules.rsiBuyBelow}: a sharp dip in an uptrend. The most oversold go first.
+              </li>
+              <li>
+                <strong>It buys at the next day&apos;s open</strong>, not at that close: the signal
+                is only known once the close is in. (V1 records its buy at the signal&apos;s close,
+                which makes V1 look a little better than anyone could really do.)
+              </li>
+            </>
+          )}
           <li>
             Each trade risks {rules.riskPct}% of the portfolio down to its {v.stopPct}% stop, which
             is a third of it: at most {rules.slots} trades at once, never more than the cash there
@@ -799,12 +825,15 @@ export function SwingV2Guide({ report }) {
         </h4>
         <ul>
           <li>
-            Stops and targets are checked on hourly prices (about the last 3 years), and on each
-            day&apos;s open, high, low and close before that.
+            Stops and targets are checked on hourly prices from{' '}
+            {hourlySince ? longDay(hourlySince) : 'Feb 1, 2024'} (the provider keeps about 2 years
+            of them), and only on each day&apos;s open, high, low and close before that. Where
+            hourly prices could not be read, the result is marked incomplete.
           </li>
           <li>
-            When one hour (or one day) touches both the stop and the target, the stop is counted:
-            the order inside it is unknown, so the worse case is assumed.
+            When one hour (or one day) touches both the stop and the target, the stop is counted and
+            the trade is flagged as ambiguous: the order inside it is unknown, so the worse case is
+            assumed, not known.
           </li>
           <li>A price that opens past a stop or target sells at that open, not at the stop.</li>
           <li>
@@ -813,6 +842,10 @@ export function SwingV2Guide({ report }) {
             Dividends are counted.
           </li>
           <li>Pause buys stops new buys only; what is open is still sold by its rules.</li>
+          <li>
+            The stock lists were chosen knowing which companies did well, so every backtest here
+            looks better than a test with lists picked at the time would.
+          </li>
         </ul>
       </section>
       <p className={guideStyles.note}>
@@ -1149,7 +1182,7 @@ export function CompareView({ kind }) {
     const best = (list, key) => {
       // A comparison-only row (V1 normalised) is shown, never marked best
       const values = list
-        .filter((r) => !r.comparison)
+        .filter((r) => !r.comparison && !r[part]?.incomplete)
         .map((r) => r[part]?.[key])
         .filter((v) => v != null);
       if (values.length < 2) return null;
@@ -1188,14 +1221,18 @@ export function CompareView({ kind }) {
                               ? `since ${startedAt(r.since)}`
                               : 'not started'
                             : r.estimate?.since
-                              ? `since ${longDay(r.estimate.since)}`
+                              ? `since ${longDay(r.estimate.since)}${r.estimate.incomplete ? ' · incomplete prices' : ''}`
                               : ''}
                         </span>
                       </td>
                       {cols.map(([key, , fmt, mark]) => {
                         const value = r[part]?.[key];
                         const top =
-                          mark && !r.comparison && value != null && value === best(list, key);
+                          mark &&
+                          !r.comparison &&
+                          !r[part]?.incomplete &&
+                          value != null &&
+                          value === best(list, key);
                         return (
                           <td key={key} className={`${styles.num} ${top ? v2.best : ''}`}>
                             {r[part] ? fmt(value) : '—'}

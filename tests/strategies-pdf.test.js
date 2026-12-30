@@ -123,6 +123,17 @@ describe('strategies PDF', () => {
     expect(blocks[4].type).toBe('note');
   });
 
+  it('leaves out what the page hides, numbering only the steps it shows', () => {
+    const box = document.createElement('div');
+    box.innerHTML = `<div><ol><li>Watch</li><li hidden>Buy at the close</li><li>Buy at the open</li></ol>
+      <p hidden>Hidden note</p><p>Shown <span hidden>secret </span>note</p></div>`;
+    const blocks = guideBlocks(box);
+    expect(blocks.filter((b) => b.type === 'li').map((b) => b.n)).toEqual([1, 2]);
+    const text = JSON.stringify(blocks);
+    expect(text).not.toMatch(/close|Hidden|secret/);
+    expect(text).toMatch(/Buy at the open/);
+  });
+
   it('marks the best of each group in the overview columns', () => {
     const cols = compareColumns('swing', 'estimate');
     expect(cols[0]).toMatchObject({ key: 'perYearPct', mark: true });

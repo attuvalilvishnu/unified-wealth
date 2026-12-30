@@ -36,7 +36,8 @@ export function compareRows({ kind, settings, v1, v2 }) {
     // card elsewhere keeps its own longer history
     const shared = Object.values(v2).find((r) => r?.estimates?.common)?.estimates ?? null;
     const window = shared?.common ?? null;
-    const v2Estimate = (e) => ({
+    const v2Estimate = (e, incomplete = null) => ({
+      incomplete,
       ...pick(e, {
         avgTradePct: e.avgTradePct,
         profitFactor: e.profitFactor,
@@ -89,7 +90,7 @@ export function compareRows({ kind, settings, v1, v2 }) {
           comparison: true,
           since: null,
           paper: null,
-          estimate: v2Estimate(norm),
+          estimate: v2Estimate(norm, shared['v1-normalised'][list.key].incomplete),
         });
       }
       for (const [key, report] of Object.entries(v2)) {
@@ -111,7 +112,7 @@ export function compareRows({ kind, settings, v1, v2 }) {
             : null,
           estimate: e
             ? e.common
-              ? v2Estimate(e.common)
+              ? v2Estimate(e.common, e.incomplete)
               : {
                   ...pick(e.all, {
                     avgTradePct: e.all.avgTradePct,

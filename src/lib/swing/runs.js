@@ -82,7 +82,9 @@ const DAY_MS = 24 * 60 * 60 * 1000;
  * once 200 days of prices allow a signal; `hourly` covers the part with hourly bars.
  */
 export function swingV2Estimates(data, now = Date.now()) {
-  if (swingEstimates && now - swingEstimates.at < DAY_MS) return swingEstimates.value;
+  if (swingEstimates && now - swingEstimates.at < swingEstimates.keep) return swingEstimates.value;
+  // Hourly prices that could not be read: each list using them is marked incomplete
+  const hourlyFailed = data.hourlyFailed ?? [];
   const daily = prepareAll(data.daily);
   const runs = {};
   const value = {};
@@ -105,7 +107,13 @@ export function swingV2Estimates(data, now = Date.now()) {
         equity: run.equity.filter((e) => e.day < mid),
         trades: run.trades.filter((t) => t.sellDay < mid),
       };
+      const missing = list.symbols.filter((s) => hourlyFailed.includes(s));
       value[key][list.key] = {
+        // Incomplete: these symbols' hourly prices could not be read, so their stops and targets
+        // were judged on daily bars from the hourly period on
+        incomplete: missing.length
+          ? { hourly: missing, from: run.firstHourlyDay, to: days.at(-1) }
+          : null,
         since: days[0],
         mid,
         hourlySince: run.firstHourlyDay,
@@ -152,7 +160,10 @@ export function swingV2Estimates(data, now = Date.now()) {
     value.v1[listKey] = { common: { ...summarize(run), ...tradeStats(run.trades) } };
   }
   value.common = common;
-  swingEstimates = { at: now, value };
+  value.hourlyFailed = hourlyFailed;
+  // An incomplete result is worked out again within the hour
+  const keep = hourlyFailed.length || data.failed?.length ? 60 * 60 * 1000 : DAY_MS;
+  swingEstimates = { at: now, keep, value };
   return value;
 }
 
@@ -210,6 +221,7 @@ export function swingV2Report(key, data, settings, now = Date.now(), estimates =
     settings,
     asOf,
     failed: data.failed || [],
+    hourlyFailed: data.hourlyFailed || [],
     portfolios,
     estimates: estimates ?? swingV2Estimates(data, now),
   };

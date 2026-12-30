@@ -169,7 +169,8 @@ export function groupHourly(result, now = Date.now()) {
 
 /**
  * Everything Swing V2 needs, for every list's symbols: { daily: { SYM: rows }, hourly: { SYM:
- * bars }, failed: [symbols whose prices could not be read] }.
+ * bars }, failed: [symbols whose prices could not be read], hourlyFailed: [symbols with daily
+ * prices but no hourly ones] }.
  */
 export async function loadSwingV2Data(now = Date.now(), { hourly: withHourly = true } = {}) {
   const symbols = [...new Set(Object.values(STRATEGIES).flatMap((s) => s.symbols))];
@@ -185,5 +186,12 @@ export async function loadSwingV2Data(now = Date.now(), { hourly: withHourly = t
       hourly[s] = h;
     }),
   );
-  return { daily, hourly, failed: symbols.filter((s) => !daily[s]?.length) };
+  return {
+    daily,
+    hourly,
+    failed: symbols.filter((s) => !daily[s]?.length),
+    // Hourly prices that could not be read: their stops and targets fall back to daily bars, so
+    // results using them are incomplete, never shown as complete
+    hourlyFailed: withHourly ? symbols.filter((s) => daily[s]?.length && !hourly[s]) : [],
+  };
 }

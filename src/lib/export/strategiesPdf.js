@@ -559,6 +559,13 @@ export async function buildStrategiesPdf({ kind, rows, sections, made = new Date
     'Each portfolio has its own money; none are added together. The overview compares them; each strategy then has its own pages: how it works, its results and its trades.',
     { color: MUTED },
   );
+  if (kind === 'swing') {
+    y += 4;
+    plain(
+      "How these results are worked out. Backtest rows cover the same days, and yearly rates are by calendar time. V1 (original) buys and sells at the signal's close and pays no costs; V2 buys at the next open and pays 0.05% each way; V1 normalised runs V1's rules on V2's terms and is a comparison, not a portfolio. Stops and targets use hourly prices from Feb 1, 2024 and only daily open, high, low and close before that, so where a day touched both, the stop is assumed and the trade is flagged ambiguous. Unused cash earns 2.5% a year; dividends are counted. A result marked incomplete was worked out while some hourly prices could not be read. The stock lists were chosen knowing which companies did well, which flatters every backtest.",
+      { color: MUTED },
+    );
+  }
 
   for (const [part, title] of [
     ['paper', 'Paper trading since each start'],
@@ -587,8 +594,9 @@ export async function buildStrategiesPdf({ kind, rows, sections, made = new Date
       const best = {};
       for (const c of columns.filter((c) => c.mark)) {
         // A comparison-only row (V1 normalised) is shown, never marked best
+        // Nor is one on incomplete prices
         const values = list
-          .filter((r) => !r.comparison)
+          .filter((r) => !r.comparison && !r[part]?.incomplete)
           .map((r) => r[part]?.[c.key])
           .filter((v) => v != null);
         if (values.length >= 2) best[c.key] = Math.max(...values);
@@ -596,14 +604,14 @@ export async function buildStrategiesPdf({ kind, rows, sections, made = new Date
       for (const r of list) {
         columns.forEach((c, i) => {
           const v = r[part]?.[c.key];
-          if (c.mark && !r.comparison && v != null && v === best[c.key])
+          if (c.mark && !r.comparison && !r[part]?.incomplete && v != null && v === best[c.key])
             green.add(`${body.length}:${i + 1}`);
         });
         const from = part === 'paper' ? r.since : r.estimate?.since;
         subs.set(
           body.length,
           from
-            ? `since ${/^\d{4}-\d{2}-\d{2}$/.test(from) ? dateOf(from) : clock(from)}`
+            ? `since ${/^\d{4}-\d{2}-\d{2}$/.test(from) ? dateOf(from) : clock(from)}${part === 'estimate' && r.estimate?.incomplete ? ' · incomplete prices' : ''}`
             : part === 'paper'
               ? 'not started'
               : '',

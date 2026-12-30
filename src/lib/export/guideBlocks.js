@@ -22,12 +22,16 @@ const squash = (runs) => {
   return out.filter((r) => r.text);
 };
 
+// What the page does not show (hidden, or marked for screen readers to skip) is left out too
+const unseen = (el) =>
+  el.hidden || el.hasAttribute?.('hidden') || el.getAttribute?.('aria-hidden') === 'true';
+
 /** The inline text of an element, bold where the page has <strong> or <b>. */
 function runsOf(el, bold = false, out = []) {
   for (const node of el.childNodes) {
     if (node.nodeType === 3) out.push({ text: node.textContent, bold });
     else if (node.nodeType === 1) {
-      if (node.getAttribute('aria-hidden') === 'true') continue;
+      if (unseen(node)) continue;
       runsOf(node, bold || node.tagName === 'STRONG' || node.tagName === 'B', out);
     }
   }
@@ -43,6 +47,7 @@ export function guideBlocks(root) {
   const blocks = [];
   const walk = (el) => {
     for (const child of el.children) {
+      if (unseen(child)) continue;
       const tag = child.tagName;
       if (tag === 'H3' || tag === 'H4') {
         const mark = child.querySelector('[aria-hidden="true"]');
@@ -51,14 +56,17 @@ export function guideBlocks(root) {
       } else if (tag === 'UL' && has(child, 'symbols')) {
         // A list of stocks reads better on one line: 'VFV S&P 500 ETF · XIC …'
         const runs = [];
-        [...child.children].forEach((li, i) => {
-          if (i) runs.push({ text: ' · ', bold: false });
-          runs.push(...runsOf(li));
-        });
+        [...child.children]
+          .filter((li) => !unseen(li))
+          .forEach((li, i) => {
+            if (i) runs.push({ text: ' · ', bold: false });
+            runs.push(...runsOf(li));
+          });
         blocks.push({ type: 'p', runs: squash(runs) });
       } else if (tag === 'UL' || tag === 'OL') {
         let n = 0;
         for (const li of child.children) {
+          if (unseen(li)) continue;
           n += 1;
           blocks.push({ type: 'li', ordered: tag === 'OL', n, runs: squash(runsOf(li)) });
         }
