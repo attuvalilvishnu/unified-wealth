@@ -981,6 +981,12 @@ export function IntradayV2View({ data, failed, saving, error, saveRun, panel, se
           today.
         </p>
       )}
+      {run.start && r.arrivals === 'partial' && (
+        <p className={v2.banner}>
+          For some signals today the app has no record of when it first saw the price, so those buys
+          were timed at the next bar&apos;s open, as in the backtest.
+        </p>
+      )}
       {run.start && r.arrivals === 'not-recorded' && (
         <p className={v2.banner}>
           When each price arrived is not being recorded just now, so paper buys are timed at the
@@ -1078,10 +1084,11 @@ export function IntradayV2Guide({ report }) {
         </ol>
         <p>
           It buys at the <strong>next bar&apos;s open</strong>, a third of the money each. When a
-          bar reaches the app late, the buy is at the first bar opening after the app saw it, never
-          earlier. No buy comes from a bar ending at the close. After a sale, the stock waits{' '}
-          {rules.cooldownMinutes} minutes and must make a new high since that sale before it can buy
-          again.
+          bar reaches the app late, the buy is at the first bar starting after the app first
+          observed it, never earlier (the app&apos;s own time of seeing it, not the
+          provider&apos;s). No buy comes from a bar ending at the close. After a sale, the stock
+          waits {rules.cooldownMinutes} minutes and must make a new high since that sale before it
+          can buy again.
         </p>
       </section>
       <section>

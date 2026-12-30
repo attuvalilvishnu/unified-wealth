@@ -5,6 +5,7 @@ import { groupBars } from '@/lib/swing/intraday';
 import { simulateIntradayV2 } from '@/lib/swing/intradayV2';
 import { arrivalMap, arrivalRows, loadArrivals, recordArrivals } from '@/lib/swing/arrivals';
 import { loadRunReport } from '@/lib/swing/v2load';
+import { intradayV2Report } from '@/lib/swing/runs';
 
 const sec = (day, time) => Date.parse(nyMoment(day, time)) / 1000;
 const at = (day, time) => Date.parse(nyMoment(day, time));
@@ -65,7 +66,7 @@ describe('live paper buys wait for the bar after the signal was seen', () => {
     expect(t.buyPrice).toBeCloseTo(101.05, 10);
     expect(t.arrival).toEqual({
       signalBar: new Date(SIGNAL_BAR * 1000).toISOString(),
-      firstSeen: new Date(at(D, '10:25')).toISOString(),
+      observedAt: new Date(at(D, '10:25')).toISOString(),
       processed: new Date(at(D, '10:25')).toISOString(),
       eligible: new Date(at(D, '10:30')).toISOString(),
     });
@@ -100,7 +101,68 @@ describe('live paper buys wait for the bar after the signal was seen', () => {
   });
 });
 
+describe('fills at actual bars, and says when a record is missing', () => {
+  it('fills at the first bar that exists after the signal was processed', () => {
+    // Observed at 10:25; SPY has no 10:30 bar, so the 10:35 bar is the first after it
+    const b = bars();
+    b.SPY[D] = b.SPY[D].filter((x) => x.t !== sec(D, '10:30'));
+    const t = simulateIntradayV2(b, {
+      amount: 3000,
+      now: LATER,
+      arrivals: seenAt(at(D, '10:25')),
+    }).trades[0];
+    expect(t.buyTime).toBe(new Date(at(D, '10:35')).toISOString());
+    expect(t.arrival.eligible).toBe(t.buyTime);
+  });
+
+  it('marks a signal bar with no record, timed at the next bar, and counts it', () => {
+    // Arrivals are kept, but this bar has none
+    const r = run(new Map([['QQQ|1', 1]]));
+    expect(r.trades[0].buyTime).toBe(new Date(at(D, '10:05')).toISOString());
+    expect(r.trades[0].arrival).toMatchObject({ observedAt: null, processed: null });
+    expect(r.arrivalGaps).toBe(1);
+  });
+});
+
+describe("the report's arrival status", () => {
+  const settings = { start: '2026-11-30T14:00:00.000Z', amount: 3000, pauses: [], alerts: false };
+  const report = (arrivals) => intradayV2Report(bars(), settings, [], LATER, arrivals);
+  it('recorded, partial or not recorded', () => {
+    expect(report(seenAt(at(D, '10:25'))).arrivals).toBe('recorded');
+    // Kept, but empty for this signal's bar: not shown as recorded
+    expect(report(new Map()).arrivals).toBe('partial');
+    expect(report(null).arrivals).toBe('not-recorded');
+  });
+});
+
 describe('the record of arrivals', () => {
+  it('reads every page of observations, in a fixed order', async () => {
+    const pages = [];
+    const all = Array.from({ length: 1005 }, (_, k) => ({
+      symbol: 'SPY',
+      bar_timestamp: new Date((sec(D, '09:30') + k * 300) * 1000).toISOString(),
+      first_seen_at: new Date(at(D, '16:30')).toISOString(),
+    }));
+    const query = {
+      select: () => query,
+      eq: () => query,
+      gte: () => query,
+      lt: () => query,
+      order: (col) => {
+        pages.push(`order:${col}`);
+        return query;
+      },
+      range: async (from, to) => {
+        pages.push(`${from}-${to}`);
+        return { data: all.slice(from, to + 1), error: null };
+      },
+    };
+    const map = await loadArrivals({ from: () => query }, 'u', 'intraday-v2', D, '2026-12-02');
+    expect(map.size).toBe(1005);
+    expect(pages.filter((p) => !p.startsWith('order'))).toEqual(['0-999', '1000-1999']);
+    expect(pages).toContain('order:bar_timestamp');
+  });
+
   it('keeps the earliest sighting, whatever order rows come in', () => {
     const map = arrivalMap([
       {
@@ -158,16 +220,18 @@ describe('the record of arrivals', () => {
   });
 
   it('says so, and makes nothing up, when the table is missing', async () => {
+    const failing = () =>
+      new Proxy(() => {}, {
+        get: (_t, prop) =>
+          prop === 'then'
+            ? (resolve) => resolve({ data: null, error: { message: 'x' } })
+            : failing(),
+        apply: () => failing(),
+      });
     const missing = {
       from: () => ({
         upsert: async () => ({ error: { message: 'relation does not exist' } }),
-        select: () => ({
-          eq: () => ({
-            eq: () => ({
-              gte: () => ({ lt: () => ({ limit: async () => ({ error: { message: 'x' } }) }) }),
-            }),
-          }),
-        }),
+        select: () => failing(),
       }),
     };
     expect((await recordArrivals(missing, 'u', 'intraday-v2', bars(), D, 0)).ok).toBe(false);

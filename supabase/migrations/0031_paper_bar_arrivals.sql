@@ -1,5 +1,6 @@
--- Paper trading by rules: when the app first saw each completed 5-minute bar, so a live paper
--- buy fills at the first bar opening strictly after its signal was actually processed, never
+-- Paper trading by rules: when the app first observed each completed 5-minute bar in a price
+-- read (the app's observation time, not the provider's publication time), so a live paper buy
+-- fills at the first bar starting strictly after its signal was actually processed, never
 -- earlier. Times are UTC. A row, once written, never changes (first_seen_at is the first sighting
 -- only); rows are kept 35 days. No existing table is changed.
 --
@@ -15,7 +16,7 @@ create table if not exists public.paper_bar_arrivals (
   symbol text not null,
   -- The bar's start
   bar_timestamp timestamptz not null,
-  -- The moment the app first had the completed bar
+  -- The moment the app first observed the completed bar (every bar of one read gets that read's time)
   first_seen_at timestamptz not null,
   created_at timestamptz not null default now(),
   unique (user_id, strategy, symbol, bar_timestamp)

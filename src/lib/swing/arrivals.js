@@ -1,8 +1,10 @@
 /**
- * When the app first saw each completed 5-minute bar (migration 0031), so a live paper buy fills
- * at the first bar opening strictly after its signal was actually processed. A row is written
- * once and never changed; the first sighting wins. Before the migration runs, or when the table
- * cannot be read, nothing is recorded and the run says so: no arrival time is ever made up.
+ * When the app first observed each completed 5-minute bar (migration 0031), so a live paper buy
+ * fills at the first bar starting strictly after its signal was actually processed. This is the
+ * app's own observation time: every bar in one price read gets the moment of that read, which is
+ * when the app had it, not when the provider published it (that is not knowable from the data).
+ * A row is written once and never changed; the first observation wins. Before the migration runs,
+ * or when the table cannot be read, nothing is recorded and the run says so: no time is made up.
  */
 
 export const ARRIVALS_TABLE = 'paper_bar_arrivals';
@@ -47,23 +49,33 @@ export async function recordArrivals(client, userId, strategy, bars, day, seenAt
   }
 }
 
+const PAGE = 1000;
+
 /**
- * The day's first sightings as a Map of 'SYM|barStartSeconds' to ms, or null when they cannot
- * be read (the table is missing, or the read failed).
+ * The day's first observations as a Map of 'SYM|barStartSeconds' to ms, read page by page in a
+ * fixed order so none is cut off; null when they cannot all be read (the table is missing, or a
+ * read failed).
  */
 export async function loadArrivals(client, userId, strategy, day, nextDay) {
   if (!client || !userId) return null;
   try {
-    const { data, error } = await client
-      .from(ARRIVALS_TABLE)
-      .select('symbol, bar_timestamp, first_seen_at')
-      .eq('user_id', userId)
-      .eq('strategy', strategy)
-      .gte('bar_timestamp', day)
-      .lt('bar_timestamp', nextDay)
-      .limit(5000);
-    if (error) return null;
-    return arrivalMap(data);
+    const rows = [];
+    for (let from = 0; ; from += PAGE) {
+      const { data, error } = await client
+        .from(ARRIVALS_TABLE)
+        .select('symbol, bar_timestamp, first_seen_at')
+        .eq('user_id', userId)
+        .eq('strategy', strategy)
+        .gte('bar_timestamp', day)
+        .lt('bar_timestamp', nextDay)
+        .order('bar_timestamp', { ascending: true })
+        .order('symbol', { ascending: true })
+        .range(from, from + PAGE - 1);
+      if (error) return null;
+      rows.push(...(data || []));
+      if (!data || data.length < PAGE) break;
+    }
+    return arrivalMap(rows);
   } catch {
     return null;
   }
@@ -81,6 +93,6 @@ export function arrivalMap(rows) {
   return map;
 }
 
-/** When a bar (its symbol and start in seconds) was first seen, in ms; null when not recorded. */
+/** When the app first observed a bar (its symbol and start in seconds), in ms; null if none. */
 export const firstSeen = (arrivals, symbol, startSec) =>
   arrivals?.get(key(symbol, startSec)) ?? null;

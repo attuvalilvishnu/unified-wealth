@@ -238,7 +238,8 @@ const nextDay = (day) => {
  * and then the replay of the days after them. Returns { key, label, name, description, rules,
  * settings, summary, open, trades, days, events, watch, feed, asOf, estimate, stoppedToday,
  * toSave (complete days not saved yet), arrivals ('recorded' when live buys wait for a bar after
- * their signal was seen, 'not-recorded' when the times could not be kept) }. `arrivals` is the
+ * their signal was observed, 'partial' when some signal bars had no record, 'not-recorded' when
+ * the times could not be kept) }. `arrivals` is the
  * Map of first sightings for the live run; the backtest never uses it.
  */
 export function intradayV2Report(bars, settings, saved = [], now = Date.now(), arrivals = null) {
@@ -285,7 +286,9 @@ export function intradayV2Report(bars, settings, saved = [], now = Date.now(), a
     feed: run.feed,
     asOf: run.asOf,
     stoppedToday: run.stoppedToday,
-    arrivals: arrivals ? 'recorded' : 'not-recorded',
+    // 'not-recorded': no observation times could be kept or read; 'partial': some signal bars had
+    // none and were timed at the next bar's open
+    arrivals: !arrivals ? 'not-recorded' : run.arrivalGaps > 0 ? 'partial' : 'recorded',
     unfilled: started ? run.unfilled : [],
     skipped: all.skipped,
     estimate: {

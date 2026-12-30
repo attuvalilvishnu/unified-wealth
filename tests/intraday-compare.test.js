@@ -64,6 +64,27 @@ describe("V1's comparison variants", () => {
     expect(v1.trades[0]).toMatchObject({ buyTime: '2026-12-01T15:05:00.000Z', buyPrice: 100.5 });
   });
 
+  it('while the session runs: no fill until the next bar exists, then its open', () => {
+    const nextOpen = INTRADAY_V1_VARIANTS['v1-next-open'].rules;
+    const rows = [...range(), [100.1, 100.5], [100.7, 101], [101, 101.2]];
+    // 10:05: only the breakout bar (10:00) has ended, so nothing is bought yet
+    const early = simulateIntraday(
+      { SPY: { '2026-12-01': day(rows.slice(0, 7)) } },
+      { rules: nextOpen, now: Date.UTC(2026, 11, 1, 15, 6) },
+    );
+    expect(early.open).toEqual([]);
+    expect(early.trades).toEqual([]);
+    // 10:10: the breakout is the second-to-last bar: bought at the latest bar's open, still open
+    const later = simulateIntraday(
+      { SPY: { '2026-12-01': day(rows.slice(0, 8)) } },
+      { rules: nextOpen, now: Date.UTC(2026, 11, 1, 15, 11) },
+    );
+    expect(later.trades).toEqual([]);
+    expect(later.open).toMatchObject([
+      { buyTime: '2026-12-01T15:05:00.000Z', buyPrice: 100.7, price: 101 },
+    ]);
+  });
+
   it('can stop out on the bar it buys at', () => {
     const rows = [...range(), [100.1, 100.5], [100.4, 99.5], [99.5, 99.5]];
     const t = breakout(day(pad(rows)), INTRADAY_V1_VARIANTS['v1-next-open'].rules).trade;

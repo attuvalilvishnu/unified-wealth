@@ -59,11 +59,13 @@ const iso = (ms) => new Date(ms).toISOString();
  * Replays Intraday V2 over 5-minute bars ({ SYM: { day: [{ t, o, h, l, c, v }] } }) from `start`
  * (the moment Start was pressed, ISO; null for every day). `carry` ({ lastDay, equity }) starts
  * from saved history: days up to lastDay are not traded again, and the money starts at equity.
- * `arrivals` (live paper trading only) holds when the app first saw each bar: a signal then buys
- * at the first bar opening strictly after that moment, never earlier. Without it (a backtest, or
- * before arrivals are recorded) a signal buys at the next bar's open, with no feed delay modelled.
- * Returns { trades, open, equity ([{ day, equity, returnPct }]), events, watch, cash, asOf, feed,
- * stoppedToday, skipped, unfilled }.
+ * `arrivals` (live paper trading only) holds when the app first observed each bar in a price
+ * read: the moment the app had it, not when the provider published it. A signal then buys at the
+ * open of the first of that stock's actual bars starting strictly after that moment, never
+ * earlier. Without it (a backtest, or before arrivals are recorded) a signal buys at the next
+ * bar's open, with no feed delay modelled; a signal bar missing from a recorded day buys the same
+ * way and is counted in arrivalGaps. Returns { trades, open, equity ([{ day, equity, returnPct }]),
+ * events, watch, cash, asOf, feed, stoppedToday, skipped, unfilled, arrivalGaps }.
  */
 export function simulateIntradayV2(
   barsBySymbol,
@@ -105,6 +107,8 @@ export function simulateIntradayV2(
     skipped: [],
     // Signals whose buy could not happen before the close, waiting for a bar after they were seen
     unfilled: [],
+    // Live signals whose bar had no observation record although arrivals were being kept
+    arrivalGaps: 0,
   };
   let cash = carry?.equity ?? amount;
   const vols = Object.fromEntries(symbols.map((s) => [s, []]));
@@ -194,8 +198,8 @@ export function simulateIntradayV2(
         if (traded) {
           // The last bar's signal buys at this bar's open
           const p = pending.get(s);
-          // A signal seen late waits for the first bar opening after it was seen
-          if (p && !(p.eligible > startMsBar)) {
+          // A signal observed late waits for the first of this stock's bars starting after it
+          if (p && !(p.processed !== null && startMsBar <= p.processed)) {
             pending.delete(s);
             if (!stopped && positions.size < rules.maxOpen && canBuyAt(startMsBar)) {
               const spend = Math.min(startEquity / INTRADAY_V2.slots, cash);
@@ -218,7 +222,8 @@ export function simulateIntradayV2(
                   trailOn: false,
                   lastPrice: b.o,
                   fresh: true,
-                  arrival: p.arrival ?? null,
+                  // The bar it filled at: the first actual bar after the signal was processed
+                  arrival: p.arrival ? { ...p.arrival, eligible: iso(startMsBar) } : null,
                 };
                 positions.set(s, pos);
                 entries[s] = (entries[s] || 0) + 1;
@@ -283,25 +288,24 @@ export function simulateIntradayV2(
           else if (positions.size + pending.size >= rules.maxOpen) reason = 'full';
           else if (lastBar) reason = 'late';
           if (!reason && traded && canBuyAt(endMs)) {
-            // Live: processed when the app first had the bar (never before it ended); the buy
-            // is at the first bar opening strictly after that
-            const seen = firstSeen(arrivals, s, t);
+            // Live: processed when the app first observed the bar (never before it ended); the
+            // buy is at the first of this stock's bars starting strictly after that
+            const seen = arrivals ? firstSeen(arrivals, s, t) : null;
             const processed = seen === null ? null : Math.max(seen, endMs);
-            const eligible =
-              processed === null ? null : (Math.floor(processed / barMs) + 1) * barMs;
+            if (arrivals && seen === null) result.arrivalGaps += 1;
             pending.set(s, {
               time: b.end,
               price: b.c,
-              eligible,
-              arrival:
-                processed === null
-                  ? null
-                  : {
-                      signalBar: iso(startMsBar),
-                      firstSeen: iso(seen),
-                      processed: iso(processed),
-                      eligible: iso(eligible),
-                    },
+              processed,
+              arrival: !arrivals
+                ? null
+                : {
+                    signalBar: iso(startMsBar),
+                    // When the app first observed the bar (null: no record was kept)
+                    observedAt: seen === null ? null : iso(seen),
+                    processed: processed === null ? null : iso(processed),
+                    eligible: null,
+                  },
             });
             result.events.push({ kind: 'signal', time: b.end, symbol: s, price: b.c });
             reason = 'pending';
