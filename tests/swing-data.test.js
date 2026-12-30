@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { completedDays, fetchDailyPrices } from '@/lib/swing/data';
+import { completedDays, fetchDailyPrices, yahooJson } from '@/lib/swing/data';
 
 // 9:30 AM New York (14:30 UTC) on made-up days, in seconds
 const at = (day) => Date.parse(`${day}T14:30:00Z`) / 1000;
@@ -110,5 +110,26 @@ describe('reads at the same moment', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(a).toBe(b);
     expect(b).toBe(c);
+  });
+});
+
+describe('a Yahoo read that fails', () => {
+  it('is tried once more, so a one-off failure does not count', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('timeout'))
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ fine: true }) });
+    vi.stubGlobal('fetch', fetchMock);
+    expect(await yahooJson('https://example.test/a', 1000, { retryAfterMs: 0 })).toEqual({
+      fine: true,
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('counts as missing only when the second try fails too', async () => {
+    const fetchMock = vi.fn(async () => ({ ok: false }));
+    vi.stubGlobal('fetch', fetchMock);
+    expect(await yahooJson('https://example.test/b', 1000, { retryAfterMs: 0 })).toBeNull();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 });

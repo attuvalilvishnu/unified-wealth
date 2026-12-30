@@ -52,18 +52,14 @@ async function readDaily(symbol) {
   const hit = cache.get(symbol);
   if (hit && Date.now() - hit.at < FRESH_MS) return hit.value;
   try {
-    const res = await fetch(
+    const json = await yahooJson(
       `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(
         symbol,
       )}?range=10y&interval=1d`,
-      {
-        headers: { 'User-Agent': 'Mozilla/5.0', Accept: 'application/json' },
-        signal: AbortSignal.timeout(8000),
-        cache: 'no-store',
-      },
+      8000,
     );
-    if (!res.ok) return hit?.value ?? null;
-    const result = (await res.json())?.chart?.result?.[0];
+    if (!json) return hit?.value ?? null;
+    const result = json?.chart?.result?.[0];
     const quote = result?.indicators?.quote?.[0] || {};
     const closes = quote.close || [];
     const adj = result?.indicators?.adjclose?.[0]?.adjclose || [];
@@ -186,22 +182,37 @@ async function readHourlyBars(symbol, now) {
 }
 
 async function readHourly(symbol, range, now) {
-  try {
-    const res = await fetch(
-      `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(
-        symbol,
-      )}?range=${range}&interval=60m`,
-      {
+  const json = await yahooJson(
+    `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(
+      symbol,
+    )}?range=${range}&interval=60m`,
+    10000,
+  );
+  return json ? groupHourly(json?.chart?.result?.[0], now) : null;
+}
+
+const RETRY_AFTER_MS = 1000;
+
+/**
+ * A Yahoo chart read as JSON, or null when it fails twice: a read that fails (an error, a timeout
+ * or a refusal) is tried once more a second later, so a one-off failure does not mark a symbol's
+ * prices missing.
+ */
+export async function yahooJson(url, timeoutMs, { retryAfterMs = RETRY_AFTER_MS } = {}) {
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    if (attempt) await new Promise((resolve) => setTimeout(resolve, retryAfterMs));
+    try {
+      const res = await fetch(url, {
         headers: { 'User-Agent': 'Mozilla/5.0', Accept: 'application/json' },
-        signal: AbortSignal.timeout(10000),
+        signal: AbortSignal.timeout(timeoutMs),
         cache: 'no-store',
-      },
-    );
-    if (!res.ok) return null;
-    return groupHourly((await res.json())?.chart?.result?.[0], now);
-  } catch {
-    return null;
+      });
+      if (res.ok) return await res.json();
+    } catch {
+      // tried again below, once
+    }
   }
+  return null;
 }
 
 /** Yahoo's hourly chart result as completed bars per New York day. */
