@@ -10,6 +10,9 @@ import { easternDayOf } from '@/lib/swing/clock';
 import { SWING_RUN_KEYS, intradayV2Report, swingV2Report } from '@/lib/swing/runs';
 import { cachedSwingV2Estimates } from '@/lib/swing/estimatesCache';
 
+// The 60 days of hourly bars read for the page cover a run started this recently
+const RECENT_RUN_MS = 55 * 24 * 60 * 60 * 1000;
+
 /** A V2 report ({ key } of RUN_KEYS) for a member's run settings, saving finished intraday days. */
 export async function loadRunReport(
   key,
@@ -18,11 +21,21 @@ export async function loadRunReport(
 ) {
   if (SWING_RUN_KEYS.includes(key)) {
     // Hourly prices only matter for open trades: a version not started needs the daily ones only
-    const data = run.start
-      ? (cache.swing ||= loadSwingV2Data(now))
-      : (cache.swingDaily ||= loadSwingV2Data(now, { hourly: false }));
-    // The page asks for the backtests apart, so its trades show without waiting for them
-    if (!withEstimates) return swingV2Report(key, await data, run, now, {}, { log });
+    const recentOnly = !withEstimates && run.start && now - Date.parse(run.start) < RECENT_RUN_MS;
+    const data = recentOnly
+      ? null
+      : run.start
+        ? (cache.swing ||= loadSwingV2Data(now))
+        : (cache.swingDaily ||= loadSwingV2Data(now, { hourly: false }));
+    // The page asks for the backtests apart, so its trades show without waiting for them; a run
+    // started within the last 55 days needs only the last 60 days of hourly bars, read quickly
+    if (!withEstimates) {
+      const recent = run.start && now - Date.parse(run.start) < RECENT_RUN_MS;
+      const prices = recent
+        ? (cache.swingRecent ||= loadSwingV2Data(now, { recentHourly: true }))
+        : data;
+      return swingV2Report(key, await prices, run, now, {}, { log });
+    }
     cache.estimates ||= cachedSwingV2Estimates();
     const [prices, estimates] = await Promise.all([data, cache.estimates]);
     return swingV2Report(key, prices, run, now, estimates, { log });

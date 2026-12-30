@@ -20,13 +20,33 @@ const fail = (error, status) => NextResponse.json({ error }, { status });
 export const maxDuration = 60;
 
 /** Paper trading by swing rules: the member's choices, each list's paper trades and estimate. */
-export async function GET() {
+export async function GET(request) {
   const ctx = await getAuthenticatedContext();
   if (ctx.configured && !ctx.user) return fail('Unauthorized', 401);
   // Private to the admin, as the page is: anyone else is told nothing is here
   if (!canViewPaperTrading(ctx.user)) return fail('Not found', 404);
   const settings = readSwingPaper(ctx.user);
+  const params = new URL(request.url).searchParams;
+  // ?part=extras: the 10-year estimate and the XEQT comparison, which the page fills in after
+  // the trades
+  if (params.get('part') === 'extras') {
+    const [prices, holdPct] = await Promise.all([
+      loadStrategyPrices(),
+      settings.start ? holdReturnPct(settings.startDay) : null,
+    ]);
+    return NextResponse.json({ estimates: strategyEstimates(prices), holdPct });
+  }
   const prices = await loadStrategyPrices();
+  // ?extras=later: the trades only, so the page shows them without waiting for the rest
+  if (params.get('extras') === 'later') {
+    return NextResponse.json({
+      settings,
+      rules: RULES,
+      estimates: null,
+      strategies: paperReport(prices, settings.start),
+      holdPct: null,
+    });
+  }
   return NextResponse.json({
     settings,
     rules: RULES,

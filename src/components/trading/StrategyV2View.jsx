@@ -527,7 +527,7 @@ export function SwingV2View({ data, failed, saving, error, saveRun, panel, setPa
       <p className={styles.note}>This strategy could not be loaded just now. Try again shortly.</p>
     );
   if (!data) {
-    return <Loading text="Reading 10 years of daily prices and 3 years of hourly prices…" />;
+    return <Loading text="Loading today’s trades and prices…" />;
   }
   const r = data.report;
   const run = r.settings;

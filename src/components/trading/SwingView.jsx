@@ -113,12 +113,24 @@ export function SwingView({ initialTab = 'swing', initialVersion = 'v1' }) {
   const version = tab === 'intraday' ? intradayVersion : swingVersion;
   const runKey = runKeyOf(tab, version);
 
+  // The trades first; the 10-year estimate and the XEQT comparison follow apart, and are kept
+  // across reloads of the trades
   const load = () =>
-    fetch('/api/swing')
+    fetch('/api/swing?extras=later')
       .then((res) => (res.ok ? res.json() : Promise.reject(new Error())))
       .then((json) => {
-        setData(json);
+        setData((d) => ({
+          ...json,
+          estimates: d?.estimates ?? null,
+          holdPct: d?.holdPct ?? null,
+        }));
         setFailed(false);
+        return fetch('/api/swing?part=extras')
+          .then((res) => (res.ok ? res.json() : null))
+          .then((extras) => {
+            if (extras) setData((d) => (d ? { ...d, ...extras } : d));
+          })
+          .catch(() => {});
       })
       .catch(() => setFailed(true));
 
@@ -433,7 +445,7 @@ export function SwingView({ initialTab = 'swing', initialVersion = 'v1' }) {
         {tabs}
         {versions}
         <SameStocks />
-        <Loading text="Reading 10 years of prices for both lists…" />
+        <Loading text="Loading today’s trades and prices…" />
       </div>
     );
   }
@@ -558,7 +570,7 @@ export function SwingView({ initialTab = 'swing', initialVersion = 'v1' }) {
       <div className={styles.grid}>
         {keys.map((key) => {
           const s = strategies[key];
-          const est = estimates[key];
+          const est = estimates?.[key];
           const sum = s.summary;
           const expectedPct =
             est?.perYearPct != null
@@ -615,9 +627,15 @@ export function SwingView({ initialTab = 'swing', initialVersion = 'v1' }) {
                 <p className={styles.note}>Starts recording when you press Start.</p>
               )}
               <p className={styles.estimate}>
-                10-year estimate (since {longDay(est?.since)}): {pct(est?.perYearPct)} a year, right{' '}
-                {pct(est?.rightPct, { signed: false, digits: 0 })} of {est?.trades} trades, deepest
-                fall {pct(est?.worstDropPct)}.
+                {est ? (
+                  <>
+                    10-year estimate (since {longDay(est.since)}): {pct(est.perYearPct)} a year,
+                    right {pct(est.rightPct, { signed: false, digits: 0 })} of {est.trades} trades,
+                    deepest fall {pct(est.worstDropPct)}.
+                  </>
+                ) : (
+                  'Working out the 10-year estimate…'
+                )}
               </p>
               <WatchButton strategy={s} onOpen={() => setWatching(key)} />
             </Card>

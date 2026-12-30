@@ -169,6 +169,25 @@ export function fetchHourlyBars(symbol, now = Date.now()) {
   return shared(hourlyReads, symbol, () => readHourlyBars(symbol, now));
 }
 
+const recentHistory = (globalThis.__swingRecentHistory ||= new Map());
+
+/**
+ * A symbol's hourly bars for the last 60 days only: enough for a paper run started within them,
+ * and read in a fraction of the 3 years' time. The 3 years are used instead when already in
+ * memory. Re-read every 10 minutes, as the recent bars are.
+ */
+export function fetchRecentHourlyBars(symbol, now = Date.now()) {
+  const full = hourlyCache.get(symbol);
+  if (full && now - full.at < DAY) return fetchHourlyBars(symbol, now);
+  return shared(hourlyReads, `${symbol}:60d`, async () => {
+    const hit = recentHistory.get(symbol);
+    if (hit && now - hit.at < FRESH_MS) return hit.value;
+    const value = await readHourly(symbol, '60d', now);
+    if (value) recentHistory.set(symbol, { at: now, value });
+    return value ?? hit?.value ?? null;
+  });
+}
+
 async function readHourlyBars(symbol, now) {
   const full = hourlyCache.get(symbol);
   const base = full && now - full.at < DAY ? full.value : await readHourly(symbol, '730d', now);
@@ -239,7 +258,10 @@ export function groupHourly(result, now = Date.now()) {
  * bars }, failed: [symbols whose prices could not be read], hourlyFailed: [symbols with daily
  * prices but no hourly ones] }.
  */
-export async function loadSwingV2Data(now = Date.now(), { hourly: withHourly = true } = {}) {
+export async function loadSwingV2Data(
+  now = Date.now(),
+  { hourly: withHourly = true, recentHourly = false } = {},
+) {
   const symbols = [...new Set(Object.values(STRATEGIES).flatMap((s) => s.symbols))];
   const daily = {};
   const hourly = {};
@@ -247,7 +269,11 @@ export async function loadSwingV2Data(now = Date.now(), { hourly: withHourly = t
     symbols.map(async (s) => {
       const [d, h] = await Promise.all([
         fetchDailyPrices(s),
-        withHourly ? fetchHourlyBars(s, now) : null,
+        withHourly
+          ? recentHourly
+            ? fetchRecentHourlyBars(s, now)
+            : fetchHourlyBars(s, now)
+          : null,
       ]);
       daily[s] = d;
       hourly[s] = h;
