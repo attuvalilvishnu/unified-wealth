@@ -77,6 +77,9 @@ export function simulateIntradayV2(
     carry = null,
     rules = INTRADAY_V2_RULES,
     arrivals = null,
+    // For the trial export only: every breakout above the opening range from Start on, with the
+    // reason it was not bought. Recording only; nothing it records changes a decision
+    log = false,
   } = {},
 ) {
   const symbols = INTRADAY_V2.symbols.filter((s) => barsBySymbol[s]);
@@ -109,6 +112,7 @@ export function simulateIntradayV2(
     unfilled: [],
     // Live signals whose bar had no observation record although arrivals were being kept
     arrivalGaps: 0,
+    ...(log ? { signalLog: [] } : {}),
   };
   let cash = carry?.equity ?? amount;
   const vols = Object.fromEntries(symbols.map((s) => [s, []]));
@@ -326,6 +330,8 @@ export function simulateIntradayV2(
           else if (entriesToday + pending.size >= rules.maxEntriesPerDay) reason = 'max-day';
           else if (positions.size + pending.size >= rules.maxOpen) reason = 'full';
           else if (lastBar) reason = 'late';
+          const decided = reason;
+          const waitingBefore = pending.size;
           if (!reason && traded && canBuyAt(endMs)) {
             // Live: processed when the app first observed the bar (never before it ended); the
             // buy is at the first of this stock's bars starting strictly after that
@@ -348,6 +354,24 @@ export function simulateIntradayV2(
             });
             result.events.push({ kind: 'signal', time: b.end, symbol: s, price: b.c });
             reason = 'pending';
+          }
+          if (log && traded && !['below', 'holding', 'pending'].includes(decided)) {
+            result.signalLog.push({
+              day: D,
+              time: b.end,
+              symbol: s,
+              // 'signal' (a buy waits for the next bar), 'not-started' (before Start or paused),
+              // or the reason it was not taken
+              state: decided ?? (reason === 'pending' ? 'signal' : 'not-started'),
+              price: b.c,
+              rangeHigh: r.hi,
+              vwap: vw,
+              volRatio: avgVol ? b.v / avgVol : null,
+              open: positions.size,
+              waiting: waitingBefore,
+              entriesToday,
+              stopped,
+            });
           }
           why[s] = { reason, price: b.c, vwap: vw, volRatio: avgVol ? b.v / avgVol : null };
         }

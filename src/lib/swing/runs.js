@@ -15,6 +15,7 @@ import {
   summarizeV2,
 } from '@/lib/swing/swingV2';
 import { COMMON_START } from '@/lib/swing/metrics';
+import { nyMoment } from '@/lib/swing/clock';
 import { tradeStats } from '@/lib/swing/compare';
 import { INTRADAY_V2, INTRADAY_V2_RULES, simulateIntradayV2 } from '@/lib/swing/intradayV2';
 
@@ -175,7 +176,14 @@ const newestFirst = (list) => [...list].reverse();
  * failed, portfolios: { medium, higher: { key, label, description, summary, open, pending,
  * trades, signals, months } }, estimates }.
  */
-export function swingV2Report(key, data, settings, now = Date.now(), estimates = null) {
+export function swingV2Report(
+  key,
+  data,
+  settings,
+  now = Date.now(),
+  estimates = null,
+  { log = false } = {},
+) {
   const version = versionOf(key);
   const daily = prepareAll(data.daily);
   const portfolios = {};
@@ -189,6 +197,7 @@ export function swingV2Report(key, data, settings, now = Date.now(), estimates =
       start: settings.start || new Date(now).toISOString(),
       pauses: settings.pauses,
       now,
+      log,
     });
     asOf = run.asOf;
     portfolios[list.key] = {
@@ -209,6 +218,16 @@ export function swingV2Report(key, data, settings, now = Date.now(), estimates =
         ? Object.entries(run.months).map(([month, g]) => ({ month, returnPct: (g - 1) * 100 }))
         : [],
       events: settings.start ? run.events : [],
+      // For the trial export only (with `log`): the value at each close from Start on, and every
+      // signal with its state
+      ...(log
+        ? {
+            equity: settings.start
+              ? run.equity.filter((e) => nyMoment(e.day, '16:00') > settings.start)
+              : [],
+            signalLog: settings.start ? run.signalLog : [],
+          }
+        : {}),
     };
   }
   return {
@@ -242,7 +261,14 @@ const nextDay = (day) => {
  * the times could not be kept) }. `arrivals` is the
  * Map of first sightings for the live run; the backtest never uses it.
  */
-export function intradayV2Report(bars, settings, saved = [], now = Date.now(), arrivals = null) {
+export function intradayV2Report(
+  bars,
+  settings,
+  saved = [],
+  now = Date.now(),
+  arrivals = null,
+  { log = false } = {},
+) {
   const last = saved.at(-1);
   const run = simulateIntradayV2(bars, {
     amount: settings.amount,
@@ -251,6 +277,7 @@ export function intradayV2Report(bars, settings, saved = [], now = Date.now(), a
     carry: last ? { lastDay: last.day, equity: Number(last.equity) } : null,
     now,
     arrivals,
+    log,
   });
   const savedDays = saved.map((r) => ({
     day: r.day,
@@ -291,6 +318,15 @@ export function intradayV2Report(bars, settings, saved = [], now = Date.now(), a
     arrivals: !arrivals ? 'not-recorded' : run.arrivalGaps > 0 ? 'partial' : 'recorded',
     unfilled: started ? run.unfilled : [],
     skipped: all.skipped,
+    // For the trial export only (with `log`): every breakout from Start on with its outcome, the
+    // run's own skipped days and symbols, and how many live signals had no arrival record
+    ...(log
+      ? {
+          signalLog: started ? run.signalLog : [],
+          runSkipped: started ? run.skipped : [],
+          arrivalGaps: run.arrivalGaps,
+        }
+      : {}),
     estimate: {
       ...allSummary,
       avgMinutes: avgMinutes(all.trades),

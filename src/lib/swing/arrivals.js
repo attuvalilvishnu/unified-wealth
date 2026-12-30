@@ -95,6 +95,37 @@ export async function loadArrivals(client, userId, strategy, day) {
   }
 }
 
+/**
+ * Every first observation from New York day `fromDay` to `toDay`, both included, as loadArrivals
+ * gives one day's; null when they cannot all be read. For the trial export.
+ */
+export async function loadArrivalsBetween(client, userId, strategy, fromDay, toDay) {
+  if (!client || !userId) return null;
+  const from = newYorkDayBounds(fromDay).from;
+  const to = newYorkDayBounds(toDay).to;
+  try {
+    const rows = [];
+    for (let at = 0; ; at += PAGE) {
+      const { data, error } = await client
+        .from(ARRIVALS_TABLE)
+        .select('symbol, bar_timestamp, first_seen_at')
+        .eq('user_id', userId)
+        .eq('strategy', strategy)
+        .gte('bar_timestamp', from)
+        .lt('bar_timestamp', to)
+        .order('bar_timestamp', { ascending: true })
+        .order('symbol', { ascending: true })
+        .range(at, at + PAGE - 1);
+      if (error) return null;
+      rows.push(...(data || []));
+      if (!data || data.length < PAGE) break;
+    }
+    return arrivalMap(rows);
+  } catch {
+    return null;
+  }
+}
+
 /** Rows of { symbol, bar_timestamp, first_seen_at } as the Map the replay reads. */
 export function arrivalMap(rows) {
   const map = new Map();

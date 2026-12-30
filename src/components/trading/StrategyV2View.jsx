@@ -1,14 +1,21 @@
 'use client';
 
-import { ChevronRight, Download, ListChecks } from 'lucide-react';
+import {
+  ChevronRight,
+  Download,
+  FileArchive,
+  FileOutput,
+  FileText,
+  ListChecks,
+} from 'lucide-react';
 import Link from 'next/link';
-import { useEffect, useState } from 'react';
-import { flushSync } from 'react-dom';
+import { useEffect, useRef, useState } from 'react';
+import { createPortal, flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import { Badge } from '@/components/common/Badge';
 import { Button } from '@/components/common/Button';
 import { Card } from '@/components/common/Card';
-import { Modal } from '@/components/common/Modal';
+import { Modal, ModalHeaderAction } from '@/components/common/Modal';
 import { PillSwitch } from '@/components/common/PillSwitch';
 import { PlanSheet } from '@/components/calculator/PlanSheet';
 import { PdfPreview } from '@/components/tax/PdfPreview';
@@ -22,6 +29,7 @@ import { STOCK_NAMES, SwingGuideContent } from './SwingRulesGuide';
 import guideStyles from './SwingRulesGuide.module.css';
 import styles from './SwingView.module.css';
 import v2 from './StrategyV2.module.css';
+import menuStyles from '@/components/common/ExportButton.module.css';
 
 const PAGE = 10;
 const AMOUNTS = [1000, 2000, 5000, 10000];
@@ -1393,6 +1401,133 @@ export function StrategiesExport({ kind, onClose }) {
   );
 }
 
+/**
+ * Downloads the paper-trading trial's data as one ZIP for a review: every strategy, from the
+ * trial's first session to the latest completed one (trades, a daily summary, signals and
+ * executions, the jobs' logs and the configuration). Throws when it could not be made.
+ */
+async function downloadTrialZip() {
+  const res = await fetch('/api/swing/export', { cache: 'no-store' });
+  if (!res.ok) throw new Error('export failed');
+  const name =
+    /filename="([^"]+)"/.exec(res.headers.get('content-disposition') || '')?.[1] ||
+    `paper-trading-export-${new Date().toLocaleDateString('en-CA')}.zip`;
+  const url = URL.createObjectURL(await res.blob());
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+const MENU_WIDTH = 260;
+
+/**
+ * The page's Export button: a menu with the tab's strategies as a PDF (opened as a preview) or
+ * the whole trial's data as a ZIP (downloaded straight away). The menu is drawn over the page,
+ * kept on screen under the button.
+ */
+export function ExportMenu({ kind, onPdf, onError }) {
+  const [place, setPlace] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const buttonRef = useRef(null);
+  const menuRef = useRef(null);
+  const open = place !== null;
+  useEffect(() => {
+    if (!open) return undefined;
+    const close = () => setPlace(null);
+    const onPointerDown = (event) => {
+      if (!buttonRef.current?.contains(event.target) && !menuRef.current?.contains(event.target))
+        close();
+    };
+    const onKeyDown = (event) => event.key === 'Escape' && close();
+    document.addEventListener('pointerdown', onPointerDown);
+    document.addEventListener('keydown', onKeyDown);
+    window.addEventListener('scroll', close, true);
+    window.addEventListener('resize', close);
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('scroll', close, true);
+      window.removeEventListener('resize', close);
+    };
+  }, [open]);
+  const toggle = () => {
+    if (open) return setPlace(null);
+    const box = buttonRef.current.getBoundingClientRect();
+    const left = Math.min(Math.max(8, box.right - MENU_WIDTH), window.innerWidth - MENU_WIDTH - 8);
+    setPlace({ top: box.bottom + 8, left: Math.max(8, left) });
+  };
+  const zip = async () => {
+    setPlace(null);
+    setBusy(true);
+    onError?.(null);
+    try {
+      await downloadTrialZip();
+    } catch {
+      onError?.('The trial data could not be exported. Try again in a moment.');
+    }
+    setBusy(false);
+  };
+  return (
+    <>
+      <button
+        ref={buttonRef}
+        type="button"
+        className={styles.headerButton}
+        onClick={toggle}
+        disabled={busy}
+        aria-haspopup="menu"
+        aria-expanded={open}
+      >
+        {busy ? (
+          <span className={menuStyles.spinner} aria-hidden="true" />
+        ) : (
+          <FileOutput size={16} aria-hidden="true" />
+        )}
+        <span>{busy ? 'Preparing ZIP…' : 'Export'}</span>
+      </button>
+      {open &&
+        createPortal(
+          <div
+            ref={menuRef}
+            className={menuStyles.menu}
+            role="menu"
+            style={{ top: place.top, left: place.left, width: MENU_WIDTH }}
+          >
+            <button
+              type="button"
+              role="menuitem"
+              className={menuStyles.item}
+              onClick={() => {
+                setPlace(null);
+                onPdf();
+              }}
+            >
+              <FileText size={16} aria-hidden="true" />
+              <span className={menuStyles.itemText}>
+                <strong>Strategies PDF</strong>
+                <span>
+                  Every {kind === 'intraday' ? 'intraday' : 'swing'} strategy, to read or share
+                </span>
+              </span>
+            </button>
+            <button type="button" role="menuitem" className={menuStyles.item} onClick={zip}>
+              <FileArchive size={16} aria-hidden="true" />
+              <span className={menuStyles.itemText}>
+                <strong>Trial data (ZIP)</strong>
+                <span>Every strategy since the trial began, for a review</span>
+              </span>
+            </button>
+          </div>,
+          document.body,
+        )}
+    </>
+  );
+}
+
 /** A PDF drawn first as a preview in a modal, then downloaded. */
 function PdfExport({ title, name, build, deps, onClose }) {
   const [preview, setPreview] = useState(null);
@@ -1416,14 +1551,7 @@ function PdfExport({ title, name, build, deps, onClose }) {
   const file = `${name}-${new Date().toLocaleDateString('en-CA')}.pdf`;
   return (
     <Modal open onClose={onClose} title={title} page>
-      <div className={v2.exportBar}>
-        {preview || failed ? (
-          <span className={styles.muted}>
-            {preview ? 'The PDF as it will download.' : 'The PDF could not be made.'}
-          </span>
-        ) : (
-          <Busy text="Reading every strategy and making the PDF…" />
-        )}
+      <ModalHeaderAction>
         <Button
           variant="primary"
           size="sm"
@@ -1433,7 +1561,16 @@ function PdfExport({ title, name, build, deps, onClose }) {
           <Download size={14} aria-hidden="true" />
           Download PDF
         </Button>
-      </div>
+      </ModalHeaderAction>
+      {!preview && (
+        <div className={v2.exportBar}>
+          {failed ? (
+            <span className={styles.muted}>The PDF could not be made.</span>
+          ) : (
+            <Busy text="Reading every strategy and making the PDF…" />
+          )}
+        </div>
+      )}
       {preview && <PdfPreview url={preview.url} title={`${title} preview`} />}
     </Modal>
   );

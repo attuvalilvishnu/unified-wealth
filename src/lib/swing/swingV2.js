@@ -207,6 +207,9 @@ export function simulateSwingV2(
     rules = SWING_V2_RULES,
     // Tests only: records each V2D entry's limit decision at its signal close and at its open
     trace = false,
+    // For the trial export only: every signal from Start on, bought or not, with its state.
+    // Recording only; nothing it records changes a decision
+    log = false,
   },
 ) {
   const v = typeof version === 'string' ? SWING_V2[version] : version;
@@ -228,6 +231,7 @@ export function simulateSwingV2(
 
   const result = {
     ...(trace ? { limitChecks: [], blockedChecks: [] } : {}),
+    ...(log ? { signalLog: [] } : {}),
     trades: [],
     open: [],
     pending: [],
@@ -651,6 +655,21 @@ export function simulateSwingV2(
       if (i === undefined || i - cand.index < v.candidateDays) continue;
       candidates.delete(s);
       if (live) result.events.push({ kind: 'expired', time: closeAt, symbol: s, since: cand.day });
+    }
+    if (log && live) {
+      for (const row of signals) {
+        result.signalLog.push({
+          day: D,
+          time: closeAt,
+          symbol: row.symbol,
+          // 'buy' (a buy waits for the next open), 'full', or the limit that blocked it
+          state: row.state,
+          price: row.price,
+          rsi: row.rsi,
+          dropPct: row.dropPct,
+          ...(row.candidate ? { confirmation: true, candidateDay: row.candidateDay } : {}),
+        });
+      }
     }
     result.signals = signals.map(({ candidate, index: _i, ...row }) => ({ ...row, day: D }));
     result.candidates = [...candidates.entries()].map(([symbol, c]) => ({

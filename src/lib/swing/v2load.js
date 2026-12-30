@@ -11,7 +11,11 @@ import { SWING_RUN_KEYS, intradayV2Report, swingV2Report } from '@/lib/swing/run
 import { cachedSwingV2Estimates } from '@/lib/swing/estimatesCache';
 
 /** A V2 report ({ key } of RUN_KEYS) for a member's run settings, saving finished intraday days. */
-export async function loadRunReport(key, run, { client, userId, now = Date.now(), cache = {} }) {
+export async function loadRunReport(
+  key,
+  run,
+  { client, userId, now = Date.now(), cache = {}, log = false },
+) {
   if (SWING_RUN_KEYS.includes(key)) {
     // Hourly prices only matter for open trades: a version not started needs the daily ones only
     const data = run.start
@@ -19,7 +23,7 @@ export async function loadRunReport(key, run, { client, userId, now = Date.now()
       : (cache.swingDaily ||= loadSwingV2Data(now, { hourly: false }));
     cache.estimates ||= cachedSwingV2Estimates();
     const [prices, estimates] = await Promise.all([data, cache.estimates]);
-    return swingV2Report(key, prices, run, now, estimates);
+    return swingV2Report(key, prices, run, now, estimates, { log });
   }
   cache.intraday ||= loadIntradayBars(now);
   const [bars, saved] = await Promise.all([
@@ -27,7 +31,7 @@ export async function loadRunReport(key, run, { client, userId, now = Date.now()
     loadSavedDays(client, userId, key, run.start),
   ]);
   const arrivals = run.start ? await liveArrivals(client, userId, key, bars, now) : null;
-  const { toSave, ...report } = intradayV2Report(bars, run, saved, now, arrivals);
+  const { toSave, ...report } = intradayV2Report(bars, run, saved, now, arrivals, { log });
   await saveDays(client, userId, key, run.start, toSave);
   return report;
 }

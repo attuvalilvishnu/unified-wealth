@@ -1,6 +1,6 @@
 'use client';
 
-import { ChevronRight, FileOutput, Info, ListChecks } from 'lucide-react';
+import { ChevronRight, Info, ListChecks } from 'lucide-react';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { Button } from '@/components/common/Button';
@@ -14,6 +14,7 @@ import { IntradayView } from './IntradayView';
 import { Loading, Updating } from './Loading';
 import {
   CompareView,
+  ExportMenu,
   IntradayV2View,
   SameStocks,
   StrategiesExport,
@@ -279,15 +280,7 @@ export function SwingView({ initialTab = 'swing', initialVersion = 'v1' }) {
         </>
       )}
       {(tab === 'swing' || tab === 'intraday') && (
-        <button
-          type="button"
-          className={styles.headerButton}
-          onClick={() => setExportKind(tab)}
-          aria-label={`Export every ${tab} strategy as a PDF`}
-        >
-          <FileOutput size={16} aria-hidden="true" />
-          <span>Export</span>
-        </button>
+        <ExportMenu kind={tab} onPdf={() => setExportKind(tab)} onError={setError} />
       )}
       {exportKind && <StrategiesExport kind={exportKind} onClose={() => setExportKind(null)} />}
     </PageHeader>

@@ -151,3 +151,51 @@ describe('a slot freed during a bar, whichever symbol comes first', () => {
     expect(on(r, 'QQQ').filter((e) => e.kind === 'signal')).toEqual([]);
   });
 });
+
+describe("the trial export's signal log", () => {
+  const go = (bars, rules, log) =>
+    simulateIntradayV2(Object.fromEntries(Object.entries(bars).map(([s, b]) => [s, chart(b)])), {
+      amount: 3000,
+      now: LATER,
+      rules,
+      log,
+    });
+  const cases = {
+    'a slot taken': [
+      { SPY: holder(HELD), QQQ: breaksAt(12) },
+      { ...INTRADAY_V2_RULES, maxOpen: 1 },
+    ],
+    'the loss limit': [{ SPY: holder(DIP), QQQ: breaksAt(20) }, TIGHT],
+  };
+  for (const [name, [bars, rules]] of Object.entries(cases)) {
+    it(`changes nothing the replay decides, with ${name}`, () => {
+      const plain = go(bars, rules, false);
+      const { signalLog, ...rest } = go(bars, rules, true);
+      expect(rest).toEqual(plain);
+      expect(plain.signalLog).toBeUndefined();
+      // Every signal the replay made is in the log as one, and nothing else is
+      const signals = plain.events.filter((e) => e.kind === 'signal');
+      expect(
+        signalLog.filter((x) => x.state === 'signal').map((x) => `${x.symbol}|${x.time}`),
+      ).toEqual(signals.map((e) => `${e.symbol}|${e.time}`));
+    });
+  }
+
+  it('records why a breakout was not bought', () => {
+    const { signalLog } = go(
+      { SPY: holder(HELD), QQQ: breaksAt(12) },
+      { ...INTRADAY_V2_RULES, maxOpen: 1 },
+      true,
+    );
+    expect(signalLog.find((x) => x.symbol === 'QQQ' && x.time === endOf(12))).toMatchObject({
+      state: 'full',
+      open: 1,
+      waiting: 0,
+    });
+    const limited = go({ SPY: holder(DIP), QQQ: breaksAt(20) }, TIGHT, true).signalLog;
+    expect(limited.find((x) => x.symbol === 'QQQ' && x.time === endOf(20))).toMatchObject({
+      state: 'stopped',
+      stopped: true,
+    });
+  });
+});

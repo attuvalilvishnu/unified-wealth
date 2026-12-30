@@ -330,3 +330,27 @@ describe('V2D and the existing limits on a buy', () => {
     expect(r.cancelled).toEqual([]);
   });
 });
+
+describe("the trial export's signal log", () => {
+  const stocks = () => ({
+    A: stock(240, [...flats(3), 'up', ...flats(8)]),
+    B: stock(242, ['up', ...flats(10)]),
+    C: stock(241, [...flats(2), 'up', ...flats(9)]),
+  });
+  for (const version of ['v2a', 'v2d']) {
+    it(`${version}: changes nothing the replay decides, and lists every signal with its state`, () => {
+      const plain = run(stocks(), { version, rules: { ...SWING_V2_RULES, slots: 1 } });
+      const logged = run(stocks(), { version, rules: { ...SWING_V2_RULES, slots: 1 }, log: true });
+      const { signalLog, ...rest } = logged;
+      expect(rest).toEqual(plain);
+      expect(plain.signalLog).toBeUndefined();
+      expect(signalLog.length).toBeGreaterThan(0);
+      // Each buy in the log is a buy the replay made at the next open
+      const bought = [...plain.trades, ...plain.open].map((t) => `${t.symbol}|${t.signalDay}`);
+      for (const s of signalLog.filter((x) => x.state === 'buy'))
+        expect(bought).toContain(`${s.symbol}|${s.day}`);
+      // With one slot, a second signal is logged as not bought
+      expect(signalLog.some((x) => x.state !== 'buy')).toBe(true);
+    });
+  }
+});
