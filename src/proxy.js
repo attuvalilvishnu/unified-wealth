@@ -15,6 +15,7 @@ const PROTECTED_PREFIXES = [
   '/community',
   '/settings',
   '/paper-trading',
+  '/swing',
   '/admin',
 ];
 

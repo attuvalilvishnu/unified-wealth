@@ -136,6 +136,11 @@ describe('choices moved out of the login', () => {
   it('are each in the migration', async () => {
     const fs = await import('node:fs');
     const sql = fs.readFileSync('supabase/migrations/0025_move_login_settings.sql', 'utf8');
-    for (const key of MOVED_SETTINGS) expect(sql.split(`'${key}'`).length).toBeGreaterThanOrEqual(4);
+    // Added after the move, never kept with the login: allowed by a later migration instead
+    const later = { swing_paper: 'supabase/migrations/0028_swing_paper.sql' };
+    for (const key of MOVED_SETTINGS) {
+      if (later[key]) expect(fs.readFileSync(later[key], 'utf8')).toContain(`'${key}'`);
+      else expect(sql.split(`'${key}'`).length).toBeGreaterThanOrEqual(4);
+    }
   });
 });

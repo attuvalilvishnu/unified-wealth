@@ -83,6 +83,7 @@ export const MOVED_SETTINGS = [
   'share_finances_with_spouse',
   'share_portfolio_value',
   'show_ai_button',
+  'swing_paper',
   'target_mix',
   'watchlist',
   'wealthsimple_plan',

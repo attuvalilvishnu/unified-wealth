@@ -1,0 +1,249 @@
+.page {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+
+.lead {
+  margin: 0 0 14px;
+  color: var(--text-secondary);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.note {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+
+.error {
+  margin: 8px 0 0;
+  color: var(--color-loss, #f43f5e);
+  font-size: 13px;
+}
+
+.controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.controlLabel,
+.since {
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+
+.since {
+  margin-right: auto;
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.result {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+  margin-bottom: 12px;
+  font-size: 14px;
+}
+
+.big {
+  font-size: 28px;
+  font-weight: 700;
+}
+
+.up {
+  color: var(--color-gain, #4cd964);
+}
+
+.down {
+  color: var(--color-loss, #f43f5e);
+}
+
+.stats {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 16px;
+  margin: 0 0 12px;
+}
+
+.stats dt {
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.stats dd {
+  margin: 2px 0 0;
+  color: var(--text-primary);
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.estimate {
+  margin: 0 0 12px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--bg-surface-elevated);
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.setups,
+.setupsNone {
+  font-size: 13px;
+}
+
+.setupsNone {
+  margin: 0;
+  color: var(--text-muted);
+}
+
+.setupsLabel {
+  color: var(--text-secondary);
+  font-weight: 600;
+}
+
+.setups ul {
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.setups li + li {
+  margin-top: 4px;
+}
+
+.setups a,
+.table a {
+  color: var(--text-primary);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.setups a:hover,
+.table a:hover {
+  text-decoration: underline;
+}
+
+.muted {
+  color: var(--text-muted);
+}
+
+.subhead {
+  margin: 4px 0 8px;
+  color: var(--text-secondary);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.subhead:not(:first-child) {
+  margin-top: 18px;
+}
+
+.tableWrap {
+  overflow-x: auto;
+}
+
+.table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.table th,
+.table td {
+  padding: 8px 6px;
+  border-top: 1px solid var(--border-subtle);
+  text-align: left;
+  vertical-align: top;
+  white-space: nowrap;
+}
+
+.table thead th {
+  border-top: 0;
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.num {
+  text-align: right !important;
+}
+
+.under {
+  display: block;
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
+.more {
+  margin-top: 10px;
+  padding: 6px 12px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.months {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  gap: 6px 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 13px;
+}
+
+.months li {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.rules {
+  margin: 0 0 10px;
+  padding-left: 18px;
+  color: var(--text-secondary);
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+.rules li + li {
+  margin-top: 6px;
+}
+
+@media (max-width: 820px) {
+  .grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 600px) {
+  .big {
+    font-size: 24px;
+  }
+
+  .since {
+    width: 100%;
+  }
+
+  /* The sell-by column gives way on a phone; Change shows the dollars under it */
+  .wide {
+    display: none;
+  }
+}
