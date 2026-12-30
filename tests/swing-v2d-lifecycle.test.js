@@ -68,6 +68,30 @@ const buysOf = (r, s) =>
 const flats = (n) => Array.from({ length: n }, () => 'flat');
 
 describe('V2D recovery window', () => {
+  it('buys a Day 4 confirmation at the Day 5 open', () => {
+    const r = run({ A: stock(240, [...flats(3), 'up', ...flats(8)]) });
+    expect(buysOf(r, 'A')).toEqual([DAYS[245]]);
+    expect(r.events.some((e) => e.kind === 'expired')).toBe(false);
+  });
+
+  it('keeps a Day 5 confirmation as an entry after its candidate ends that close', () => {
+    // Prices end at the Day 5 close: the candidate is gone, the entry waits for the Day 6 open
+    const r = run({ A: stock(240, [...flats(4), 'up']) });
+    expect(r.candidates).toEqual([]);
+    expect(r.pending).toMatchObject([{ symbol: 'A', signalDay: DAYS[245] }]);
+    // A confirmed candidate does not also expire
+    expect(r.events.some((e) => e.kind === 'expired')).toBe(false);
+    expect(r.events.filter((e) => e.kind === 'confirmed')).toHaveLength(1);
+  });
+
+  it('with no confirmation, is still watching after Day 4 and gone after Day 5', () => {
+    const day4 = run({ A: stock(240, flats(4)) });
+    expect(day4.candidates).toMatchObject([{ symbol: 'A', sessionsLeft: 1 }]);
+    const day5 = run({ A: stock(240, flats(5)) });
+    expect(day5.candidates).toEqual([]);
+    expect(day5.events.filter((e) => e.kind === 'expired')).toHaveLength(1);
+  });
+
   it('buys a Day 5 confirmation at the Day 6 open', () => {
     const r = run({ A: stock(240, [...flats(4), 'up', ...flats(8)]) });
     expect(buysOf(r, 'A')).toEqual([DAYS[246]]);
@@ -273,6 +297,28 @@ describe('V2D and the existing limits on a buy', () => {
     // The window, counted to the buy day: blocked while the earlier buy is inside it
     expect(buys({ maxEntriesPerWindow: 1, entryWindowDays: afterBuy })).toBe(2);
     expect(buys({ maxEntriesPerWindow: 1, entryWindowDays: afterBuy + 1 })).toBe(1);
+  });
+
+  it('several entries queued for one open each keep the slot they reserved', () => {
+    const rules = { ...SWING_V2_RULES, slots: 2 };
+    // A, B and C confirm on the same close; two slots: two are queued, the third is full
+    const r = run(
+      {
+        A: stock(240, ['up', ...flats(3)]),
+        B: stock(240, ['up', ...flats(3)]),
+        C: stock(240, ['up', ...flats(3)]),
+      },
+      { rules, trace: true },
+    );
+    expect(r.limitChecks.map((c) => c.close.slot).sort()).toEqual([1, 2]);
+    // At the open: the first holds 2 reservations (its own and the next), the second 1
+    expect(r.limitChecks.map((c) => [c.open.slotsFree, c.open.reserved])).toEqual([
+      [2, 2],
+      [1, 1],
+    ]);
+    expect(r.blockedChecks).toMatchObject([{ state: 'full', slotsFree: 0 }]);
+    expect([...r.trades, ...r.open]).toHaveLength(2);
+    expect(r.cancelled).toEqual([]);
   });
 
   it('reserves a slot for each entry waiting for its open, so a waiting entry is never crowded out', () => {

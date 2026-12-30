@@ -350,7 +350,7 @@ export function simulateSwingV2(
 
     // Yesterday's signals buy at today's open, the most oversold first
     const stillPending = [];
-    for (const p of pending) {
+    for (const [k, p] of pending.entries()) {
       const s = p.symbol;
       const i = index[s].get(D);
       const first = hourly?.[s]?.[D]?.[0];
@@ -374,6 +374,9 @@ export function simulateSwingV2(
             limit: entryBlock(s, p.signalIndex),
             // Slots free at this open, after the entries before it in this open have bought
             slotsFree: rules.slots - positions.size,
+            // Entries still holding a reservation, this one included: those not yet processed
+            // at this open and those carried over a holiday
+            reserved: pending.length - k + stillPending.length,
           },
         });
       }
@@ -594,9 +597,16 @@ export function simulateSwingV2(
           ...(row.candidate
             ? { candidate: true, candidateDay: row.candidateDay, signalIndex: row.index }
             : {}),
-          // The decision at this close, for the trace: the limits and the slots free at its turn
+          // The decision at this close, for the trace: the limits, the slots free at its turn and
+          // the slot it reserves (1 to slots)
           ...(trace && row.candidate
-            ? { closeCheck: { limit: blocked(row.symbol, row.index), slotsFree: row.slotsFree } }
+            ? {
+                closeCheck: {
+                  limit: blocked(row.symbol, row.index),
+                  slotsFree: row.slotsFree,
+                  slot: rules.slots - row.slotsFree + 1,
+                },
+              }
             : {}),
         });
         // A confirmed recovery becomes an entry for the next open; its candidate ends here

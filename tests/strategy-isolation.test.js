@@ -101,6 +101,7 @@ describe('strategies never share money or trades', () => {
         { cooldownSessions: 3, maxEntriesPerWindow: 2, entryWindowDays: 10, slots: 1 },
         { cooldownSessions: 0, maxEntriesPerWindow: 1, entryWindowDays: 2, slots: 2 },
       ]) {
+        const slots = extra.slots ?? SWING_V2_RULES.slots;
         const r = simulateSwingV2(
           prepared,
           {},
@@ -116,9 +117,14 @@ describe('strategies never share money or trades', () => {
         for (const c of r.limitChecks) {
           expect(c.open.limit).toBe(c.close.limit);
           expect(c.close.limit).toBeNull();
-          // Queued only with a slot free at its turn, and that slot is still free at its open
+          // Queued only with a slot free at its turn: it reserves slot 1 to `slots`
           expect(c.close.slotsFree).toBeGreaterThanOrEqual(1);
-          expect(c.open.slotsFree).toBeGreaterThanOrEqual(1);
+          expect(c.close.slot).toBeGreaterThanOrEqual(1);
+          expect(c.close.slot).toBeLessThanOrEqual(slots);
+          // At its open, every entry still holding a reservation (this one included) fits
+          // beside the trades already open: its own slot is still held for it
+          expect(slots - c.open.slotsFree + c.open.reserved).toBeLessThanOrEqual(slots);
+          expect(c.open.slotsFree).toBeGreaterThanOrEqual(c.open.reserved);
         }
         // A confirmation blocked at the close is not queued, says why, and does not buy at the
         // next open
