@@ -70,7 +70,7 @@ const NAV_ITEMS = [
 const ADMIN_ITEMS = [
   { href: '/admin', label: 'Admin', icon: ShieldCheck },
   { href: '/paper-trading', label: 'Paper trading', icon: FlaskConical },
-  { href: '/swing', label: 'Swing signals', icon: Activity },
+  { href: '/signals', label: 'Trading signals', icon: Activity },
 ];
 
 // The phone's bottom bar, in this order. Home is the logo at the top; Settings is in the

@@ -8,11 +8,11 @@ export const metadata = {
   robots: { index: false },
 };
 
-/** Paper trading by swing rules: private to the admin, like the Paper trading page. */
-export default function SwingPage() {
+/** Paper trading by swing and intraday rules: private to the admin, like the Paper trading page. */
+export default function SignalsPage({ searchParams }) {
   return (
-    <Suspense fallback={<PageSkeleton title="Swing signals" />}>
-      <SwingLoader />
+    <Suspense fallback={<PageSkeleton title="Trading signals" />}>
+      <SwingLoader searchParams={searchParams} />
     </Suspense>
   );
 }

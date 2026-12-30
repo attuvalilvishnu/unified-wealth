@@ -29,7 +29,8 @@ export async function GET() {
 }
 
 /**
- * Starts paper trading today ({ action: 'start' }), stops it ({ action: 'stop' }), or changes
+ * Starts paper trading today ({ action: 'start' }), stops it ({ action: 'stop' }), the same for
+ * intraday ({ action: 'start-intraday' | 'stop-intraday' }), or changes
  * the alerts or the pretend amount ({ alerts?, amount? }).
  */
 export async function POST(request) {
@@ -42,7 +43,20 @@ export async function POST(request) {
   const next = { ...current };
   if (body?.action === 'start') next.start = easternToday();
   if (body?.action === 'stop') next.start = null;
+  if (body?.action === 'start-intraday') {
+    // From this moment: a breakout earlier today is not a trade, and nothing earlier is alerted
+    const now = new Date().toISOString();
+    next.intradayStart = now;
+    next.intradayLastAlerted = now;
+  }
+  if (body?.action === 'stop-intraday') next.intradayStart = null;
   if (typeof body?.alerts === 'boolean') next.alerts = body.alerts;
+  if (typeof body?.intradayAlerts === 'boolean') next.intradayAlerts = body.intradayAlerts;
+  if (body?.intradayAmount !== undefined) {
+    if (!PAPER_AMOUNTS.includes(Number(body.intradayAmount)))
+      return fail('Choose one of the amounts.', 400);
+    next.intradayAmount = Number(body.intradayAmount);
+  }
   if (body?.amount !== undefined) {
     if (!PAPER_AMOUNTS.includes(Number(body.amount)))
       return fail('Choose one of the amounts.', 400);

@@ -1,6 +1,6 @@
 'use client';
 
-import { ChevronRight, ListChecks } from 'lucide-react';
+import { ChevronRight, Info, ListChecks } from 'lucide-react';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { Button } from '@/components/common/Button';
@@ -10,6 +10,7 @@ import { Modal } from '@/components/common/Modal';
 import { PlanSheet } from '@/components/calculator/PlanSheet';
 import { PageHeader } from '@/components/common/PageHeader';
 import { PillSwitch } from '@/components/common/PillSwitch';
+import { IntradayView } from './IntradayView';
 import { SwingRulesGuide } from './SwingRulesGuide';
 import styles from './SwingView.module.css';
 
@@ -59,7 +60,7 @@ function tradingDaysBetween(from, to) {
 }
 
 /** Paper trading by swing rules (private to the admin): two lists, measured against the estimate. */
-export function SwingView() {
+export function SwingView({ initialTab = 'swing' }) {
   const [data, setData] = useState(null);
   const [failed, setFailed] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -67,6 +68,12 @@ export function SwingView() {
   // The stocks popup: 'all' (both lists side by side) or one list's key
   const [watching, setWatching] = useState(null);
   const [confirmStop, setConfirmStop] = useState(false);
+  // An intraday alert opens the page on its tab (?tab=intraday)
+  const [tab, setTab] = useState(initialTab === 'intraday' ? 'intraday' : 'swing');
+  const [intraday, setIntraday] = useState(null);
+  const [intradayFailed, setIntradayFailed] = useState(false);
+  // The intraday tab's panels: 'watch', 'guide' or null
+  const [intradayPanel, setIntradayPanel] = useState(null);
 
   const load = () =>
     fetch('/api/swing')
@@ -77,9 +84,34 @@ export function SwingView() {
       })
       .catch(() => setFailed(true));
 
+  const loadIntraday = () =>
+    fetch('/api/swing/intraday')
+      .then((res) => (res.ok ? res.json() : Promise.reject(new Error())))
+      .then((json) => {
+        setIntraday(json);
+        setIntradayFailed(false);
+      })
+      .catch(() => setIntradayFailed(true));
+
   useEffect(() => {
     load();
+    loadIntraday();
   }, []);
+
+  // While the intraday tab is open, its prices are read again every minute
+  useEffect(() => {
+    if (tab !== 'intraday') return undefined;
+    const timer = window.setInterval(loadIntraday, 60 * 1000);
+    return () => window.clearInterval(timer);
+  }, [tab]);
+
+  const chooseTab = (next) => {
+    setTab(next);
+    const url = new URL(window.location.href);
+    if (next === 'intraday') url.searchParams.set('tab', 'intraday');
+    else url.searchParams.delete('tab');
+    window.history.replaceState(null, '', url);
+  };
 
   const save = async (body) => {
     setSaving(true);
@@ -91,23 +123,57 @@ export function SwingView() {
     }).catch(() => null);
     const json = res ? await res.json().catch(() => null) : null;
     if (!res?.ok) setError(json?.error || 'Could not save.');
-    else await load();
+    else await Promise.all([load(), loadIntraday()]);
     setSaving(false);
   };
 
   const header = (
     <PageHeader
-      title="Swing signals"
+      title="Trading signals"
       subtitle="Paper trading by rules: pretend trades, no real money. Not financial advice."
     >
-      {data && (
+      {data && tab === 'swing' && (
         <button type="button" className={styles.headerButton} onClick={() => setWatching('all')}>
           <ListChecks size={16} aria-hidden="true" />
           <span>Stocks it watches</span>
         </button>
       )}
-      <SwingRulesGuide amount={data?.settings?.amount ?? 2000} />
+      {tab === 'swing' && <SwingRulesGuide amount={data?.settings?.amount ?? 2000} />}
+      {tab === 'intraday' && intraday && (
+        <>
+          <button
+            type="button"
+            className={styles.headerButton}
+            onClick={() => setIntradayPanel('watch')}
+          >
+            <ListChecks size={16} aria-hidden="true" />
+            <span>Stocks it watches</span>
+          </button>
+          <button
+            type="button"
+            className={styles.headerButton}
+            onClick={() => setIntradayPanel('guide')}
+            aria-label="How the rules work"
+          >
+            <Info size={16} aria-hidden="true" />
+            <span>How it works</span>
+          </button>
+        </>
+      )}
     </PageHeader>
+  );
+  const tabs = (
+    <div className={styles.tabs}>
+      <PillSwitch
+        label="Kind of trading"
+        value={tab}
+        options={[
+          ['swing', 'Swing'],
+          ['intraday', 'Intraday'],
+        ]}
+        onChange={chooseTab}
+      />
+    </div>
   );
 
   if (failed) {
@@ -135,9 +201,29 @@ export function SwingView() {
   const asOf = strategies[keys[0]]?.asOf;
   const elapsed = tradingDaysBetween(settings.start, asOf);
 
+  if (tab === 'intraday') {
+    return (
+      <div className={styles.page}>
+        {header}
+        {tabs}
+        <IntradayView
+          data={intraday}
+          failed={intradayFailed}
+          settings={settings}
+          saving={saving}
+          error={error}
+          save={save}
+          panel={intradayPanel}
+          setPanel={setIntradayPanel}
+        />
+      </div>
+    );
+  }
+
   return (
     <div className={styles.page}>
       {header}
+      {tabs}
       <Modal open={confirmStop} onClose={() => setConfirmStop(false)} title="Stop paper trading?">
         <div className={styles.confirm}>
           <p>
@@ -364,7 +450,7 @@ function WatchButton({ strategy, onOpen }) {
   return (
     <button
       type="button"
-      className={`${styles.watchButton} ${near ? styles.watchNear : ''}`}
+      className={`${styles.watchButton} ${styles[`watch_${strategy.key}`]} ${near ? styles.watchNear : ''}`}
       onClick={onOpen}
     >
       <ListChecks size={16} aria-hidden="true" className={styles.watchIcon} />

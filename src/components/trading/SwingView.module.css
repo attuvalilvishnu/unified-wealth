@@ -384,3 +384,67 @@
     display: none;
   }
 }
+
+.tabs {
+  display: flex;
+}
+
+.tabTools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.accent_intraday {
+  position: relative;
+  overflow: hidden;
+}
+
+.accent_intraday::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto;
+  height: 3px;
+  background: var(--accent-amber-text);
+}
+
+.dot_intraday {
+  background: var(--accent-amber-text);
+}
+
+/* Each list's stocks button wears its colour; green wins when stocks are close to a buy */
+.watch_medium {
+  border-color: rgba(59, 130, 246, 0.3);
+  background: var(--accent-blue-bg);
+}
+
+.watch_higher {
+  border-color: rgba(124, 58, 237, 0.3);
+  background: var(--accent-purple-bg);
+}
+
+.watch_intraday {
+  border-color: rgba(217, 119, 6, 0.3);
+  background: var(--accent-amber-bg);
+}
+
+.watch_medium .watchIcon {
+  color: var(--accent-blue-text);
+}
+
+.watch_higher .watchIcon {
+  color: var(--accent-purple-text);
+}
+
+.watch_intraday .watchIcon {
+  color: var(--accent-amber-text);
+}
+
+.watchButton.watchNear {
+  border-color: rgba(16, 185, 129, 0.35);
+  background: var(--accent-emerald-bg);
+}
+
+.watchButton.watchNear .watchIcon {
+  color: var(--accent-emerald-bright);
+}

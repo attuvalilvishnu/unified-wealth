@@ -17,6 +17,8 @@ const nextConfig = {
       // Calculator and Analyse became the Plan page's tabs
       { source: '/calculator', destination: '/plan', permanent: true },
       { source: '/analyse', destination: '/plan?tab=securities', permanent: true },
+      // Swing signals became Trading signals, with Swing and Intraday tabs
+      { source: '/swing', destination: '/signals', permanent: true },
     ];
   },
   async headers() {

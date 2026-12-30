@@ -72,7 +72,7 @@ export async function POST(request) {
     const settings = readSwingPaper(user);
     const alert = paperAlert(paperEventsOn(paperReport(prices, settings.start), today));
     if (alert) {
-      const result = await sendPushToUser({ userId: user.id, ...alert, url: '/swing' });
+      const result = await sendPushToUser({ userId: user.id, ...alert, url: '/signals' });
       sent += result.sent;
     }
     // Marked as done for today either way, so the second call of the day sends nothing again

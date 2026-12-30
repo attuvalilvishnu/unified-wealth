@@ -28,29 +28,25 @@ export async function fetchDailyPrices(symbol) {
     const closes = result?.indicators?.quote?.[0]?.close || [];
     const adj = result?.indicators?.adjclose?.[0]?.adjclose || [];
     const stamps = result?.timestamp || [];
-    // Yahoo's daily history can leave the latest close empty for a while after the close; its
-    // quote of that same day fills it in, so one late symbol does not hold a whole list back
-    const meta = result?.meta;
-    const last = stamps.length - 1;
     const isoDay = (seconds) => new Date(seconds * 1000).toISOString().slice(0, 10);
-    const quote =
-      last >= 0 &&
-      !(Number(closes[last]) > 0) &&
-      Number(meta?.regularMarketPrice) > 0 &&
-      meta?.regularMarketTime &&
-      isoDay(meta.regularMarketTime) === isoDay(stamps[last])
-        ? Number(meta.regularMarketPrice)
-        : null;
     const value = stamps
-      .map((seconds, i) => {
-        const close = i === last && quote ? quote : Number(closes[i]);
-        return {
-          date: isoDay(seconds),
-          close,
-          adjClose: Number(adj[i]) > 0 ? Number(adj[i]) : close,
-        };
-      })
+      .map((seconds, i) => ({
+        date: isoDay(seconds),
+        close: Number(closes[i]),
+        adjClose: Number(adj[i]) > 0 ? Number(adj[i]) : Number(closes[i]),
+      }))
       .filter((p) => p.close > 0);
+    // Yahoo's daily history can leave the latest day's close empty, or leave the day out, for a
+    // while after the close; its quote of that day fills it in, so one late symbol does not hold
+    // a whole list back a day
+    const meta = result?.meta;
+    const price = Number(meta?.regularMarketPrice);
+    if (price > 0 && meta?.regularMarketTime) {
+      const quoteDay = isoDay(meta.regularMarketTime);
+      if (!value.length || value.at(-1).date < quoteDay) {
+        value.push({ date: quoteDay, close: price, adjClose: price });
+      }
+    }
     cache.set(symbol, { at: Date.now(), value });
     return value;
   } catch {

@@ -22,7 +22,7 @@ describe('Auth proxy & route protection', () => {
     expect(isProtectedPath('/settings')).toBe(true);
     expect(isProtectedPath('/community')).toBe(true);
     expect(isProtectedPath('/paper-trading')).toBe(true);
-    expect(isProtectedPath('/swing')).toBe(true);
+    expect(isProtectedPath('/signals')).toBe(true);
     expect(isProtectedPath('/login')).toBe(false);
 
     expect(isAuthPage('/login')).toBe(true);

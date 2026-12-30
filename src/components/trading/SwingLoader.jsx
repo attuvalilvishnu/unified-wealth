@@ -4,8 +4,9 @@ import { canViewPaperTrading } from '@/lib/trading/access';
 import { SwingView } from './SwingView';
 
 /** Server component: checks the owner before showing anything. */
-export async function SwingLoader() {
+export async function SwingLoader({ searchParams }) {
   const ctx = await getAuthenticatedContext();
   if (!canViewPaperTrading(ctx.user)) notFound();
-  return <SwingView />;
+  const { tab } = (await searchParams) ?? {};
+  return <SwingView initialTab={tab} />;
 }

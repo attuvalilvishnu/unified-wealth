@@ -2,7 +2,12 @@ import { STRATEGIES, simulate, summarize } from '@/lib/swing/strategy';
 
 export const PAPER_AMOUNTS = [1000, 2000, 5000, 10000];
 
-/** The member's paper trading choices: { start (YYYY-MM-DD or null), alerts, amount, lastAlerted }. */
+/**
+ * The member's paper trading choices: { start (YYYY-MM-DD or null), alerts, amount, lastAlerted,
+ * and, apart from those, intraday's own: intradayStart (the moment Start was pressed, ISO, or
+ * null), intradayAmount,
+ * intradayAlerts, intradayLastAlerted (the latest alerted bar's end, ISO) }.
+ */
 export function readSwingPaper(user) {
   const raw = user?.user_metadata?.swing_paper;
   const value = raw && typeof raw === 'object' ? raw : {};
@@ -11,6 +16,17 @@ export function readSwingPaper(user) {
     alerts: value.alerts !== false,
     amount: PAPER_AMOUNTS.includes(Number(value.amount)) ? Number(value.amount) : 1000,
     lastAlerted: typeof value.lastAlerted === 'string' ? value.lastAlerted : null,
+    // The moment Start was pressed (ISO); an older value may be a day (YYYY-MM-DD)
+    intradayStart:
+      typeof value.intradayStart === 'string' && !Number.isNaN(Date.parse(value.intradayStart))
+        ? value.intradayStart
+        : null,
+    intradayAmount: PAPER_AMOUNTS.includes(Number(value.intradayAmount))
+      ? Number(value.intradayAmount)
+      : 1000,
+    intradayAlerts: value.intradayAlerts !== false,
+    intradayLastAlerted:
+      typeof value.intradayLastAlerted === 'string' ? value.intradayLastAlerted : null,
   };
 }
 

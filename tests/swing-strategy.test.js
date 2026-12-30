@@ -126,6 +126,10 @@ describe('paper trading', () => {
       alerts: true,
       amount: 1000,
       lastAlerted: null,
+      intradayStart: null,
+      intradayAmount: 1000,
+      intradayAlerts: true,
+      intradayLastAlerted: null,
     });
     expect(
       readSwingPaper({
