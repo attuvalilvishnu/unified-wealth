@@ -18,7 +18,9 @@ import {
   IntradayV2View,
   SameStocks,
   StrategiesExport,
+  LiveQuote,
   SwingV2View,
+  useLiveQuotes,
 } from './StrategyV2View';
 import v2styles from './StrategyV2.module.css';
 import { SwingRulesGuide } from './SwingRulesGuide';
@@ -704,9 +706,20 @@ function WatchList({ strategy, trendDays }) {
 }
 
 /** A list's open paper trades, its closed ones (10 at a time) and its months. */
-function TradeTables({ strategy, amount }) {
+/**
+ * What a V1 open trade would show at the live quote: its change to the last close, moved on to the
+ * live price, as a percentage, or null without a quote. For reference only: V1 sells and counts
+ * its results at the close.
+ */
+export function v1LiveChangePct(t, quote) {
+  if (!(quote?.price > 0) || !(t?.price > 0)) return null;
+  return ((1 + t.returnPct / 100) * (quote.price / t.price) - 1) * 100;
+}
+
+export function TradeTables({ strategy, amount }) {
   const [shown, setShown] = useState(PAGE);
   const part = amount / strategy.slots;
+  const live = useLiveQuotes(strategy.open.map((t) => t.symbol));
   if (strategy.open.length === 0 && strategy.trades.length === 0) {
     return (
       <Card
@@ -726,50 +739,71 @@ function TradeTables({ strategy, amount }) {
       {strategy.open.length === 0 ? (
         <p className={styles.note}>None open.</p>
       ) : (
-        <div className={styles.tableWrap}>
-          <table className={`${styles.table} tabular-nums`}>
-            <thead>
-              <tr>
-                <th scope="col">Stock</th>
-                <th scope="col">Bought</th>
-                <th scope="col" className={styles.num}>
-                  Now
-                </th>
-                <th scope="col" className={styles.num}>
-                  Change
-                </th>
-                <th scope="col" className={`${styles.num} ${styles.wide}`}>
-                  Sell by
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {strategy.open.map((t) => (
-                <tr key={t.symbol}>
-                  <td>
-                    <Link href={`/positions/${encodeURIComponent(t.symbol)}`}>
-                      {ticker(t.symbol)}
-                    </Link>
-                  </td>
-                  <td>
-                    {day(t.buyDate)}{' '}
-                    <span className={`${styles.muted} ${styles.price}`}>
-                      ${t.buyPrice.toFixed(2)}
-                    </span>
-                  </td>
-                  <td className={styles.num}>${t.price.toFixed(2)}</td>
-                  <td className={`${styles.num} ${tone(t.returnPct)}`}>
-                    {pct(t.returnPct)}
-                    <span className={styles.under}>
-                      {money((part * t.returnPct) / 100, { signed: true })}
-                    </span>
-                  </td>
-                  <td className={`${styles.num} ${styles.wide}`}>{t.sellBy}</td>
+        <>
+          <p className={styles.note}>
+            Close is the last day’s close, which V1’s sales and results use. Live is the market’s
+            quote, and “live ≈” what the trade would be at it: for reference only.
+          </p>
+          <div className={styles.tableWrap}>
+            <table className={`${styles.table} tabular-nums`}>
+              <thead>
+                <tr>
+                  <th scope="col">Stock</th>
+                  <th scope="col">Bought</th>
+                  <th scope="col" className={styles.num}>
+                    Close / Live
+                  </th>
+                  <th scope="col" className={styles.num}>
+                    Change
+                  </th>
+                  <th scope="col" className={`${styles.num} ${styles.wide}`}>
+                    Sell by
+                  </th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+              </thead>
+              <tbody>
+                {strategy.open.map((t) => (
+                  <tr key={t.symbol}>
+                    <td>
+                      <Link href={`/positions/${encodeURIComponent(t.symbol)}`}>
+                        {ticker(t.symbol)}
+                      </Link>
+                    </td>
+                    <td>
+                      {day(t.buyDate)}{' '}
+                      <span className={`${styles.muted} ${styles.price}`}>
+                        ${t.buyPrice.toFixed(2)}
+                      </span>
+                    </td>
+                    <td className={styles.num}>
+                      ${t.price.toFixed(2)}
+                      <LiveQuote quote={live[t.symbol]} />
+                    </td>
+                    <td className={`${styles.num} ${tone(t.returnPct)}`}>
+                      {pct(t.returnPct)}
+                      <span className={styles.under}>
+                        {money((part * t.returnPct) / 100, { signed: true })}
+                      </span>
+                      {v1LiveChangePct(t, live[t.symbol]) != null && (
+                        <span
+                          className={styles.under}
+                          title="At the live quote: an estimate, for reference only"
+                        >
+                          live ≈{' '}
+                          {money((part * v1LiveChangePct(t, live[t.symbol])) / 100, {
+                            signed: true,
+                          })}{' '}
+                          ({pct(v1LiveChangePct(t, live[t.symbol]))})
+                        </span>
+                      )}
+                    </td>
+                    <td className={`${styles.num} ${styles.wide}`}>{t.sellBy}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </>
       )}
 
       <h3 className={styles.subhead}>Closed ({strategy.trades.length})</h3>

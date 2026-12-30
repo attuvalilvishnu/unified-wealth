@@ -187,6 +187,11 @@
   }
 }
 
+/* Shown only on a phone, where the column it repeats is hidden */
+.phoneOnly {
+  display: none;
+}
+
 @media (max-width: 600px) {
   .stats3 {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -196,7 +201,12 @@
   .phoneHide {
     display: none;
   }
+
+  .phoneOnly {
+    display: block;
+  }
 }
+
 
 /* Under the swing versions: they all watch the same stocks */
 .sameStocks {

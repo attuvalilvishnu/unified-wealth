@@ -263,9 +263,89 @@ function Levels({ t }) {
   );
 }
 
+const LIVE_MS = 5 * 1000;
+
+/**
+ * The market's price now for each open trade's stock, from the same live route as the stock
+ * page's chart, read every 5 seconds while the page is in view: for reference only. Stops,
+ * targets and results use completed bars, never these quotes.
+ */
+export function useLiveQuotes(symbols) {
+  const key = [...new Set(symbols)].sort().join(',');
+  const [quotes, setQuotes] = useState({});
+  useEffect(() => {
+    if (!key) return undefined;
+    let alive = true;
+    let busy = false;
+    const read = async () => {
+      if (busy || document.visibilityState === 'hidden') return;
+      busy = true;
+      const got = await Promise.all(
+        key.split(',').map((sym) =>
+          fetch(`/api/instruments/${encodeURIComponent(sym)}/tick`, { cache: 'no-store' })
+            .then((res) => (res.ok ? res.json() : null))
+            .then((tick) =>
+              tick?.price > 0 ? [sym, { price: tick.price, marketTime: tick.time }] : null,
+            )
+            .catch(() => null),
+        ),
+      );
+      busy = false;
+      if (!alive) return;
+      // A stock whose read failed this time keeps its last quote
+      setQuotes((was) => ({ ...was, ...Object.fromEntries(got.filter(Boolean)) }));
+    };
+    read();
+    const timer = window.setInterval(read, LIVE_MS);
+    document.addEventListener('visibilitychange', read);
+    return () => {
+      alive = false;
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', read);
+    };
+  }, [key]);
+  return quotes;
+}
+
+/** An open trade's live quote line ('live $465.15'), or nothing when there is none. */
+export function LiveQuote({ quote }) {
+  if (!(quote?.price > 0)) return null;
+  const at = quote.marketTime ? ` at ${clock(quote.marketTime)}` : '';
+  return (
+    <span className={styles.under} title={`Live quote${at}, for reference only`}>
+      live {usd(quote.price)}
+    </span>
+  );
+}
+
+/**
+ * What an open trade would show at the live quote, costs so far included: { pnl, returnPct }, or
+ * null without a quote. An estimate for reference only; the trade's Result stays on completed bars.
+ */
+export function liveEstimate(t, quote) {
+  if (!(quote?.price > 0) || !(t?.qty > 0) || !(t.buyPrice > 0)) return null;
+  const pnl = t.pnl + t.qty * (quote.price - t.price);
+  return { pnl, returnPct: (pnl / (t.qty * t.buyPrice)) * 100 };
+}
+
+/** An open trade's live estimate line ('live ≈ +$5.86 (+0.9%)'), or nothing. */
+export function LiveEstimate({ t, quote, short = false }) {
+  const e = liveEstimate(t, quote);
+  if (!e) return null;
+  return (
+    <span className={styles.under} title="At the live quote: an estimate, for reference only">
+      {/* On a phone, under the live quote in the narrow stock column: the percentage only */}
+      {short
+        ? `≈ ${pct(e.returnPct)}`
+        : `live ≈ ${money(e.pnl, { signed: true })} (${pct(e.returnPct)})`}
+    </span>
+  );
+}
+
 /** Open trades and closed ones (10 at a time), for a swing or intraday portfolio. */
-function Trades({ title, className, open, trades, intraday, children }) {
+export function Trades({ title, className, open, trades, intraday, children }) {
   const [shown, setShown] = useState(PAGE);
+  const live = useLiveQuotes(open.map((t) => t.symbol));
   if (open.length === 0 && trades.length === 0) {
     return (
       <Card title={title} compact className={className}>
@@ -282,51 +362,68 @@ function Trades({ title, className, open, trades, intraday, children }) {
       {open.length === 0 ? (
         <p className={styles.note}>None open.</p>
       ) : (
-        <div className={styles.tableWrap}>
-          <table className={`${styles.table} tabular-nums`}>
-            <thead>
-              <tr>
-                <th scope="col">Stock</th>
-                <th scope="col">Bought</th>
-                <th scope="col" className={`${styles.num} ${v2.phoneHide}`}>
-                  Now
-                </th>
-                <th scope="col" className={`${styles.num} ${v2.phoneHide}`}>
-                  Shares
-                </th>
-                <th scope="col" className={styles.num}>
-                  Result
-                </th>
-                <th scope="col">Exits</th>
-              </tr>
-            </thead>
-            <tbody>
-              {open.map((t) => (
-                <tr key={`${t.symbol}-${t.buyTime}`}>
-                  <td>
-                    <Link href={`/positions/${encodeURIComponent(t.symbol)}`}>
-                      {tick(t.symbol)}
-                    </Link>
-                    {!intraday && <span className={styles.under}>day {t.days + 1} of 5</span>}
-                  </td>
-                  <td>
-                    {intraday ? clock(t.buyTime) : shortDay(t.buyDay)}
-                    <span className={styles.under}>{usd(t.buyPrice)}</span>
-                  </td>
-                  <td className={`${styles.num} ${v2.phoneHide}`}>{usd(t.price)}</td>
-                  <td className={`${styles.num} ${v2.phoneHide}`}>{qtyText(t.qty)}</td>
-                  <td className={`${styles.num} ${tone(t.returnPct)}`}>
-                    {pct(t.returnPct)}
-                    <span className={styles.under}>{money(t.pnl, { signed: true })}</span>
-                  </td>
-                  <td>
-                    <Levels t={t} />
-                  </td>
+        <>
+          <p className={styles.note}>
+            {intraday ? '5-min' : 'Hourly'} is the last completed {intraday ? '5-minute' : 'hourly'}{' '}
+            bar, which the stops, targets and results use. Live is the market’s quote, and “live ≈”
+            what the trade would be at it: for reference only.
+          </p>
+          <div className={styles.tableWrap}>
+            <table className={`${styles.table} tabular-nums`}>
+              <thead>
+                <tr>
+                  <th scope="col">Stock</th>
+                  <th scope="col">Bought</th>
+                  <th scope="col" className={`${styles.num} ${v2.phoneHide}`}>
+                    {intraday ? '5-min' : 'Hourly'} / Live
+                  </th>
+                  <th scope="col" className={`${styles.num} ${v2.phoneHide}`}>
+                    Shares
+                  </th>
+                  <th scope="col" className={styles.num}>
+                    Result
+                  </th>
+                  <th scope="col">Exits</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+              </thead>
+              <tbody>
+                {open.map((t) => (
+                  <tr key={`${t.symbol}-${t.buyTime}`}>
+                    <td>
+                      <Link href={`/positions/${encodeURIComponent(t.symbol)}`}>
+                        {tick(t.symbol)}
+                      </Link>
+                      {!intraday && <span className={styles.under}>day {t.days + 1} of 5</span>}
+                      <span className={v2.phoneOnly}>
+                        <LiveQuote quote={live[t.symbol]} />
+                        <LiveEstimate t={t} quote={live[t.symbol]} short />
+                      </span>
+                    </td>
+                    <td>
+                      {intraday ? clock(t.buyTime) : shortDay(t.buyDay)}
+                      <span className={styles.under}>{usd(t.buyPrice)}</span>
+                    </td>
+                    <td className={`${styles.num} ${v2.phoneHide}`}>
+                      {usd(t.price)}
+                      <LiveQuote quote={live[t.symbol]} />
+                    </td>
+                    <td className={`${styles.num} ${v2.phoneHide}`}>{qtyText(t.qty)}</td>
+                    <td className={`${styles.num} ${tone(t.returnPct)}`}>
+                      {pct(t.returnPct)}
+                      <span className={styles.under}>{money(t.pnl, { signed: true })}</span>
+                      <span className={v2.phoneHide}>
+                        <LiveEstimate t={t} quote={live[t.symbol]} />
+                      </span>
+                    </td>
+                    <td>
+                      <Levels t={t} />
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </>
       )}
 
       <h3 className={styles.subhead}>Closed ({trades.length})</h3>
