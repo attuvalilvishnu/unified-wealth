@@ -1250,3 +1250,12 @@ export async function fetchLatestTick(ticker) {
   tickCache.set(symbol, { value, expiresAt: Date.now() + TICK_TTL_MS });
   return value;
 }
+
+/**
+ * A fund's latest top 10 holdings from Yahoo ({ symbol, name, weightPct }), for funds whose own
+ * full list cannot be read; [] when there is none.
+ */
+export async function fetchTopHoldings(symbol) {
+  const summary = await fetchYahooQuoteSummary(resolveYahooSymbol(symbol)).catch(() => null);
+  return Array.isArray(summary?.topHoldings) ? summary.topHoldings : [];
+}

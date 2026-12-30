@@ -14,6 +14,7 @@
  */
 
 import { countryName } from './regions';
+import { xlsxRows } from './xlsxRows';
 
 const BROWSER_UA =
   'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120 Safari/537.36';
@@ -22,7 +23,22 @@ const DAY = 24 * 60 * 60 * 1000;
 // iShares Canada funds: their product number on blackrock.com/ca
 const ISHARES_CA = {
   XEQT: { id: '309480', slug: 'ishares-core-equity-etf-portfolio' },
+  XGRO: { id: '239447', slug: 'ishares-balanced-growth-coreportfoliotm-fund' },
+  XBAL: { id: '239449', slug: 'ishares-balanced-income-coreportfoliotm-fund' },
+  XIC: { id: '239837', slug: 'ishares-sptsx-capped-composite-index-etf' },
+  XIU: { id: '239832', slug: 'ishares-sptsx-60-index-etf' },
+  XUS: { id: '251422', slug: 'ishares-sp-500-index-etf' },
+  XUU: { id: '272104', slug: 'ishares-core-sp-us-total-market-index-etf' },
+  XEF: { id: '251421', slug: 'ishares-msci-eafe-imi-index-etf' },
+  XEC: { id: '251423', slug: 'ishares-msci-emerging-markets-imi-index-etf' },
+  XAW: { id: '272108', slug: 'ishares-core-sp-us-total-market-index-etf' },
+  XQQU: { id: '332751', slug: 'ishares-nasdaq-100-index-etf' },
+  XDV: { id: '239496', slug: 'ishares-canadian-select-dividend-index-etf' },
+  XDIV: { id: '287823', slug: 'ishares-core-msci-canadian-quality-dividend-index-etf' },
 };
+
+// State Street SPDR funds: a daily holdings file each (SPY and DIA file no SEC holdings report)
+const SPDR = new Set(['SPY', 'DIA', 'MDY', 'XLK', 'XLF', 'XLV', 'XLE', 'XLY', 'XLC', 'XLI', 'XLP']);
 
 // Vanguard funds: their fund number (the same data serves Canadian and US funds)
 const VANGUARD = {
@@ -176,6 +192,7 @@ export function fullHoldingsSource(symbol) {
   const bare = bareTicker(symbol);
   if (ISHARES_CA[bare]) return 'ishares-ca';
   if (VANGUARD[bare]) return 'vanguard';
+  if (SPDR.has(bare) && !isCanadian(symbol)) return 'ssga';
   if (!isCanadian(symbol) && process.env.SEC_CONTACT_EMAIL) return 'sec';
   return null;
 }
@@ -277,6 +294,62 @@ async function readIsharesCa(bare) {
 }
 
 // ---------------------------------------------------------------------------------------------
+// State Street (SPDR funds): a daily Excel file of holdings
+
+const MONTHS = { JAN: 1, FEB: 2, MAR: 3, APR: 4, MAY: 5, JUN: 6, JUL: 7, AUG: 8, SEP: 9, OCT: 10, NOV: 11, DEC: 12 };
+
+/**
+ * A SPDR holdings file's rows (as xlsxRows gives them) as { asOf, holdings }: the rows under the
+ * Name / Ticker / Weight heading, a cash or other line without a ticker left out.
+ */
+export function parseSsgaRows(rows) {
+  let asOf = null;
+  let head = -1;
+  for (let i = 0; i < rows.length && head < 0; i += 1) {
+    const row = rows[i];
+    const date = /As of (\d{1,2})-([A-Za-z]{3})-(\d{4})/.exec(row.join(' '));
+    if (date) {
+      const month = MONTHS[date[2].toUpperCase()];
+      if (month) asOf = `${date[3]}-${String(month).padStart(2, '0')}-${date[1].padStart(2, '0')}`;
+    }
+    if (row.includes('Ticker') && row.includes('Weight')) head = i;
+  }
+  if (head < 0) return { asOf, holdings: [] };
+  const col = (name) => rows[head].indexOf(name);
+  const [nameAt, tickerAt, weightAt] = [col('Name'), col('Ticker'), col('Weight')];
+  const holdings = [];
+  for (const row of rows.slice(head + 1)) {
+    const ticker = row[tickerAt];
+    const weightPct = Number(row[weightAt]);
+    if (!ticker || ticker === '-' || !Number.isFinite(weightPct)) continue;
+    holdings.push({
+      symbol: ticker,
+      link: linkOf(ticker, 'US'),
+      name: plainName(row[nameAt] || ticker),
+      sector: null,
+      weightPct,
+    });
+  }
+  holdings.sort((a, b) => b.weightPct - a.weightPct);
+  return { asOf, holdings };
+}
+
+async function readSsga(bare) {
+  const url = `https://www.ssga.com/library-content/products/fund-data/etfs/us/holdings-daily-us-en-${bare.toLowerCase()}.xlsx`;
+  const res = await fetch(url, { headers: { 'User-Agent': BROWSER_UA }, cache: 'no-store' });
+  if (!res.ok) return null;
+  const { asOf, holdings } = parseSsgaRows(xlsxRows(new Uint8Array(await res.arrayBuffer())));
+  if (holdings.length === 0) return null;
+  return {
+    source: 'State Street',
+    sourceUrl: `https://www.ssga.com/us/en/intermediary/etfs/funds/${bare.toLowerCase()}`,
+    asOf,
+    holdings,
+    funds: null,
+  };
+}
+
+// ---------------------------------------------------------------------------------------------
 // Vanguard
 
 async function vanguardList(portId, market = null) {
@@ -332,11 +405,14 @@ async function vanguardFund(bare, depth = 0) {
   let list = await vanguardList(VANGUARD[bare], market);
   if (!list || list.rows.length === 0) return null;
   let partial = list.capped ? { listed: list.rows.length, total: list.total } : null;
+  // The date of this fund's SEC report, when it is read in place of Vanguard's list
+  let secAsOf = null;
   if (partial && !canadian && process.env.SEC_CONTACT_EMAIL) {
     const sec = await readSec(bare).catch(() => null);
     if (sec?.holdings.length) {
       list = { total: sec.holdings.length, rows: sec.holdings };
       partial = null;
+      secAsOf = sec.asOf || null;
     }
   }
   const direct = [...list.rows].sort((a, b) => b.weightPct - a.weightPct);
@@ -345,7 +421,12 @@ async function vanguardFund(bare, depth = 0) {
       ? direct.filter((row) => row.weightPct > 0.5 && VANGUARD[bareTicker(row.symbol)])
       : [];
   if (inner.length === 0)
-    return { holdings: direct, funds: null, partial: partial ? [{ fund: bare, ...partial }] : [] };
+    return {
+      holdings: direct,
+      funds: null,
+      partial: partial ? [{ fund: bare, ...partial }] : [],
+      secAsOf,
+    };
 
   const holdings = direct.filter((row) => !inner.includes(row));
   const partials = [];
@@ -371,6 +452,7 @@ async function vanguardFund(bare, depth = 0) {
     holdings: [...merged.values()].sort((a, b) => b.weightPct - a.weightPct),
     funds: direct,
     partial: partials,
+    secAsOf,
   };
 }
 
@@ -378,9 +460,10 @@ async function readVanguard(bare) {
   const read = await vanguardFund(bare);
   if (!read || read.holdings.length === 0) return null;
   return {
-    source: 'Vanguard',
+    // Too many holdings for Vanguard's list: read from the SEC report, which is dated
+    source: read.secAsOf ? 'SEC filing (N-PORT)' : 'Vanguard',
     sourceUrl: 'https://www.vanguard.ca/en/product',
-    asOf: null,
+    asOf: read.secAsOf || null,
     holdings: read.holdings,
     funds: read.funds,
     // Funds only their biggest holdings could be read for
@@ -645,7 +728,9 @@ export async function fetchFullHoldings(symbol, { preferSec = false } = {}) {
           ? await readIsharesCa(bare)
           : kind === 'vanguard'
             ? await readVanguard(bare)
-            : await readSec(bare);
+            : kind === 'ssga'
+              ? ((await readSsga(bare)) ?? (await readSec(bare)))
+              : await readSec(bare);
       if (!result) return null;
       return { ...result, holdings: await withSectors(result.holdings) };
     } catch {

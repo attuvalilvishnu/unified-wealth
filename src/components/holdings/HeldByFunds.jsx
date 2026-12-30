@@ -6,6 +6,14 @@ import styles from './HeldByFunds.module.css';
 
 const PAGE = 10;
 
+// Where an ETF is listed: the TSX (.TO) or a US exchange
+const isCanadianListing = (fund) => /\.(TO|NE|V)$/i.test(fund);
+const LISTINGS = [
+  { key: 'all', label: 'All' },
+  { key: 'us', label: 'US' },
+  { key: 'canada', label: 'Canada' },
+];
+
 const shortDate = (iso) => {
   if (!iso) return null;
   const dt = new Date(`${iso}T12:00:00`);
@@ -14,10 +22,23 @@ const shortDate = (iso) => {
     : dt.toLocaleDateString('en-CA', { month: 'short', day: 'numeric', year: 'numeric' });
 };
 
+/** When a fund's weight is from, and where from. */
+function when(row) {
+  return (
+    <>
+      {shortDate(row.asOf) || (row.topOnly ? 'Latest top 10' : 'Latest')}
+      {row.source && (
+        <span className={styles.sourceTag}>{row.source.replace(/ \(top 10\)$/, '')}</span>
+      )}
+    </>
+  );
+}
+
 /** The major ETFs that hold a stock, with the stock's share of each, biggest first. */
 export default function HeldByFunds({ symbol, displaySymbol }) {
   const [state, setState] = useState({ symbol: null, data: null, failed: false });
   const [shown, setShown] = useState(PAGE);
+  const [listing, setListing] = useState('all');
 
   useEffect(() => {
     if (!symbol) return undefined;
@@ -36,7 +57,16 @@ export default function HeldByFunds({ symbol, displaySymbol }) {
   }, [symbol]);
 
   const loading = state.symbol !== symbol;
-  const funds = (!loading && state.data?.funds) || [];
+  const allFunds = (!loading && state.data?.funds) || [];
+  const counts = {
+    all: allFunds.length,
+    canada: allFunds.filter((row) => isCanadianListing(row.fund)).length,
+  };
+  counts.us = counts.all - counts.canada;
+  const funds =
+    listing === 'all'
+      ? allFunds
+      : allFunds.filter((row) => isCanadianListing(row.fund) === (listing === 'canada'));
   const checked = state.data?.checked;
   const top = funds[0]?.weightPct || 1;
 
@@ -45,8 +75,27 @@ export default function HeldByFunds({ symbol, displaySymbol }) {
       <div className={styles.head}>
         <h2 id="held-by-title" className={styles.title}>
           ETFs that hold {displaySymbol}
-          {funds.length > 0 && ` (${funds.length})`}
+          {allFunds.length > 0 && ` (${allFunds.length})`}
         </h2>
+        {allFunds.length > 0 && (
+          <div className={styles.tabs} role="tablist" aria-label="Where the ETFs are listed">
+            {LISTINGS.map((opt) => (
+              <button
+                key={opt.key}
+                type="button"
+                role="tab"
+                aria-selected={listing === opt.key}
+                className={`${styles.tab} ${listing === opt.key ? styles.tabActive : ''}`}
+                onClick={() => {
+                  setListing(opt.key);
+                  setShown(PAGE);
+                }}
+              >
+                {opt.label} {counts[opt.key]}
+              </button>
+            ))}
+          </div>
+        )}
       </div>
 
       {loading ? (
@@ -55,9 +104,14 @@ export default function HeldByFunds({ symbol, displaySymbol }) {
         </p>
       ) : state.failed ? (
         <p className={styles.note}>The ETFs that hold it could not be read just now.</p>
-      ) : funds.length === 0 ? (
+      ) : allFunds.length === 0 ? (
         <p className={styles.note}>
           None of the {checked} major ETFs checked here hold {displaySymbol}.
+        </p>
+      ) : funds.length === 0 ? (
+        <p className={styles.note}>
+          None of the {listing === 'canada' ? 'Canadian' : 'US'}-listed ETFs checked here hold{' '}
+          {displaySymbol}.
         </p>
       ) : (
         <>
@@ -93,14 +147,12 @@ export default function HeldByFunds({ symbol, displaySymbol }) {
                           style={{ width: `${Math.max(4, (row.weightPct / top) * 100)}%` }}
                         />
                       </span>
-                      {row.weightPct.toFixed(2)}%
+                      <span className={styles.pct}>{row.weightPct.toFixed(2)}%</span>
                     </span>
+                    {/* On a phone the date goes under the weight, in place of its own column */}
+                    <span className={styles.whenUnder}>{when(row)}</span>
                   </td>
-                  <td className={`${styles.num} ${styles.asOf}`}>
-                    {row.sameAs
-                      ? `${shortDate(row.asOf) || '—'} (as ${row.sameAs})`
-                      : shortDate(row.asOf) || 'Latest'}
-                  </td>
+                  <td className={`${styles.num} ${styles.asOf}`}>{when(row)}</td>
                 </tr>
               ))}
             </tbody>
@@ -112,9 +164,10 @@ export default function HeldByFunds({ symbol, displaySymbol }) {
           )}
           <p className={styles.source}>
             Out of {checked} major ETFs listed in Canada and the US. Each weight is from the
-            fund&apos;s latest holdings: the SEC filing for US funds (dated, often a month or two
-            back), and the fund company&apos;s list for Canadian ones. VFV tracks the S&amp;P 500 as
-            VOO does, so VOO&apos;s list stands for it.
+            fund&apos;s latest holdings: daily from iShares Canada and State Street (SPDR),
+            Vanguard&apos;s latest list, and for other US funds their latest SEC filing (made each
+            quarter, so a month or more back). BMO&apos;s site cannot be read, so its funds show
+            only their top 10, from Yahoo Finance.
           </p>
         </>
       )}

@@ -1,4 +1,5 @@
 import { bareTicker, fetchFullHoldings } from '@/lib/market/fundHoldings';
+import { fetchTopHoldings } from '@/lib/market/instrumentMarketData';
 
 /**
  * Major ETFs whose full holdings can be read (Vanguard, iShares and the SEC), for "ETFs that hold
@@ -7,28 +8,48 @@ import { bareTicker, fetchFullHoldings } from '@/lib/market/fundHoldings';
 export const MAJOR_FUNDS = [
   // Canada: all-in-one portfolios
   { symbol: 'XEQT.TO', name: 'iShares Core Equity ETF Portfolio' },
+  { symbol: 'XGRO.TO', name: 'iShares Core Growth ETF Portfolio' },
+  { symbol: 'XBAL.TO', name: 'iShares Core Balanced ETF Portfolio' },
   { symbol: 'VEQT.TO', name: 'Vanguard All-Equity ETF Portfolio' },
   { symbol: 'VGRO.TO', name: 'Vanguard Growth ETF Portfolio' },
   { symbol: 'VBAL.TO', name: 'Vanguard Balanced ETF Portfolio' },
-  // Canada: by market
-  // Vanguard's own list for VFV carries no date and trails; it tracks the S&P 500 as VOO does,
-  // so VOO's dated SEC report stands for it
-  { symbol: 'VFV.TO', name: 'Vanguard S&P 500 Index ETF', sameAs: 'VOO' },
-  { symbol: 'VUN.TO', name: 'Vanguard U.S. Total Market Index ETF' },
+  // Canada: Canadian stocks
+  { symbol: 'XIC.TO', name: 'iShares Core S&P/TSX Capped Composite Index ETF' },
+  { symbol: 'XIU.TO', name: 'iShares S&P/TSX 60 Index ETF' },
   { symbol: 'VCN.TO', name: 'Vanguard FTSE Canada All Cap Index ETF' },
   { symbol: 'VCE.TO', name: 'Vanguard FTSE Canada Index ETF' },
+  { symbol: 'ZCN.TO', name: 'BMO S&P/TSX Capped Composite Index ETF', topOnly: true },
   { symbol: 'VDY.TO', name: 'Vanguard FTSE Canadian High Dividend Yield Index ETF' },
+  { symbol: 'XDV.TO', name: 'iShares Canadian Select Dividend Index ETF' },
+  { symbol: 'XDIV.TO', name: 'iShares Core MSCI Canadian Quality Dividend Index ETF' },
+  { symbol: 'ZDV.TO', name: 'BMO Canadian Dividend ETF', topOnly: true },
+  // Canada: US stocks
+  { symbol: 'VFV.TO', name: 'Vanguard S&P 500 Index ETF' },
+  { symbol: 'XUS.TO', name: 'iShares Core S&P 500 Index ETF' },
+  { symbol: 'ZSP.TO', name: 'BMO S&P 500 Index ETF', topOnly: true },
+  { symbol: 'VUN.TO', name: 'Vanguard U.S. Total Market Index ETF' },
+  { symbol: 'XUU.TO', name: 'iShares Core S&P U.S. Total Market Index ETF' },
+  { symbol: 'XQQU.TO', name: 'iShares NASDAQ 100 Index ETF' },
+  { symbol: 'ZQQ.TO', name: 'BMO Nasdaq 100 Equity Hedged to CAD Index ETF', topOnly: true },
+  // Canada: the world
+  { symbol: 'XAW.TO', name: 'iShares Core MSCI All Country World ex Canada Index ETF' },
+  { symbol: 'XEF.TO', name: 'iShares Core MSCI EAFE IMI Index ETF' },
+  { symbol: 'ZEA.TO', name: 'BMO MSCI EAFE Index ETF', topOnly: true },
   { symbol: 'VIU.TO', name: 'Vanguard FTSE Developed All Cap ex North America Index ETF' },
+  { symbol: 'XEC.TO', name: 'iShares Core MSCI Emerging Markets IMI Index ETF' },
   { symbol: 'VEE.TO', name: 'Vanguard FTSE Emerging Markets All Cap Index ETF' },
   // US: broad market
+  { symbol: 'SPY', name: 'SPDR S&P 500 ETF Trust' },
   { symbol: 'VOO', name: 'Vanguard S&P 500 ETF' },
   { symbol: 'IVV', name: 'iShares Core S&P 500 ETF' },
   { symbol: 'VTI', name: 'Vanguard Total Stock Market ETF' },
   { symbol: 'ITOT', name: 'iShares Core S&P Total U.S. Stock Market ETF' },
   { symbol: 'SCHX', name: 'Schwab U.S. Large-Cap ETF' },
   { symbol: 'QQQ', name: 'Invesco QQQ Trust' },
-  { symbol: 'IWM', name: 'iShares Russell 2000 ETF' },
+  { symbol: 'DIA', name: 'SPDR Dow Jones Industrial Average ETF Trust' },
+  { symbol: 'MDY', name: 'SPDR S&P MidCap 400 ETF Trust' },
   { symbol: 'IJH', name: 'iShares Core S&P Mid-Cap ETF' },
+  { symbol: 'IWM', name: 'iShares Russell 2000 ETF' },
   // US: growth and dividends
   { symbol: 'VUG', name: 'Vanguard Growth ETF' },
   { symbol: 'IWF', name: 'iShares Russell 1000 Growth ETF' },
@@ -49,7 +70,7 @@ export const MAJOR_FUNDS = [
   { symbol: 'XLC', name: 'Communication Services Select Sector SPDR Fund' },
   { symbol: 'XLI', name: 'Industrial Select Sector SPDR Fund' },
   { symbol: 'XLP', name: 'Consumer Staples Select Sector SPDR Fund' },
-  // Outside North America
+  // US: outside North America
   { symbol: 'VXUS', name: 'Vanguard Total International Stock ETF' },
   { symbol: 'IEMG', name: 'iShares Core MSCI Emerging Markets ETF' },
   { symbol: 'EFA', name: 'iShares MSCI EAFE ETF' },
@@ -87,12 +108,19 @@ export function buildHeldByIndex(lists) {
         weightPct,
         asOf: list.asOf || null,
         source: list.source || null,
-        ...(fund.sameAs ? { sameAs: fund.sameAs } : {}),
+        ...(list.topOnly ? { topOnly: true } : {}),
       });
     }
   }
   for (const rows of Object.values(index)) rows.sort((a, b) => b.weightPct - a.weightPct);
   return index;
+}
+
+/** A fund's latest top 10 from Yahoo, as a holdings list (its company's own list cannot be read). */
+async function readTopTen(symbol) {
+  const rows = await fetchTopHoldings(symbol).catch(() => []);
+  if (!rows.length) return null;
+  return { source: 'Yahoo Finance (top 10)', asOf: null, topOnly: true, holdings: rows };
 }
 
 let saved = null;
@@ -105,9 +133,9 @@ async function readAll() {
   const worker = async () => {
     while (queue.length) {
       const fund = queue.shift();
-      const list = await fetchFullHoldings(fund.sameAs || fund.symbol, { preferSec: true }).catch(
-        () => null,
-      );
+      const list = fund.topOnly
+        ? await readTopTen(fund.symbol)
+        : await fetchFullHoldings(fund.symbol).catch(() => null);
       out.push({ fund, list });
     }
   };
