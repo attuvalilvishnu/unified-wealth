@@ -37,6 +37,7 @@ export function paperReport(prices, start) {
       return [
         s.key,
         {
+          key: s.key,
           label: s.label,
           description: s.description,
           symbols: s.symbols,

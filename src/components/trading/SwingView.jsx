@@ -1,11 +1,16 @@
 'use client';
 
+import { ChevronRight, ListChecks } from 'lucide-react';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { Button } from '@/components/common/Button';
+import { Badge } from '@/components/common/Badge';
 import { Card } from '@/components/common/Card';
+import { Modal } from '@/components/common/Modal';
+import { PlanSheet } from '@/components/calculator/PlanSheet';
 import { PageHeader } from '@/components/common/PageHeader';
 import { PillSwitch } from '@/components/common/PillSwitch';
+import { SwingRulesGuide } from './SwingRulesGuide';
 import styles from './SwingView.module.css';
 
 const AMOUNTS = [1000, 2000, 5000, 10000];
@@ -59,6 +64,9 @@ export function SwingView() {
   const [failed, setFailed] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState(null);
+  // The stocks popup: 'all' (both lists side by side) or one list's key
+  const [watching, setWatching] = useState(null);
+  const [confirmStop, setConfirmStop] = useState(false);
 
   const load = () =>
     fetch('/api/swing')
@@ -91,7 +99,15 @@ export function SwingView() {
     <PageHeader
       title="Swing signals"
       subtitle="Paper trading by rules: pretend trades, no real money. Not financial advice."
-    />
+    >
+      {data && (
+        <button type="button" className={styles.headerButton} onClick={() => setWatching('all')}>
+          <ListChecks size={16} aria-hidden="true" />
+          <span>Stocks it watches</span>
+        </button>
+      )}
+      <SwingRulesGuide amount={data?.settings?.amount ?? 2000} />
+    </PageHeader>
   );
 
   if (failed) {
@@ -122,6 +138,54 @@ export function SwingView() {
   return (
     <div className={styles.page}>
       {header}
+      <Modal open={confirmStop} onClose={() => setConfirmStop(false)} title="Stop paper trading?">
+        <div className={styles.confirm}>
+          <p>
+            Both lists stop, and their paper trades since {longDay(settings.start)} are cleared. You
+            can start again from any day after.
+          </p>
+          <div className={styles.confirmActions}>
+            <Button onClick={() => setConfirmStop(false)}>Keep going</Button>
+            <Button
+              variant="danger"
+              disabled={saving}
+              onClick={async () => {
+                setConfirmStop(false);
+                await save({ action: 'stop' });
+              }}
+            >
+              Stop and clear
+            </Button>
+          </div>
+        </div>
+      </Modal>
+      <PlanSheet
+        open={Boolean(watching)}
+        closeLabel="Close"
+        panelClassName={watching === 'all' ? styles.sheetBoth : ''}
+        onClose={() => setWatching(null)}
+        title={
+          watching && watching !== 'all'
+            ? `${strategies[watching].label} risk: stocks it watches · at the ${day(asOf)} close`
+            : `Stocks it watches · at the ${day(asOf)} close`
+        }
+        wide
+      >
+        <div className={watching === 'all' ? styles.watchGrid : undefined}>
+          {(watching === 'all' ? keys : keys.filter((k) => k === watching)).map((key) => (
+            <section key={key}>
+              {watching === 'all' && (
+                <h3 className={styles.watchTitle}>
+                  <span className={`${styles.dot} ${styles[`dot_${key}`]}`} aria-hidden="true" />
+                  {strategies[key].label} risk{' '}
+                  <span className={styles.muted}>· {strategies[key].description}</span>
+                </h3>
+              )}
+              <WatchList strategy={strategies[key]} trendDays={rules.trendDays} />
+            </section>
+          ))}
+        </div>
+      </PlanSheet>
 
       {!started ? (
         <Card title="Start paper trading">
@@ -167,15 +231,7 @@ export function SwingView() {
             onChange={(alerts) => save({ alerts })}
             disabled={saving}
           />
-          <Button
-            size="sm"
-            onClick={() => {
-              if (window.confirm('Stop paper trading? Its record so far is cleared.')) {
-                save({ action: 'stop' });
-              }
-            }}
-            disabled={saving}
-          >
+          <Button size="sm" onClick={() => setConfirmStop(true)} disabled={saving}>
             Stop
           </Button>
           {error && <p className={styles.error}>{error}</p>}
@@ -192,7 +248,12 @@ export function SwingView() {
               ? ((1 + est.perYearPct / 100) ** (elapsed / TRADING_DAYS) - 1) * 100
               : null;
           return (
-            <Card key={key} title={`${s.label} risk`} subtitle={s.description}>
+            <Card
+              key={key}
+              title={`${s.label} risk`}
+              subtitle={s.description}
+              className={styles[`accent_${key}`]}
+            >
               {started && sum ? (
                 <>
                   <div className={styles.result}>
@@ -240,46 +301,32 @@ export function SwingView() {
                 {pct(est?.rightPct, { signed: false, digits: 0 })} of {est?.trades} trades, deepest
                 fall {pct(est?.worstDropPct)}.
               </p>
-              <WatchList strategy={s} trendDays={rules.trendDays} />
+              <WatchButton strategy={s} onOpen={() => setWatching(key)} />
             </Card>
           );
         })}
       </div>
 
-      {started &&
-        keys.map((key) => (
-          <TradeTables key={key} strategy={strategies[key]} amount={settings.amount} />
-        ))}
-
-      <Card title="The rules" compact>
-        <ul className={styles.rules}>
-          <li>
-            <strong>Buy</strong> at the close when the price is above its {rules.trendDays}-day
-            average (the trend is up) and has just fallen sharply in the last day or two (2-day RSI
-            under {rules.rsiBuyBelow}). The most oversold go first.
-          </li>
-          <li>
-            <strong>Sell</strong> at the close when the price bounces back above its{' '}
-            {rules.exitAverageDays}-day average, or after {rules.maxHoldDays} trading days at most.
-          </li>
-          <li>
-            The money is split in 3 parts, so at most 3 trades are open at once. A part not in a
-            trade is counted at {(rules.cashRate * 100).toFixed(1)}% a year, as in a savings ETF.
-          </li>
-          <li>
-            Results count dividends but no trading costs or tax. US stocks need a USD account to
-            avoid a currency fee on each trade.
-          </li>
-        </ul>
-        <p className={styles.note}>
-          Past results are no promise. These are pretend trades from rules, not financial advice.
-        </p>
-      </Card>
+      {started && (
+        <div className={styles.grid}>
+          {keys.map((key) => (
+            <TradeTables key={key} strategy={strategies[key]} amount={settings.amount} />
+          ))}
+        </div>
+      )}
     </div>
   );
 }
 
 const ORDER = { bought: 0, holding: 1, full: 2, possible: 3, far: 4, trend: 5 };
+
+/** A stock's state as a badge colour: green near a buy, blue in a trade, amber further off. */
+function nextTone(w) {
+  if (w.state === 'bought' || w.state === 'holding') return 'blue';
+  if (w.state === 'full') return 'amber';
+  if (w.state === 'possible') return w.nextPct > -0.05 ? 'emerald' : 'amber';
+  return 'neutral';
+}
 
 /** What a stock needs for a buy at the next close, in words. */
 function nextClose(w, trendDays) {
@@ -302,6 +349,38 @@ function nextClose(w, trendDays) {
   }
 }
 
+/** A button on a list's card that opens both lists' stocks, with how many are close to a buy. */
+function WatchButton({ strategy, onOpen }) {
+  const rows = strategy.watch ?? [];
+  if (rows.length === 0) return null;
+  const near = rows.filter(
+    (w) => w.state === 'full' || (w.state === 'possible' && w.nextPct > -0.05),
+  ).length;
+  const held = rows.filter((w) => w.state === 'holding' || w.state === 'bought').length;
+  const parts = [
+    held ? `${held} in a trade` : null,
+    near ? `${near} would buy on a flat or lower close` : null,
+  ].filter(Boolean);
+  return (
+    <button
+      type="button"
+      className={`${styles.watchButton} ${near ? styles.watchNear : ''}`}
+      onClick={onOpen}
+    >
+      <ListChecks size={16} aria-hidden="true" className={styles.watchIcon} />
+      <span className={styles.watchText}>
+        <strong>Stocks it watches ({rows.length})</strong>
+        <span className={styles.muted}>
+          {parts.length
+            ? parts.join(' · ')
+            : `None close to a buy at the ${day(strategy.asOf)} close`}
+        </span>
+      </span>
+      <ChevronRight size={16} aria-hidden="true" />
+    </button>
+  );
+}
+
 /** Every stock of a list at the latest close, with what it needs for a buy at the next one. */
 function WatchList({ strategy, trendDays }) {
   const rows = [...(strategy.watch ?? [])].sort(
@@ -310,9 +389,6 @@ function WatchList({ strategy, trendDays }) {
   if (rows.length === 0) return null;
   return (
     <div className={styles.watch}>
-      <h3 className={styles.subhead}>
-        Stocks it watches ({rows.length}) · at the {day(strategy.asOf)} close
-      </h3>
       <table className={`${styles.table} ${styles.watchTable} tabular-nums`}>
         <thead>
           <tr>
@@ -331,16 +407,10 @@ function WatchList({ strategy, trendDays }) {
                 <span className={styles.under}>${w.price.toFixed(2)}</span>
               </td>
               <td className={`${styles.num} ${tone(w.changePct)}`}>{pct(w.changePct)}</td>
-              <td
-                className={
-                  w.state === 'trend' || w.state === 'far'
-                    ? styles.muted
-                    : w.state === 'possible' && w.nextPct < -0.05
-                      ? ''
-                      : styles.near
-                }
-              >
-                {nextClose(w, trendDays)}
+              <td>
+                <Badge tone={nextTone(w)} className={styles.stateBadge}>
+                  {nextClose(w, trendDays)}
+                </Badge>
               </td>
             </tr>
           ))}
@@ -354,8 +424,21 @@ function WatchList({ strategy, trendDays }) {
 function TradeTables({ strategy, amount }) {
   const [shown, setShown] = useState(PAGE);
   const part = amount / strategy.slots;
+  if (strategy.open.length === 0 && strategy.trades.length === 0) {
+    return (
+      <Card
+        title={`${strategy.label} risk: trades`}
+        compact
+        className={styles[`accent_${strategy.key}`]}
+      >
+        <p className={styles.note}>
+          No trades yet. Each paper buy and sell shows here after the close.
+        </p>
+      </Card>
+    );
+  }
   return (
-    <Card title={`${strategy.label} risk: trades`}>
+    <Card title={`${strategy.label} risk: trades`} className={styles[`accent_${strategy.key}`]}>
       <h3 className={styles.subhead}>Open ({strategy.open.length})</h3>
       {strategy.open.length === 0 ? (
         <p className={styles.note}>None open.</p>
@@ -386,7 +469,10 @@ function TradeTables({ strategy, amount }) {
                     </Link>
                   </td>
                   <td>
-                    {day(t.buyDate)} <span className={styles.muted}>${t.buyPrice.toFixed(2)}</span>
+                    {day(t.buyDate)}{' '}
+                    <span className={`${styles.muted} ${styles.price}`}>
+                      ${t.buyPrice.toFixed(2)}
+                    </span>
                   </td>
                   <td className={styles.num}>${t.price.toFixed(2)}</td>
                   <td className={`${styles.num} ${tone(t.returnPct)}`}>
@@ -430,14 +516,20 @@ function TradeTables({ strategy, amount }) {
                     </td>
                     <td>
                       {day(t.buyDate)}{' '}
-                      <span className={styles.muted}>${t.buyPrice.toFixed(2)}</span>
+                      <span className={`${styles.muted} ${styles.price}`}>
+                        ${t.buyPrice.toFixed(2)}
+                      </span>
                     </td>
                     <td>
                       {day(t.sellDate)}{' '}
-                      <span className={styles.muted}>${t.sellPrice.toFixed(2)}</span>
+                      <span className={`${styles.muted} ${styles.price}`}>
+                        ${t.sellPrice.toFixed(2)}
+                      </span>
                       <span className={styles.under}>
                         {t.days} day{t.days === 1 ? '' : 's'} ·{' '}
-                        {t.reason === 'bounce' ? 'bounced' : 'time up'}
+                        <span className={t.reason === 'bounce' ? styles.bounced : styles.timeUp}>
+                          {t.reason === 'bounce' ? 'bounced' : 'time up'}
+                        </span>
                       </span>
                     </td>
                     <td className={`${styles.num} ${tone(t.returnPct)}`}>

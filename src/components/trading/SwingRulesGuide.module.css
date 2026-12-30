@@ -1,0 +1,130 @@
+.button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.button:hover {
+  color: var(--text-primary);
+  border-color: var(--text-muted);
+}
+
+.guide {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  color: var(--text-secondary);
+  font-size: 14px;
+  line-height: 1.55;
+}
+
+.guide h4 {
+  margin: 0 0 6px;
+  color: var(--text-primary);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.guide p {
+  margin: 0;
+}
+
+.guide ul,
+.guide ol {
+  margin: 0;
+  padding-left: 20px;
+}
+
+.guide li + li {
+  margin-top: 4px;
+}
+
+.guide section p + p,
+.guide ol + p,
+.guide ul + p {
+  margin-top: 8px;
+}
+
+.guide strong {
+  color: var(--text-primary);
+}
+
+.lead {
+  color: var(--text-primary);
+}
+
+.note {
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.lists {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 16px;
+  margin-bottom: 10px;
+}
+
+.listTitle {
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+.symbols {
+  margin-top: 6px !important;
+  padding-left: 0 !important;
+  list-style: none;
+}
+
+.symbols li + li {
+  margin-top: 2px;
+}
+
+.muted {
+  color: var(--text-muted);
+  font-weight: 400;
+}
+
+.guide h4 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.mark {
+  flex: none;
+  width: 4px;
+  height: 14px;
+  border-radius: 2px;
+}
+
+.blue {
+  background: var(--accent-blue-text);
+}
+
+.emerald {
+  background: var(--accent-emerald-bright);
+}
+
+.red {
+  background: var(--accent-red-text);
+}
+
+.purple {
+  background: var(--accent-purple-text);
+}
+
+.amber {
+  background: var(--accent-amber-text);
+}
+
+.neutral {
+  background: var(--text-muted);
+}

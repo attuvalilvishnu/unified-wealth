@@ -65,6 +65,14 @@ describe('swing rules', () => {
     expect(simulate(alignSeries({ Y: falling }, ['Y']), { slots: 1 }).trades).toHaveLength(0);
   });
 
+  it('trades nothing when the start is after the latest prices, but still lists each stock', () => {
+    const series = climbWithDips(260, [240]);
+    const run = simulate(alignSeries({ X: series }, ['X']), { slots: 1, start: '2099-01-01' });
+    expect(run.trades).toHaveLength(0);
+    expect(run.growth).toBe(1);
+    expect(run.watch).toHaveLength(1);
+  });
+
   it('sells after 5 trading days when there is no bounce', () => {
     const dates = days(260);
     let price = 100;

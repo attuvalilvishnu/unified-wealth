@@ -110,7 +110,9 @@ export function alignSeries(series, symbols) {
  */
 export function simulate(aligned, { slots = 3, start = null, rules = RULES } = {}) {
   const { days, adj, close, symbols } = aligned;
-  const first = Math.max(rules.trendDays + 1, start ? days.findIndex((d) => d >= start) : 0);
+  // A start after the latest prices (they can lag a day) trades nothing yet: never the past
+  const from = start ? days.findIndex((d) => d >= start) : 0;
+  const first = Math.max(rules.trendDays + 1, from < 0 ? days.length : from);
   const result = {
     trades: [],
     open: [],
@@ -121,7 +123,16 @@ export function simulate(aligned, { slots = 3, start = null, rules = RULES } = {
     setupsToday: [],
     watch: [],
   };
-  if (first < 0 || first >= days.length) return result;
+  if (first >= days.length) {
+    // Nothing traded yet, but the page still shows each stock at the latest close
+    const last = days.length - 1;
+    if (last > rules.trendDays) {
+      const setups = setupsAt(aligned, last, new Map(), rules);
+      result.setupsToday = setups.map((x) => ({ ...x, taken: false }));
+      result.watch = watchList(aligned, last, new Map(), setups, [], rules);
+    }
+    return result;
+  }
   const cashDay = (1 + rules.cashRate) ** (1 / TRADING_DAYS) - 1;
   const open = new Map();
   let value = 1;
@@ -159,18 +170,7 @@ export function simulate(aligned, { slots = 3, start = null, rules = RULES } = {
       }
     }
     // Buys at the close: the most oversold first, while a part is free
-    const setups = [];
-    for (const s of symbols) {
-      if (open.has(s)) continue;
-      const c = adj[s];
-      if (c[i] <= average(c, i - rules.trendDays, i)) continue;
-      const rsi = rsi2(c, i);
-      // Its fall over the 2 days, in percent: of equally oversold stocks (two down days give an
-      // RSI of 0), the one that fell most goes first
-      if (rsi < rules.rsiBuyBelow)
-        setups.push({ symbol: s, rsi, dropPct: (c[i] / c[i - 2] - 1) * 100 });
-    }
-    setups.sort((a, b) => a.rsi - b.rsi || a.dropPct - b.dropPct);
+    const setups = setupsAt(aligned, i, open, rules);
     const taken = setups.slice(0, slots - open.size);
     for (const { symbol } of taken) open.set(symbol, i);
     if (i === days.length - 1) {
@@ -197,6 +197,22 @@ export function simulate(aligned, { slots = 3, start = null, rules = RULES } = {
   result.growth = value;
   result.days = days.length - first;
   return result;
+}
+
+/** The buy setups on day i, most oversold first: [{ symbol, rsi, dropPct }]. */
+function setupsAt({ adj, symbols }, i, open, rules) {
+  const setups = [];
+  for (const s of symbols) {
+    if (open.has(s)) continue;
+    const c = adj[s];
+    if (c[i] <= average(c, i - rules.trendDays, i)) continue;
+    const rsi = rsi2(c, i);
+    // Its fall over the 2 days, in percent: of equally oversold stocks (two down days give an
+    // RSI of 0), the one that fell most goes first
+    if (rsi < rules.rsiBuyBelow)
+      setups.push({ symbol: s, rsi, dropPct: (c[i] / c[i - 2] - 1) * 100 });
+  }
+  return setups.sort((a, b) => a.rsi - b.rsi || a.dropPct - b.dropPct);
 }
 
 /**
