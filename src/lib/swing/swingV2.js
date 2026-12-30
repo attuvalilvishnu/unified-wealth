@@ -89,6 +89,18 @@ export const V1_NORMALISED = {
   noEntryLimits: true,
 };
 
+// Why a V2D entry could not buy at its open
+export const CANCEL_REASONS = {
+  paused: 'new buys paused',
+  'before-start': 'before Start',
+  holding: 'already held',
+  full: '3 trades open',
+  cooldown: 'the wait after a sale',
+  limit: '2 buys in 5 days',
+  cash: 'not enough cash',
+  'no-price': 'no opening price',
+};
+
 export const SWING_V2_RULES = {
   trendDays: 200,
   rsiBuyBelow: 10,
@@ -205,6 +217,7 @@ export function simulateSwingV2(
     pending: [],
     signals: [],
     candidates: [],
+    cancelled: [],
     equity: [],
     months: {},
     events: [],
@@ -253,6 +266,32 @@ export function simulateSwingV2(
         daily: true,
       },
     ];
+  };
+
+  // The existing limits on a new buy of a stock at day index i: null when it may buy
+  const entryBlock = (s, i) => {
+    if (positions.has(s)) return 'holding';
+    if (v.noEntryLimits) return null;
+    if (lastExit[s] !== undefined && i - lastExit[s] < rules.cooldownSessions) return 'cooldown';
+    if (
+      (entries[s] || []).filter((e) => e > i + 1 - rules.entryWindowDays).length >=
+      rules.maxEntriesPerWindow
+    )
+      return 'limit';
+    return null;
+  };
+  // V2D: a confirmed entry that cannot buy at its one open is cancelled with its reason, never
+  // dropped silently and never tried again
+  const cancel = (p, reason, at, live) => {
+    const row = {
+      symbol: p.symbol,
+      signalDay: p.signalDay,
+      since: p.candidateDay,
+      reason,
+      time: at,
+    };
+    result.cancelled.push(row);
+    if (live) result.events.push({ kind: 'cancelled', ...row });
   };
 
   const sell = (s, pos, price, reason, at, D, gap, bar = null) => {
@@ -317,15 +356,37 @@ export function simulateSwingV2(
       }
       if (!open) {
         if (!complete) stillPending.push(p);
+        else if (p.candidate) cancel(p, 'no-price', openAt, live);
         continue;
       }
-      if (!canBuyAt(openAt) || positions.has(s) || positions.size >= rules.slots) continue;
+      if (!canBuyAt(openAt) || positions.has(s) || positions.size >= rules.slots) {
+        if (p.candidate) {
+          const reason = inPause(pauses, openAt)
+            ? 'paused'
+            : !canBuyAt(openAt)
+              ? 'before-start'
+              : positions.has(s)
+                ? 'holding'
+                : 'full';
+          cancel(p, reason, openAt, live);
+        }
+        continue;
+      }
+      // V2D rechecks every existing limit at the open it buys at
+      const limit = p.candidate ? entryBlock(s, p.signalIndex) : null;
+      if (limit) {
+        cancel(p, limit, openAt, live);
+        continue;
+      }
       const invested = [...positions.values()].reduce((sum, x) => sum + x.qty * x.lastPrice, 0);
       const riskBudget = (p.equity * rules.riskPct) / 100;
       const byRisk = v.stopPct ? riskBudget / (v.stopPct / 100) : Infinity;
       const room = (p.equity * rules.maxExposurePct) / 100 - invested;
       const spend = Math.min(byRisk, (p.equity * rules.maxPositionPct) / 100, cash, room);
-      if (!(spend >= 1)) continue;
+      if (!(spend >= 1)) {
+        if (p.candidate) cancel(p, 'cash', openAt, live);
+        continue;
+      }
       const qty = spend / (open * (1 + cost));
       const feeIn = qty * open * cost;
       cash -= qty * open + feeIn;
@@ -421,20 +482,12 @@ export function simulateSwingV2(
 
     // The signals at the close, for a buy at the next open
     const signals = [];
-    const blocked = (s, i) => {
-      if (positions.has(s)) return 'holding';
-      if (v.noEntryLimits) return null;
-      if (lastExit[s] !== undefined && i - lastExit[s] < rules.cooldownSessions) return 'cooldown';
-      if (
-        (entries[s] || []).filter((e) => e > i + 1 - rules.entryWindowDays).length >=
-        rules.maxEntriesPerWindow
-      )
-        return 'limit';
-      return null;
-    };
+    const blocked = entryBlock;
     if (v.entry === 'recovery') {
-      // V2D: a dip makes a candidate; a later close above the day before's high (still above the
-      // long average) confirms it within `candidateDays` sessions, or it expires
+      // V2D: a dip on Day 0 makes a candidate; a close above the day before's high (still above the
+      // long average) on Days 1 to `candidateDays` confirms it, for a buy at the next open only.
+      // A confirmation the existing limits block keeps watching; after the last day's close a
+      // candidate with no buy waiting expires, confirmed that day or not
       for (const s of syms) {
         const i = index[s].get(D);
         if (i === undefined || i <= rules.trendDays) continue;
@@ -443,7 +496,7 @@ export function simulateSwingV2(
         const cand = candidates.get(s);
         if (cand) {
           const prevHigh = daily[s].h[i - 1] ?? daily[s].c[i - 1];
-          if (daily[s].c[i] > prevHigh && a[i] > sma) {
+          if (i > cand.index && daily[s].c[i] > prevHigh && a[i] > sma) {
             const state = blocked(s, i) || 'buy';
             signals.push({
               symbol: s,
@@ -453,13 +506,8 @@ export function simulateSwingV2(
               state,
               candidateDay: cand.day,
               candidate: cand,
+              index: i,
             });
-            continue;
-          }
-          if (i - cand.index >= v.candidateDays) {
-            candidates.delete(s);
-            if (live)
-              result.events.push({ kind: 'expired', time: closeAt, symbol: s, since: cand.day });
           }
           continue;
         }
@@ -500,8 +548,17 @@ export function simulateSwingV2(
       if (free <= 0) row.state = 'full';
       else {
         free -= 1;
-        pending.push({ symbol: row.symbol, signalDay: D, price: row.price, rsi: row.rsi, equity });
-        // A recovery that buys ends its candidate; one that cannot (3 trades open) keeps waiting
+        pending.push({
+          symbol: row.symbol,
+          signalDay: D,
+          price: row.price,
+          rsi: row.rsi,
+          equity,
+          ...(row.candidate
+            ? { candidate: true, candidateDay: row.candidateDay, signalIndex: row.index }
+            : {}),
+        });
+        // A confirmed recovery becomes an entry for the next open; its candidate ends here
         if (row.candidate) candidates.delete(row.symbol);
         if (live || g === begin)
           result.events.push({
@@ -513,7 +570,19 @@ export function simulateSwingV2(
           });
       }
     }
-    result.signals = signals.map(({ candidate, ...row }) => ({ ...row, day: D }));
+    // A confirmation the limits blocked keeps watching, with the reason shown
+    for (const row of signals) {
+      const cand = row.candidate && candidates.get(row.symbol);
+      if (cand) cand.blocked = row.state;
+    }
+    // After the close: a candidate with no buy waiting expires once its last day has passed
+    for (const [s, cand] of [...candidates]) {
+      const i = index[s].get(D);
+      if (i === undefined || i - cand.index < v.candidateDays) continue;
+      candidates.delete(s);
+      if (live) result.events.push({ kind: 'expired', time: closeAt, symbol: s, since: cand.day });
+    }
+    result.signals = signals.map(({ candidate, index: _i, ...row }) => ({ ...row, day: D }));
     result.candidates = [...candidates.entries()].map(([symbol, c]) => ({
       symbol,
       day: c.day,
@@ -521,6 +590,8 @@ export function simulateSwingV2(
       rsi: c.rsi,
       sma: c.sma,
       sessionsLeft: Math.max(0, v.candidateDays - (index[symbol].get(D) ?? c.index) + c.index),
+      // Why its latest recovery close did not buy ('holding', 'cooldown', 'limit' or 'full')
+      blocked: c.blocked ?? null,
     }));
   }
 

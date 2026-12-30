@@ -8,6 +8,7 @@ import { STRATEGIES, alignSeries, simulate, summarize } from '@/lib/swing/strate
 import {
   SWING_V2,
   SWING_V2_RULES,
+  CANCEL_REASONS,
   V1_NORMALISED,
   prepareDaily,
   simulateSwingV2,
@@ -190,6 +191,9 @@ export function swingV2Report(key, data, settings, now = Date.now(), estimates =
       trades: settings.start ? newestFirst(run.trades) : [],
       signals: run.signals,
       candidates: run.candidates,
+      // V2D entries that could not buy at their open, with the reason (latest first)
+      cancelled: settings.start ? newestFirst(run.cancelled) : [],
+      asOf: run.asOf,
       months: settings.start
         ? Object.entries(run.months).map(([month, g]) => ({ month, returnPct: (g - 1) * 100 }))
         : [],
@@ -340,6 +344,8 @@ export function runAlert(report, events) {
         return `Recovery: ${tick(e.symbol)} buys at the next open${where(e)}`;
       case 'expired':
         return `No recovery for ${tick(e.symbol)} in 5 days: dropped${where(e)}`;
+      case 'cancelled':
+        return `Not bought: ${tick(e.symbol)} could not buy at the open (${CANCEL_REASONS[e.reason] || e.reason}), and is not tried again${where(e)}`;
       case 'trail-on':
         return `Trailing stop on for ${tick(e.symbol)} at ${usd(e.stop)}${where(e)}`;
       case 'sell':

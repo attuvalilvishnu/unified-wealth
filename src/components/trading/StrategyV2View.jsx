@@ -14,6 +14,7 @@ import { PlanSheet } from '@/components/calculator/PlanSheet';
 import { PdfPreview } from '@/components/tax/PdfPreview';
 import { buildStrategiesPdf, intradaySections, swingSections } from '@/lib/export/strategiesPdf';
 import { STRATEGIES } from '@/lib/swing/strategy';
+import { CANCEL_REASONS } from '@/lib/swing/swingV2';
 import { guideBlocks } from '@/lib/export/guideBlocks';
 import { IntradayGuide } from './IntradayView';
 import { Busy, Loading, Updating } from './Loading';
@@ -586,13 +587,27 @@ function StockStates({ portfolio, recovery }) {
         'emerald',
         recovery ? 'Recovered: buys at the next open' : 'Signal: buys at the next open',
       ];
+    const cancelled = portfolio.cancelled?.find(
+      (c) => c.symbol === sym && c.time.slice(0, 10) >= (portfolio.asOf ?? ''),
+    );
+    if (cancelled)
+      return [
+        'red',
+        `Recovered, but could not buy at the open (${CANCEL_REASONS[cancelled.reason] || cancelled.reason}): not tried again`,
+      ];
     const sig = portfolio.signals.find((x) => x.symbol === sym);
-    if (sig && SIGNAL[sig.state]) return SIGNAL[sig.state];
     const cand = portfolio.candidates?.find((c) => c.symbol === sym);
+    const left = cand ? `${cand.sessionsLeft} day${cand.sessionsLeft === 1 ? '' : 's'} left` : '';
+    if (recovery && cand && sig && sig.state !== 'buy' && SIGNAL[sig.state])
+      return [
+        'amber',
+        `Recovered, but ${SIGNAL[sig.state][1].replace(/^Signal, /, '')}: still watching · ${left}`,
+      ];
+    if (sig && SIGNAL[sig.state]) return SIGNAL[sig.state];
     if (cand)
       return [
         'amber',
-        `Dipped ${shortDay(cand.day)}: waiting for a close above the day before's high · ${cand.sessionsLeft} day${cand.sessionsLeft === 1 ? '' : 's'} left`,
+        `Dipped ${shortDay(cand.day)}: waiting for a close above the day before's high · ${left}`,
       ];
     return ['neutral', 'No signal'];
   };
