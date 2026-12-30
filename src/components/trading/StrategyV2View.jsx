@@ -520,8 +520,8 @@ export function SwingV2View({ data, failed, saving, error, saveRun, panel, setPa
                 <p className={styles.estimate}>
                   {e.incomplete && (
                     <strong>
-                      Incomplete: no hourly prices for {e.incomplete.hourly.map(tick).join(', ')}{' '}
-                      from {longDay(e.incomplete.from)}.{' '}
+                      Incomplete: no hourly prices for {e.incomplete.hourly.map(tick).join(', ')}
+                      {e.incomplete.from ? ` from ${longDay(e.incomplete.from)}` : ''}.{' '}
                     </strong>
                   )}
                   Backtest since {longDay(e.since)}: {pct(e.all.perYearPct)} a year, right{' '}
