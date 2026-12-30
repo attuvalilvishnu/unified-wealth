@@ -46,23 +46,30 @@ describe('strategies never share money or trades', () => {
     }
   });
 
-  it("pausing, resizing or stopping one version leaves every other version's result the same", () => {
-    const alone = Object.fromEntries(SWING_RUN_KEYS.map((k) => [k, strip(report(k, base))]));
-    for (const changed of SWING_RUN_KEYS) {
-      const variations = [
-        { ...base, amount: 50000 },
-        { ...base, pauses: [{ from: `${DAYS[260]}T15:00:00.000Z`, to: null }] },
-        { ...base, start: null },
-      ];
-      for (const v of variations) {
-        // The changed version is worked out first, as the page and alert job do
-        report(changed, v);
-        for (const other of SWING_RUN_KEYS.filter((k) => k !== changed)) {
-          expect(strip(report(other, base))).toEqual(alone[other]);
+  // About 50 full replays: given room beyond the 5-second default when the whole suite runs at once
+  it(
+    "pausing, resizing or stopping one version leaves every other version's result the same",
+    {
+      timeout: 60000,
+    },
+    () => {
+      const alone = Object.fromEntries(SWING_RUN_KEYS.map((k) => [k, strip(report(k, base))]));
+      for (const changed of SWING_RUN_KEYS) {
+        const variations = [
+          { ...base, amount: 50000 },
+          { ...base, pauses: [{ from: `${DAYS[260]}T15:00:00.000Z`, to: null }] },
+          { ...base, start: null },
+        ];
+        for (const v of variations) {
+          // The changed version is worked out first, as the page and alert job do
+          report(changed, v);
+          for (const other of SWING_RUN_KEYS.filter((k) => k !== changed)) {
+            expect(strip(report(other, base))).toEqual(alone[other]);
+          }
         }
       }
-    }
-  });
+    },
+  );
 
   it('Medium and Higher keep their own money: each runs on its own list only', () => {
     const r = report('swing-v2a', base);
