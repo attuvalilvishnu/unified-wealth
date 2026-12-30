@@ -94,7 +94,8 @@ describe('hourly prices that could not be read', () => {
     expect(again['swing-v2a'].medium.incomplete).toBeNull();
     // A complete result is kept for the day
     expect(swingV2Estimates(data, NOW + 3 * HOUR)).toBe(again);
-  });
+    // Two full workings-out, the V1 variants included: slow when the whole suite runs at once
+  }, 30000);
 
   it('carries the mark onto the comparison rows, which stay in the table', () => {
     const symbol = onlyIn('medium');

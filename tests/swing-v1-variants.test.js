@@ -47,7 +47,9 @@ describe('the V1 variants leave V1, V2 and the paper runs unchanged', () => {
   }
 
   it('V1 (original)', () => {
-    const v1 = simulate(alignSeries(m.rows, m.symbols), { slots: 3 });
+    // `interest` was added later for the page only: a part of the growth, which stays the same
+    const { interest, ...v1 } = simulate(alignSeries(m.rows, m.symbols), { slots: 3 });
+    expect(interest).toBeGreaterThan(0);
     expect(v1.trades.length).toBe(BASELINE['v1:all'].trades);
     expect(sha(v1)).toBe(BASELINE['v1:all'].hash);
   });

@@ -4,13 +4,51 @@ import { easternDayOf, nyMoment } from '@/lib/swing/clock';
 const DAY = 24 * 60 * 60 * 1000;
 // Prices change through the day; a symbol's history is read again after this long
 const FRESH_MS = 10 * 60 * 1000;
-const cache = new Map();
+// Kept on globalThis so the local dev server keeps the prices when it reloads this file after an
+// edit, instead of reading them all again (one copy per server either way)
+const cache = (globalThis.__swingDailyPrices ||= new Map());
 
 /**
  * A symbol's daily prices for the past 10 years from Yahoo: [{ date, open, high, low, close,
  * adjClose }], oldest first (adjClose counts dividends, for returns). Null when unavailable.
  */
-export async function fetchDailyPrices(symbol) {
+export function fetchDailyPrices(symbol) {
+  return shared(dailyReads, symbol, () => readDaily(symbol));
+}
+
+// Reads under way, by symbol: loads at the same moment (the page asks twice in development, and
+// a V2 report and its estimates both read every symbol) share one read from Yahoo instead of
+// each sending its own, which left them all waiting minutes
+const dailyReads = (globalThis.__swingDailyReads ||= new Map());
+const hourlyReads = (globalThis.__swingHourlyReads ||= new Map());
+
+// A read still under way after this long is treated as stuck: the next caller starts its own
+const STUCK_READ_MS = 30 * 1000;
+
+/** A shared promise, or, if it has not settled within `ms`, the caller's own work instead. */
+export function waitAtMost(promise, ms, own) {
+  let timer;
+  const late = new Promise((resolve) => {
+    timer = setTimeout(() => resolve(own()), Math.max(0, ms));
+  });
+  return Promise.race([promise, late]).finally(() => clearTimeout(timer));
+}
+
+function shared(reads, key, read) {
+  const going = reads.get(key);
+  // Joined, but never waited on for longer than that: a read left hanging (its request went
+  // away) must not hold the next ones forever
+  if (going && Date.now() - going.at < STUCK_READ_MS)
+    return waitAtMost(going.promise, STUCK_READ_MS - (Date.now() - going.at), read);
+  const entry = { at: Date.now() };
+  entry.promise = read().finally(() => {
+    if (reads.get(key) === entry) reads.delete(key);
+  });
+  reads.set(key, entry);
+  return entry.promise;
+}
+
+async function readDaily(symbol) {
   const hit = cache.get(symbol);
   if (hit && Date.now() - hit.at < FRESH_MS) return hit.value;
   try {
@@ -122,8 +160,8 @@ export async function holdReturnPct(start, symbol = 'XEQT.TO') {
   return (prices.at(-1).adjClose / from.adjClose - 1) * 100;
 }
 
-const hourlyCache = new Map();
-const recentCache = new Map();
+const hourlyCache = (globalThis.__swingHourlyPrices ||= new Map());
+const recentCache = (globalThis.__swingRecentPrices ||= new Map());
 
 /**
  * A symbol's hourly bars for about the last 3 years from Yahoo, regular hours, completed bars
@@ -131,7 +169,11 @@ const recentCache = new Map();
  * closed, ISO; the last bar of a day is half an hour). Null when unavailable. The 3 years are
  * read once a day; the last 5 days again every 10 minutes, on top of them.
  */
-export async function fetchHourlyBars(symbol, now = Date.now()) {
+export function fetchHourlyBars(symbol, now = Date.now()) {
+  return shared(hourlyReads, symbol, () => readHourlyBars(symbol, now));
+}
+
+async function readHourlyBars(symbol, now) {
   const full = hourlyCache.get(symbol);
   const base = full && now - full.at < DAY ? full.value : await readHourly(symbol, '730d', now);
   if (!base) return full?.value ?? null;

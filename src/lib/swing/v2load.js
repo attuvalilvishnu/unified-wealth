@@ -14,13 +14,15 @@ import { cachedSwingV2Estimates } from '@/lib/swing/estimatesCache';
 export async function loadRunReport(
   key,
   run,
-  { client, userId, now = Date.now(), cache = {}, log = false },
+  { client, userId, now = Date.now(), cache = {}, log = false, withEstimates = true },
 ) {
   if (SWING_RUN_KEYS.includes(key)) {
     // Hourly prices only matter for open trades: a version not started needs the daily ones only
     const data = run.start
       ? (cache.swing ||= loadSwingV2Data(now))
       : (cache.swingDaily ||= loadSwingV2Data(now, { hourly: false }));
+    // The page asks for the backtests apart, so its trades show without waiting for them
+    if (!withEstimates) return swingV2Report(key, await data, run, now, {}, { log });
     cache.estimates ||= cachedSwingV2Estimates();
     const [prices, estimates] = await Promise.all([data, cache.estimates]);
     return swingV2Report(key, prices, run, now, estimates, { log });

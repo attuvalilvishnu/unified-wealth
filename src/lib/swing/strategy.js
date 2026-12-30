@@ -124,6 +124,7 @@ export function simulate(aligned, { slots = 3, start = null, rules = RULES } = {
     worstDrop: 0,
     setupsToday: [],
     watch: [],
+    interest: 0,
   };
   if (first >= days.length) {
     // Nothing traded yet, but the page still shows each stock at the latest close
@@ -144,7 +145,10 @@ export function simulate(aligned, { slots = 3, start = null, rules = RULES } = {
     let r = 0;
     if (i > first) {
       for (const s of open.keys()) r += (adj[s][i] / adj[s][i - 1] - 1) / slots;
-      r += ((slots - open.size) / slots) * cashDay;
+      const interest = ((slots - open.size) / slots) * cashDay;
+      r += interest;
+      // For the page only: the part of the gain that is the assumed interest on cash
+      result.interest += value * interest;
     }
     value *= 1 + r;
     peak = Math.max(peak, value);
@@ -277,6 +281,8 @@ export function summarize(run) {
   const months = Object.values(run.months);
   return {
     returnPct: (run.growth - 1) * 100,
+    // Of that, the assumed interest on money not in a trade, in percent of the starting amount
+    interestPct: (run.interest ?? 0) * 100,
     perYearPct: calendarCagrPct(run.growth, run.firstDay, run.lastDay),
     trades: run.trades.length,
     rightPct: run.trades.length ? (wins.length / run.trades.length) * 100 : null,

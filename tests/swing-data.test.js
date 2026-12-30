@@ -96,3 +96,19 @@ describe("V1's completed days", () => {
     expect(completedDays(rows.slice(0, 1), before)).toEqual(rows.slice(0, 1));
   });
 });
+
+describe('reads at the same moment', () => {
+  it('share one read from Yahoo per symbol instead of each sending its own', async () => {
+    const body = yahoo([['2026-12-01', 100]], { price: 100, time: '2026-12-01T21:00:00Z' });
+    const fetchMock = vi.fn(async () => ({ ok: true, json: async () => body }));
+    vi.stubGlobal('fetch', fetchMock);
+    const [a, b, c] = await Promise.all([
+      fetchDailyPrices('SHARED1'),
+      fetchDailyPrices('SHARED1'),
+      fetchDailyPrices('SHARED1'),
+    ]);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(a).toBe(b);
+    expect(b).toBe(c);
+  });
+});

@@ -10,6 +10,7 @@ import { Modal } from '@/components/common/Modal';
 import { PlanSheet } from '@/components/calculator/PlanSheet';
 import { PageHeader } from '@/components/common/PageHeader';
 import { PillSwitch } from '@/components/common/PillSwitch';
+import { dayAfter, marketHoursOn } from '@/lib/market/marketHours';
 import { IntradayView } from './IntradayView';
 import { Loading, Updating } from './Loading';
 import {
@@ -132,17 +133,48 @@ export function SwingView({ initialTab = 'swing', initialVersion = 'v1' }) {
 
   // `shown`: the version was just opened, so its 'Updating…' clears when this is back; the minute
   // refresh is quiet
-  const loadRun = (key, { shown = false } = {}) =>
-    fetch(`/api/swing/v2?key=${key}`)
+  // A swing version's trades come first; its backtests (slow to work out) follow apart and are
+  // kept across refreshes
+  const loadRun = (key, { shown = false } = {}) => {
+    const swing = key !== 'intraday-v2';
+    const run = fetch(`/api/swing/v2?key=${key}${swing ? '&estimates=later' : ''}`)
       .then((res) => (res.ok ? res.json() : Promise.reject(new Error())))
       .then((json) => {
-        setRuns((m) => ({ ...m, [key]: json }));
+        setRuns((m) => {
+          const kept = m[key]?.report?.estimates;
+          const report =
+            swing && kept && !Object.keys(json.report.estimates ?? {}).length
+              ? { ...json.report, estimates: kept }
+              : json.report;
+          return { ...m, [key]: { ...json, report } };
+        });
         setRunsFailed((m) => ({ ...m, [key]: false }));
       })
       .catch(() => setRunsFailed((m) => ({ ...m, [key]: true })))
       .finally(() => {
         if (shown) setRefreshing((m) => ({ ...m, [key]: false }));
       });
+    if (swing) {
+      // Asked for only once the trades are back: working the backtests out keeps the server busy
+      // for seconds, so it must never hold up today's trades
+      run
+        .then(() => fetch(`/api/swing/v2?key=${key}&part=estimates`))
+        .then((res) => (res?.ok ? res.json() : null))
+        .then((json) => {
+          if (!json?.estimates) return;
+          setRuns((m) =>
+            m[key]
+              ? {
+                  ...m,
+                  [key]: { ...m[key], report: { ...m[key].report, estimates: json.estimates } },
+                }
+              : m,
+          );
+        })
+        .catch(() => {});
+    }
+    return run;
+  };
   // A version opened by a click shows 'Updating…' until its fetch (in the effect below) is back
   const markOpened = (key) => {
     if (key) setRefreshing((m) => ({ ...m, [key]: true }));
@@ -549,6 +581,7 @@ export function SwingView({ initialTab = 'swing', initialVersion = 'v1' }) {
                       {pct(sum.returnPct, { digits: 2 })} on {money(settings.amount)}
                     </span>
                   </div>
+                  <InterestSplit sum={sum} amount={settings.amount} cashRate={rules.cashRate} />
                   <dl className={`${styles.stats} tabular-nums`}>
                     <div>
                       <dt>Trades closed</dt>
@@ -634,6 +667,23 @@ function nextClose(w, trendDays) {
   }
 }
 
+/**
+ * A V1 result split into its trades and the so-called interest: the rules assume money not in a
+ * trade earns cashRate a year, which a trading account usually does not pay.
+ */
+export function InterestSplit({ sum, amount, cashRate }) {
+  if (!sum || !(sum.interestPct > 0)) return null;
+  const interest = (amount * sum.interestPct) / 100;
+  const trades = (amount * sum.returnPct) / 100 - interest;
+  return (
+    <p className={`${styles.note} tabular-nums`}>
+      Trades {money(trades, { signed: true })} · so-called interest{' '}
+      {money(interest, { signed: true })}: V1 assumes money not in a trade earns{' '}
+      {pct(cashRate * 100, { signed: false })} a year, which a trading account usually does not pay.
+    </p>
+  );
+}
+
 /** A button on a list's card that opens both lists' stocks, with how many are close to a buy. */
 function WatchButton({ strategy, onOpen }) {
   const rows = strategy.watch ?? [];
@@ -666,12 +716,35 @@ function WatchButton({ strategy, onOpen }) {
   );
 }
 
+/**
+ * The close after a day's (YYYY-MM-DD) for V1's lists, which hold New York and Toronto stocks and
+ * trade on days both are open: { day, time } with time as '4:00 pm' (1:00 pm on a short day).
+ */
+export function nextV1Close(asOf) {
+  if (!asOf) return null;
+  let d = dayAfter(asOf);
+  for (let k = 0; k < 10; k += 1) {
+    const us = marketHoursOn('us', d);
+    const ca = marketHoursOn('canada', d);
+    if (us && ca) {
+      const m = Math.min(us.closes, ca.closes);
+      return {
+        day: d,
+        time: `${((Math.floor(m / 60) + 11) % 12) + 1}:${String(m % 60).padStart(2, '0')} pm`,
+      };
+    }
+    d = dayAfter(d);
+  }
+  return null;
+}
+
 /** Every stock of a list at the latest close, with what it needs for a buy at the next one. */
 function WatchList({ strategy, trendDays }) {
   const rows = [...(strategy.watch ?? [])].sort(
     (a, b) => ORDER[a.state] - ORDER[b.state] || (b.nextPct ?? 0) - (a.nextPct ?? 0),
   );
   if (rows.length === 0) return null;
+  const next = nextV1Close(strategy.asOf);
   return (
     <div className={styles.watch}>
       <table className={`${styles.table} ${styles.watchTable} tabular-nums`}>
@@ -679,9 +752,9 @@ function WatchList({ strategy, trendDays }) {
           <tr>
             <th scope="col">Stock</th>
             <th scope="col" className={styles.num}>
-              Last move
+              {strategy.asOf ? `${day(strategy.asOf)} move` : 'Last move'}
             </th>
-            <th scope="col">Next close</th>
+            <th scope="col">{next ? `${day(next.day)} close, ${next.time} ET` : 'Next close'}</th>
           </tr>
         </thead>
         <tbody>
