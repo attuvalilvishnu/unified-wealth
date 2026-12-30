@@ -1,6 +1,6 @@
 'use client';
 
-import { ChevronRight, Info, ListChecks } from 'lucide-react';
+import { ChevronRight, FileOutput, Info, ListChecks } from 'lucide-react';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { Button } from '@/components/common/Button';
@@ -11,13 +11,19 @@ import { PlanSheet } from '@/components/calculator/PlanSheet';
 import { PageHeader } from '@/components/common/PageHeader';
 import { PillSwitch } from '@/components/common/PillSwitch';
 import { IntradayView } from './IntradayView';
-import { CompareView, IntradayV2View, SwingV2View } from './StrategyV2View';
+import {
+  CompareView,
+  IntradayV2View,
+  SameStocks,
+  StrategiesExport,
+  SwingV2View,
+} from './StrategyV2View';
 import v2styles from './StrategyV2.module.css';
 import { SwingRulesGuide } from './SwingRulesGuide';
 import styles from './SwingView.module.css';
 
 const AMOUNTS = [1000, 2000, 5000, 10000];
-const SWING_VERSIONS = ['v1', 'v2a', 'v2b', 'v2c', 'compare'];
+const SWING_VERSIONS = ['v1', 'v2a', 'v2b', 'v2c', 'v2d', 'compare'];
 const INTRADAY_VERSIONS = ['v1', 'v2', 'compare'];
 // The run key of a version on a tab, for the V2 strategies
 const runKeyOf = (tab, version) =>
@@ -97,6 +103,7 @@ export function SwingView({ initialTab = 'swing', initialVersion = 'v1' }) {
   const [runs, setRuns] = useState({});
   const [runsFailed, setRunsFailed] = useState({});
   const [runPanel, setRunPanel] = useState(null);
+  const [exportKind, setExportKind] = useState(null);
   const version = tab === 'intraday' ? intradayVersion : swingVersion;
   const runKey = runKeyOf(tab, version);
 
@@ -224,7 +231,7 @@ export function SwingView({ initialTab = 'swing', initialVersion = 'v1' }) {
             onClick={() => setRunPanel(tab === 'intraday' ? 'watch' : 'signals')}
           >
             <ListChecks size={16} aria-hidden="true" />
-            <span>{tab === 'intraday' ? 'Stocks it watches' : 'Signals'}</span>
+            <span>Stocks it watches</span>
           </button>
           <button
             type="button"
@@ -258,6 +265,18 @@ export function SwingView({ initialTab = 'swing', initialVersion = 'v1' }) {
           </button>
         </>
       )}
+      {(tab === 'swing' || tab === 'intraday') && (
+        <button
+          type="button"
+          className={styles.headerButton}
+          onClick={() => setExportKind(tab)}
+          aria-label={`Export every ${tab} strategy as a PDF`}
+        >
+          <FileOutput size={16} aria-hidden="true" />
+          <span>Export</span>
+        </button>
+      )}
+      {exportKind && <StrategiesExport kind={exportKind} onClose={() => setExportKind(null)} />}
     </PageHeader>
   );
   const tabs = (
@@ -290,6 +309,7 @@ export function SwingView({ initialTab = 'swing', initialVersion = 'v1' }) {
                 ['v2a', 'V2A'],
                 ['v2b', 'V2B'],
                 ['v2c', 'V2C'],
+                ['v2d', 'V2D'],
                 ['compare', 'Compare'],
               ]
         }
@@ -305,12 +325,13 @@ export function SwingView({ initialTab = 'swing', initialVersion = 'v1' }) {
         {header}
         {tabs}
         {versions}
+        {tab === 'swing' && <SameStocks />}
         {version === 'compare' ? (
           <CompareView kind={tab} />
         ) : tab === 'intraday' ? (
           <IntradayV2View
             data={runs[runKey]}
-            failed={runsFailed[runKey]}
+            failed={runsFailed[runKey] && !runs[runKey]}
             saving={saving}
             error={error}
             saveRun={saveRun}
@@ -321,7 +342,7 @@ export function SwingView({ initialTab = 'swing', initialVersion = 'v1' }) {
           <SwingV2View
             key={runKey}
             data={runs[runKey]}
-            failed={runsFailed[runKey]}
+            failed={runsFailed[runKey] && !runs[runKey]}
             saving={saving}
             error={error}
             saveRun={saveRun}
@@ -333,7 +354,7 @@ export function SwingView({ initialTab = 'swing', initialVersion = 'v1' }) {
     );
   }
 
-  if (failed) {
+  if (failed && !data) {
     return (
       <div className={styles.page}>
         {header}
@@ -366,7 +387,7 @@ export function SwingView({ initialTab = 'swing', initialVersion = 'v1' }) {
         {versions}
         <IntradayView
           data={intraday}
-          failed={intradayFailed}
+          failed={intradayFailed && !intraday}
           settings={settings}
           saving={saving}
           error={error}
@@ -383,6 +404,7 @@ export function SwingView({ initialTab = 'swing', initialVersion = 'v1' }) {
       {header}
       {tabs}
       {versions}
+      <SameStocks />
       <Modal open={confirmStop} onClose={() => setConfirmStop(false)} title="Stop paper trading?">
         <div className={styles.confirm}>
           <p>
@@ -433,7 +455,14 @@ export function SwingView({ initialTab = 'swing', initialVersion = 'v1' }) {
       </PlanSheet>
 
       {!started ? (
-        <Card title="Start paper trading">
+        <Card
+          title="Start paper trading"
+          actions={
+            <Button variant="primary" onClick={() => save({ action: 'start' })} disabled={saving}>
+              Start
+            </Button>
+          }
+        >
           <p className={styles.lead}>
             From today, every buy and sell the rules give is recorded as a pretend trade at the
             day&apos;s closing price, for both lists. After 2 to 3 months, compare the real results
@@ -449,9 +478,6 @@ export function SwingView({ initialTab = 'swing', initialVersion = 'v1' }) {
               disabled={saving}
             />
           </div>
-          <Button variant="primary" onClick={() => save({ action: 'start' })} disabled={saving}>
-            Start today
-          </Button>
           {error && <p className={styles.error}>{error}</p>}
         </Card>
       ) : (
@@ -539,7 +565,7 @@ export function SwingView({ initialTab = 'swing', initialVersion = 'v1' }) {
                   </dl>
                 </>
               ) : (
-                <p className={styles.note}>Starts recording when you press Start today.</p>
+                <p className={styles.note}>Starts recording when you press Start.</p>
               )}
               <p className={styles.estimate}>
                 10-year estimate (since {longDay(est?.since)}): {pct(est?.perYearPct)} a year, right{' '}

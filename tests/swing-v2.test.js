@@ -137,6 +137,15 @@ describe('one bar of an open trade', () => {
 });
 
 describe('Swing V2', () => {
+  it('earns no interest for a day that closed before the start', () => {
+    const rows = dipStock().rows.slice(0, 240);
+    const last = rows.at(-1).date;
+    const after = run(rows, 'v2a', { start: `${last}T23:30:00.000Z` });
+    expect(after.cash).toBe(3000);
+    const before = run(rows, 'v2a', { start: `${last}T14:00:00.000Z` });
+    expect(before.cash).toBeGreaterThan(3000);
+  });
+
   it('buys at the open after the signal, never at the signal close', () => {
     const s = dipStock([
       [95, 96, 94.5, 95.5],
@@ -254,6 +263,78 @@ describe('Swing V2', () => {
     expect(sum.rightPct).toBe(0);
     expect(sum.realised).toBeLessThan(0);
     expect(sum.value).toBeCloseTo(r.cash, 6);
+  });
+});
+
+describe('Swing V2D: the recovery hybrid', () => {
+  // The dip closes at p; each later day as [open, high, low, close] in multiples of p
+  const at = (mults) => {
+    const p = dipStock().price;
+    return dipStock(mults.map((m) => m.map((x) => x * p)));
+  };
+
+  it('does not buy on the dip: it waits on the watchlist', () => {
+    const s = at([[1, 1.005, 0.99, 0.995]]);
+    const r = run(s.rows, 'v2d');
+    expect(r.open).toEqual([]);
+    expect(r.pending).toEqual([]);
+    expect(r.candidates).toMatchObject([{ symbol: 'TEST', day: s.signalDay, sessionsLeft: 4 }]);
+    expect(r.events.map((e) => e.kind)).toContain('candidate');
+  });
+
+  it('buys at the open after a completed close above the day before’s high', () => {
+    const s = at([
+      [1, 1.01, 0.995, 1.008],
+      [1.01, 1.012, 1.005, 1.01],
+    ]);
+    const r = run(s.rows, 'v2d');
+    expect(r.open).toHaveLength(1);
+    expect(r.open[0]).toMatchObject({ signalDay: s.days[241], buyDay: s.days[242] });
+    expect(r.open[0].buyPrice).toBeCloseTo(s.price * 1.01);
+    // Exit levels come from the price paid
+    expect(r.open[0].target).toBeCloseTo(s.price * 1.01 * 1.04);
+    expect(r.events.map((e) => e.kind)).toEqual(['candidate', 'confirmed', 'buy']);
+  });
+
+  it('only confirms on a finished day', () => {
+    const s = at([[1, 1.01, 0.995, 1.008]]);
+    // During the day after the dip, its price so far tops the dip's high, but the day is not over
+    const now = Date.parse(nyMoment(s.days[241], '12:00'));
+    const r = run(s.rows, 'v2d', { now });
+    expect(r.pending).toEqual([]);
+    expect(r.candidates).toHaveLength(1);
+  });
+
+  it('drops the candidate after 5 sessions without a recovery', () => {
+    const flat = [1, 1, 0.99, 0.995];
+    const s = at([flat, flat, flat, flat, flat, [1, 1.02, 1, 1.015]]);
+    const r = run(s.rows, 'v2d');
+    expect(r.events.map((e) => e.kind)).toEqual(['candidate', 'expired']);
+    expect(r.open).toEqual([]);
+    expect(r.pending).toEqual([]);
+  });
+
+  it('keeps the 4% target after the trailing stop starts', () => {
+    const s = at([
+      [1, 1.01, 0.995, 1.008],
+      [1.01, 1.035, 1.005, 1.03],
+      [1.03, 1.06, 1.025, 1.055],
+    ]);
+    const r = run(s.rows, 'v2d');
+    const t = r.trades[0];
+    expect(t.reason).toBe('target');
+    expect(t.sellPrice).toBeCloseTo(s.price * 1.01 * 1.04);
+  });
+
+  it('runs on its own: V2C on the same prices buys at the dip instead', () => {
+    const s = at([
+      [1, 1.01, 0.995, 1.008],
+      [1.01, 1.012, 1.005, 1.01],
+    ]);
+    expect(run(s.rows, 'v2c').open[0]?.buyDay ?? run(s.rows, 'v2c').trades[0].buyDay).toBe(
+      s.days[241],
+    );
+    expect(run(s.rows, 'v2d').open[0].buyDay).toBe(s.days[242]);
   });
 });
 
@@ -384,6 +465,7 @@ describe('V2 runs', () => {
       'swing-v2a',
       'swing-v2b',
       'swing-v2c',
+      'swing-v2d',
       'intraday-v2',
     ]);
   });

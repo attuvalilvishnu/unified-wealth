@@ -6,12 +6,18 @@ import { loadSwingV2Data } from '@/lib/swing/data';
 import { loadIntradayBars } from '@/lib/swing/intraday';
 import { loadSavedDays, saveDays } from '@/lib/swing/history';
 import { SWING_RUN_KEYS, intradayV2Report, swingV2Report } from '@/lib/swing/runs';
+import { cachedSwingV2Estimates } from '@/lib/swing/estimatesCache';
 
 /** A V2 report ({ key } of RUN_KEYS) for a member's run settings, saving finished intraday days. */
 export async function loadRunReport(key, run, { client, userId, now = Date.now(), cache = {} }) {
   if (SWING_RUN_KEYS.includes(key)) {
-    cache.swing ||= loadSwingV2Data(now);
-    return swingV2Report(key, await cache.swing, run, now);
+    // Hourly prices only matter for open trades: a version not started needs the daily ones only
+    const data = run.start
+      ? (cache.swing ||= loadSwingV2Data(now))
+      : (cache.swingDaily ||= loadSwingV2Data(now, { hourly: false }));
+    cache.estimates ||= cachedSwingV2Estimates();
+    const [prices, estimates] = await Promise.all([data, cache.estimates]);
+    return swingV2Report(key, prices, run, now, estimates);
   }
   cache.intraday ||= loadIntradayBars(now);
   const [bars, saved] = await Promise.all([

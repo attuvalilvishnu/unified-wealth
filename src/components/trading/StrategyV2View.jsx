@@ -1,13 +1,22 @@
 'use client';
 
+import { ChevronRight, Download, ListChecks } from 'lucide-react';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
+import { flushSync } from 'react-dom';
+import { createRoot } from 'react-dom/client';
 import { Badge } from '@/components/common/Badge';
 import { Button } from '@/components/common/Button';
 import { Card } from '@/components/common/Card';
 import { Modal } from '@/components/common/Modal';
 import { PillSwitch } from '@/components/common/PillSwitch';
 import { PlanSheet } from '@/components/calculator/PlanSheet';
+import { PdfPreview } from '@/components/tax/PdfPreview';
+import { buildStrategiesPdf, intradaySections, swingSections } from '@/lib/export/strategiesPdf';
+import { STRATEGIES } from '@/lib/swing/strategy';
+import { guideBlocks } from '@/lib/export/guideBlocks';
+import { IntradayGuide } from './IntradayView';
+import { STOCK_NAMES, SwingGuideContent } from './SwingRulesGuide';
 import guideStyles from './SwingRulesGuide.module.css';
 import styles from './SwingView.module.css';
 import v2 from './StrategyV2.module.css';
@@ -89,7 +98,18 @@ function Reason({ reason, gap }) {
 function RunControls({ run, title, lead, perList, saving, error, saveRun, onStop }) {
   if (!run.start) {
     return (
-      <Card title={title}>
+      <Card
+        title={title}
+        actions={
+          <Button
+            variant="primary"
+            onClick={() => saveRun({ action: 'start', amount: run.amount })}
+            disabled={saving}
+          >
+            Start
+          </Button>
+        }
+      >
         <p className={styles.lead}>{lead}</p>
         <div className={styles.controls}>
           <span className={styles.controlLabel}>
@@ -103,13 +123,6 @@ function RunControls({ run, title, lead, perList, saving, error, saveRun, onStop
             disabled={saving}
           />
         </div>
-        <Button
-          variant="primary"
-          onClick={() => saveRun({ action: 'start', amount: run.amount })}
-          disabled={saving}
-        >
-          Start now
-        </Button>
         {error && <p className={styles.error}>{error}</p>}
       </Card>
     );
@@ -372,6 +385,25 @@ function Trades({ title, className, open, trades, intraday, children }) {
   );
 }
 
+/** The card button V1 has: a list's stocks, with how many are in a trade or near a buy. */
+function WatchCardButton({ count, parts, empty, accent, near, onOpen }) {
+  const line = parts.filter(Boolean).join(' · ');
+  return (
+    <button
+      type="button"
+      className={`${styles.watchButton} ${styles[`watch_${accent}`]} ${near ? styles.watchNear : ''}`}
+      onClick={onOpen}
+    >
+      <ListChecks size={16} aria-hidden="true" className={styles.watchIcon} />
+      <span className={styles.watchText}>
+        <strong>Stocks it watches ({count})</strong>
+        <span className={styles.muted}>{line || empty}</span>
+      </span>
+      <ChevronRight size={16} aria-hidden="true" />
+    </button>
+  );
+}
+
 const SIGNAL = {
   buy: ['emerald', 'Buys at the next open'],
   full: ['amber', 'Signal, but 3 trades are open'],
@@ -380,7 +412,7 @@ const SIGNAL = {
   limit: ['amber', 'Signal, bought twice in 5 days'],
 };
 
-/** Swing V2A, V2B or V2C: Medium and Higher, each its own portfolio. */
+/** Swing V2A, V2B, V2C or V2D: Medium and Higher, each its own portfolio. */
 export function SwingV2View({ data, failed, saving, error, saveRun, panel, setPanel }) {
   const [confirmStop, setConfirmStop] = useState(false);
   if (failed)
@@ -419,21 +451,27 @@ export function SwingV2View({ data, failed, saving, error, saveRun, panel, setPa
         <SwingV2Guide report={r} />
       </PlanSheet>
       <PlanSheet
-        open={panel === 'signals'}
+        open={panel === 'signals' || keys.includes(panel)}
         closeLabel="Close"
-        panelClassName={styles.sheetBoth}
+        panelClassName={panel === 'signals' ? styles.sheetBoth : ''}
         onClose={() => setPanel(null)}
-        title={`Signals at the ${shortDay(r.asOf)} close`}
+        title={
+          keys.includes(panel)
+            ? `${r.portfolios[panel].label} risk: stocks it watches · at the ${shortDay(r.asOf)} close`
+            : `Stocks it watches · at the ${shortDay(r.asOf)} close`
+        }
         wide
       >
-        <div className={styles.watchGrid}>
-          {keys.map((k) => (
+        <div className={panel === 'signals' ? styles.watchGrid : undefined}>
+          {(keys.includes(panel) ? [panel] : keys).map((k) => (
             <section key={k}>
-              <h3 className={styles.watchTitle}>
-                <span className={`${styles.dot} ${styles[`dot_${k}`]}`} aria-hidden="true" />
-                {r.portfolios[k].label} risk
-              </h3>
-              <SignalList portfolio={r.portfolios[k]} />
+              {panel === 'signals' && (
+                <h3 className={styles.watchTitle}>
+                  <span className={`${styles.dot} ${styles[`dot_${k}`]}`} aria-hidden="true" />
+                  {r.portfolios[k].label} risk
+                </h3>
+              )}
+              <StockStates portfolio={r.portfolios[k]} recovery={r.version.entry === 'recovery'} />
             </section>
           ))}
         </div>
@@ -443,7 +481,7 @@ export function SwingV2View({ data, failed, saving, error, saveRun, panel, setPa
         run={run}
         perList
         title={`Start Swing ${r.label}: ${r.name.toLowerCase()}`}
-        lead={`${r.description}. It buys on the same signal as V1, at the next day's open, and runs both lists as separate portfolios with their own money. It runs beside V1 and the other versions without touching them.`}
+        lead={`${r.description}. ${r.version.entry === 'recovery' ? "It starts from V1's signal but waits for a recovery before buying" : 'It buys on the same signal as V1'}, at the next day's open, on the same stocks as V1, and runs both lists as separate portfolios with their own money. It runs beside V1 and the other versions without touching them.`}
         saving={saving}
         error={error}
         saveRun={saveRun}
@@ -470,18 +508,9 @@ export function SwingV2View({ data, failed, saving, error, saveRun, panel, setPa
               {p.summary ? (
                 <PortfolioStats sum={p.summary} />
               ) : (
-                <p className={styles.note}>Starts recording when you press Start now.</p>
+                <p className={styles.note}>Starts recording when you press Start.</p>
               )}
-              {p.pending.length > 0 && (
-                <p className={v2.pending}>
-                  {run.paused ? 'Signals (buys paused):' : 'Buys at the next open:'}
-                  {p.pending.map((x) => (
-                    <Badge key={x.symbol} tone="emerald">
-                      {tick(x.symbol)}
-                    </Badge>
-                  ))}
-                </p>
-              )}
+              {p.summary && p.trades.length > 0 && <ExitMix trades={p.trades} />}
               {e && (
                 <p className={styles.estimate}>
                   Backtest since {longDay(e.since)}: {pct(e.all.perYearPct)} a year, right{' '}
@@ -496,6 +525,20 @@ export function SwingV2View({ data, failed, saving, error, saveRun, panel, setPa
                   )}
                 </p>
               )}
+              <WatchCardButton
+                count={p.symbols.length}
+                accent={k}
+                near={p.pending.length > 0}
+                parts={[
+                  p.open.length ? `${p.open.length} in a trade` : null,
+                  p.pending.length
+                    ? `${p.pending.length} ${run.start && !run.paused ? 'buys at the next open' : 'with a signal'}`
+                    : null,
+                  p.candidates?.length ? `${p.candidates.length} waiting for a recovery` : null,
+                ]}
+                empty={`None close to a buy at the ${shortDay(r.asOf)} close`}
+                onOpen={() => setPanel(k)}
+              />
             </Card>
           );
         })}
@@ -518,50 +561,143 @@ export function SwingV2View({ data, failed, saving, error, saveRun, panel, setPa
   );
 }
 
-function SignalList({ portfolio }) {
-  if (portfolio.signals.length === 0) {
-    return (
-      <p className={styles.note}>
-        No stock on this list has a buy signal at this close (above its 200-day average with a 2-day
-        RSI under 10).
-      </p>
-    );
-  }
+/** How the closed trades ended: '3 target · 2 stop · 1 time up'. */
+function ExitMix({ trades }) {
+  const counts = {};
+  for (const t of trades) counts[t.reason] = (counts[t.reason] || 0) + 1;
+  return (
+    <p className={v2.pending}>
+      Exits:
+      {Object.entries(counts)
+        .sort((a, b) => b[1] - a[1])
+        .map(([reason, n]) => (
+          <span key={reason} className={v2[`reason_${reason}`]}>
+            {n} {REASON[reason] || reason}
+          </span>
+        ))}
+    </p>
+  );
+}
+
+/** Every stock of a list and what it is doing now: in a trade, buying, waiting, or nothing. */
+function StockStates({ portfolio, recovery }) {
+  const state = (sym) => {
+    const held = portfolio.open.find((t) => t.symbol === sym);
+    if (held) return ['blue', `In a trade since ${shortDay(held.buyDay)}, ${pct(held.returnPct)}`];
+    if (portfolio.pending.some((x) => x.symbol === sym))
+      return [
+        'emerald',
+        recovery ? 'Recovered: buys at the next open' : 'Signal: buys at the next open',
+      ];
+    const sig = portfolio.signals.find((x) => x.symbol === sym);
+    if (sig && SIGNAL[sig.state]) return SIGNAL[sig.state];
+    const cand = portfolio.candidates?.find((c) => c.symbol === sym);
+    if (cand)
+      return [
+        'amber',
+        `Dipped ${shortDay(cand.day)}: waiting for a close above the day before's high · ${cand.sessionsLeft} day${cand.sessionsLeft === 1 ? '' : 's'} left`,
+      ];
+    return ['neutral', 'No signal'];
+  };
+  const order = { blue: 0, emerald: 1, amber: 2, red: 3, neutral: 4 };
+  const rows = portfolio.symbols
+    .map((sym) => ({ sym, badge: state(sym) }))
+    .sort((x, y) => order[x.badge[0]] - order[y.badge[0]]);
   return (
     <table className={`${styles.table} ${styles.watchTable} tabular-nums`}>
       <thead>
         <tr>
           <th scope="col">Stock</th>
-          <th scope="col" className={styles.num}>
-            RSI
-          </th>
-          <th scope="col">Next</th>
+          <th scope="col">Now</th>
         </tr>
       </thead>
       <tbody>
-        {portfolio.signals.map((s) => {
-          const [t, text] = SIGNAL[s.state] || ['neutral', s.state];
-          return (
-            <tr key={s.symbol}>
-              <td>
-                <Link href={`/positions/${encodeURIComponent(s.symbol)}`}>{tick(s.symbol)}</Link>
-                <span className={styles.under}>{usd(s.price)}</span>
-              </td>
-              <td className={styles.num}>{s.rsi.toFixed(1)}</td>
-              <td>
-                <Badge tone={t} className={styles.stateBadge}>
-                  {text}
-                </Badge>
-              </td>
-            </tr>
-          );
-        })}
+        {rows.map(({ sym, badge: [t, text] }) => (
+          <tr key={sym}>
+            <td>
+              <Link href={`/positions/${encodeURIComponent(sym)}`}>{tick(sym)}</Link>
+              <span className={styles.under}>{STOCK_NAMES[sym] ?? ''}</span>
+            </td>
+            <td>
+              <Badge tone={t} className={styles.stateBadge}>
+                {text}
+              </Badge>
+            </td>
+          </tr>
+        ))}
       </tbody>
     </table>
   );
 }
 
-function SwingV2Guide({ report }) {
+/**
+ * The line under the swing versions: every version watches the same two lists, with a button that
+ * opens them side by side, marking the stocks on both lists and those on one only.
+ */
+export function SameStocks() {
+  const [open, setOpen] = useState(false);
+  const lists = Object.values(STRATEGIES);
+  const inAll = (sym) => lists.every((l) => l.symbols.includes(sym));
+  return (
+    <>
+      <p className={v2.sameStocks}>
+        <span>
+          Every version, V1 to V2D, watches the same stocks:{' '}
+          {lists.map((l) => `${l.label} ${l.symbols.length}`).join(' · ')}.
+        </span>
+        <button type="button" className={v2.linkButton} onClick={() => setOpen(true)}>
+          See the stocks
+        </button>
+      </p>
+      <PlanSheet
+        open={open}
+        closeLabel="Close"
+        panelClassName={styles.sheetBoth}
+        onClose={() => setOpen(false)}
+        title="The stocks every version watches"
+        wide
+      >
+        <p className={styles.lead}>
+          V1, V2A, V2B, V2C and V2D all use these two lists, and never change them. Only the rules
+          differ. The green stocks on a card are just the ones from that list with a signal at the
+          last close, so the two cards can show different stocks.
+        </p>
+        <div className={styles.watchGrid}>
+          {lists.map((l) => (
+            <section key={l.key}>
+              <h3 className={styles.watchTitle}>
+                <span className={`${styles.dot} ${styles[`dot_${l.key}`]}`} aria-hidden="true" />
+                {l.label} risk · {l.symbols.length} stocks{' '}
+                <span className={styles.muted}>· {l.description}</span>
+              </h3>
+              <table className={`${styles.table} ${styles.watchTable}`}>
+                <tbody>
+                  {l.symbols.map((sym) => (
+                    <tr key={sym}>
+                      <td>
+                        <Link href={`/positions/${encodeURIComponent(sym)}`}>{tick(sym)}</Link>
+                        <span className={styles.under}>{STOCK_NAMES[sym] ?? ''}</span>
+                      </td>
+                      <td>
+                        <Badge
+                          tone={inAll(sym) ? 'neutral' : l.key === 'medium' ? 'blue' : 'purple'}
+                        >
+                          {inAll(sym) ? 'On both lists' : `Only ${l.label}`}
+                        </Badge>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </section>
+          ))}
+        </div>
+      </PlanSheet>
+    </>
+  );
+}
+
+export function SwingV2Guide({ report }) {
   const v = report.version;
   const rules = report.rules;
   return (
@@ -574,14 +710,34 @@ function SwingV2Guide({ report }) {
       <section>
         <h4>
           <span className={`${guideStyles.mark} ${guideStyles.emerald}`} aria-hidden="true" />
-          When to buy (the same signal as V1)
+          {v.entry === 'recovery'
+            ? 'When to buy: the dip, then a recovery'
+            : 'When to buy (the same signal as V1)'}
         </h4>
         <ol>
-          <li>
+          {v.entry === 'recovery' && (
+            <>
+              <li>
+                <strong>The dip:</strong> V1&apos;s signal at a close (above the {rules.trendDays}
+                -day average, 2-day RSI under {rules.rsiBuyBelow}) only puts the stock on a
+                watchlist. Nothing is bought yet.
+              </li>
+              <li>
+                <strong>The recovery:</strong> a later completed close above the day before&apos;s
+                high, still above the {rules.trendDays}-day average, confirms it. It buys at the
+                next day&apos;s open.
+              </li>
+              <li>
+                Without a recovery in {v.candidateDays} trading days the stock leaves the watchlist;
+                a later dip can put it back. A stock is never on the watchlist twice.
+              </li>
+            </>
+          )}
+          <li hidden={v.entry === 'recovery'}>
             At the close, a stock is above its {rules.trendDays}-day average and its 2-day RSI is
             under {rules.rsiBuyBelow}: a sharp dip in an uptrend. The most oversold go first.
           </li>
-          <li>
+          <li hidden={v.entry === 'recovery'}>
             <strong>It buys at the next day&apos;s open</strong>, not at that close: the signal is
             only known once the close is in. (V1 records its buy at the signal&apos;s close, which
             makes V1 look a little better than anyone could really do.)
@@ -789,7 +945,7 @@ export function IntradayV2View({ data, failed, saving, error, saveRun, panel, se
           {sum ? (
             <PortfolioStats sum={sum} />
           ) : (
-            <p className={styles.note}>Starts recording when you press Start now.</p>
+            <p className={styles.note}>Starts recording when you press Start.</p>
           )}
           <p className={styles.estimate}>
             Last {est.days} trading days (since {longDay(est.since)}):{' '}
@@ -798,6 +954,21 @@ export function IntradayV2View({ data, failed, saving, error, saveRun, panel, se
             deepest fall {pct(est.worstDropPct)}. Yahoo keeps 60 days of 5-minute prices, so this is
             a short test.
           </p>
+          <WatchCardButton
+            count={r.watch.length}
+            accent="intraday"
+            near={r.watch.some((w) => badge(w)?.[0] === 'emerald')}
+            parts={[
+              r.watch.filter((w) => w.state === 'holding').length
+                ? `${r.watch.filter((w) => w.state === 'holding').length} in a trade`
+                : null,
+              r.watch.filter((w) => w.state !== 'holding' && badge(w)?.[0] === 'emerald').length
+                ? `${r.watch.filter((w) => w.state !== 'holding' && badge(w)?.[0] === 'emerald').length} within 0.3% of a buy or buying`
+                : null,
+            ]}
+            empty="None close to a buy"
+            onOpen={() => setPanel('watch')}
+          />
         </Card>
         {run.start && (
           <Trades
@@ -827,7 +998,7 @@ export function IntradayV2View({ data, failed, saving, error, saveRun, panel, se
   );
 }
 
-function IntradayV2Guide({ report }) {
+export function IntradayV2Guide({ report }) {
   const rules = report.rules;
   return (
     <div className={guideStyles.guide}>
@@ -919,16 +1090,21 @@ const COLUMNS = [
   ['profitFactor', 'Profit factor', factor, true],
 ];
 
+// The last comparison of each kind, shown at once when the page comes back to it while a fresh
+// one loads
+const compareCache = {};
+
 /** Every version side by side: paper results since each start, and the backtests. */
 export function CompareView({ kind }) {
-  const [data, setData] = useState(null);
+  const [fresh, setFresh] = useState(null);
   const [failed, setFailed] = useState(false);
   useEffect(() => {
     let alive = true;
     fetch(`/api/swing/compare?kind=${kind}`)
       .then((res) => (res.ok ? res.json() : Promise.reject(new Error())))
       .then((json) => {
-        if (alive) setData(json);
+        compareCache[json.kind] = json;
+        if (alive) setFresh(json);
       })
       .catch(() => {
         if (alive) setFailed(true);
@@ -937,8 +1113,10 @@ export function CompareView({ kind }) {
       alive = false;
     };
   }, [kind]);
-  if (failed) return <p className={styles.note}>The comparison could not be loaded just now.</p>;
-  if (!data || data.kind !== kind) {
+  const data = fresh?.kind === kind ? fresh : compareCache[kind];
+  const updating = fresh?.kind !== kind && !failed;
+  if (!data) {
+    if (failed) return <p className={styles.note}>The comparison could not be loaded just now.</p>;
     return (
       <p className={styles.note} role="status">
         Working out every version…
@@ -966,7 +1144,16 @@ export function CompareView({ kind }) {
     const cols =
       part === 'estimate' ? [[rateKey, rateLabel, (n) => pct(n), true], ...COLUMNS] : COLUMNS;
     return (
-      <Card title={title}>
+      <Card
+        title={title}
+        actions={
+          part === 'paper' && updating ? (
+            <span className={styles.muted} role="status">
+              Updating…
+            </span>
+          ) : null
+        }
+      >
         <p className={styles.lead}>{note}</p>
         <div className={`${styles.tableWrap} ${v2.compareWide}`}>
           <table className={`${styles.table} ${v2.compareTable} tabular-nums`}>
@@ -1064,6 +1251,116 @@ export function CompareView({ kind }) {
           : "V1 buys at the breakout bar's close and pays 0.03% each way; V2 buys at the next bar's open and pays 0.05%. 60 days is a short test.",
       )}
     </>
+  );
+}
+
+const getJson = async (url) => {
+  const res = await fetch(url, { cache: 'no-store' });
+  if (!res.ok) throw new Error(`${url} ${res.status}`);
+  return res.json();
+};
+
+/** A guide drawn off screen, read back as blocks for the PDF. */
+function guideBlocksOf(element) {
+  const box = document.createElement('div');
+  const root = createRoot(box);
+  flushSync(() => root.render(element));
+  const blocks = guideBlocks(box);
+  root.unmount();
+  return blocks;
+}
+
+/** Every strategy of a tab in one PDF, section by section, from the page's own reports. */
+export function StrategiesExport({ kind, onClose }) {
+  const build = async () => {
+    const compare = getJson(`/api/swing/compare?kind=${kind}`);
+    let sections;
+    let guides;
+    if (kind === 'intraday') {
+      const [v1, r2] = await Promise.all([
+        getJson('/api/swing/intraday'),
+        getJson('/api/swing/v2?key=intraday-v2'),
+      ]);
+      sections = intradaySections(v1, r2);
+      guides = [
+        <IntradayGuide key="v1" report={v1.report} amount={v1.settings.intradayAmount} />,
+        <IntradayV2Guide key="v2" report={r2.report} />,
+      ];
+    } else {
+      const keys = ['swing-v2a', 'swing-v2b', 'swing-v2c', 'swing-v2d'];
+      const [v1, ...reports] = await Promise.all([
+        getJson('/api/swing'),
+        ...keys.map((k) => getJson(`/api/swing/v2?key=${k}`)),
+      ]);
+      sections = swingSections(v1, Object.fromEntries(keys.map((k, i) => [k, reports[i].report])));
+      guides = [
+        <SwingGuideContent key="v1" amount={v1.settings.amount} />,
+        ...reports.map((r) => <SwingV2Guide key={r.report.key} report={r.report} />),
+      ];
+    }
+    // Each section explains its rules in the page's own words
+    sections.forEach((section, i) => {
+      section.guide = guideBlocksOf(guides[i]);
+    });
+    const { rows } = await compare;
+    return buildStrategiesPdf({ kind, rows, sections });
+  };
+  return (
+    <PdfExport
+      title={
+        kind === 'intraday' ? 'Export · Every intraday strategy' : 'Export · Every swing strategy'
+      }
+      name={`${kind === 'intraday' ? 'intraday' : 'swing'}-strategies`}
+      build={build}
+      deps={[kind]}
+      onClose={onClose}
+    />
+  );
+}
+
+/** A PDF drawn first as a preview in a modal, then downloaded. */
+function PdfExport({ title, name, build, deps, onClose }) {
+  const [preview, setPreview] = useState(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    let url = null;
+    build()
+      .then((doc) => {
+        url = URL.createObjectURL(doc.output('blob'));
+        if (alive) setPreview({ url, doc });
+        else URL.revokeObjectURL(url);
+      })
+      .catch(() => alive && setFailed(true));
+    return () => {
+      alive = false;
+      if (url) URL.revokeObjectURL(url);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, deps);
+  const file = `${name}-${new Date().toLocaleDateString('en-CA')}.pdf`;
+  return (
+    <Modal open onClose={onClose} title={title} page>
+      <div className={v2.exportBar}>
+        <span className={styles.muted}>
+          {preview
+            ? 'The PDF as it will download.'
+            : failed
+              ? 'The PDF could not be made.'
+              : 'Making the PDF…'}
+        </span>
+        <Button
+          variant="primary"
+          size="sm"
+          disabled={!preview}
+          onClick={() => preview.doc.save(file)}
+        >
+          <Download size={14} aria-hidden="true" />
+          Download PDF
+        </Button>
+      </div>
+      {preview && <PdfPreview url={preview.url} title={`${title} preview`} />}
+    </Modal>
   );
 }
 

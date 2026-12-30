@@ -51,6 +51,21 @@ export const SWING_V2 = {
     trailStartPct: 2,
     trailPct: 2,
   },
+  v2d: {
+    key: 'v2d',
+    label: 'V2D',
+    name: 'Recovery hybrid',
+    description:
+      'Waits after the dip for a close above the day before’s high, then V2C’s stop, target and trailing stop',
+    stopPct: 3,
+    targetPct: 4,
+    trailStartPct: 2,
+    trailPct: 2,
+    // A dip only makes a candidate; it buys once a later close tops the day before's high
+    entry: 'recovery',
+    // A candidate waits this many sessions after its dip at most
+    candidateDays: 5,
+  },
 };
 
 export const SWING_V2_RULES = {
@@ -163,6 +178,7 @@ export function simulateSwingV2(
     open: [],
     pending: [],
     signals: [],
+    candidates: [],
     equity: [],
     months: {},
     events: [],
@@ -174,6 +190,8 @@ export function simulateSwingV2(
 
   let cash = amount;
   const positions = new Map();
+  // V2D's recovery candidates: symbol -> { day, index, price, rsi, sma }
+  const candidates = new Map();
   let pending = [];
   const lastExit = {};
   const entries = {};
@@ -249,7 +267,9 @@ export function simulateSwingV2(
     const closeAt = nyMoment(D, '16:00');
     const complete = D < today || now >= Date.parse(closeAt);
     const live = !startDay || D >= startDay;
-    if (live && complete) cash *= 1 + cashDay;
+    // Cash earns a day's interest only for a session that closes after the start: a start after
+    // the close earns nothing that day
+    if (live && complete && (!startMs || Date.parse(closeAt) > startMs)) cash *= 1 + cashDay;
 
     // Yesterday's signals buy at today's open, the most oversold first
     const stillPending = [];
@@ -357,29 +377,76 @@ export function simulateSwingV2(
 
     // The signals at the close, for a buy at the next open
     const signals = [];
-    for (const s of syms) {
+    const blocked = (s, i) => {
+      if (positions.has(s)) return 'holding';
+      if (lastExit[s] !== undefined && i - lastExit[s] < rules.cooldownSessions) return 'cooldown';
+      if (
+        (entries[s] || []).filter((e) => e > i + 1 - rules.entryWindowDays).length >=
+        rules.maxEntriesPerWindow
+      )
+        return 'limit';
+      return null;
+    };
+    if (v.entry === 'recovery') {
+      // V2D: a dip makes a candidate; a later close above the day before's high (still above the
+      // long average) confirms it within `candidateDays` sessions, or it expires
+      for (const s of syms) {
+        const i = index[s].get(D);
+        if (i === undefined || i <= rules.trendDays) continue;
+        const a = daily[s].adj;
+        const sma = average(a, i - rules.trendDays, i);
+        const cand = candidates.get(s);
+        if (cand) {
+          const prevHigh = daily[s].h[i - 1] ?? daily[s].c[i - 1];
+          if (daily[s].c[i] > prevHigh && a[i] > sma) {
+            const state = blocked(s, i) || 'buy';
+            signals.push({
+              symbol: s,
+              rsi: cand.rsi,
+              dropPct: 0,
+              price: daily[s].c[i],
+              state,
+              candidateDay: cand.day,
+              candidate: cand,
+            });
+            continue;
+          }
+          if (i - cand.index >= v.candidateDays) {
+            candidates.delete(s);
+            if (live)
+              result.events.push({ kind: 'expired', time: closeAt, symbol: s, since: cand.day });
+          }
+          continue;
+        }
+        if (positions.has(s) || a[i] <= sma) continue;
+        const rsi = rsi2(a, i);
+        if (rsi >= rules.rsiBuyBelow) continue;
+        const fresh = { day: D, index: i, price: daily[s].c[i], rsi, sma };
+        candidates.set(s, fresh);
+        if (live || g === begin)
+          result.events.push({
+            kind: 'candidate',
+            time: closeAt,
+            symbol: s,
+            price: fresh.price,
+            rsi,
+          });
+      }
+    }
+    for (const s of v.entry === 'recovery' ? [] : syms) {
       const i = index[s].get(D);
       if (i === undefined || i <= rules.trendDays) continue;
       const a = daily[s].adj;
       if (a[i] <= average(a, i - rules.trendDays, i)) continue;
       const rsi = rsi2(a, i);
       if (rsi >= rules.rsiBuyBelow) continue;
-      const row = {
+      signals.push({
         symbol: s,
         rsi,
         dropPct: (a[i] / a[i - 2] - 1) * 100,
         price: daily[s].c[i],
-        state: 'buy',
-      };
-      if (positions.has(s)) row.state = 'holding';
-      else if (lastExit[s] !== undefined && i - lastExit[s] < rules.cooldownSessions)
-        row.state = 'cooldown';
-      else if (
-        (entries[s] || []).filter((e) => e > i + 1 - rules.entryWindowDays).length >=
-        rules.maxEntriesPerWindow
-      )
-        row.state = 'limit';
-      signals.push(row);
+        state: blocked(s, i) || 'buy',
+      });
     }
     signals.sort((x, y) => x.rsi - y.rsi || x.dropPct - y.dropPct);
     let free = rules.slots - positions.size - pending.length;
@@ -389,9 +456,11 @@ export function simulateSwingV2(
       else {
         free -= 1;
         pending.push({ symbol: row.symbol, signalDay: D, price: row.price, rsi: row.rsi, equity });
+        // A recovery that buys ends its candidate; one that cannot (3 trades open) keeps waiting
+        if (row.candidate) candidates.delete(row.symbol);
         if (live || g === begin)
           result.events.push({
-            kind: 'signal',
+            kind: row.candidate ? 'confirmed' : 'signal',
             time: closeAt,
             symbol: row.symbol,
             price: row.price,
@@ -399,7 +468,15 @@ export function simulateSwingV2(
           });
       }
     }
-    result.signals = signals.map((row) => ({ ...row, day: D }));
+    result.signals = signals.map(({ candidate, ...row }) => ({ ...row, day: D }));
+    result.candidates = [...candidates.entries()].map(([symbol, c]) => ({
+      symbol,
+      day: c.day,
+      price: c.price,
+      rsi: c.rsi,
+      sma: c.sma,
+      sessionsLeft: Math.max(0, v.candidateDays - (index[symbol].get(D) ?? c.index) + c.index),
+    }));
   }
 
   const lastDay = allDays.at(-1);

@@ -20,6 +20,7 @@ const RUN_NAMES = {
   'swing-v2a': 'Swing V2A',
   'swing-v2b': 'Swing V2B',
   'swing-v2c': 'Swing V2C',
+  'swing-v2d': 'Swing V2D',
   'intraday-v2': 'Intraday V2',
 };
 

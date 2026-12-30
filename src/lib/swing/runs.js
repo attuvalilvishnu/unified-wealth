@@ -14,7 +14,7 @@ import {
 } from '@/lib/swing/swingV2';
 import { INTRADAY_V2, INTRADAY_V2_RULES, simulateIntradayV2 } from '@/lib/swing/intradayV2';
 
-export const SWING_RUN_KEYS = ['swing-v2a', 'swing-v2b', 'swing-v2c'];
+export const SWING_RUN_KEYS = ['swing-v2a', 'swing-v2b', 'swing-v2c', 'swing-v2d'];
 export const RUN_KEYS = [...SWING_RUN_KEYS, 'intraday-v2'];
 
 const isMoment = (v) => typeof v === 'string' && !Number.isNaN(Date.parse(v));
@@ -121,7 +121,7 @@ const newestFirst = (list) => [...list].reverse();
  * failed, portfolios: { medium, higher: { key, label, description, summary, open, pending,
  * trades, signals, months } }, estimates }.
  */
-export function swingV2Report(key, data, settings, now = Date.now()) {
+export function swingV2Report(key, data, settings, now = Date.now(), estimates = null) {
   const version = versionOf(key);
   const daily = prepareAll(data.daily);
   const portfolios = {};
@@ -147,6 +147,7 @@ export function swingV2Report(key, data, settings, now = Date.now()) {
       pending: run.pending,
       trades: settings.start ? newestFirst(run.trades) : [],
       signals: run.signals,
+      candidates: run.candidates,
       months: settings.start
         ? Object.entries(run.months).map(([month, g]) => ({ month, returnPct: (g - 1) * 100 }))
         : [],
@@ -164,7 +165,7 @@ export function swingV2Report(key, data, settings, now = Date.now()) {
     asOf,
     failed: data.failed || [],
     portfolios,
-    estimates: swingV2Estimates(data, now),
+    estimates: estimates ?? swingV2Estimates(data, now),
   };
 }
 
@@ -291,6 +292,12 @@ export function runAlert(report, events) {
         return `Signal: ${tick(e.symbol)} buys at the next open${where(e)}`;
       case 'buy':
         return `Bought ${tick(e.symbol)} at ${usd(e.price)}, stop ${usd(e.stop)}${e.target ? `, target ${usd(e.target)}` : ''}${where(e)}`;
+      case 'candidate':
+        return `Watching ${tick(e.symbol)}: a dip, waiting for a recovery close${where(e)}`;
+      case 'confirmed':
+        return `Recovery: ${tick(e.symbol)} buys at the next open${where(e)}`;
+      case 'expired':
+        return `No recovery for ${tick(e.symbol)} in 5 days: dropped${where(e)}`;
       case 'trail-on':
         return `Trailing stop on for ${tick(e.symbol)} at ${usd(e.stop)}${where(e)}`;
       case 'sell':

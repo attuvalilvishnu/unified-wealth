@@ -109,32 +109,42 @@ export async function holdReturnPct(start, symbol = 'XEQT.TO') {
 }
 
 const hourlyCache = new Map();
+const recentCache = new Map();
 
 /**
  * A symbol's hourly bars for about the last 3 years from Yahoo, regular hours, completed bars
  * only: { 'YYYY-MM-DD': [{ t, o, h, l, c, end }] } (t: the bar's start in seconds, end: when it
- * closed, ISO; the last bar of a day is half an hour). Null when unavailable.
+ * closed, ISO; the last bar of a day is half an hour). Null when unavailable. The 3 years are
+ * read once a day; the last 5 days again every 10 minutes, on top of them.
  */
 export async function fetchHourlyBars(symbol, now = Date.now()) {
-  const hit = hourlyCache.get(symbol);
-  if (hit && now - hit.at < FRESH_MS) return hit.value;
+  const full = hourlyCache.get(symbol);
+  const base = full && now - full.at < DAY ? full.value : await readHourly(symbol, '730d', now);
+  if (!base) return full?.value ?? null;
+  if (!full || full.value !== base) hourlyCache.set(symbol, { at: now, value: base });
+  const hit = recentCache.get(symbol);
+  if (hit && now - hit.at < FRESH_MS) return { ...base, ...hit.value };
+  const recent = await readHourly(symbol, '5d', now);
+  if (recent) recentCache.set(symbol, { at: now, value: recent });
+  return { ...base, ...(recent ?? hit?.value ?? {}) };
+}
+
+async function readHourly(symbol, range, now) {
   try {
     const res = await fetch(
       `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(
         symbol,
-      )}?range=730d&interval=60m`,
+      )}?range=${range}&interval=60m`,
       {
         headers: { 'User-Agent': 'Mozilla/5.0', Accept: 'application/json' },
         signal: AbortSignal.timeout(10000),
         cache: 'no-store',
       },
     );
-    if (!res.ok) return hit?.value ?? null;
-    const value = groupHourly((await res.json())?.chart?.result?.[0], now);
-    hourlyCache.set(symbol, { at: now, value });
-    return value;
+    if (!res.ok) return null;
+    return groupHourly((await res.json())?.chart?.result?.[0], now);
   } catch {
-    return hit?.value ?? null;
+    return null;
   }
 }
 
@@ -161,13 +171,16 @@ export function groupHourly(result, now = Date.now()) {
  * Everything Swing V2 needs, for every list's symbols: { daily: { SYM: rows }, hourly: { SYM:
  * bars }, failed: [symbols whose prices could not be read] }.
  */
-export async function loadSwingV2Data(now = Date.now()) {
+export async function loadSwingV2Data(now = Date.now(), { hourly: withHourly = true } = {}) {
   const symbols = [...new Set(Object.values(STRATEGIES).flatMap((s) => s.symbols))];
   const daily = {};
   const hourly = {};
   await Promise.all(
     symbols.map(async (s) => {
-      const [d, h] = await Promise.all([fetchDailyPrices(s), fetchHourlyBars(s, now)]);
+      const [d, h] = await Promise.all([
+        fetchDailyPrices(s),
+        withHourly ? fetchHourlyBars(s, now) : null,
+      ]);
       daily[s] = d;
       hourly[s] = h;
     }),

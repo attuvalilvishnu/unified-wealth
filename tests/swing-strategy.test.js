@@ -122,7 +122,13 @@ describe('the watch list', () => {
 describe('paper trading', () => {
   it('reads the saved choices with safe defaults', () => {
     const { runs, ...v1 } = readSwingPaper({ user_metadata: {} });
-    expect(Object.keys(runs)).toEqual(['swing-v2a', 'swing-v2b', 'swing-v2c', 'intraday-v2']);
+    expect(Object.keys(runs)).toEqual([
+      'swing-v2a',
+      'swing-v2b',
+      'swing-v2c',
+      'swing-v2d',
+      'intraday-v2',
+    ]);
     expect(v1).toEqual({
       start: null,
       alerts: true,

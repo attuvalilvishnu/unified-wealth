@@ -130,7 +130,18 @@ export function IntradayView({ data, failed, settings, saving, error, save, pane
   return (
     <>
       {!started ? (
-        <Card title="Start intraday paper trading">
+        <Card
+          title="Start intraday paper trading"
+          actions={
+            <Button
+              variant="primary"
+              onClick={() => save({ action: 'start-intraday' })}
+              disabled={saving}
+            >
+              Start
+            </Button>
+          }
+        >
           <p className={styles.lead}>
             From now, every buy and sell the rule gives during market hours is recorded as a pretend
             trade, and every trade is sold by the close. Run it beside the swing lists for a month,
@@ -146,13 +157,6 @@ export function IntradayView({ data, failed, settings, saving, error, save, pane
               disabled={saving}
             />
           </div>
-          <Button
-            variant="primary"
-            onClick={() => save({ action: 'start-intraday' })}
-            disabled={saving}
-          >
-            Start today
-          </Button>
           {error && <p className={styles.error}>{error}</p>}
         </Card>
       ) : (
@@ -227,7 +231,7 @@ export function IntradayView({ data, failed, settings, saving, error, save, pane
               </dl>
             </>
           ) : (
-            <p className={styles.note}>Starts recording when you press Start today.</p>
+            <p className={styles.note}>Starts recording when you press Start.</p>
           )}
           <p className={styles.estimate}>
             60-day estimate (since {longDay(r.since)}): {pct(est.perMonthPct, { digits: 2 })} a
@@ -488,7 +492,7 @@ export function IntradayView({ data, failed, settings, saving, error, save, pane
 }
 
 /** The intraday rule in plain words. */
-function IntradayGuide({ report, amount }) {
+export function IntradayGuide({ report, amount }) {
   const part = Math.round(amount / report.slots).toLocaleString('en-CA');
   const est = report.estimate;
   return (
