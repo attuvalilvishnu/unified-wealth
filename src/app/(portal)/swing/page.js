@@ -1,7 +1,6 @@
-import { notFound } from 'next/navigation';
-import { SwingView } from '@/components/trading/SwingView';
-import { getAuthenticatedContext } from '@/lib/supabase/server';
-import { canViewPaperTrading } from '@/lib/trading/access';
+import { Suspense } from 'react';
+import { PageSkeleton } from '@/components/common/PageSkeleton';
+import { SwingLoader } from '@/components/trading/SwingLoader';
 
 // The title does not name the feature: other users must not learn that it exists.
 export const metadata = {
@@ -10,8 +9,10 @@ export const metadata = {
 };
 
 /** Paper trading by swing rules: private to the admin, like the Paper trading page. */
-export default async function SwingPage() {
-  const ctx = await getAuthenticatedContext();
-  if (!canViewPaperTrading(ctx.user)) notFound();
-  return <SwingView />;
+export default function SwingPage() {
+  return (
+    <Suspense fallback={<PageSkeleton title="Swing signals" />}>
+      <SwingLoader />
+    </Suspense>
+  );
 }
