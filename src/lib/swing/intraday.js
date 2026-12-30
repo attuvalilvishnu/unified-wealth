@@ -3,6 +3,7 @@
  * ETFs and stocks. Every trade opens and closes the same day. Like the swing rules, the trades
  * are replayed from the start day each time, from completed bars only, so none can be missed.
  */
+import { nyMoment } from '@/lib/swing/clock';
 
 export const INTRADAY = {
   key: 'intraday',
@@ -16,7 +17,7 @@ export const INTRADAY_RULES = {
   barMinutes: 5,
   // The opening range: the first 30 minutes (9:30 to 10:00)
   rangeBars: 6,
-  // A full day has 78 bars of 5 minutes (9:30 to 4:00)
+  // A full day has 78 bars of 5 minutes (9:30 to 4:00); a half day ends at 1:00 with 42
   dayBars: 78,
   // The spread paid each way, as a share of the price
   costEachWay: 0.0003,
@@ -36,7 +37,8 @@ const easternDay = (seconds) =>
 
 /**
  * A symbol's 5-minute bars for the past 60 days from Yahoo, regular hours, completed bars only:
- * { 'YYYY-MM-DD': [{ t, o, h, l, c, v }] } (t: the bar's start, in seconds; v: its volume). Null when unavailable.
+ * { 'YYYY-MM-DD': [{ t, o, h, l, c, v, session }] } (t: the bar's start, in seconds; v: its
+ * volume; session: the day's { open, close }). Null when unavailable.
  */
 export async function fetchFiveMinuteBars(symbol, now = Date.now()) {
   const hit = cache.get(symbol);
@@ -60,9 +62,35 @@ export async function fetchFiveMinuteBars(symbol, now = Date.now()) {
   }
 }
 
-/** Yahoo's chart result as bars per New York day, leaving out the bar still forming. */
+/**
+ * Each New York day's regular session from Yahoo's chart, its exchange calendar: { day: { open,
+ * close } } in seconds. Yahoo lists every day the market traded with its own hours, so a half day
+ * closes at 1:00 PM, a holiday is absent, and the clock change needs no rule of ours; today comes
+ * from its current trading period. Nothing is assumed for a day it does not list.
+ */
+export function sessionsOf(meta) {
+  const out = {};
+  const add = (p) => {
+    if (p?.start > 0 && p?.end > p.start)
+      out[easternDay(p.start)] = { open: p.start, close: p.end };
+  };
+  const periods = Array.isArray(meta?.tradingPeriods)
+    ? meta.tradingPeriods
+    : meta?.tradingPeriods?.regular;
+  (Array.isArray(periods) ? periods.flat() : []).forEach(add);
+  add(meta?.currentTradingPeriod?.regular);
+  return out;
+}
+
+/**
+ * Yahoo's chart result as bars per New York day, regular hours only, leaving out the bar still
+ * forming. A bar counts when it starts at the open or later and before the close: the bar Yahoo
+ * adds at the closing bell (at 1:00 PM on a half day) is an after-hours placeholder, not a
+ * trading bar. A day the calendar does not list is left out: its hours are not known.
+ */
 export function groupBars(result, now = Date.now()) {
   const q = result?.indicators?.quote?.[0] || {};
+  const sessions = sessionsOf(result?.meta);
   const days = {};
   (result?.timestamp || []).forEach((t, i) => {
     const bar = {
@@ -75,7 +103,10 @@ export function groupBars(result, now = Date.now()) {
     };
     if (!(bar.c > 0 && bar.h > 0 && bar.l > 0)) return;
     if ((t + BAR_SECONDS) * 1000 > now) return;
-    (days[easternDay(t)] ||= []).push(bar);
+    const day = easternDay(t);
+    const session = sessions[day];
+    if (!session || t < session.open || t >= session.close) return;
+    (days[day] ||= []).push({ ...bar, session });
   });
   return days;
 }
@@ -91,26 +122,61 @@ export async function loadIntradayBars(now = Date.now()) {
   return out;
 }
 
+/** A day's regular session ({ open, close } in seconds) from its bars; null when not known. */
+export const sessionOfBars = (bars) => bars?.find((b) => b.session)?.session ?? null;
+
+/** The day's session from any symbol's bars that day. */
+const sessionOfDay = (barsBySymbol, symbols, day) =>
+  symbols.map((s) => sessionOfBars(barsBySymbol[s]?.[day])).find(Boolean) ?? null;
+
+/**
+ * The opening range from the bars starting 9:30 to 9:55 New York time, found by their times:
+ * { hi, lo }, { forming: true } while it is still being made, or { missing: true } when one of
+ * those bars never came. A range with a bar missing is not used.
+ */
+export function openingRange(bars, rules = INTRADAY_RULES) {
+  if (!bars?.length) return { forming: true };
+  const step = rules.barMinutes * 60;
+  const first = Date.parse(nyMoment(easternDay(bars[0].t), '09:30')) / 1000;
+  const range = bars.slice(0, rules.rangeBars);
+  const whole = range.length === rules.rangeBars && range.every((b, k) => b.t === first + k * step);
+  if (whole)
+    return { hi: Math.max(...range.map((b) => b.h)), lo: Math.min(...range.map((b) => b.l)) };
+  // Past 10:00, a gap in the first half hour will not fill
+  return bars.at(-1).t >= first + rules.rangeBars * step ? { missing: true } : { forming: true };
+}
+
+// The day's last bar has ended at its close (1:00 PM on a half day)
+const endsDay = (bars) => {
+  const session = sessionOfBars(bars);
+  return Boolean(session && bars.length && bars.at(-1).t + BAR_SECONDS >= session.close);
+};
+
 /**
  * One symbol's opening-range breakout on one day: the first 5-minute close above the opening
- * range's high buys; a fall to the range's low sells (the stop); otherwise it sells at the close.
- * Returns { hi, lo, trade } where trade is null or { i, j (null while open), entry, exit, reason }.
+ * range's high buys; a fall to the range's low sells (the stop, or the bar's open when it opens
+ * below); otherwise it sells at the day's last regular bar. Returns { hi, lo, trade, missing }
+ * where trade is null or { i, j (null while open), entry, exit, reason, gap }, and missing marks a
+ * day skipped for a bar missing from the opening range.
  */
 export function breakout(bars, rules = INTRADAY_RULES, finished = false) {
-  if (bars.length < rules.rangeBars) return { hi: null, lo: null, trade: null };
-  const range = bars.slice(0, rules.rangeBars);
-  const hi = Math.max(...range.map((b) => b.h));
-  const lo = Math.min(...range.map((b) => b.l));
-  // The day is over with its last bar, or once its close has passed: a half day (the day after
-  // Thanksgiving, Christmas Eve) has fewer bars, and Yahoo can leave the last one empty
-  const dayDone = finished || bars.length >= rules.dayBars;
+  const range = openingRange(bars, rules);
+  if (range.forming || range.missing)
+    return { hi: null, lo: null, trade: null, missing: Boolean(range.missing) };
+  const { hi, lo } = range;
+  // The day is over with its last bar at the close, or once the close has passed: Yahoo can
+  // leave the last bars of a half day out
+  const dayDone = finished || endsDay(bars);
   for (let i = rules.rangeBars; i < bars.length; i += 1) {
     if (bars[i].c <= hi) continue;
     // Bought at the last bar's close would be sold the same moment: no trade
     if (dayDone && i === bars.length - 1) break;
     for (let j = i + 1; j < bars.length; j += 1) {
-      if (bars[j].l <= lo)
-        return { hi, lo, trade: { i, j, entry: bars[i].c, exit: lo, reason: 'stop' } };
+      if (bars[j].l > lo) continue;
+      // A bar that opens below the low sells at its open, the first price there was
+      const gap = bars[j].o < lo;
+      const exit = gap ? bars[j].o : lo;
+      return { hi, lo, trade: { i, j, entry: bars[i].c, exit, reason: 'stop', gap } };
     }
     if (dayDone) {
       const j = bars.length - 1;
@@ -124,6 +190,7 @@ export function breakout(bars, rules = INTRADAY_RULES, finished = false) {
 // A trade's return after the spread both ways
 const netReturn = (entry, exit, cost) => (exit * (1 - cost)) / (entry * (1 + cost)) - 1;
 const barEnd = (bar) => new Date((bar.t + BAR_SECONDS) * 1000).toISOString();
+const barStart = (bar) => new Date(bar.t * 1000).toISOString();
 
 /**
  * The start as { day (YYYY-MM-DD in New York), from (the moment, ISO, or null for the whole day) }.
@@ -158,6 +225,9 @@ export function simulateIntraday(
     worstDrop: 0,
     watch: [],
     asOf: null,
+    // Days and symbols not traded, and why: no session from the calendar, or a bar missing
+    // from the opening range
+    skipped: [],
   };
   if (allDays.length === 0) return result;
   let value = 1;
@@ -165,10 +235,20 @@ export function simulateIntraday(
   const latest = allDays.at(-1);
   const { day: startDay, from } = intradayStartOf(start);
   for (const day of allDays) {
+    // Without the day's hours from the calendar, the day is not traded: a normal day is never
+    // assumed
+    const session = sessionOfDay(barsBySymbol, symbols, day);
+    if (!session) {
+      result.skipped.push({ day, symbol: null, reason: 'no-session' });
+      continue;
+    }
     // Every symbol's breakout that day, by the time it bought
     const runs = symbols.map((s) => ({ s, bars: barsBySymbol[s][day] || [] }));
-    const finished = dayFinished(day, now);
+    const finished = dayFinished(day, now, session);
     const found = runs.map((r) => ({ ...r, ...breakout(r.bars, rules, finished) }));
+    for (const f of found) {
+      if (f.missing) result.skipped.push({ day, symbol: f.s, reason: 'opening-range' });
+    }
     // On the start day, only what happened after Start was pressed counts; a day that ended
     // before it is not counted at all
     const lastEnd = found
@@ -178,7 +258,7 @@ export function simulateIntraday(
     const endedBefore =
       from &&
       day === startDay &&
-      (finished || found.every((f) => f.bars.length >= rules.dayBars)) &&
+      (finished || found.every((f) => endsDay(f.bars))) &&
       lastEnd <= from;
     const traded = (!startDay || day >= startDay) && !endedBefore;
     const after = (f) => !(from && day === startDay && barEnd(f.bars[f.trade.i]) <= from);
@@ -211,7 +291,15 @@ export function simulateIntraday(
           returnPct: r * 100,
         };
         if (j === null) result.open.push({ ...row, price: exit, stop: f.lo });
-        else result.trades.push({ ...row, sellTime: barEnd(f.bars[j]), sellPrice: exit, reason });
+        else
+          result.trades.push({
+            ...row,
+            // A sale at a bar's open (it opened below the stop) happens as the bar starts
+            sellTime: f.trade.gap ? barStart(f.bars[j]) : barEnd(f.bars[j]),
+            sellPrice: exit,
+            reason,
+            ...(f.trade.gap ? { gap: true } : {}),
+          });
       }
       value *= 1 + dayReturn;
       peak = Math.max(peak, value);
@@ -234,20 +322,21 @@ export function simulateIntraday(
 
 /**
  * One symbol on the latest day: { symbol, price, hi, lo, state, gapPct, returnPct }. state is
- * 'forming' (before 10:00), 'holding', 'done' (traded and sold), 'full' (broke out with every part
- * in a trade), 'waiting' (buys on a 5-minute close above hi, gapPct away) or 'none' (the day ended
- * with no breakout).
+ * 'forming' (before 10:00), 'no-range' (a bar of the opening range never came: no trade today),
+ * 'holding', 'done' (traded and sold), 'full' (broke out with every part in a trade), 'waiting'
+ * (buys on a 5-minute close above hi, gapPct away) or 'none' (the day ended with no breakout).
  */
 function watchRow(f, taken, rules, finished = false) {
   const price = f.bars.at(-1)?.c ?? null;
   const base = { symbol: f.s, price, hi: f.hi, lo: f.lo, gapPct: null, returnPct: null };
-  if (f.bars.length < rules.rangeBars) return { ...base, state: 'forming' };
+  if (f.missing) return { ...base, state: 'no-range' };
+  if (f.hi === null) return { ...base, state: 'forming' };
   if (f.trade && taken) {
     const r = netReturn(f.trade.entry, f.trade.exit, rules.costEachWay) * 100;
     return { ...base, state: f.trade.j === null ? 'holding' : 'done', returnPct: r };
   }
   if (f.trade) return { ...base, state: 'full' };
-  if (finished || f.bars.length >= rules.dayBars) return { ...base, state: 'none' };
+  if (finished || endsDay(f.bars)) return { ...base, state: 'none' };
   return { ...base, state: 'waiting', gapPct: (f.hi / price - 1) * 100 };
 }
 
@@ -311,10 +400,13 @@ export function intradayReport(bars, start, saved = [], now = Date.now()) {
     estimate: summarizeIntraday(all),
     since: all.days[0]?.day ?? null,
     holdPct,
+    // Over the 60 days: days with no session from the calendar, and symbols skipped for a bar
+    // missing from the opening range
+    skipped: all.skipped,
     // Finished days of this run not saved yet (today counts once the market has closed)
     toSave: start
       ? replay.days
-          .filter((d) => dayFinished(d.day, now))
+          .filter((d) => dayFinished(d.day, now, sessionOfDay(bars, INTRADAY.symbols, d.day)))
           .map((d) => ({
             day: d.day,
             return_pct: d.returnPct,
@@ -330,21 +422,13 @@ const dayAfter = (day) => {
   return d.toISOString().slice(0, 10);
 };
 
-// A New York day is over at 4:00 PM there; 4:05 leaves the last bar time to come in
-function dayFinished(day, now) {
+// A New York day is over at its close (4:00 PM, 1:00 PM on a half day); 5 minutes more leave
+// the last bar time to come in. A day with no known session is never taken as over.
+function dayFinished(day, now, session) {
   const today = easternDay(now / 1000);
   if (day < today) return true;
-  if (day > today) return false;
-  const [h, m] = new Intl.DateTimeFormat('en-GB', {
-    timeZone: 'America/New_York',
-    hour: '2-digit',
-    minute: '2-digit',
-    hourCycle: 'h23',
-  })
-    .format(new Date(now))
-    .split(':')
-    .map(Number);
-  return h * 60 + m >= 16 * 60 + 5;
+  if (day > today || !session) return false;
+  return now >= (session.close + BAR_SECONDS) * 1000;
 }
 
 /** A replay with the run's saved days ({ day, return_pct, trades }) put before it. */

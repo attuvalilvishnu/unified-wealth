@@ -7,14 +7,14 @@
  * close is above the day's VWAP. A stock can buy again only once its last trade has sold, 15
  * minutes have passed, and its price makes a new high since that sale.
  * Sell at a 1% stop, a 2% target, a trailing stop 1% under the highest price once the trade is up
- * 1%, or at the day's last bar. When the day's realised loss reaches 2% of the amount, everything
+ * 1%, or at the day's last regular bar. When the day's realised loss reaches 2% of the amount, everything
  * still open sells at the next bar's open and nothing more buys that day.
  * At most 3 trades open at once, 2 buys of a stock and 6 buys in all a day. Nothing is held
  * overnight. Each trade pays `costEachWay` (spread and slippage) in and out.
  *
  * Like V1 the day is replayed from the start each time, from completed bars only.
  */
-import { INTRADAY } from '@/lib/swing/intraday';
+import { INTRADAY, openingRange, sessionOfBars } from '@/lib/swing/intraday';
 import { easternDayOf, inPause, nyMoment } from '@/lib/swing/clock';
 import { stepBar } from '@/lib/swing/swingV2';
 
@@ -31,6 +31,8 @@ export const INTRADAY_V2_RULES = {
   barMinutes: 5,
   rangeBars: 6,
   dayBars: 78,
+  // The 20 bars before the signal bar, across the previous session's end where needed; no
+  // signal before 20 bars
   volumeBars: 20,
   // The breakout bar's volume must be above this many times the average of the bars before it
   volumeRatio: 1,
@@ -45,7 +47,8 @@ export const INTRADAY_V2_RULES = {
   maxDailyLossPct: 2,
   // V1's spread of 0.03% and 0.02% for slippage, each way
   costEachWay: 0.0005,
-  // A symbol with no completed bar for this long during the session counts as stale data
+  // For the page's feed banner only: a symbol with no completed bar for this long during the
+  // session is shown as stale. Trading does not use it.
   staleMinutes: 15,
 };
 
@@ -92,6 +95,9 @@ export function simulateIntradayV2(
     asOf: null,
     feed: { ok: true, stale: [], missing: INTRADAY_V2.symbols.filter((s) => !barsBySymbol[s]) },
     stoppedToday: false,
+    // Days and symbols not traded, and why: no session from the calendar, or a bar missing from
+    // the opening range
+    skipped: [],
   };
   let cash = carry?.equity ?? amount;
   const vols = Object.fromEntries(symbols.map((s) => [s, []]));
@@ -100,16 +106,26 @@ export function simulateIntradayV2(
   for (const D of allDays) {
     const traded =
       (!startDay || D >= startDay) && (!carry?.lastDay || D > carry.lastDay) && allDays.length > 0;
-    const closeMs = Date.parse(nyMoment(D, '16:00'));
-    const complete = D < today || now >= closeMs;
     const day = Object.fromEntries(symbols.map((s) => [s, barsBySymbol[s][D] || []]));
+    // The day's hours from the exchange calendar; without them the day is not traded, and a
+    // normal day is never assumed
+    const session = symbols.map((s) => sessionOfBars(day[s])).find(Boolean);
+    if (!session) {
+      result.skipped.push({ day: D, symbol: null, reason: 'no-session' });
+      continue;
+    }
+    // The actual close: 4:00 PM, or 1:00 PM on a half day
+    const closeMs = session.close * 1000;
+    const complete = D < today || now >= closeMs;
     const range = {};
+    const noRange = new Set();
     for (const s of symbols) {
-      const first = day[s].slice(0, rules.rangeBars);
-      range[s] =
-        first.length >= rules.rangeBars
-          ? { hi: Math.max(...first.map((b) => b.h)), lo: Math.min(...first.map((b) => b.l)) }
-          : null;
+      const r = openingRange(day[s], rules);
+      range[s] = r.forming || r.missing ? null : r;
+      if (r.missing) {
+        noRange.add(s);
+        result.skipped.push({ day: D, symbol: s, reason: 'opening-range' });
+      }
     }
     const times = [...new Set(symbols.flatMap((s) => day[s].map((b) => b.t)))].sort(
       (a, b) => a - b,
@@ -239,7 +255,8 @@ export function simulateIntradayV2(
         const r = range[s];
         // A signal at this bar's close, for a buy at the next bar's open
         if (r && k >= rules.rangeBars) {
-          const lastBar = k >= rules.dayBars - 1 || endMs >= closeMs;
+          // No buy on a signal at the close: there is no bar after it to buy at
+          const lastBar = endMs >= closeMs;
           let reason = null;
           if (positions.has(s)) reason = 'holding';
           else if (b.c <= r.hi) reason = 'below';
@@ -311,7 +328,8 @@ export function simulateIntradayV2(
         const price = bars.at(-1)?.c ?? null;
         const w = why[s] || {};
         let state = w.reason || 'waiting';
-        if (!r) state = 'forming';
+        if (noRange.has(s)) state = 'no-range';
+        else if (!r) state = 'forming';
         else if (positions.has(s)) state = 'holding';
         else if (complete) state = (entries[s] || 0) > 0 ? 'done' : 'closed';
         return {

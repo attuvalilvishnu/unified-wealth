@@ -858,6 +858,7 @@ export function SwingV2Guide({ report }) {
 
 const WATCH_STATE = {
   forming: ['neutral', 'Opening range forming until 10:00'],
+  'no-range': ['neutral', 'No trade today: a 9:30–10:00 price is missing'],
   holding: ['blue', 'In a trade'],
   pending: ['emerald', 'Buys at the next bar'],
   below: null,

@@ -346,7 +346,8 @@ function intradayDay(day, rest, open = 100) {
   for (let k = 0; k < 6; k += 1)
     bars.push({ o: open, h: open + 0.5, l: open - 0.5, c: open, v: 1000 });
   rest.forEach(([o, h, l, c, v]) => bars.push({ o, h, l, c, v }));
-  return bars.map((b, k) => ({ ...b, t: t0 + k * 300 }));
+  const session = { open: t0, close: Date.parse(nyMoment(day, '16:00')) / 1000 };
+  return bars.map((b, k) => ({ ...b, t: t0 + k * 300, session }));
 }
 // A quiet day before, so there are 20 bars of volume to compare with
 const quiet = (day) =>

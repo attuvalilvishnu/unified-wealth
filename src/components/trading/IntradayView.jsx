@@ -60,13 +60,15 @@ const clock = (iso) =>
       })
     : '—';
 
-const ORDER = { holding: 0, done: 1, full: 2, waiting: 3, forming: 4, none: 5 };
+const ORDER = { holding: 0, done: 1, full: 2, waiting: 3, forming: 4, none: 5, 'no-range': 6 };
 
 /** A stock's state today, in words and as a badge colour. */
 function todayState(w) {
   switch (w.state) {
     case 'forming':
       return ['neutral', 'Opening range forming until 10:00'];
+    case 'no-range':
+      return ['neutral', 'No trade today: a 9:30–10:00 price is missing'];
     case 'holding':
       return ['blue', `In a trade, ${pct(w.returnPct)}`];
     case 'done':
