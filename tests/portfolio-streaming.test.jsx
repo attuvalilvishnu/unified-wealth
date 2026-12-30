@@ -212,7 +212,9 @@ describe('Pages while their data loads', () => {
 describe('Transactions page with a long history', () => {
   it('draws the first rows and adds more on request', async () => {
     const { TransactionsView } = await import('@/components/transactions/TransactionsView');
-    const many = Array.from({ length: 250 }, (_, i) => ({
+    // 150: enough for the first 100 and a 'Show more' for the rest, without drawing more rows
+    // than the test needs (it ran past its 5 seconds when the whole suite shared the machine)
+    const many = Array.from({ length: 150 }, (_, i) => ({
       ...SAMPLE_TRANSACTIONS[0],
       id: `tx-${i}`,
       transactionType: 'BUY',
@@ -224,9 +226,9 @@ describe('Transactions page with a long history', () => {
       </PreferencesProvider>,
     );
     expect(container.querySelectorAll('tbody tr')).toHaveLength(100);
-    const more = screen.getByRole('button', { name: 'Show more (150 left)' });
+    const more = screen.getByRole('button', { name: 'Show more (50 left)' });
     await act(async () => more.click());
-    expect(container.querySelectorAll('tbody tr')).toHaveLength(250);
+    expect(container.querySelectorAll('tbody tr')).toHaveLength(150);
     expect(screen.queryByRole('button', { name: /Show more/ })).toBeNull();
   });
 });
