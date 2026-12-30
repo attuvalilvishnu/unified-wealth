@@ -16,6 +16,7 @@ import { buildStrategiesPdf, intradaySections, swingSections } from '@/lib/expor
 import { STRATEGIES } from '@/lib/swing/strategy';
 import { guideBlocks } from '@/lib/export/guideBlocks';
 import { IntradayGuide } from './IntradayView';
+import { Busy, Loading, Updating } from './Loading';
 import { STOCK_NAMES, SwingGuideContent } from './SwingRulesGuide';
 import guideStyles from './SwingRulesGuide.module.css';
 import styles from './SwingView.module.css';
@@ -420,11 +421,7 @@ export function SwingV2View({ data, failed, saving, error, saveRun, panel, setPa
       <p className={styles.note}>This strategy could not be loaded just now. Try again shortly.</p>
     );
   if (!data) {
-    return (
-      <p className={styles.note} role="status">
-        Reading 10 years of daily prices and 3 years of hourly prices…
-      </p>
-    );
+    return <Loading text="Reading 10 years of daily prices and 3 years of hourly prices…" />;
   }
   const r = data.report;
   const run = r.settings;
@@ -838,11 +835,7 @@ export function IntradayV2View({ data, failed, saving, error, saveRun, panel, se
       <p className={styles.note}>Intraday V2 could not be loaded just now. Try again shortly.</p>
     );
   if (!data) {
-    return (
-      <p className={styles.note} role="status">
-        Reading 60 days of 5-minute prices…
-      </p>
-    );
+    return <Loading text="Reading 60 days of 5-minute prices…" />;
   }
   const r = data.report;
   const run = r.settings;
@@ -1117,11 +1110,7 @@ export function CompareView({ kind }) {
   const updating = fresh?.kind !== kind && !failed;
   if (!data) {
     if (failed) return <p className={styles.note}>The comparison could not be loaded just now.</p>;
-    return (
-      <p className={styles.note} role="status">
-        Working out every version…
-      </p>
-    );
+    return <Loading text="Working out every version…" cards={1} />;
   }
   const rows = data.rows;
   const holdLabel = kind === 'intraday' ? 'Avg hold (min)' : 'Avg hold (days)';
@@ -1144,16 +1133,7 @@ export function CompareView({ kind }) {
     const cols =
       part === 'estimate' ? [[rateKey, rateLabel, (n) => pct(n), true], ...COLUMNS] : COLUMNS;
     return (
-      <Card
-        title={title}
-        actions={
-          part === 'paper' && updating ? (
-            <span className={styles.muted} role="status">
-              Updating…
-            </span>
-          ) : null
-        }
-      >
+      <Card title={title} actions={part === 'paper' && updating ? <Updating /> : null}>
         <p className={styles.lead}>{note}</p>
         <div className={`${styles.tableWrap} ${v2.compareWide}`}>
           <table className={`${styles.table} ${v2.compareTable} tabular-nums`}>
@@ -1342,13 +1322,13 @@ function PdfExport({ title, name, build, deps, onClose }) {
   return (
     <Modal open onClose={onClose} title={title} page>
       <div className={v2.exportBar}>
-        <span className={styles.muted}>
-          {preview
-            ? 'The PDF as it will download.'
-            : failed
-              ? 'The PDF could not be made.'
-              : 'Making the PDF…'}
-        </span>
+        {preview || failed ? (
+          <span className={styles.muted}>
+            {preview ? 'The PDF as it will download.' : 'The PDF could not be made.'}
+          </span>
+        ) : (
+          <Busy text="Reading every strategy and making the PDF…" />
+        )}
         <Button
           variant="primary"
           size="sm"

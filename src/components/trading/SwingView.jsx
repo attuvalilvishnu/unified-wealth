@@ -11,6 +11,7 @@ import { PlanSheet } from '@/components/calculator/PlanSheet';
 import { PageHeader } from '@/components/common/PageHeader';
 import { PillSwitch } from '@/components/common/PillSwitch';
 import { IntradayView } from './IntradayView';
+import { Loading, Updating } from './Loading';
 import {
   CompareView,
   IntradayV2View,
@@ -104,6 +105,7 @@ export function SwingView({ initialTab = 'swing', initialVersion = 'v1' }) {
   const [runsFailed, setRunsFailed] = useState({});
   const [runPanel, setRunPanel] = useState(null);
   const [exportKind, setExportKind] = useState(null);
+  const [refreshing, setRefreshing] = useState({});
   const version = tab === 'intraday' ? intradayVersion : swingVersion;
   const runKey = runKeyOf(tab, version);
 
@@ -125,14 +127,23 @@ export function SwingView({ initialTab = 'swing', initialVersion = 'v1' }) {
       })
       .catch(() => setIntradayFailed(true));
 
-  const loadRun = (key) =>
+  // `shown`: the version was just opened, so its 'Updating…' clears when this is back; the minute
+  // refresh is quiet
+  const loadRun = (key, { shown = false } = {}) =>
     fetch(`/api/swing/v2?key=${key}`)
       .then((res) => (res.ok ? res.json() : Promise.reject(new Error())))
       .then((json) => {
         setRuns((m) => ({ ...m, [key]: json }));
         setRunsFailed((m) => ({ ...m, [key]: false }));
       })
-      .catch(() => setRunsFailed((m) => ({ ...m, [key]: true })));
+      .catch(() => setRunsFailed((m) => ({ ...m, [key]: true })))
+      .finally(() => {
+        if (shown) setRefreshing((m) => ({ ...m, [key]: false }));
+      });
+  // A version opened by a click shows 'Updating…' until its fetch (in the effect below) is back
+  const markOpened = (key) => {
+    if (key) setRefreshing((m) => ({ ...m, [key]: true }));
+  };
 
   useEffect(() => {
     load();
@@ -143,7 +154,7 @@ export function SwingView({ initialTab = 'swing', initialVersion = 'v1' }) {
   // 5 minutes (swing, whose stops are checked on hourly prices) while it is open
   useEffect(() => {
     if (!runKey) return undefined;
-    loadRun(runKey);
+    loadRun(runKey, { shown: true });
     const timer = window.setInterval(
       () => loadRun(runKey),
       runKey === 'intraday-v2' ? 60 * 1000 : 5 * 60 * 1000,
@@ -169,6 +180,7 @@ export function SwingView({ initialTab = 'swing', initialVersion = 'v1' }) {
 
   const chooseTab = (next) => {
     setTab(next);
+    markOpened(runKeyOf(next, next === 'intraday' ? intradayVersion : swingVersion));
     setRunPanel(null);
     setQuery(next, next === 'intraday' ? intradayVersion : swingVersion);
   };
@@ -176,6 +188,7 @@ export function SwingView({ initialTab = 'swing', initialVersion = 'v1' }) {
   const chooseVersion = (next) => {
     if (tab === 'intraday') setIntradayVersion(next);
     else setSwingVersion(next);
+    markOpened(runKeyOf(tab, next));
     setRunPanel(null);
     setQuery(tab, next);
   };
@@ -315,6 +328,7 @@ export function SwingView({ initialTab = 'swing', initialVersion = 'v1' }) {
         }
         onChange={chooseVersion}
       />
+      {runKey && refreshing[runKey] && runs[runKey] && <Updating />}
     </div>
   );
 
@@ -354,31 +368,7 @@ export function SwingView({ initialTab = 'swing', initialVersion = 'v1' }) {
     );
   }
 
-  if (failed && !data) {
-    return (
-      <div className={styles.page}>
-        {header}
-        <p className={styles.note}>The signals could not be loaded just now. Try again shortly.</p>
-      </div>
-    );
-  }
-  if (!data) {
-    return (
-      <div className={styles.page}>
-        {header}
-        <p className={styles.note} role="status">
-          Reading 10 years of prices for both lists…
-        </p>
-      </div>
-    );
-  }
-
-  const { settings, estimates, strategies, holdPct, rules } = data;
-  const started = Boolean(settings.start);
-  const keys = Object.keys(strategies);
-  const asOf = strategies[keys[0]]?.asOf;
-  const elapsed = tradingDaysBetween(settings.start, asOf);
-
+  // Intraday V1 has its own prices and settings: it never waits for the swing lists' 10 years
   if (tab === 'intraday') {
     return (
       <div className={styles.page}>
@@ -388,7 +378,7 @@ export function SwingView({ initialTab = 'swing', initialVersion = 'v1' }) {
         <IntradayView
           data={intraday}
           failed={intradayFailed && !intraday}
-          settings={settings}
+          settings={intraday?.settings ?? data?.settings}
           saving={saving}
           error={error}
           save={save}
@@ -398,6 +388,34 @@ export function SwingView({ initialTab = 'swing', initialVersion = 'v1' }) {
       </div>
     );
   }
+
+  if (failed && !data) {
+    return (
+      <div className={styles.page}>
+        {header}
+        {tabs}
+        {versions}
+        <p className={styles.note}>The signals could not be loaded just now. Try again shortly.</p>
+      </div>
+    );
+  }
+  if (!data) {
+    return (
+      <div className={styles.page}>
+        {header}
+        {tabs}
+        {versions}
+        <SameStocks />
+        <Loading text="Reading 10 years of prices for both lists…" />
+      </div>
+    );
+  }
+
+  const { settings, estimates, strategies, holdPct, rules } = data;
+  const started = Boolean(settings.start);
+  const keys = Object.keys(strategies);
+  const asOf = strategies[keys[0]]?.asOf;
+  const elapsed = tradingDaysBetween(settings.start, asOf);
 
   return (
     <div className={styles.page}>

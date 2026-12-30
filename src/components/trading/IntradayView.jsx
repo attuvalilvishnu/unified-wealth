@@ -9,6 +9,7 @@ import { Card } from '@/components/common/Card';
 import { Modal } from '@/components/common/Modal';
 import { PillSwitch } from '@/components/common/PillSwitch';
 import { PlanSheet } from '@/components/calculator/PlanSheet';
+import { Loading } from './Loading';
 import guideStyles from './SwingRulesGuide.module.css';
 import styles from './SwingView.module.css';
 
@@ -100,11 +101,7 @@ export function IntradayView({ data, failed, settings, saving, error, save, pane
     );
   }
   if (!data) {
-    return (
-      <p className={styles.note} role="status">
-        Reading 60 days of 5-minute prices…
-      </p>
-    );
+    return <Loading text="Reading 60 days of 5-minute prices…" />;
   }
 
   const r = data.report;
