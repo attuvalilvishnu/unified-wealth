@@ -3,7 +3,13 @@ import { describe, expect, it } from 'vitest';
 import { nyMoment } from '@/lib/swing/clock';
 import { groupBars } from '@/lib/swing/intraday';
 import { simulateIntradayV2 } from '@/lib/swing/intradayV2';
-import { arrivalMap, arrivalRows, loadArrivals, recordArrivals } from '@/lib/swing/arrivals';
+import {
+  arrivalMap,
+  arrivalRows,
+  loadArrivals,
+  newYorkDayBounds,
+  recordArrivals,
+} from '@/lib/swing/arrivals';
 import { loadRunReport } from '@/lib/swing/v2load';
 import { intradayV2Report } from '@/lib/swing/runs';
 
@@ -136,6 +142,74 @@ describe("the report's arrival status", () => {
 });
 
 describe('the record of arrivals', () => {
+  it("bounds a day by New York's midnights, not the database's, summer and winter", () => {
+    // Winter: New York is UTC-5; summer: UTC-4; the spring change day lasts 23 hours
+    expect(newYorkDayBounds('2026-12-01')).toEqual({
+      from: '2026-12-01T05:00:00.000Z',
+      to: '2026-12-02T05:00:00.000Z',
+    });
+    expect(newYorkDayBounds('2026-07-01')).toEqual({
+      from: '2026-07-01T04:00:00.000Z',
+      to: '2026-07-02T04:00:00.000Z',
+    });
+    expect(newYorkDayBounds('2026-03-08')).toEqual({
+      from: '2026-03-08T05:00:00.000Z',
+      to: '2026-03-09T04:00:00.000Z',
+    });
+    expect(newYorkDayBounds('2026-12-31').to).toBe('2027-01-01T05:00:00.000Z');
+  });
+
+  for (const day of ['2026-12-01', '2026-07-01']) {
+    it(`loads every observation of the New York day ${day} and nothing of the days beside it`, async () => {
+      const row = (d, time, symbol = 'SPY') => ({
+        user_id: 'u',
+        strategy: 'intraday-v2',
+        symbol,
+        bar_timestamp: nyMoment(d, time),
+        first_seen_at: nyMoment(d, time),
+      });
+      const before = new Date(`${day}T12:00:00Z`);
+      before.setUTCDate(before.getUTCDate() - 1);
+      const after = new Date(`${day}T12:00:00Z`);
+      after.setUTCDate(after.getUTCDate() + 1);
+      const prev = before.toISOString().slice(0, 10);
+      const next = after.toISOString().slice(0, 10);
+      const wanted = [
+        row(day, '00:00'),
+        row(day, '09:30'),
+        // The last bar of the session and a row late in the New York evening: both are after
+        // midnight UTC in winter or summer, and still the same New York day
+        row(day, '15:55'),
+        row(day, '15:55', 'QQQ'),
+        row(day, '20:30'),
+        row(day, '23:55'),
+      ];
+      const table = [
+        row(prev, '15:55'),
+        row(prev, '23:55'),
+        ...wanted,
+        row(next, '00:00'),
+        row(next, '09:30'),
+        { ...row(day, '10:00'), user_id: 'someone-else' },
+        { ...row(day, '10:05'), strategy: 'intraday-v1' },
+      ];
+      // A table that applies each filter as the database does: timestamps compared as moments
+      const moment = (v) => Date.parse(v);
+      const query = (rows) => ({
+        select: () => query(rows),
+        eq: (col, v) => query(rows.filter((r) => r[col] === v)),
+        gte: (col, v) => query(rows.filter((r) => moment(r[col]) >= moment(v))),
+        lt: (col, v) => query(rows.filter((r) => moment(r[col]) < moment(v))),
+        order: () => query(rows),
+        range: async (from, to) => ({ data: rows.slice(from, to + 1), error: null }),
+      });
+      const map = await loadArrivals({ from: () => query(table) }, 'u', 'intraday-v2', day);
+      expect([...map.keys()].sort()).toEqual(
+        wanted.map((r) => `${r.symbol}|${Date.parse(r.bar_timestamp) / 1000}`).sort(),
+      );
+    });
+  }
+
   it('reads every page of observations, in a fixed order', async () => {
     const pages = [];
     const all = Array.from({ length: 1005 }, (_, k) => ({
@@ -157,7 +231,7 @@ describe('the record of arrivals', () => {
         return { data: all.slice(from, to + 1), error: null };
       },
     };
-    const map = await loadArrivals({ from: () => query }, 'u', 'intraday-v2', D, '2026-12-02');
+    const map = await loadArrivals({ from: () => query }, 'u', 'intraday-v2', D);
     expect(map.size).toBe(1005);
     expect(pages.filter((p) => !p.startsWith('order'))).toEqual(['0-999', '1000-1999']);
     expect(pages).toContain('order:bar_timestamp');
@@ -235,14 +309,14 @@ describe('the record of arrivals', () => {
       }),
     };
     expect((await recordArrivals(missing, 'u', 'intraday-v2', bars(), D, 0)).ok).toBe(false);
-    expect(await loadArrivals(missing, 'u', 'intraday-v2', D, '2026-12-02')).toBeNull();
+    expect(await loadArrivals(missing, 'u', 'intraday-v2', D)).toBeNull();
     const throws = {
       from: () => {
         throw new Error('offline');
       },
     };
     expect((await recordArrivals(throws, 'u', 'intraday-v2', bars(), D, 0)).ok).toBe(false);
-    expect(await loadArrivals(throws, 'u', 'intraday-v2', D, '2026-12-02')).toBeNull();
+    expect(await loadArrivals(throws, 'u', 'intraday-v2', D)).toBeNull();
   });
 
   it('runs the live report without the table, timed at the next bar as before', async () => {

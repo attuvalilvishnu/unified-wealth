@@ -32,12 +32,6 @@ export async function loadRunReport(key, run, { client, userId, now = Date.now()
   return report;
 }
 
-const nextDay = (day) => {
-  const d = new Date(`${day}T12:00:00Z`);
-  d.setUTCDate(d.getUTCDate() + 1);
-  return d.toISOString().slice(0, 10);
-};
-
 /**
  * Today's bars recorded as seen now (a bar seen before keeps its first sighting), then every
  * sighting of today read back. Null when they cannot be kept or read (before migration 0031):
@@ -48,5 +42,5 @@ async function liveArrivals(client, userId, key, bars, now) {
   const day = easternDayOf(now);
   const recorded = await recordArrivals(client, userId, key, bars, day, now);
   if (!recorded.ok) return null;
-  return loadArrivals(client, userId, key, day, nextDay(day));
+  return loadArrivals(client, userId, key, day);
 }

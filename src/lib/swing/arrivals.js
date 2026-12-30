@@ -7,6 +7,8 @@
  * or when the table cannot be read, nothing is recorded and the run says so: no time is made up.
  */
 
+import { nyMoment } from '@/lib/swing/clock';
+
 export const ARRIVALS_TABLE = 'paper_bar_arrivals';
 
 const key = (symbol, startSec) => `${symbol}|${startSec}`;
@@ -52,12 +54,24 @@ export async function recordArrivals(client, userId, strategy, bars, day, seenAt
 const PAGE = 1000;
 
 /**
- * The day's first observations as a Map of 'SYM|barStartSeconds' to ms, read page by page in a
- * fixed order so none is cut off; null when they cannot all be read (the table is missing, or a
- * read failed).
+ * A New York day ('YYYY-MM-DD') as the UTC moments it runs between, midnight to midnight in New
+ * York, summer time included: { from, to } ISO. Bare dates would be read as midnight in the
+ * database's own time zone, not New York's.
  */
-export async function loadArrivals(client, userId, strategy, day, nextDay) {
+export function newYorkDayBounds(day) {
+  const d = new Date(`${day}T12:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + 1);
+  return { from: nyMoment(day, '00:00'), to: nyMoment(d.toISOString().slice(0, 10), '00:00') };
+}
+
+/**
+ * The first observations of a New York day's bars as a Map of 'SYM|barStartSeconds' to ms, read
+ * page by page in a fixed order so none is cut off; null when they cannot all be read (the table
+ * is missing, or a read failed).
+ */
+export async function loadArrivals(client, userId, strategy, day) {
   if (!client || !userId) return null;
+  const { from: dayStart, to: dayEnd } = newYorkDayBounds(day);
   try {
     const rows = [];
     for (let from = 0; ; from += PAGE) {
@@ -66,8 +80,8 @@ export async function loadArrivals(client, userId, strategy, day, nextDay) {
         .select('symbol, bar_timestamp, first_seen_at')
         .eq('user_id', userId)
         .eq('strategy', strategy)
-        .gte('bar_timestamp', day)
-        .lt('bar_timestamp', nextDay)
+        .gte('bar_timestamp', dayStart)
+        .lt('bar_timestamp', dayEnd)
         .order('bar_timestamp', { ascending: true })
         .order('symbol', { ascending: true })
         .range(from, from + PAGE - 1);
