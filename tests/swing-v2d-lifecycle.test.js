@@ -154,6 +154,29 @@ describe('V2D entry at the next open', () => {
     expect(r.events.filter((e) => e.kind === 'cancelled')).toHaveLength(1);
   });
 
+  it('never buys a recovery confirmed before Start', () => {
+    // Day 1 confirms; Start is pressed at 9:45 on Day 2, after that open: the replay begins the
+    // day before Start, so the earlier dip is no candidate and nothing waits for an open
+    const r = run({ A: stock(240, ['up', ...flats(8)]) }, { start: nyMoment(DAYS[242], '09:45') });
+    expect(buysOf(r, 'A')).toEqual([]);
+    expect(r.cancelled).toEqual([]);
+  });
+
+  it('cancels an entry with no opening price, and never retries it', () => {
+    const A = stock(240, ['up', ...flats(8)]);
+    A.rows[242] = { ...A.rows[242], open: 0 };
+    const r = run({ A });
+    expect(buysOf(r, 'A')).toEqual([]);
+    expect(r.cancelled).toMatchObject([{ symbol: 'A', reason: 'no-price' }]);
+  });
+
+  it('cancels an entry the exposure cap leaves no room for (reported as cash)', () => {
+    const rules = { ...SWING_V2_RULES, maxExposurePct: 0 };
+    const r = run({ A: stock(240, ['up', ...flats(8)]) }, { rules });
+    expect(buysOf(r, 'A')).toEqual([]);
+    expect(r.cancelled[0].reason).toBe('cash');
+  });
+
   it('cancels an entry when there is not enough cash, with that reason', () => {
     const r = run({ A: stock(240, ['up', ...flats(8)]) }, { amount: 2 });
     expect(buysOf(r, 'A')).toEqual([]);
@@ -170,5 +193,40 @@ describe('V2D entry at the next open', () => {
   it('replays to the same candidates, entries, trades and events', () => {
     const stocks = { A: stock(240, [...flats(2), 'up', ...flats(8)]) };
     expect(run(stocks)).toEqual(run(stocks));
+  });
+});
+
+describe('V2D and the existing limits on a buy', () => {
+  // A is bought on a first recovery and sold after its 5 sessions; then a second dip and a
+  // recovery come within days
+  const twice = () => stock(240, ['up', ...flats(8), [0.9, 0.9, 0.9, 0.9], 'up', 'flat']);
+  const second = (r) => buysOf(r, 'A').length;
+
+  it('buys the second recovery when no limit stands in the way', () => {
+    expect(second(run({ A: twice() }))).toBe(2);
+  });
+
+  it('keeps watching, never buying, while a second buy would break the buys-in-a-window limit', () => {
+    const rules = { ...SWING_V2_RULES, maxEntriesPerWindow: 1, entryWindowDays: 30 };
+    const r = run({ A: twice() }, { rules });
+    expect(second(r)).toBe(1);
+    expect(r.candidates).toMatchObject([{ symbol: 'A', blocked: 'limit' }]);
+    expect(r.cancelled).toEqual([]);
+  });
+
+  it('keeps watching while the wait after a sale lasts', () => {
+    const rules = { ...SWING_V2_RULES, cooldownSessions: 20 };
+    const r = run({ A: twice() }, { rules });
+    expect(second(r)).toBe(1);
+    expect(r.candidates).toMatchObject([{ symbol: 'A', blocked: 'cooldown' }]);
+  });
+
+  it('reserves a slot for each entry waiting for its open, so a waiting entry is never crowded out', () => {
+    const rules = { ...SWING_V2_RULES, slots: 1 };
+    // A and B confirm on the same close: one takes the slot, the other keeps watching as full
+    const r = run({ A: stock(240, ['up']), B: stock(240, ['up']) }, { rules });
+    expect(r.pending).toHaveLength(1);
+    expect(r.candidates).toMatchObject([{ blocked: 'full' }]);
+    expect(r.cancelled).toEqual([]);
   });
 });
