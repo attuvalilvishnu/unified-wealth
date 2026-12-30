@@ -36,7 +36,7 @@ const easternDay = (seconds) =>
 
 /**
  * A symbol's 5-minute bars for the past 60 days from Yahoo, regular hours, completed bars only:
- * { 'YYYY-MM-DD': [{ t, o, h, l, c }] } (t: the bar's start, in seconds). Null when unavailable.
+ * { 'YYYY-MM-DD': [{ t, o, h, l, c, v }] } (t: the bar's start, in seconds; v: its volume). Null when unavailable.
  */
 export async function fetchFiveMinuteBars(symbol, now = Date.now()) {
   const hit = cache.get(symbol);
@@ -65,7 +65,14 @@ export function groupBars(result, now = Date.now()) {
   const q = result?.indicators?.quote?.[0] || {};
   const days = {};
   (result?.timestamp || []).forEach((t, i) => {
-    const bar = { t, o: q.open?.[i], h: q.high?.[i], l: q.low?.[i], c: q.close?.[i] };
+    const bar = {
+      t,
+      o: q.open?.[i],
+      h: q.high?.[i],
+      l: q.low?.[i],
+      c: q.close?.[i],
+      v: q.volume?.[i] ?? 0,
+    };
     if (!(bar.c > 0 && bar.h > 0 && bar.l > 0)) return;
     if ((t + BAR_SECONDS) * 1000 > now) return;
     (days[easternDay(t)] ||= []).push(bar);
@@ -89,12 +96,14 @@ export async function loadIntradayBars(now = Date.now()) {
  * range's high buys; a fall to the range's low sells (the stop); otherwise it sells at the close.
  * Returns { hi, lo, trade } where trade is null or { i, j (null while open), entry, exit, reason }.
  */
-export function breakout(bars, rules = INTRADAY_RULES) {
+export function breakout(bars, rules = INTRADAY_RULES, finished = false) {
   if (bars.length < rules.rangeBars) return { hi: null, lo: null, trade: null };
   const range = bars.slice(0, rules.rangeBars);
   const hi = Math.max(...range.map((b) => b.h));
   const lo = Math.min(...range.map((b) => b.l));
-  const dayDone = bars.length >= rules.dayBars;
+  // The day is over with its last bar, or once its close has passed: a half day (the day after
+  // Thanksgiving, Christmas Eve) has fewer bars, and Yahoo can leave the last one empty
+  const dayDone = finished || bars.length >= rules.dayBars;
   for (let i = rules.rangeBars; i < bars.length; i += 1) {
     if (bars[i].c <= hi) continue;
     // Bought at the last bar's close would be sold the same moment: no trade
@@ -136,7 +145,7 @@ export function intradayStartOf(start) {
  */
 export function simulateIntraday(
   barsBySymbol,
-  { start = null, slots = INTRADAY.slots, rules = INTRADAY_RULES } = {},
+  { start = null, slots = INTRADAY.slots, rules = INTRADAY_RULES, now = Date.now() } = {},
 ) {
   const symbols = INTRADAY.symbols.filter((s) => barsBySymbol[s]);
   const allDays = [...new Set(symbols.flatMap((s) => Object.keys(barsBySymbol[s])))].sort();
@@ -158,7 +167,8 @@ export function simulateIntraday(
   for (const day of allDays) {
     // Every symbol's breakout that day, by the time it bought
     const runs = symbols.map((s) => ({ s, bars: barsBySymbol[s][day] || [] }));
-    const found = runs.map((r) => ({ ...r, ...breakout(r.bars, rules) }));
+    const finished = dayFinished(day, now);
+    const found = runs.map((r) => ({ ...r, ...breakout(r.bars, rules, finished) }));
     // On the start day, only what happened after Start was pressed counts; a day that ended
     // before it is not counted at all
     const lastEnd = found
@@ -168,7 +178,7 @@ export function simulateIntraday(
     const endedBefore =
       from &&
       day === startDay &&
-      found.every((f) => f.bars.length >= rules.dayBars) &&
+      (finished || found.every((f) => f.bars.length >= rules.dayBars)) &&
       lastEnd <= from;
     const traded = (!startDay || day >= startDay) && !endedBefore;
     const after = (f) => !(from && day === startDay && barEnd(f.bars[f.trade.i]) <= from);
@@ -211,7 +221,7 @@ export function simulateIntraday(
       result.months[month] = (result.months[month] ?? 1) * (1 + dayReturn);
     }
     if (day === latest) {
-      result.watch = found.map((f) => watchRow(f, taken.has(f.s), rules));
+      result.watch = found.map((f) => watchRow(f, taken.has(f.s), rules, finished));
       const lastBars = found.flatMap((f) => (f.bars.length ? [f.bars.at(-1)] : []));
       const last = lastBars.sort((a, b) => b.t - a.t)[0];
       result.asOf = last ? barEnd(last) : null;
@@ -228,7 +238,7 @@ export function simulateIntraday(
  * in a trade), 'waiting' (buys on a 5-minute close above hi, gapPct away) or 'none' (the day ended
  * with no breakout).
  */
-function watchRow(f, taken, rules) {
+function watchRow(f, taken, rules, finished = false) {
   const price = f.bars.at(-1)?.c ?? null;
   const base = { symbol: f.s, price, hi: f.hi, lo: f.lo, gapPct: null, returnPct: null };
   if (f.bars.length < rules.rangeBars) return { ...base, state: 'forming' };
@@ -237,7 +247,7 @@ function watchRow(f, taken, rules) {
     return { ...base, state: f.trade.j === null ? 'holding' : 'done', returnPct: r };
   }
   if (f.trade) return { ...base, state: 'full' };
-  if (f.bars.length >= rules.dayBars) return { ...base, state: 'none' };
+  if (finished || f.bars.length >= rules.dayBars) return { ...base, state: 'none' };
   return { ...base, state: 'waiting', gapPct: (f.hi / price - 1) * 100 };
 }
 
@@ -266,9 +276,15 @@ export function summarizeIntraday(run) {
  * trades (newest first), months, watch, asOf, estimate (the whole 60 days), since, holdPct
  * (holding SPY over the same days) }.
  */
-export function intradayReport(bars, start) {
-  const run = simulateIntraday(bars, { start: start || '9999-12-31' });
-  const all = simulateIntraday(bars);
+export function intradayReport(bars, start, saved = [], now = Date.now()) {
+  // Saved days come first and are never replayed again; the replay goes on from the day after
+  const lastSaved = saved.at(-1)?.day ?? null;
+  const replay = simulateIntraday(bars, {
+    start: start ? (lastSaved ? dayAfter(lastSaved) : start) : '9999-12-31',
+    now,
+  });
+  const run = start && saved.length ? withSaved(replay, saved) : replay;
+  const all = simulateIntraday(bars, { now });
   const spy = bars.SPY || {};
   const spyDays = Object.keys(spy).sort();
   // Holding SPY over the same days the rule traded
@@ -295,6 +311,66 @@ export function intradayReport(bars, start) {
     estimate: summarizeIntraday(all),
     since: all.days[0]?.day ?? null,
     holdPct,
+    // Finished days of this run not saved yet (today counts once the market has closed)
+    toSave: start
+      ? replay.days
+          .filter((d) => dayFinished(d.day, now))
+          .map((d) => ({
+            day: d.day,
+            return_pct: d.returnPct,
+            trades: replay.trades.filter((t) => t.day === d.day),
+          }))
+      : [],
+  };
+}
+
+const dayAfter = (day) => {
+  const d = new Date(`${day}T12:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + 1);
+  return d.toISOString().slice(0, 10);
+};
+
+// A New York day is over at 4:00 PM there; 4:05 leaves the last bar time to come in
+function dayFinished(day, now) {
+  const today = easternDay(now / 1000);
+  if (day < today) return true;
+  if (day > today) return false;
+  const [h, m] = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'America/New_York',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  })
+    .format(new Date(now))
+    .split(':')
+    .map(Number);
+  return h * 60 + m >= 16 * 60 + 5;
+}
+
+/** A replay with the run's saved days ({ day, return_pct, trades }) put before it. */
+function withSaved(run, saved) {
+  const days = [
+    ...saved.map((r) => ({ day: r.day, returnPct: Number(r.return_pct) })),
+    ...run.days,
+  ];
+  let value = 1;
+  let peak = 1;
+  let worstDrop = 0;
+  const months = {};
+  for (const d of days) {
+    value *= 1 + d.returnPct / 100;
+    peak = Math.max(peak, value);
+    worstDrop = Math.min(worstDrop, value / peak - 1);
+    const month = d.day.slice(0, 7);
+    months[month] = (months[month] ?? 1) * (1 + d.returnPct / 100);
+  }
+  return {
+    ...run,
+    trades: [...saved.flatMap((r) => (Array.isArray(r.trades) ? r.trades : [])), ...run.trades],
+    days,
+    months,
+    growth: value,
+    worstDrop,
   };
 }
 

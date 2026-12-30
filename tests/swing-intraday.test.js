@@ -43,6 +43,20 @@ describe('the opening-range breakout', () => {
     expect(breakout(day([100, 101, 102])).trade).toBeNull();
   });
 
+  it('sells at the last bar of a half day once its close has passed', () => {
+    // Christmas Eve closes at 1 PM: 42 bars, not 78
+    const half = day([100, 100.2, 99.9, 100.1, 100, 100.1, 100.6, 100.8, ...Array(34).fill(101)]);
+    expect(breakout(half).trade.j).toBeNull();
+    expect(breakout(half, undefined, true).trade).toMatchObject({
+      j: 41,
+      exit: 101,
+      reason: 'close',
+    });
+    const run = simulateIntraday({ SPY: { '2026-12-01': half } }, { now: Date.UTC(2026, 11, 2) });
+    expect(run.open).toEqual([]);
+    expect(run.trades[0].reason).toBe('close');
+  });
+
   it('takes no trade when nothing tops the range', () => {
     expect(breakout(fullDay([100, 100.1, 99.9])).trade).toBeNull();
   });

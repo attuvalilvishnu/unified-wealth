@@ -1,4 +1,5 @@
 import { STRATEGIES, alignSeries, simulate, summarize } from '@/lib/swing/strategy';
+import { easternDayOf, nyMoment } from '@/lib/swing/clock';
 
 const DAY = 24 * 60 * 60 * 1000;
 // Prices change through the day; a symbol's history is read again after this long
@@ -6,8 +7,8 @@ const FRESH_MS = 10 * 60 * 1000;
 const cache = new Map();
 
 /**
- * A symbol's daily prices for the past 10 years from Yahoo: [{ date, close, adjClose }], oldest
- * first (adjClose counts dividends, for returns). Null when unavailable.
+ * A symbol's daily prices for the past 10 years from Yahoo: [{ date, open, high, low, close,
+ * adjClose }], oldest first (adjClose counts dividends, for returns). Null when unavailable.
  */
 export async function fetchDailyPrices(symbol) {
   const hit = cache.get(symbol);
@@ -25,13 +26,17 @@ export async function fetchDailyPrices(symbol) {
     );
     if (!res.ok) return hit?.value ?? null;
     const result = (await res.json())?.chart?.result?.[0];
-    const closes = result?.indicators?.quote?.[0]?.close || [];
+    const quote = result?.indicators?.quote?.[0] || {};
+    const closes = quote.close || [];
     const adj = result?.indicators?.adjclose?.[0]?.adjclose || [];
     const stamps = result?.timestamp || [];
     const isoDay = (seconds) => new Date(seconds * 1000).toISOString().slice(0, 10);
     const value = stamps
       .map((seconds, i) => ({
         date: isoDay(seconds),
+        open: Number(quote.open?.[i]) || null,
+        high: Number(quote.high?.[i]) || null,
+        low: Number(quote.low?.[i]) || null,
         close: Number(closes[i]),
         adjClose: Number(adj[i]) > 0 ? Number(adj[i]) : Number(closes[i]),
       }))
@@ -44,7 +49,14 @@ export async function fetchDailyPrices(symbol) {
     if (price > 0 && meta?.regularMarketTime) {
       const quoteDay = isoDay(meta.regularMarketTime);
       if (!value.length || value.at(-1).date < quoteDay) {
-        value.push({ date: quoteDay, close: price, adjClose: price });
+        value.push({
+          date: quoteDay,
+          open: null,
+          high: Number(meta.regularMarketDayHigh) || null,
+          low: Number(meta.regularMarketDayLow) || null,
+          close: price,
+          adjClose: price,
+        });
       }
     }
     cache.set(symbol, { at: Date.now(), value });
@@ -94,4 +106,71 @@ export async function holdReturnPct(start, symbol = 'XEQT.TO') {
   const from = prices.find((p) => p.date >= start);
   if (!from) return null;
   return (prices.at(-1).adjClose / from.adjClose - 1) * 100;
+}
+
+const hourlyCache = new Map();
+
+/**
+ * A symbol's hourly bars for about the last 3 years from Yahoo, regular hours, completed bars
+ * only: { 'YYYY-MM-DD': [{ t, o, h, l, c, end }] } (t: the bar's start in seconds, end: when it
+ * closed, ISO; the last bar of a day is half an hour). Null when unavailable.
+ */
+export async function fetchHourlyBars(symbol, now = Date.now()) {
+  const hit = hourlyCache.get(symbol);
+  if (hit && now - hit.at < FRESH_MS) return hit.value;
+  try {
+    const res = await fetch(
+      `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(
+        symbol,
+      )}?range=730d&interval=60m`,
+      {
+        headers: { 'User-Agent': 'Mozilla/5.0', Accept: 'application/json' },
+        signal: AbortSignal.timeout(10000),
+        cache: 'no-store',
+      },
+    );
+    if (!res.ok) return hit?.value ?? null;
+    const value = groupHourly((await res.json())?.chart?.result?.[0], now);
+    hourlyCache.set(symbol, { at: now, value });
+    return value;
+  } catch {
+    return hit?.value ?? null;
+  }
+}
+
+/** Yahoo's hourly chart result as completed bars per New York day. */
+export function groupHourly(result, now = Date.now()) {
+  const q = result?.indicators?.quote?.[0] || {};
+  const days = {};
+  const closes = {};
+  (result?.timestamp || []).forEach((t, i) => {
+    const bar = { t, o: q.open?.[i], h: q.high?.[i], l: q.low?.[i], c: q.close?.[i] };
+    if (!(bar.o > 0 && bar.c > 0 && bar.h > 0 && bar.l > 0)) return;
+    const day = easternDayOf(t * 1000);
+    closes[day] ||= Date.parse(nyMoment(day, '16:00'));
+    // Yahoo adds a bar at the closing bell itself; the day's last real bar already ends there
+    if (t * 1000 >= closes[day]) return;
+    const end = Math.min((t + 3600) * 1000, closes[day]);
+    if (end > now) return;
+    (days[day] ||= []).push({ ...bar, end: new Date(end).toISOString() });
+  });
+  return days;
+}
+
+/**
+ * Everything Swing V2 needs, for every list's symbols: { daily: { SYM: rows }, hourly: { SYM:
+ * bars }, failed: [symbols whose prices could not be read] }.
+ */
+export async function loadSwingV2Data(now = Date.now()) {
+  const symbols = [...new Set(Object.values(STRATEGIES).flatMap((s) => s.symbols))];
+  const daily = {};
+  const hourly = {};
+  await Promise.all(
+    symbols.map(async (s) => {
+      const [d, h] = await Promise.all([fetchDailyPrices(s), fetchHourlyBars(s, now)]);
+      daily[s] = d;
+      hourly[s] = h;
+    }),
+  );
+  return { daily, hourly, failed: symbols.filter((s) => !daily[s]?.length) };
 }

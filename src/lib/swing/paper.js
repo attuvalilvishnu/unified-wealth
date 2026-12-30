@@ -1,4 +1,5 @@
 import { STRATEGIES, simulate, summarize } from '@/lib/swing/strategy';
+import { readRuns } from '@/lib/swing/runs';
 
 export const PAPER_AMOUNTS = [1000, 2000, 5000, 10000];
 
@@ -6,7 +7,8 @@ export const PAPER_AMOUNTS = [1000, 2000, 5000, 10000];
  * The member's paper trading choices: { start (YYYY-MM-DD or null), alerts, amount, lastAlerted,
  * and, apart from those, intraday's own: intradayStart (the moment Start was pressed, ISO, or
  * null), intradayAmount,
- * intradayAlerts, intradayLastAlerted (the latest alerted bar's end, ISO) }.
+ * intradayAlerts, intradayLastAlerted (the latest alerted bar's end, ISO), and runs: each V2
+ * strategy's own choices (see readRuns) }.
  */
 export function readSwingPaper(user) {
   const raw = user?.user_metadata?.swing_paper;
@@ -27,6 +29,7 @@ export function readSwingPaper(user) {
     intradayAlerts: value.intradayAlerts !== false,
     intradayLastAlerted:
       typeof value.intradayLastAlerted === 'string' ? value.intradayLastAlerted : null,
+    runs: readRuns(value.runs),
   };
 }
 

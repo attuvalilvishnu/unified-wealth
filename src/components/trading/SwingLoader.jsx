@@ -7,6 +7,6 @@ import { SwingView } from './SwingView';
 export async function SwingLoader({ searchParams }) {
   const ctx = await getAuthenticatedContext();
   if (!canViewPaperTrading(ctx.user)) notFound();
-  const { tab } = (await searchParams) ?? {};
-  return <SwingView initialTab={tab} />;
+  const { tab, v } = (await searchParams) ?? {};
+  return <SwingView initialTab={tab} initialVersion={v} />;
 }

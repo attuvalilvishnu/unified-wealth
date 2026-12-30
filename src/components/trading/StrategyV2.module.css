@@ -1,0 +1,199 @@
+/* The second row of tabs: the versions of the chosen kind of trading */
+.versionRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+.versionHint {
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.banner {
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid rgba(217, 119, 6, 0.3);
+  border-radius: 10px;
+  background: var(--accent-amber-bg);
+  color: var(--text-primary);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.bannerBad {
+  border-color: rgba(244, 63, 94, 0.3);
+  background: var(--accent-red-bg, rgba(244, 63, 94, 0.08));
+}
+
+.stats3 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px 16px;
+  margin: 0 0 12px;
+}
+
+.stats3 dt {
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.stats3 dd {
+  margin: 2px 0 0;
+  color: var(--text-primary);
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.pending {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 12px;
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+
+.levels {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  font-size: 12px;
+}
+
+.levelStop {
+  color: var(--color-loss, #f43f5e);
+}
+
+.levelTarget {
+  color: var(--color-gain, #4cd964);
+}
+
+.levelTrail {
+  color: var(--accent-amber-text);
+}
+
+.reason_target {
+  color: var(--accent-emerald-bright);
+}
+
+.reason_stop,
+.reason_limit {
+  color: var(--color-loss, #f43f5e);
+}
+
+.reason_trail {
+  color: var(--accent-amber-text);
+}
+
+.reason_time,
+.reason_close {
+  color: var(--text-secondary);
+}
+
+.days {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
+  gap: 6px 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 13px;
+}
+
+.days li {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+/* The comparison: a table on wider screens, one card per portfolio on phones */
+.compareTable td:first-child {
+  white-space: normal;
+  min-width: 180px;
+}
+
+.groupRow th {
+  padding-top: 16px !important;
+  color: var(--text-primary) !important;
+  font-size: 13px !important;
+}
+
+.best {
+  color: var(--accent-emerald-bright);
+  font-weight: 700;
+}
+
+.compareCards {
+  display: none;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.compareCard {
+  padding: 12px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 12px;
+}
+
+.compareCard h4 {
+  margin: 0 0 8px;
+  color: var(--text-primary);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.compareCard dl {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px 12px;
+  margin: 0;
+}
+
+.compareCard dt {
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
+.compareCard dd {
+  margin: 1px 0 0;
+  color: var(--text-primary);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.accent_v2 {
+  position: relative;
+  overflow: hidden;
+}
+
+.accent_v2::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto;
+  height: 3px;
+  background: var(--accent-emerald-bright);
+}
+
+@media (max-width: 760px) {
+  .compareWide {
+    display: none;
+  }
+
+  .compareCards {
+    display: flex;
+  }
+}
+
+@media (max-width: 600px) {
+  .stats3 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  /* Quantities and levels give way on a phone; the result and reason stay */
+  .phoneHide {
+    display: none;
+  }
+}

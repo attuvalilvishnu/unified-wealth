@@ -37,7 +37,7 @@ describe("reading a symbol's daily prices", () => {
       vi.fn(async () => new Response(JSON.stringify(body))),
     );
     const prices = await fetchDailyPrices('TEST-A');
-    expect(prices.at(-1)).toEqual({ date: '2026-12-03', close: 101.5, adjClose: 101.5 });
+    expect(prices.at(-1)).toMatchObject({ date: '2026-12-03', close: 101.5, adjClose: 101.5 });
     expect(prices).toHaveLength(3);
   });
 

@@ -11,10 +11,23 @@ import { PlanSheet } from '@/components/calculator/PlanSheet';
 import { PageHeader } from '@/components/common/PageHeader';
 import { PillSwitch } from '@/components/common/PillSwitch';
 import { IntradayView } from './IntradayView';
+import { CompareView, IntradayV2View, SwingV2View } from './StrategyV2View';
+import v2styles from './StrategyV2.module.css';
 import { SwingRulesGuide } from './SwingRulesGuide';
 import styles from './SwingView.module.css';
 
 const AMOUNTS = [1000, 2000, 5000, 10000];
+const SWING_VERSIONS = ['v1', 'v2a', 'v2b', 'v2c', 'compare'];
+const INTRADAY_VERSIONS = ['v1', 'v2', 'compare'];
+// The run key of a version on a tab, for the V2 strategies
+const runKeyOf = (tab, version) =>
+  tab === 'intraday'
+    ? version === 'v2'
+      ? 'intraday-v2'
+      : null
+    : version.startsWith('v2')
+      ? `swing-${version}`
+      : null;
 const PAGE = 10;
 const TRADING_DAYS = 252;
 
@@ -60,7 +73,7 @@ function tradingDaysBetween(from, to) {
 }
 
 /** Paper trading by swing rules (private to the admin): two lists, measured against the estimate. */
-export function SwingView({ initialTab = 'swing' }) {
+export function SwingView({ initialTab = 'swing', initialVersion = 'v1' }) {
   const [data, setData] = useState(null);
   const [failed, setFailed] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -74,6 +87,18 @@ export function SwingView({ initialTab = 'swing' }) {
   const [intradayFailed, setIntradayFailed] = useState(false);
   // The intraday tab's panels: 'watch', 'guide' or null
   const [intradayPanel, setIntradayPanel] = useState(null);
+  // Each tab's version: V1 as it always was, the V2 strategies, or the comparison (?v=)
+  const [swingVersion, setSwingVersion] = useState(
+    initialTab !== 'intraday' && SWING_VERSIONS.includes(initialVersion) ? initialVersion : 'v1',
+  );
+  const [intradayVersion, setIntradayVersion] = useState(
+    initialTab === 'intraday' && INTRADAY_VERSIONS.includes(initialVersion) ? initialVersion : 'v1',
+  );
+  const [runs, setRuns] = useState({});
+  const [runsFailed, setRunsFailed] = useState({});
+  const [runPanel, setRunPanel] = useState(null);
+  const version = tab === 'intraday' ? intradayVersion : swingVersion;
+  const runKey = runKeyOf(tab, version);
 
   const load = () =>
     fetch('/api/swing')
@@ -93,10 +118,31 @@ export function SwingView({ initialTab = 'swing' }) {
       })
       .catch(() => setIntradayFailed(true));
 
+  const loadRun = (key) =>
+    fetch(`/api/swing/v2?key=${key}`)
+      .then((res) => (res.ok ? res.json() : Promise.reject(new Error())))
+      .then((json) => {
+        setRuns((m) => ({ ...m, [key]: json }));
+        setRunsFailed((m) => ({ ...m, [key]: false }));
+      })
+      .catch(() => setRunsFailed((m) => ({ ...m, [key]: true })));
+
   useEffect(() => {
     load();
     loadIntraday();
   }, []);
+
+  // A V2 strategy's report loads when its tab opens, and again every minute (intraday) or every
+  // 5 minutes (swing, whose stops are checked on hourly prices) while it is open
+  useEffect(() => {
+    if (!runKey) return undefined;
+    loadRun(runKey);
+    const timer = window.setInterval(
+      () => loadRun(runKey),
+      runKey === 'intraday-v2' ? 60 * 1000 : 5 * 60 * 1000,
+    );
+    return () => window.clearInterval(timer);
+  }, [runKey]);
 
   // While the intraday tab is open, its prices are read again every minute
   useEffect(() => {
@@ -105,12 +151,41 @@ export function SwingView({ initialTab = 'swing' }) {
     return () => window.clearInterval(timer);
   }, [tab]);
 
+  const setQuery = (nextTab, nextVersion) => {
+    const url = new URL(window.location.href);
+    if (nextTab === 'intraday') url.searchParams.set('tab', 'intraday');
+    else url.searchParams.delete('tab');
+    if (nextVersion && nextVersion !== 'v1') url.searchParams.set('v', nextVersion);
+    else url.searchParams.delete('v');
+    window.history.replaceState(null, '', url);
+  };
+
   const chooseTab = (next) => {
     setTab(next);
-    const url = new URL(window.location.href);
-    if (next === 'intraday') url.searchParams.set('tab', 'intraday');
-    else url.searchParams.delete('tab');
-    window.history.replaceState(null, '', url);
+    setRunPanel(null);
+    setQuery(next, next === 'intraday' ? intradayVersion : swingVersion);
+  };
+
+  const chooseVersion = (next) => {
+    if (tab === 'intraday') setIntradayVersion(next);
+    else setSwingVersion(next);
+    setRunPanel(null);
+    setQuery(tab, next);
+  };
+
+  const saveRun = async (body) => {
+    if (!runKey) return;
+    setSaving(true);
+    setError(null);
+    const res = await fetch('/api/swing', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ run: runKey, ...body }),
+    }).catch(() => null);
+    const json = res ? await res.json().catch(() => null) : null;
+    if (!res?.ok) setError(json?.error || 'Could not save.');
+    else await loadRun(runKey);
+    setSaving(false);
   };
 
   const save = async (body) => {
@@ -132,14 +207,37 @@ export function SwingView({ initialTab = 'swing' }) {
       title="Trading signals"
       subtitle="Paper trading by rules: pretend trades, no real money. Not financial advice."
     >
-      {data && tab === 'swing' && (
+      {data && tab === 'swing' && version === 'v1' && (
         <button type="button" className={styles.headerButton} onClick={() => setWatching('all')}>
           <ListChecks size={16} aria-hidden="true" />
           <span>Stocks it watches</span>
         </button>
       )}
-      {tab === 'swing' && <SwingRulesGuide amount={data?.settings?.amount ?? 2000} />}
-      {tab === 'intraday' && intraday && (
+      {tab === 'swing' && version === 'v1' && (
+        <SwingRulesGuide amount={data?.settings?.amount ?? 2000} />
+      )}
+      {runKey && runs[runKey] && (
+        <>
+          <button
+            type="button"
+            className={styles.headerButton}
+            onClick={() => setRunPanel(tab === 'intraday' ? 'watch' : 'signals')}
+          >
+            <ListChecks size={16} aria-hidden="true" />
+            <span>{tab === 'intraday' ? 'Stocks it watches' : 'Signals'}</span>
+          </button>
+          <button
+            type="button"
+            className={styles.headerButton}
+            onClick={() => setRunPanel('guide')}
+            aria-label="How the rules work"
+          >
+            <Info size={16} aria-hidden="true" />
+            <span>How it works</span>
+          </button>
+        </>
+      )}
+      {tab === 'intraday' && version === 'v1' && intraday && (
         <>
           <button
             type="button"
@@ -175,6 +273,65 @@ export function SwingView({ initialTab = 'swing' }) {
       />
     </div>
   );
+  const versions = (
+    <div className={v2styles.versionRow}>
+      <PillSwitch
+        label="Version"
+        value={version}
+        options={
+          tab === 'intraday'
+            ? [
+                ['v1', 'V1'],
+                ['v2', 'V2'],
+                ['compare', 'Compare'],
+              ]
+            : [
+                ['v1', 'V1'],
+                ['v2a', 'V2A'],
+                ['v2b', 'V2B'],
+                ['v2c', 'V2C'],
+                ['compare', 'Compare'],
+              ]
+        }
+        onChange={chooseVersion}
+      />
+    </div>
+  );
+
+  // The V2 strategies and the comparison stand on their own: V1's prices are not needed
+  if (version !== 'v1') {
+    return (
+      <div className={styles.page}>
+        {header}
+        {tabs}
+        {versions}
+        {version === 'compare' ? (
+          <CompareView kind={tab} />
+        ) : tab === 'intraday' ? (
+          <IntradayV2View
+            data={runs[runKey]}
+            failed={runsFailed[runKey]}
+            saving={saving}
+            error={error}
+            saveRun={saveRun}
+            panel={runPanel}
+            setPanel={setRunPanel}
+          />
+        ) : (
+          <SwingV2View
+            key={runKey}
+            data={runs[runKey]}
+            failed={runsFailed[runKey]}
+            saving={saving}
+            error={error}
+            saveRun={saveRun}
+            panel={runPanel}
+            setPanel={setRunPanel}
+          />
+        )}
+      </div>
+    );
+  }
 
   if (failed) {
     return (
@@ -206,6 +363,7 @@ export function SwingView({ initialTab = 'swing' }) {
       <div className={styles.page}>
         {header}
         {tabs}
+        {versions}
         <IntradayView
           data={intraday}
           failed={intradayFailed}
@@ -224,6 +382,7 @@ export function SwingView({ initialTab = 'swing' }) {
     <div className={styles.page}>
       {header}
       {tabs}
+      {versions}
       <Modal open={confirmStop} onClose={() => setConfirmStop(false)} title="Stop paper trading?">
         <div className={styles.confirm}>
           <p>

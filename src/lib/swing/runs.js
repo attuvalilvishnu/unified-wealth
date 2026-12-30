@@ -1,0 +1,315 @@
+/**
+ * The V2 strategies as paper runs: each its own start, amount, alerts and pauses, kept with the
+ * member's other paper trading choices ('swing_paper'.runs). Swing V2A, V2B and V2C each trade
+ * both lists, Medium and Higher, as separate portfolios; Intraday V2 trades one.
+ */
+import { PAPER_AMOUNTS } from '@/lib/swing/paper';
+import { STRATEGIES } from '@/lib/swing/strategy';
+import {
+  SWING_V2,
+  SWING_V2_RULES,
+  prepareDaily,
+  simulateSwingV2,
+  summarizeV2,
+} from '@/lib/swing/swingV2';
+import { INTRADAY_V2, INTRADAY_V2_RULES, simulateIntradayV2 } from '@/lib/swing/intradayV2';
+
+export const SWING_RUN_KEYS = ['swing-v2a', 'swing-v2b', 'swing-v2c'];
+export const RUN_KEYS = [...SWING_RUN_KEYS, 'intraday-v2'];
+
+const isMoment = (v) => typeof v === 'string' && !Number.isNaN(Date.parse(v));
+
+/** One run's choices: { start (ISO or null), amount, alerts, lastAlerted, pauses, paused }. */
+export function readRun(raw) {
+  const value = raw && typeof raw === 'object' ? raw : {};
+  const pauses = (Array.isArray(value.pauses) ? value.pauses : [])
+    .filter((p) => p && isMoment(p.from) && (p.to === undefined || p.to === null || isMoment(p.to)))
+    .map((p) => ({ from: p.from, to: p.to ?? null }));
+  return {
+    start: isMoment(value.start) ? value.start : null,
+    amount: PAPER_AMOUNTS.includes(Number(value.amount)) ? Number(value.amount) : 2000,
+    alerts: value.alerts !== false,
+    lastAlerted: isMoment(value.lastAlerted) ? value.lastAlerted : null,
+    lastProblem: typeof value.lastProblem === 'string' ? value.lastProblem : null,
+    pauses,
+    paused: pauses.some((p) => !p.to),
+  };
+}
+
+/** Every run's choices, by key. */
+export function readRuns(raw) {
+  const value = raw && typeof raw === 'object' ? raw : {};
+  return Object.fromEntries(RUN_KEYS.map((k) => [k, readRun(value[k])]));
+}
+
+/** A run after an action: 'start' (with an amount), 'stop', 'pause' or 'resume'. */
+export function applyRunAction(run, action, { amount, now = new Date().toISOString() } = {}) {
+  switch (action) {
+    case 'start':
+      return {
+        ...run,
+        start: now,
+        lastAlerted: now,
+        amount: PAPER_AMOUNTS.includes(Number(amount)) ? Number(amount) : run.amount,
+        pauses: [],
+      };
+    case 'stop':
+      return { ...run, start: null, pauses: [], lastAlerted: null };
+    case 'pause':
+      return run.paused ? run : { ...run, pauses: [...run.pauses, { from: now, to: null }] };
+    case 'resume':
+      return { ...run, pauses: run.pauses.map((p) => (p.to ? p : { ...p, to: now })) };
+    default:
+      return run;
+  }
+}
+
+const versionOf = (key) => SWING_V2[key.replace('swing-', '')];
+
+const prepareAll = (daily) =>
+  Object.fromEntries(Object.entries(daily).map(([s, rows]) => [s, prepareDaily(rows || [])]));
+
+let swingEstimates = null;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Each Swing V2 version's record on each list over all the prices: { [key]: { [list]: { all,
+ * firstHalf, secondHalf, hourly, since, hourlySince } } }, worked out once a day. `all` starts
+ * once 200 days of prices allow a signal; `hourly` covers the part with hourly bars.
+ */
+export function swingV2Estimates(data, now = Date.now()) {
+  if (swingEstimates && now - swingEstimates.at < DAY_MS) return swingEstimates.value;
+  const daily = prepareAll(data.daily);
+  const value = {};
+  for (const key of SWING_RUN_KEYS) {
+    value[key] = {};
+    for (const list of Object.values(STRATEGIES)) {
+      const run = simulateSwingV2(daily, data.hourly, {
+        version: versionOf(key),
+        symbols: list.symbols,
+        amount: 10000,
+        now,
+      });
+      const days = run.equity.map((e) => e.day).slice(SWING_V2_RULES.trendDays + 1);
+      if (days.length === 0) continue;
+      const mid = days[Math.floor(days.length / 2)];
+      const firstPart = {
+        ...run,
+        equity: run.equity.filter((e) => e.day < mid),
+        trades: run.trades.filter((t) => t.sellDay < mid),
+      };
+      value[key][list.key] = {
+        since: days[0],
+        mid,
+        hourlySince: run.firstHourlyDay,
+        all: summarizeV2(run, 10000, { from: days[0] }),
+        firstHalf: summarizeV2(firstPart, 10000, { from: days[0] }),
+        secondHalf: summarizeV2(run, 10000, { from: mid }),
+        hourly: run.firstHourlyDay ? summarizeV2(run, 10000, { from: run.firstHourlyDay }) : null,
+      };
+    }
+  }
+  swingEstimates = { at: now, value };
+  return value;
+}
+
+/** The newest first, as the trade lists show them. */
+const newestFirst = (list) => [...list].reverse();
+
+/**
+ * A Swing V2 run's report: { key, label, name, description, rules, version, settings, asOf,
+ * failed, portfolios: { medium, higher: { key, label, description, summary, open, pending,
+ * trades, signals, months } }, estimates }.
+ */
+export function swingV2Report(key, data, settings, now = Date.now()) {
+  const version = versionOf(key);
+  const daily = prepareAll(data.daily);
+  const portfolios = {};
+  let asOf = null;
+  for (const list of Object.values(STRATEGIES)) {
+    const run = simulateSwingV2(daily, data.hourly, {
+      version,
+      symbols: list.symbols,
+      amount: settings.amount,
+      // Before Start, only the latest signals: a start at this moment
+      start: settings.start || new Date(now).toISOString(),
+      pauses: settings.pauses,
+      now,
+    });
+    asOf = run.asOf;
+    portfolios[list.key] = {
+      key: list.key,
+      label: list.label,
+      description: list.description,
+      symbols: list.symbols,
+      summary: settings.start ? summarizeV2(run, settings.amount) : null,
+      open: settings.start ? run.open : [],
+      pending: run.pending,
+      trades: settings.start ? newestFirst(run.trades) : [],
+      signals: run.signals,
+      months: settings.start
+        ? Object.entries(run.months).map(([month, g]) => ({ month, returnPct: (g - 1) * 100 }))
+        : [],
+      events: settings.start ? run.events : [],
+    };
+  }
+  return {
+    key,
+    label: version.label,
+    name: version.name,
+    description: version.description,
+    version,
+    rules: SWING_V2_RULES,
+    settings,
+    asOf,
+    failed: data.failed || [],
+    portfolios,
+    estimates: swingV2Estimates(data, now),
+  };
+}
+
+const nextDay = (day) => {
+  const d = new Date(`${day}T12:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + 1);
+  return d.toISOString().slice(0, 10);
+};
+
+/**
+ * Intraday V2's report: the saved days (rows of { day, equity, return_pct, trades }, oldest first)
+ * and then the replay of the days after them. Returns { key, label, name, description, rules,
+ * settings, summary, open, trades, days, events, watch, feed, asOf, estimate, stoppedToday,
+ * toSave (complete days not saved yet) }.
+ */
+export function intradayV2Report(bars, settings, saved = [], now = Date.now()) {
+  const last = saved.at(-1);
+  const run = simulateIntradayV2(bars, {
+    amount: settings.amount,
+    start: settings.start || new Date(now).toISOString(),
+    pauses: settings.pauses,
+    carry: last ? { lastDay: last.day, equity: Number(last.equity) } : null,
+    now,
+  });
+  const savedDays = saved.map((r) => ({
+    day: r.day,
+    equity: Number(r.equity),
+    returnPct: Number(r.return_pct),
+  }));
+  const savedTrades = saved.flatMap((r) => (Array.isArray(r.trades) ? r.trades : []));
+  const merged = {
+    trades: [...savedTrades, ...run.trades],
+    open: run.open,
+    cash: run.cash,
+    equity: [...savedDays, ...run.equity],
+  };
+  const all = simulateIntradayV2(bars, { amount: 10000, now });
+  const allSummary = summarizeV2(all, 10000);
+  const started = Boolean(settings.start);
+  return {
+    key: INTRADAY_V2.key,
+    label: INTRADAY_V2.label,
+    name: INTRADAY_V2.name,
+    description: INTRADAY_V2.description,
+    symbols: INTRADAY_V2.symbols,
+    rules: INTRADAY_V2_RULES,
+    settings,
+    summary: started
+      ? { ...summarizeV2(merged, settings.amount), avgMinutes: avgMinutes(merged.trades) }
+      : null,
+    open: started ? run.open : [],
+    trades: started ? newestFirst(merged.trades) : [],
+    days: started ? newestFirst(merged.equity) : [],
+    events: started ? run.events : [],
+    watch: run.watch,
+    feed: run.feed,
+    asOf: run.asOf,
+    stoppedToday: run.stoppedToday,
+    estimate: {
+      ...allSummary,
+      avgMinutes: avgMinutes(all.trades),
+      perMonthPct:
+        all.equity.length >= 10
+          ? ((1 + allSummary.returnPct / 100) ** (21 / all.equity.length) - 1) * 100
+          : null,
+      since: all.equity[0]?.day ?? null,
+    },
+    toSave: started
+      ? run.equity.map((e) => ({
+          day: e.day,
+          equity: e.equity,
+          return_pct: e.returnPct,
+          trades: run.trades.filter((t) => t.day === e.day),
+        }))
+      : [],
+  };
+}
+
+function avgMinutes(trades) {
+  return trades.length ? trades.reduce((s, t) => s + (t.minutes || 0), 0) / trades.length : null;
+}
+
+export { nextDay };
+
+const REASONS = {
+  stop: 'stop',
+  trail: 'trailing stop',
+  target: 'target',
+  time: 'time up',
+  close: 'the close',
+  limit: 'loss limit',
+};
+const tick = (symbol) => symbol.replace(/\.TO$/, '');
+const usd = (n) => `$${Number(n).toFixed(2)}`;
+
+/**
+ * A V2 report's events after `afterTime` (ISO; all when null), oldest first, each with its
+ * portfolio's label for swing: [{ kind, time, symbol, price, ..., portfolio }].
+ */
+export function runEventsAfter(report, afterTime) {
+  const later = (e) => !afterTime || e.time > afterTime;
+  const events = report.portfolios
+    ? Object.values(report.portfolios).flatMap((p) =>
+        (p.events || []).filter(later).map((e) => ({ ...e, portfolio: p.label })),
+      )
+    : (report.events || []).filter(later);
+  return events.sort((a, b) => a.time.localeCompare(b.time));
+}
+
+/** The events as one alert: { title, body }, or null when there are none. */
+export function runAlert(report, events) {
+  if (!events.length) return null;
+  const kind = report.portfolios ? 'Swing' : 'Intraday';
+  const buys = events.filter((e) => e.kind === 'buy').length;
+  const sells = events.filter((e) => e.kind === 'sell').length;
+  const parts = [
+    buys ? `${buys} buy${buys === 1 ? '' : 's'}` : null,
+    sells ? `${sells} sell${sells === 1 ? '' : 's'}` : null,
+  ].filter(Boolean);
+  const where = (e) => (e.portfolio ? ` (${e.portfolio})` : '');
+  const line = (e) => {
+    switch (e.kind) {
+      case 'signal':
+        return `Signal: ${tick(e.symbol)} buys at the next open${where(e)}`;
+      case 'buy':
+        return `Bought ${tick(e.symbol)} at ${usd(e.price)}, stop ${usd(e.stop)}${e.target ? `, target ${usd(e.target)}` : ''}${where(e)}`;
+      case 'trail-on':
+        return `Trailing stop on for ${tick(e.symbol)} at ${usd(e.stop)}${where(e)}`;
+      case 'sell':
+        return `Sold ${tick(e.symbol)} at ${usd(e.price)}, ${e.returnPct >= 0 ? '+' : '−'}${Math.abs(e.returnPct).toFixed(1)}% (${REASONS[e.reason] || e.reason})${where(e)}`;
+      case 'limit':
+        return 'Daily loss limit reached: what was open is sold, no more buys today';
+      default:
+        return null;
+    }
+  };
+  const lines = events.map(line).filter(Boolean);
+  if (!lines.length) return null;
+  const head = parts.length
+    ? parts.join(', ')
+    : events.some((e) => e.kind === 'limit')
+      ? 'loss limit'
+      : 'signals';
+  return {
+    title: `${kind} ${report.label} paper trades: ${head}`,
+    body: lines.join('\n'),
+  };
+}
