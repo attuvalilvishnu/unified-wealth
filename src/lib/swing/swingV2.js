@@ -217,7 +217,7 @@ export function simulateSwingV2(
       .at(0) ?? null;
 
   const result = {
-    ...(trace ? { limitChecks: [] } : {}),
+    ...(trace ? { limitChecks: [], blockedChecks: [] } : {}),
     trades: [],
     open: [],
     pending: [],
@@ -372,7 +372,8 @@ export function simulateSwingV2(
           close: p.closeCheck,
           open: {
             limit: entryBlock(s, p.signalIndex),
-            full: !positions.has(s) && positions.size >= rules.slots,
+            // Slots free at this open, after the entries before it in this open have bought
+            slotsFree: rules.slots - positions.size,
           },
         });
       }
@@ -579,6 +580,8 @@ export function simulateSwingV2(
     let free = rules.slots - positions.size - pending.length;
     for (const row of signals) {
       if (row.state !== 'buy') continue;
+      // For the trace: the slots free when this signal's turn came
+      if (trace) row.slotsFree = free;
       if (free <= 0) row.state = 'full';
       else {
         free -= 1;
@@ -591,9 +594,9 @@ export function simulateSwingV2(
           ...(row.candidate
             ? { candidate: true, candidateDay: row.candidateDay, signalIndex: row.index }
             : {}),
-          // The limit decision at this close, for the trace: queued means none blocked it
+          // The decision at this close, for the trace: the limits and the slots free at its turn
           ...(trace && row.candidate
-            ? { closeCheck: { limit: blocked(row.symbol, row.index), full: false } }
+            ? { closeCheck: { limit: blocked(row.symbol, row.index), slotsFree: row.slotsFree } }
             : {}),
         });
         // A confirmed recovery becomes an entry for the next open; its candidate ends here
@@ -612,6 +615,15 @@ export function simulateSwingV2(
     for (const row of signals) {
       const cand = row.candidate && candidates.get(row.symbol);
       if (cand) cand.blocked = row.state;
+      if (trace && cand) {
+        result.blockedChecks.push({
+          symbol: row.symbol,
+          day: D,
+          state: row.state,
+          limit: blocked(row.symbol, row.index),
+          slotsFree: row.slotsFree ?? null,
+        });
+      }
     }
     // After the close: a candidate with no buy waiting expires once its last day has passed
     for (const [s, cand] of [...candidates]) {

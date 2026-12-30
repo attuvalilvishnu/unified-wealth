@@ -92,6 +92,7 @@ describe('strategies never share money or trades', () => {
       );
       const symbols = STRATEGIES.higher.symbols;
       let compared = 0;
+      const blockedSeen = new Set();
       // Tight limits make the boundaries (the session right after a sale, the window edge, the
       // last slot) come up often
       for (const extra of [
@@ -115,12 +116,30 @@ describe('strategies never share money or trades', () => {
         for (const c of r.limitChecks) {
           expect(c.open.limit).toBe(c.close.limit);
           expect(c.close.limit).toBeNull();
-          // A queued entry keeps its slot: never full at its open
-          expect(c.open.full).toBe(false);
+          // Queued only with a slot free at its turn, and that slot is still free at its open
+          expect(c.close.slotsFree).toBeGreaterThanOrEqual(1);
+          expect(c.open.slotsFree).toBeGreaterThanOrEqual(1);
+        }
+        // A confirmation blocked at the close is not queued, says why, and does not buy at the
+        // next open
+        const bought = new Set([...r.trades, ...r.open].map((t) => `${t.symbol}|${t.signalDay}`));
+        for (const b of r.blockedChecks) {
+          if (b.state === 'full') {
+            expect(b.limit).toBeNull();
+            expect(b.slotsFree).toBeLessThanOrEqual(0);
+          } else {
+            expect(['holding', 'cooldown', 'limit']).toContain(b.state);
+            expect(b.limit).toBe(b.state);
+          }
+          expect(bought.has(`${b.symbol}|${b.day}`)).toBe(false);
+          blockedSeen.add(b.state);
         }
         compared += r.limitChecks.length;
       }
       expect(compared).toBeGreaterThan(100);
+      // Blocks for the slots come up here; blocks for the wait and the window are made on
+      // purpose in tests/swing-v2d-lifecycle.test.js
+      expect(blockedSeen.has('full')).toBe(true);
     },
   );
 

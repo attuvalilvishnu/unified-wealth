@@ -243,6 +243,38 @@ describe('V2D and the existing limits on a buy', () => {
     expect(r.candidates).toMatchObject([{ symbol: 'A', blocked: 'cooldown' }]);
   });
 
+  it('records the same block at the close that stops the buy (trace)', () => {
+    for (const [extra, reason] of [
+      [{ maxEntriesPerWindow: 1, entryWindowDays: 30 }, 'limit'],
+      [{ cooldownSessions: 20 }, 'cooldown'],
+    ]) {
+      const r = run({ A: twice() }, { rules: { ...SWING_V2_RULES, ...extra }, trace: true });
+      expect(r.blockedChecks.length).toBeGreaterThan(0);
+      for (const b of r.blockedChecks) expect(b).toMatchObject({ state: reason, limit: reason });
+      // The first entry was queued with no block, and its open agreed
+      expect(r.limitChecks).toMatchObject([{ close: { limit: null }, open: { limit: null } }]);
+    }
+  });
+
+  it('blocks exactly at the edge of the wait and of the window, and not one session before', () => {
+    // The gap in this made-up stock between the first sale and the second confirmation, and
+    // between the first buy and the second confirmation, in sessions
+    const free = run({ A: twice() }, { trace: true });
+    const at = (day) => DAYS.indexOf(day);
+    const [first] = free.trades;
+    const second = free.limitChecks[1];
+    const afterSale = at(second.signalDay) - at(first.sellDay);
+    const afterBuy = at(second.signalDay) + 1 - at(first.buyDay);
+    const buys = (extra) =>
+      buysOf(run({ A: twice() }, { rules: { ...SWING_V2_RULES, ...extra } }), 'A').length;
+    // The wait: blocked while sessions since the sale < cooldownSessions
+    expect(buys({ cooldownSessions: afterSale })).toBe(2);
+    expect(buys({ cooldownSessions: afterSale + 1 })).toBe(1);
+    // The window, counted to the buy day: blocked while the earlier buy is inside it
+    expect(buys({ maxEntriesPerWindow: 1, entryWindowDays: afterBuy })).toBe(2);
+    expect(buys({ maxEntriesPerWindow: 1, entryWindowDays: afterBuy + 1 })).toBe(1);
+  });
+
   it('reserves a slot for each entry waiting for its open, so a waiting entry is never crowded out', () => {
     const rules = { ...SWING_V2_RULES, slots: 1 };
     // A and B confirm on the same close: one takes the slot, the other keeps watching as full
