@@ -4,6 +4,7 @@ import { STRATEGIES } from '@/lib/swing/strategy';
 import { SWING_RUN_KEYS, swingV2Report, intradayV2Report } from '@/lib/swing/runs';
 import { intradayReport } from '@/lib/swing/intraday';
 import { nyMoment } from '@/lib/swing/clock';
+import { SWING_V2_RULES, prepareDaily, simulateSwingV2 } from '@/lib/swing/swingV2';
 
 function weekdays(from, n) {
   const out = [];
@@ -79,6 +80,49 @@ describe('strategies never share money or trades', () => {
     const trades = Object.values(r.portfolios).flatMap((p) => [...p.trades, ...p.open]);
     expect(trades.length).toBeGreaterThan(0);
   });
+
+  it(
+    "V2D's limit decision for each entry is the same at its signal close and at its open",
+    {
+      timeout: 60000,
+    },
+    () => {
+      const prepared = Object.fromEntries(
+        Object.entries(daily).map(([k, rows]) => [k, prepareDaily(rows)]),
+      );
+      const symbols = STRATEGIES.higher.symbols;
+      let compared = 0;
+      // Tight limits make the boundaries (the session right after a sale, the window edge, the
+      // last slot) come up often
+      for (const extra of [
+        {},
+        { cooldownSessions: 1, maxEntriesPerWindow: 1, entryWindowDays: 5 },
+        { cooldownSessions: 3, maxEntriesPerWindow: 2, entryWindowDays: 10, slots: 1 },
+        { cooldownSessions: 0, maxEntriesPerWindow: 1, entryWindowDays: 2, slots: 2 },
+      ]) {
+        const r = simulateSwingV2(
+          prepared,
+          {},
+          {
+            version: 'v2d',
+            symbols,
+            amount: 3000,
+            now: NOW,
+            rules: { ...SWING_V2_RULES, ...extra },
+            trace: true,
+          },
+        );
+        for (const c of r.limitChecks) {
+          expect(c.open.limit).toBe(c.close.limit);
+          expect(c.close.limit).toBeNull();
+          // A queued entry keeps its slot: never full at its open
+          expect(c.open.full).toBe(false);
+        }
+        compared += r.limitChecks.length;
+      }
+      expect(compared).toBeGreaterThan(100);
+    },
+  );
 
   it('Medium and Higher keep their own money: each runs on its own list only', () => {
     const r = report('swing-v2a', base);

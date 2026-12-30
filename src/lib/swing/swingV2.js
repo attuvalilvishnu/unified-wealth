@@ -195,6 +195,8 @@ export function simulateSwingV2(
     now = Date.now(),
     pauses = [],
     rules = SWING_V2_RULES,
+    // Tests only: records each V2D entry's limit decision at its signal close and at its open
+    trace = false,
   },
 ) {
   const v = typeof version === 'string' ? SWING_V2[version] : version;
@@ -215,6 +217,7 @@ export function simulateSwingV2(
       .at(0) ?? null;
 
   const result = {
+    ...(trace ? { limitChecks: [] } : {}),
     trades: [],
     open: [],
     pending: [],
@@ -361,6 +364,17 @@ export function simulateSwingV2(
         if (!complete) stillPending.push(p);
         else if (p.candidate) cancel(p, 'no-price', openAt, live);
         continue;
+      }
+      if (trace && p.candidate) {
+        result.limitChecks.push({
+          symbol: s,
+          signalDay: p.signalDay,
+          close: p.closeCheck,
+          open: {
+            limit: entryBlock(s, p.signalIndex),
+            full: !positions.has(s) && positions.size >= rules.slots,
+          },
+        });
       }
       if (!canBuyAt(openAt) || positions.has(s) || positions.size >= rules.slots) {
         if (p.candidate) {
@@ -576,6 +590,10 @@ export function simulateSwingV2(
           equity,
           ...(row.candidate
             ? { candidate: true, candidateDay: row.candidateDay, signalIndex: row.index }
+            : {}),
+          // The limit decision at this close, for the trace: queued means none blocked it
+          ...(trace && row.candidate
+            ? { closeCheck: { limit: blocked(row.symbol, row.index), full: false } }
             : {}),
         });
         // A confirmed recovery becomes an entry for the next open; its candidate ends here
