@@ -9,6 +9,8 @@
  * Sell (at the day's close): the close is above its 5-day average, or 5 trading days have passed.
  * The money is split in `slots` equal parts; a part not in a trade earns `cashRate` a year.
  */
+import { nyMoment } from '@/lib/swing/clock';
+import { calendarCagrPct } from '@/lib/swing/metrics';
 
 export const STRATEGIES = {
   medium: {
@@ -111,7 +113,7 @@ export function alignSeries(series, symbols) {
 export function simulate(aligned, { slots = 3, start = null, rules = RULES } = {}) {
   const { days, adj, close, symbols } = aligned;
   // A start after the latest prices (they can lag a day) trades nothing yet: never the past
-  const from = start ? days.findIndex((d) => d >= start) : 0;
+  const from = start ? firstDayFrom(days, start) : 0;
   const first = Math.max(rules.trendDays + 1, from < 0 ? days.length : from);
   const result = {
     trades: [],
@@ -196,7 +198,22 @@ export function simulate(aligned, { slots = 3, start = null, rules = RULES } = {
   }));
   result.growth = value;
   result.days = days.length - first;
+  // The value is 1 at the first day's close and is measured to the last day's close
+  result.firstDay = days[first];
+  result.lastDay = days[last];
   return result;
+}
+
+/**
+ * The index of the first day that trades from `start`. A day (YYYY-MM-DD, as older starts were
+ * kept) counts from that day's close; a moment (ISO) counts from the first close after it, so a
+ * start after the close never buys at a close that had already passed.
+ */
+export function firstDayFrom(days, start) {
+  if (/^\d{4}-\d{2}-\d{2}$/.test(start)) return days.findIndex((d) => d >= start);
+  const ms = Date.parse(start);
+  if (Number.isNaN(ms)) return -1;
+  return days.findIndex((d) => Date.parse(nyMoment(d, '16:00')) > ms);
 }
 
 /** The buy setups on day i, most oversold first: [{ symbol, rsi, dropPct }]. */
@@ -258,10 +275,9 @@ export function summarize(run) {
   const mean = (list) =>
     list.length ? list.reduce((s, t) => s + t.returnPct, 0) / list.length : null;
   const months = Object.values(run.months);
-  const years = run.days / TRADING_DAYS;
   return {
     returnPct: (run.growth - 1) * 100,
-    perYearPct: years >= 0.5 ? (run.growth ** (1 / years) - 1) * 100 : null,
+    perYearPct: calendarCagrPct(run.growth, run.firstDay, run.lastDay),
     trades: run.trades.length,
     rightPct: run.trades.length ? (wins.length / run.trades.length) * 100 : null,
     avgWinPct: mean(wins),

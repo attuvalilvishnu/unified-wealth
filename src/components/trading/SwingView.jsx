@@ -415,7 +415,7 @@ export function SwingView({ initialTab = 'swing', initialVersion = 'v1' }) {
   const started = Boolean(settings.start);
   const keys = Object.keys(strategies);
   const asOf = strategies[keys[0]]?.asOf;
-  const elapsed = tradingDaysBetween(settings.start, asOf);
+  const elapsed = tradingDaysBetween(settings.startDay ?? settings.start, asOf);
 
   return (
     <div className={styles.page}>
@@ -426,8 +426,9 @@ export function SwingView({ initialTab = 'swing', initialVersion = 'v1' }) {
       <Modal open={confirmStop} onClose={() => setConfirmStop(false)} title="Stop paper trading?">
         <div className={styles.confirm}>
           <p>
-            Both lists stop, and their paper trades since {longDay(settings.start)} are cleared. You
-            can start again from any day after.
+            Both lists stop, and their paper trades since{' '}
+            {longDay(settings.startDay ?? settings.start)} are cleared. You can start again from any
+            day after.
           </p>
           <div className={styles.confirmActions}>
             <Button onClick={() => setConfirmStop(false)}>Keep going</Button>
@@ -501,7 +502,7 @@ export function SwingView({ initialTab = 'swing', initialVersion = 'v1' }) {
       ) : (
         <div className={styles.controls}>
           <span className={styles.since}>
-            Since {longDay(settings.start)} · prices to {longDay(asOf)}
+            Since {longDay(settings.startDay ?? settings.start)} · prices to {longDay(asOf)}
           </span>
           <PillSwitch
             label="Pretend amount per list"

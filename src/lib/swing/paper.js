@@ -4,7 +4,9 @@ import { readRuns } from '@/lib/swing/runs';
 export const PAPER_AMOUNTS = [1000, 2000, 5000, 10000];
 
 /**
- * The member's paper trading choices: { start (YYYY-MM-DD or null), alerts, amount, lastAlerted,
+ * The member's paper trading choices: { start (the moment Start was pressed, ISO; an older start
+ * is a day, YYYY-MM-DD, and is read as before; or null), startDay (its New York day), alerts,
+ * amount, lastAlerted,
  * and, apart from those, intraday's own: intradayStart (the moment Start was pressed, ISO, or
  * null), intradayAmount,
  * intradayAlerts, intradayLastAlerted (the latest alerted bar's end, ISO), and runs: each V2
@@ -13,8 +15,14 @@ export const PAPER_AMOUNTS = [1000, 2000, 5000, 10000];
 export function readSwingPaper(user) {
   const raw = user?.user_metadata?.swing_paper;
   const value = raw && typeof raw === 'object' ? raw : {};
+  const start =
+    typeof value.start === 'string' &&
+    (/^\d{4}-\d{2}-\d{2}$/.test(value.start) || !Number.isNaN(Date.parse(value.start)))
+      ? value.start
+      : null;
   return {
-    start: /^\d{4}-\d{2}-\d{2}$/.test(value.start || '') ? value.start : null,
+    start,
+    startDay: start && !/^\d{4}-\d{2}-\d{2}$/.test(start) ? easternToday(Date.parse(start)) : start,
     alerts: value.alerts !== false,
     amount: PAPER_AMOUNTS.includes(Number(value.amount)) ? Number(value.amount) : 1000,
     lastAlerted: typeof value.lastAlerted === 'string' ? value.lastAlerted : null,
@@ -31,6 +39,11 @@ export function readSwingPaper(user) {
       typeof value.intradayLastAlerted === 'string' ? value.intradayLastAlerted : null,
     runs: readRuns(value.runs),
   };
+}
+
+/** The choices as they are kept: startDay is worked out from start when read, not stored. */
+export function storedSwingPaper({ startDay: _startDay, ...value }) {
+  return value;
 }
 
 /** Today in New York, as YYYY-MM-DD. */

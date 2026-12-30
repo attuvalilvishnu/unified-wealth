@@ -131,6 +131,7 @@ describe('paper trading', () => {
     ]);
     expect(v1).toEqual({
       start: null,
+      startDay: null,
       alerts: true,
       amount: 1000,
       lastAlerted: null,
@@ -143,7 +144,11 @@ describe('paper trading', () => {
       readSwingPaper({
         user_metadata: { swing_paper: { start: '2026-12-30', alerts: false, amount: 2000 } },
       }),
-    ).toMatchObject({ start: '2026-12-30', alerts: false, amount: 2000 });
+    ).toMatchObject({ start: '2026-12-30', startDay: '2026-12-30', alerts: false, amount: 2000 });
+    // A start kept as the moment it was pressed: its New York day for the page
+    expect(
+      readSwingPaper({ user_metadata: { swing_paper: { start: '2026-12-30T04:23:00.000Z' } } }),
+    ).toMatchObject({ start: '2026-12-30T04:23:00.000Z', startDay: '2026-12-29' });
     expect(readSwingPaper({ user_metadata: { swing_paper: { amount: 7 } } }).amount).toBe(1000);
   });
 

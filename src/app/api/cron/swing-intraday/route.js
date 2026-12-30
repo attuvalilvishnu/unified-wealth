@@ -5,7 +5,7 @@ import {
   intradayReport,
   loadIntradayBars,
 } from '@/lib/swing/intraday';
-import { readSwingPaper } from '@/lib/swing/paper';
+import { readSwingPaper, storedSwingPaper } from '@/lib/swing/paper';
 import { loadPushUsers } from '@/lib/push/pushUsers';
 import { sendPushToUser } from '@/lib/push/sendPush';
 import { createAdminClient } from '@/lib/supabase/admin';
@@ -83,7 +83,10 @@ export async function POST(request) {
     await saveMovedSettings(
       { client: admin, user: latest, admin: true },
       {
-        swing_paper: { ...readSwingPaper(latest), intradayLastAlerted: events.at(-1).time },
+        swing_paper: storedSwingPaper({
+          ...readSwingPaper(latest),
+          intradayLastAlerted: events.at(-1).time,
+        }),
       },
     );
   }

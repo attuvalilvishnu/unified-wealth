@@ -125,6 +125,7 @@ describe('one bar of an open trade', () => {
       price: raised,
       reason: 'trail',
       gap: false,
+      ambiguous: false,
     });
   });
 

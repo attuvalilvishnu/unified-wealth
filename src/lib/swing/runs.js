@@ -4,14 +4,17 @@
  * both lists, Medium and Higher, as separate portfolios; Intraday V2 trades one.
  */
 import { PAPER_AMOUNTS } from '@/lib/swing/paper';
-import { STRATEGIES } from '@/lib/swing/strategy';
+import { STRATEGIES, alignSeries, simulate, summarize } from '@/lib/swing/strategy';
 import {
   SWING_V2,
   SWING_V2_RULES,
+  V1_NORMALISED,
   prepareDaily,
   simulateSwingV2,
   summarizeV2,
 } from '@/lib/swing/swingV2';
+import { COMMON_START } from '@/lib/swing/metrics';
+import { tradeStats } from '@/lib/swing/compare';
 import { INTRADAY_V2, INTRADAY_V2_RULES, simulateIntradayV2 } from '@/lib/swing/intradayV2';
 
 export const SWING_RUN_KEYS = ['swing-v2a', 'swing-v2b', 'swing-v2c', 'swing-v2d'];
@@ -80,18 +83,21 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 export function swingV2Estimates(data, now = Date.now()) {
   if (swingEstimates && now - swingEstimates.at < DAY_MS) return swingEstimates.value;
   const daily = prepareAll(data.daily);
+  const runs = {};
   const value = {};
-  for (const key of SWING_RUN_KEYS) {
+  for (const key of [...SWING_RUN_KEYS, 'v1-normalised']) {
+    runs[key] = {};
     value[key] = {};
     for (const list of Object.values(STRATEGIES)) {
       const run = simulateSwingV2(daily, data.hourly, {
-        version: versionOf(key),
+        version: key === 'v1-normalised' ? V1_NORMALISED : versionOf(key),
         symbols: list.symbols,
         amount: 10000,
         now,
       });
       const days = run.equity.map((e) => e.day).slice(SWING_V2_RULES.trendDays + 1);
       if (days.length === 0) continue;
+      runs[key][list.key] = run;
       const mid = days[Math.floor(days.length / 2)];
       const firstPart = {
         ...run,
@@ -109,6 +115,42 @@ export function swingV2Estimates(data, now = Date.now()) {
       };
     }
   }
+  // V1 as it runs (its own calendar, its close, no costs), on the same prices
+  const v1Aligned = Object.fromEntries(
+    Object.values(STRATEGIES).map((list) => [list.key, alignSeries(data.daily, list.symbols)]),
+  );
+  // The comparison window: from Oct 24, 2017, or later where any strategy's prices start later,
+  // to the latest day every one of them has
+  const starts = [
+    COMMON_START,
+    ...Object.values(v1Aligned).map((a) => a.days[SWING_V2_RULES.trendDays + 1]),
+    ...Object.values(value).flatMap((byList) => Object.values(byList).map((e) => e.since)),
+  ].filter(Boolean);
+  const ends = [
+    ...Object.values(v1Aligned).map((a) => a.days.at(-1)),
+    ...Object.values(runs).flatMap((byList) =>
+      Object.values(byList).map((r) => r.equity.at(-1)?.day),
+    ),
+  ].filter(Boolean);
+  const common = { start: starts.sort().at(-1), end: ends.sort().at(0) };
+  for (const [key, byList] of Object.entries(runs)) {
+    for (const [listKey, run] of Object.entries(byList)) {
+      const cut = {
+        ...run,
+        equity: run.equity.filter((e) => e.day <= common.end),
+        trades: run.trades.filter((t) => t.sellDay <= common.end),
+        open: [],
+      };
+      value[key][listKey].common = summarizeV2(cut, 10000, { from: common.start });
+    }
+  }
+  value.v1 = {};
+  for (const [listKey, aligned] of Object.entries(v1Aligned)) {
+    const cut = { ...aligned, days: aligned.days.filter((d) => d <= common.end) };
+    const run = simulate(cut, { slots: STRATEGIES[listKey].slots, start: common.start });
+    value.v1[listKey] = { common: { ...summarize(run), ...tradeStats(run.trades) } };
+  }
+  value.common = common;
   swingEstimates = { at: now, value };
   return value;
 }

@@ -6,6 +6,7 @@ import {
   paperEventsOn,
   paperReport,
   readSwingPaper,
+  storedSwingPaper,
 } from '@/lib/swing/paper';
 import { loadPushUsers } from '@/lib/push/pushUsers';
 import { sendPushToUser } from '@/lib/push/sendPush';
@@ -79,7 +80,7 @@ export async function POST(request) {
     const latest = await loadMovedSettings(admin, user);
     await saveMovedSettings(
       { client: admin, user: latest, admin: true },
-      { swing_paper: { ...readSwingPaper(latest), lastAlerted: today } },
+      { swing_paper: storedSwingPaper({ ...readSwingPaper(latest), lastAlerted: today }) },
     );
   }
   return NextResponse.json({ ok: true, sent });

@@ -17,8 +17,9 @@
  * restart can neither miss a trade nor make one twice. Each list is its own portfolio with its own
  * cash: a trade in one never touches another, and the same stock can be held by several.
  */
-import { rsi2 } from '@/lib/swing/strategy';
+import { RULES as V1_RULES, rsi2 } from '@/lib/swing/strategy';
 import { easternDayOf, inPause, nyMoment } from '@/lib/swing/clock';
+import { calendarCagrPct } from '@/lib/swing/metrics';
 
 export const SWING_V2 = {
   v2a: {
@@ -68,6 +69,26 @@ export const SWING_V2 = {
   },
 };
 
+/**
+ * Swing V1's own buy and sell rules on V2's terms, for the comparison only (never a portfolio):
+ * the same signal, bought at the next session's open, sold at the close above the 5-day average or
+ * at the 5th session's close, 0.05% each way, V2's sizing, calendar and cash. V1 has no stop,
+ * target, wait after a sale or limit on buys of a stock, so none apply here either.
+ */
+export const V1_NORMALISED = {
+  key: 'v1n',
+  label: 'V1 normalised',
+  name: 'V1 normalised: next open, 0.05% each way',
+  description: "V1's rules bought at the next open and charged 0.05% each way, as V2 is",
+  stopPct: null,
+  targetPct: null,
+  trailStartPct: null,
+  trailPct: null,
+  exit: 'bounce',
+  exitAverageDays: V1_RULES.exitAverageDays,
+  noEntryLimits: true,
+};
+
 export const SWING_V2_RULES = {
   trendDays: 200,
   rsiBuyBelow: 10,
@@ -112,9 +133,11 @@ const average = (a, from, to) => {
 };
 
 /**
- * One bar for a position: its sale ({ price, reason, gap }) or null, moving the trailing stop up
- * after the bar (inside a bar the order of its high and low is unknown, so a stop raised by a bar's
- * high only counts from the next bar). `pos.fresh` marks the bar it was bought at the open of.
+ * One bar for a position: its sale ({ price, reason, gap, ambiguous }) or null, moving the trailing
+ * stop up after the bar (inside a bar the order of its high and low is unknown, so a stop raised by
+ * a bar's high only counts from the next bar). `pos.fresh` marks the bar it was bought at the open
+ * of. `ambiguous` marks a stop taken in a bar that also reached the target: the order inside the
+ * bar is unknown, so the stop is assumed first.
  */
 export function stepBar(pos, bar, version) {
   const stopReason = () => (pos.trailOn && pos.stop > pos.initialStop ? 'trail' : 'stop');
@@ -123,7 +146,10 @@ export function stepBar(pos, bar, version) {
     if (pos.target && bar.o >= pos.target) return { price: bar.o, reason: 'target', gap: true };
   }
   pos.fresh = false;
-  if (bar.l <= pos.stop) return { price: pos.stop, reason: stopReason(), gap: false };
+  if (bar.l <= pos.stop) {
+    const ambiguous = Boolean(pos.target && bar.h >= pos.target);
+    return { price: pos.stop, reason: stopReason(), gap: false, ambiguous };
+  }
   if (pos.target && bar.h >= pos.target) return { price: pos.target, reason: 'target', gap: false };
   if (bar.h > pos.highest) pos.highest = bar.h;
   if (version.trailStartPct != null) {
@@ -224,11 +250,12 @@ export function simulateSwingV2(
         l: Math.min(d.l[i] ?? Infinity, o, c),
         c,
         end: closeAt,
+        daily: true,
       },
     ];
   };
 
-  const sell = (s, pos, price, reason, at, D, gap) => {
+  const sell = (s, pos, price, reason, at, D, gap, bar = null) => {
     const i = index[s].get(D);
     const dividend = factor(s, i) / pos.factorIn;
     const proceeds = pos.qty * price * dividend;
@@ -254,6 +281,11 @@ export function simulateSwingV2(
       days: reason === 'time' ? pos.sessions : pos.sessions + 1,
       reason,
       gap: Boolean(gap),
+      // A stop taken where the bar also reached the target: the order inside it is unknown
+      ambiguous: Boolean(bar?.ambiguous),
+      // The prices a stop or target sale was decided on: 'hourly' bars, or the whole 'daily' bar
+      // where there are none (null for a sale at the close: time up, or V1's bounce)
+      resolution: bar ? (bar.daily ? 'daily' : 'hourly') : null,
     };
     result.trades.push(trade);
     result.events.push({ kind: 'sell', time: at, ...trade });
@@ -290,7 +322,7 @@ export function simulateSwingV2(
       if (!canBuyAt(openAt) || positions.has(s) || positions.size >= rules.slots) continue;
       const invested = [...positions.values()].reduce((sum, x) => sum + x.qty * x.lastPrice, 0);
       const riskBudget = (p.equity * rules.riskPct) / 100;
-      const byRisk = riskBudget / (v.stopPct / 100);
+      const byRisk = v.stopPct ? riskBudget / (v.stopPct / 100) : Infinity;
       const room = (p.equity * rules.maxExposurePct) / 100 - invested;
       const spend = Math.min(byRisk, (p.equity * rules.maxPositionPct) / 100, cash, room);
       if (!(spend >= 1)) continue;
@@ -306,8 +338,8 @@ export function simulateSwingV2(
         entryPrice: open,
         qty,
         feeIn,
-        initialStop: open * (1 - v.stopPct / 100),
-        stop: open * (1 - v.stopPct / 100),
+        initialStop: v.stopPct ? open * (1 - v.stopPct / 100) : null,
+        stop: v.stopPct ? open * (1 - v.stopPct / 100) : null,
         target: v.targetPct ? open * (1 + v.targetPct / 100) : null,
         highest: open,
         trailOn: false,
@@ -340,7 +372,10 @@ export function simulateSwingV2(
         const wasOn = pos.trailOn;
         const out = stepBar(pos, bar, v);
         if (out) {
-          sell(s, pos, out.price, out.reason, bar.end, D, out.gap);
+          sell(s, pos, out.price, out.reason, bar.end, D, out.gap, {
+            ambiguous: out.ambiguous,
+            daily: bar.daily,
+          });
           sold = true;
           break;
         }
@@ -360,7 +395,16 @@ export function simulateSwingV2(
       if (i === undefined) continue;
       pos.lastPrice = daily[s].c[i];
       pos.sessions += 1;
-      if (pos.sessions >= rules.maxHoldDays) sell(s, pos, daily[s].c[i], 'time', closeAt, D, false);
+      // V1's own sale (the normalised comparison): the close back above its 5-day average
+      const a = daily[s].adj;
+      if (
+        v.exit === 'bounce' &&
+        i >= v.exitAverageDays &&
+        a[i] > average(a, i - v.exitAverageDays, i)
+      )
+        sell(s, pos, daily[s].c[i], 'bounce', closeAt, D, false);
+      else if (pos.sessions >= rules.maxHoldDays)
+        sell(s, pos, daily[s].c[i], 'time', closeAt, D, false);
     }
 
     if (!complete) continue;
@@ -379,6 +423,7 @@ export function simulateSwingV2(
     const signals = [];
     const blocked = (s, i) => {
       if (positions.has(s)) return 'holding';
+      if (v.noEntryLimits) return null;
       if (lastExit[s] !== undefined && i - lastExit[s] < rules.cooldownSessions) return 'cooldown';
       if (
         (entries[s] || []).filter((e) => e > i + 1 - rules.entryWindowDays).length >=
@@ -536,6 +581,9 @@ export function summarizeV2(run, amount, { from = null } = {}) {
   const winSum = wins.reduce((s, t) => s + t.net, 0);
   const days = eq.length;
   const growth = value / base;
+  // Measured from the close before the first day shown (the start, when there is none) to the last
+  const fromDay = before?.day ?? eq[0]?.day ?? null;
+  const toDay = eq.at(-1)?.day ?? null;
   return {
     startCapital: base,
     cash: from ? null : run.cash,
@@ -544,7 +592,7 @@ export function summarizeV2(run, amount, { from = null } = {}) {
     realised: trades.reduce((s, t) => s + t.net, 0),
     unrealised: from ? 0 : run.open.reduce((s, p) => s + p.pnl, 0),
     returnPct: (growth - 1) * 100,
-    perYearPct: days >= TRADING_DAYS / 2 ? (growth ** (TRADING_DAYS / days) - 1) * 100 : null,
+    perYearPct: calendarCagrPct(growth, fromDay, toDay),
     worstDropPct: worst * 100,
     trades: trades.length,
     rightPct: trades.length ? (wins.length / trades.length) * 100 : null,

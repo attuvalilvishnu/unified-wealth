@@ -1114,19 +1114,29 @@ export function CompareView({ kind }) {
   }
   const rows = data.rows;
   const holdLabel = kind === 'intraday' ? 'Avg hold (min)' : 'Avg hold (days)';
-  const groups =
-    kind === 'swing'
+  // A comparison-only row (V1 normalised) has no paper trading: the backtest table only
+  const groupsOf = (part) => {
+    const shown = part === 'paper' ? rows.filter((r) => !r.comparison) : rows;
+    return kind === 'swing'
       ? ['medium', 'higher'].map((p) => [
-          rows.find((r) => r.portfolio === p)?.portfolioLabel,
-          rows.filter((r) => r.portfolio === p),
+          shown.find((r) => r.portfolio === p)?.portfolioLabel,
+          shown.filter((r) => r.portfolio === p),
         ])
-      : [[null, rows]];
+      : [[null, shown]];
+  };
+  const span = rows.find((r) => r.estimate?.until)?.estimate ?? null;
   const rateKey = kind === 'intraday' ? 'perMonthPct' : 'perYearPct';
   const rateLabel = kind === 'intraday' ? 'A month' : 'A year';
 
   const table = (part, title, note) => {
+    const groups = groupsOf(part);
+    const cardRows = groups.flatMap(([, list]) => list);
     const best = (list, key) => {
-      const values = list.map((r) => r[part]?.[key]).filter((v) => v != null);
+      // A comparison-only row (V1 normalised) is shown, never marked best
+      const values = list
+        .filter((r) => !r.comparison)
+        .map((r) => r[part]?.[key])
+        .filter((v) => v != null);
       if (values.length < 2) return null;
       return key === 'worstDropPct' ? Math.max(...values) : Math.max(...values);
     };
@@ -1169,7 +1179,8 @@ export function CompareView({ kind }) {
                       </td>
                       {cols.map(([key, , fmt, mark]) => {
                         const value = r[part]?.[key];
-                        const top = mark && value != null && value === best(list, key);
+                        const top =
+                          mark && !r.comparison && value != null && value === best(list, key);
                         return (
                           <td key={key} className={`${styles.num} ${top ? v2.best : ''}`}>
                             {r[part] ? fmt(value) : '—'}
@@ -1187,7 +1198,7 @@ export function CompareView({ kind }) {
           </table>
         </div>
         <div className={v2.compareCards}>
-          {rows.map((r) => (
+          {cardRows.map((r) => (
             <div key={r.key} className={v2.compareCard}>
               <h4>
                 {r.name}
@@ -1227,7 +1238,7 @@ export function CompareView({ kind }) {
         'estimate',
         kind === 'swing' ? 'Backtest: 10 years of prices' : 'Backtest: the last 60 trading days',
         kind === 'swing'
-          ? "V1 buys at the signal's own close; V2 buys at the next day's open, pays 0.05% each way and counts the stop first when a bar touches both. That makes the comparison a little hard on V2."
+          ? `Every row covers the same days${span ? `, ${longDay(span.since)} to ${longDay(span.until)}` : ''}, and every yearly rate is by calendar time. V1 (original) buys at the signal's own close and pays no costs; V2 buys at the next day's open, pays 0.05% each way and counts the stop first when a bar touches both. V1 normalised runs V1's rules on V2's terms, for a like-for-like comparison: it is not a portfolio.`
           : "V1 buys at the breakout bar's close and pays 0.03% each way; V2 buys at the next bar's open and pays 0.05%. 60 days is a short test.",
       )}
     </>

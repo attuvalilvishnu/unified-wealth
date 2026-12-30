@@ -568,10 +568,12 @@ export async function buildStrategiesPdf({ kind, rows, sections, made = new Date
     ],
   ]) {
     const columns = compareColumns(kind, part);
+    // A comparison-only row (V1 normalised) has no paper trading: the backtest table only
+    const shown = part === 'paper' ? rows.filter((r) => !r.comparison) : rows;
     const groups =
       kind === 'swing'
-        ? ['medium', 'higher'].map((g) => rows.filter((r) => r.portfolio === g))
-        : [rows];
+        ? ['medium', 'higher'].map((g) => shown.filter((r) => r.portfolio === g))
+        : [shown];
     const body = [];
     const green = new Set();
     const groupRows = new Map();
@@ -584,13 +586,18 @@ export async function buildStrategiesPdf({ kind, rows, sections, made = new Date
       }
       const best = {};
       for (const c of columns.filter((c) => c.mark)) {
-        const values = list.map((r) => r[part]?.[c.key]).filter((v) => v != null);
+        // A comparison-only row (V1 normalised) is shown, never marked best
+        const values = list
+          .filter((r) => !r.comparison)
+          .map((r) => r[part]?.[c.key])
+          .filter((v) => v != null);
         if (values.length >= 2) best[c.key] = Math.max(...values);
       }
       for (const r of list) {
         columns.forEach((c, i) => {
           const v = r[part]?.[c.key];
-          if (c.mark && v != null && v === best[c.key]) green.add(`${body.length}:${i + 1}`);
+          if (c.mark && !r.comparison && v != null && v === best[c.key])
+            green.add(`${body.length}:${i + 1}`);
         });
         const from = part === 'paper' ? r.since : r.estimate?.since;
         subs.set(

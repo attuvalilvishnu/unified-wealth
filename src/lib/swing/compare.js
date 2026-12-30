@@ -32,25 +32,66 @@ const pick = (s, extra = {}) =>
 export function compareRows({ kind, settings, v1, v2 }) {
   if (kind === 'swing') {
     const rows = [];
+    // Every backtest in this table covers the same window (the estimates' common one); each
+    // card elsewhere keeps its own longer history
+    const shared = Object.values(v2).find((r) => r?.estimates?.common)?.estimates ?? null;
+    const window = shared?.common ?? null;
+    const v2Estimate = (e) => ({
+      ...pick(e, {
+        avgTradePct: e.avgTradePct,
+        profitFactor: e.profitFactor,
+        avgHold: e.avgDays,
+      }),
+      perYearPct: e.perYearPct,
+      since: window?.start ?? null,
+      until: window?.end ?? null,
+    });
     for (const list of Object.values(STRATEGIES)) {
       const r = v1.report[list.key];
       const est = v1.estimates[list.key];
+      const v1Common = shared?.v1?.[list.key]?.common;
       rows.push({
         key: `swing-v1-${list.key}`,
         version: 'V1',
-        name: 'Swing V1: sells on the bounce',
+        name: 'Swing V1: sells on the bounce (original)',
         portfolio: list.key,
         portfolioLabel: `${list.label} risk`,
         since: settings.start,
         paper: settings.start ? pick(r.summary, tradeStats(r.trades)) : null,
-        estimate: est
+        estimate: v1Common
           ? {
-              ...pick(est, v1.estimateStats?.[list.key] ?? {}),
-              perYearPct: est.perYearPct,
-              since: est.since,
+              ...pick(v1Common, {
+                avgTradePct: v1Common.avgTradePct,
+                profitFactor: v1Common.profitFactor,
+                avgHold: v1Common.avgHold,
+              }),
+              perYearPct: v1Common.perYearPct,
+              since: window.start,
+              until: window.end,
             }
-          : null,
+          : est
+            ? {
+                ...pick(est, v1.estimateStats?.[list.key] ?? {}),
+                perYearPct: est.perYearPct,
+                since: est.since,
+              }
+            : null,
       });
+      const norm = shared?.['v1-normalised']?.[list.key]?.common;
+      if (norm) {
+        rows.push({
+          key: `swing-v1n-${list.key}`,
+          version: 'V1N',
+          name: 'Swing V1 normalised: next open, 0.05% each way (comparison only)',
+          portfolio: list.key,
+          portfolioLabel: `${list.label} risk`,
+          // A calculation to compare against, never a portfolio: no paper trading, never "best"
+          comparison: true,
+          since: null,
+          paper: null,
+          estimate: v2Estimate(norm),
+        });
+      }
       for (const [key, report] of Object.entries(v2)) {
         const p = report.portfolios[list.key];
         const e = report.estimates?.[key]?.[list.key];
@@ -69,15 +110,17 @@ export function compareRows({ kind, settings, v1, v2 }) {
               })
             : null,
           estimate: e
-            ? {
-                ...pick(e.all, {
-                  avgTradePct: e.all.avgTradePct,
-                  profitFactor: e.all.profitFactor,
-                  avgHold: e.all.avgDays,
-                }),
-                perYearPct: e.all.perYearPct,
-                since: e.since,
-              }
+            ? e.common
+              ? v2Estimate(e.common)
+              : {
+                  ...pick(e.all, {
+                    avgTradePct: e.all.avgTradePct,
+                    profitFactor: e.all.profitFactor,
+                    avgHold: e.all.avgDays,
+                  }),
+                  perYearPct: e.all.perYearPct,
+                  since: e.since,
+                }
             : null,
         });
       }

@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { intradayReport, loadIntradayBars } from '@/lib/swing/intraday';
 import { loadSavedDays, saveDays } from '@/lib/swing/history';
-import { easternToday, readSwingPaper } from '@/lib/swing/paper';
+import { easternToday, readSwingPaper, storedSwingPaper } from '@/lib/swing/paper';
 import { RUN_KEYS, runAlert, runEventsAfter } from '@/lib/swing/runs';
 import { loadRunReport } from '@/lib/swing/v2load';
 import { sendPushToUser } from '@/lib/push/sendPush';
@@ -151,7 +151,7 @@ export async function POST(request) {
       for (const [key, change] of Object.entries(changes)) runs[key] = { ...runs[key], ...change };
       await saveMovedSettings(
         { client: admin, user: latest, admin: true },
-        { swing_paper: { ...current, runs } },
+        { swing_paper: storedSwingPaper({ ...current, runs }) },
       );
     }
   }

@@ -1,6 +1,12 @@
 import { NextResponse } from 'next/server';
 import { holdReturnPct, loadStrategyPrices, strategyEstimates } from '@/lib/swing/data';
-import { PAPER_AMOUNTS, easternToday, paperReport, readSwingPaper } from '@/lib/swing/paper';
+import {
+  PAPER_AMOUNTS,
+  easternToday,
+  paperReport,
+  readSwingPaper,
+  storedSwingPaper,
+} from '@/lib/swing/paper';
 import { RULES } from '@/lib/swing/strategy';
 import { getAuthenticatedContext } from '@/lib/supabase/server';
 import { canViewPaperTrading } from '@/lib/trading/access';
@@ -26,7 +32,7 @@ export async function GET() {
     rules: RULES,
     estimates: strategyEstimates(prices),
     strategies: paperReport(prices, settings.start),
-    holdPct: settings.start ? await holdReturnPct(settings.start) : null,
+    holdPct: settings.start ? await holdReturnPct(settings.startDay) : null,
   });
 }
 
@@ -61,7 +67,7 @@ export async function POST(request) {
     const runs = { ...current.runs, [body.run]: run };
     const { error } = await saveMovedSettings(
       { client: ctx.supabase, user: ctx.user },
-      { swing_paper: { ...current, runs } },
+      { swing_paper: storedSwingPaper({ ...current, runs }) },
     );
     if (error) return fail('Could not save.', 500);
     if (body.action === 'stop' || body.action === 'start') {
@@ -69,8 +75,15 @@ export async function POST(request) {
     }
     return NextResponse.json({ settings: { ...current, runs } });
   }
-  if (body?.action === 'start') next.start = easternToday();
-  if (body?.action === 'stop') next.start = null;
+  // The moment Start was pressed: a buy needs a close after it (an older start kept only the day)
+  if (body?.action === 'start') {
+    next.start = new Date().toISOString();
+    next.startDay = easternToday(Date.parse(next.start));
+  }
+  if (body?.action === 'stop') {
+    next.start = null;
+    next.startDay = null;
+  }
   if (body?.action === 'start-intraday') {
     // From this moment: a breakout earlier today is not a trade, and nothing earlier is alerted
     const now = new Date().toISOString();
@@ -95,7 +108,7 @@ export async function POST(request) {
   }
   const { error } = await saveMovedSettings(
     { client: ctx.supabase, user: ctx.user },
-    { swing_paper: next },
+    { swing_paper: storedSwingPaper(next) },
   );
   if (error) return fail('Could not save. Has migration 0028 been run?', 500);
   return NextResponse.json({ settings: next });
