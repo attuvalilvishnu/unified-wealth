@@ -1,0 +1,58 @@
+{
+  "v2a:all": {
+    "trades": 26,
+    "hash": "997fffb916ad75e0a29f874bee5375aa10798f82f987934c8af4d9e38b244a11"
+  },
+  "v2a:paper": {
+    "trades": 7,
+    "hash": "0a9316b0c9ba69debe70875f9e5327970fc85fabadc6dfd11c5a21f26877c136"
+  },
+  "v2b:all": {
+    "trades": 28,
+    "hash": "a7a4f17926f7655aa65bcf565b454b7447c3327d6c067672cfc892b3301856e0"
+  },
+  "v2b:paper": {
+    "trades": 7,
+    "hash": "d10b35bb51039ebd1564639f110c4b714a72f589ba3f15acd24171a4efb05571"
+  },
+  "v2c:all": {
+    "trades": 28,
+    "hash": "8268bc4f839d42518dd216e6aafa5cf8d77c65a9a90d52d43c893cb038facc66"
+  },
+  "v2c:paper": {
+    "trades": 7,
+    "hash": "d10b35bb51039ebd1564639f110c4b714a72f589ba3f15acd24171a4efb05571"
+  },
+  "v2d:all": {
+    "trades": 15,
+    "hash": "6d1b3606f5ffa493faa3cfd1bbe8120462a5231925a8fa55d2168bafaa13a6b0"
+  },
+  "v2d:paper": {
+    "trades": 6,
+    "hash": "d96171f1055bd7e18b17fe2d3ee798db9a004be28f34602bcdd291e912934785"
+  },
+  "v1n:all": {
+    "trades": 28,
+    "hash": "04dea72a2af7bc6dfa6d2a61f857081f1c8d30a424a39801bd461f1e1aab4b50"
+  },
+  "v1n:paper": {
+    "trades": 7,
+    "hash": "00e8145ca1fd918ca9e53627bfbcb89f152d7b802ade88279e1f6db76b85f498"
+  },
+  "v1:all": {
+    "trades": 28,
+    "hash": "faed8a93f13bf7e0b9fc0590e1f59351692475e131b703c71d3b33088bcf8542"
+  },
+  "report:swing-v2a": {
+    "hash": "8a5e9d5f1a5801b261b5dade511d4ccc0031513f6d03ecdcf76bb181108a5e27"
+  },
+  "report:swing-v2b": {
+    "hash": "dc3a646361503a49a3c5b3fee0fb74e561d8d08e2b585c287f3767645adf5108"
+  },
+  "report:swing-v2c": {
+    "hash": "37fee3e957e082391031e3d7e69e64653240696d47d430830c80b6b75b824efb"
+  },
+  "report:swing-v2d": {
+    "hash": "a7eb69c4effb44dd56d2ecac4f58f23c8a744b49baf0f8ef76af6aab7e52e4bd"
+  }
+}

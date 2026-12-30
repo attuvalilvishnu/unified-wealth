@@ -21,7 +21,7 @@ import { PlanSheet } from '@/components/calculator/PlanSheet';
 import { PdfPreview } from '@/components/tax/PdfPreview';
 import { buildStrategiesPdf, intradaySections, swingSections } from '@/lib/export/strategiesPdf';
 import { STRATEGIES } from '@/lib/swing/strategy';
-import { CANCEL_REASONS } from '@/lib/swing/swingV2';
+import { CANCEL_REASONS, V1_VARIANTS_NOTE } from '@/lib/swing/swingV2';
 import { guideBlocks } from '@/lib/export/guideBlocks';
 import { IntradayGuide } from './IntradayView';
 import { Busy, Loading, Updating } from './Loading';
@@ -1261,7 +1261,7 @@ export function CompareView({ kind }) {
                               ? `since ${startedAt(r.since)}`
                               : 'not started'
                             : r.estimate?.since
-                              ? `since ${longDay(r.estimate.since)}${r.estimate.incomplete ? ' · incomplete prices' : ''}`
+                              ? `since ${longDay(r.estimate.since)}${r.estimate.incomplete ? ' · incomplete prices' : ''}${assumedStops(r.estimate)}`
                               : ''}
                         </span>
                       </td>
@@ -1296,6 +1296,9 @@ export function CompareView({ kind }) {
                 {r.name}
                 {kind === 'swing' && <span className={styles.muted}> · {r.portfolioLabel}</span>}
               </h4>
+              {part === 'estimate' && r.estimate?.ambiguous ? (
+                <p className={styles.note}>{assumedStops(r.estimate).replace(' · ', '')}</p>
+              ) : null}
               {r[part] ? (
                 <dl className="tabular-nums">
                   {cols.map(([key, label, fmt]) => (
@@ -1330,12 +1333,16 @@ export function CompareView({ kind }) {
         'estimate',
         kind === 'swing' ? 'Backtest: 10 years of prices' : 'Backtest: the last 60 trading days',
         kind === 'swing'
-          ? `Every row covers the same days${span ? `, ${longDay(span.since)} to ${longDay(span.until)}` : ''}, and every yearly rate is by calendar time. V1 (original) buys at the signal's own close and pays no costs; V2 buys at the next day's open, pays 0.05% each way and counts the stop first when a bar touches both. V1 normalised runs V1's rules on V2's terms, for a like-for-like comparison: it is not a portfolio.`
+          ? `Every row covers the same days${span ? `, ${longDay(span.since)} to ${longDay(span.until)}` : ''}, and every yearly rate is by calendar time. V1 (original) buys at the signal's own close and pays no costs; V2 buys at the next day's open, pays 0.05% each way and counts the stop first when a bar touches both. V1 normalised runs V1's rules on V2's terms, for a like-for-like comparison. ${V1_VARIANTS_NOTE}`
           : "V1 (original) buys at the breakout bar's close and pays 0.03% each way; V2 buys at the next bar's open and pays 0.05%. Two comparison rows run V1's rules at 0.05%: one still buying at the close, one at the next bar's open, so the difference each change makes is plain. They are not portfolios. None of these backtests models prices arriving late. 60 days is a short test.",
       )}
     </>
   );
 }
+
+// The V1 variants' trades whose stop was assumed first on a day with only a daily bar
+const assumedStops = (e) =>
+  e?.ambiguous ? ` · ${e.ambiguous} stop${e.ambiguous === 1 ? '' : 's'} assumed first` : '';
 
 const getJson = async (url) => {
   const res = await fetch(url, { cache: 'no-store' });

@@ -4,6 +4,7 @@
  * trades, and its backtest. The page's own reports are turned into plain sections first
  * (`swingSections`, `intradaySections`), so the PDF never works anything out itself.
  */
+import { V1_VARIANTS_NOTE } from '@/lib/swing/swingV2';
 
 const pct = (n, { signed = true, digits = 1 } = {}) =>
   n === null || n === undefined || Number.isNaN(n)
@@ -562,7 +563,7 @@ export async function buildStrategiesPdf({ kind, rows, sections, made = new Date
   if (kind === 'swing') {
     y += 4;
     plain(
-      "How these results are worked out. Backtest rows cover the same days, and yearly rates are by calendar time. V1 (original) buys and sells at the signal's close and pays no costs; V2 buys at the next open and pays 0.05% each way; V1 normalised runs V1's rules on V2's terms and is a comparison, not a portfolio. Stops and targets use hourly prices from Feb 1, 2024 and only daily open, high, low and close before that, so where a day touched both, the stop is assumed and the trade is flagged ambiguous. Unused cash earns 2.5% a year; dividends are counted. A result marked incomplete was worked out while some hourly prices could not be read. The stock lists were chosen knowing which companies did well, which flatters every backtest.",
+      `How these results are worked out. Backtest rows cover the same days, and yearly rates are by calendar time. V1 (original) buys and sells at the signal's close and pays no costs; V2 buys at the next open and pays 0.05% each way; V1 normalised runs V1's rules on V2's terms and is a comparison, not a portfolio. ${V1_VARIANTS_NOTE} Stops and targets use hourly prices from Feb 1, 2024 and only daily open, high, low and close before that, so where a day touched both, the stop is assumed and the trade is flagged ambiguous. Unused cash earns 2.5% a year; dividends are counted. A result marked incomplete was worked out while some hourly prices could not be read. The stock lists were chosen knowing which companies did well, which flatters every backtest.`,
       { color: MUTED },
     );
   } else {
@@ -617,7 +618,7 @@ export async function buildStrategiesPdf({ kind, rows, sections, made = new Date
         subs.set(
           body.length,
           from
-            ? `since ${/^\d{4}-\d{2}-\d{2}$/.test(from) ? dateOf(from) : clock(from)}${part === 'estimate' && r.estimate?.incomplete ? ' · incomplete prices' : ''}`
+            ? `since ${/^\d{4}-\d{2}-\d{2}$/.test(from) ? dateOf(from) : clock(from)}${part === 'estimate' && r.estimate?.incomplete ? ' · incomplete prices' : ''}${part === 'estimate' && r.estimate?.ambiguous ? ` · ${r.estimate.ambiguous} stop${r.estimate.ambiguous === 1 ? '' : 's'} assumed first` : ''}`
             : part === 'paper'
               ? 'not started'
               : '',

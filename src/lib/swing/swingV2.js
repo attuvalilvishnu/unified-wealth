@@ -89,6 +89,62 @@ export const V1_NORMALISED = {
   noEntryLimits: true,
 };
 
+/**
+ * Swing V1 with V2's risk exits, for the comparison only (never a portfolio, never paper traded):
+ * V1's signal bought at that signal day's own close, as V1 is, sold at the close above the 5-day
+ * average or at the 5th session's close, as V1 is, and also at V2's 3% stop, 4% target or
+ * trailing stop (2% behind once up 2%). V2's costs (0.05% each way), sizing, calendar and cash.
+ * A buy at the close assumes the order is placed just before it, on a signal judged a moment
+ * early. Like V1, no wait after a sale and no limit on buys of a stock.
+ */
+const V1_RISK_BASE = {
+  exit: 'bounce',
+  exitAverageDays: V1_RULES.exitAverageDays,
+  noEntryLimits: true,
+  // Bought at the signal day's close, not the next open
+  entryAt: 'close',
+  comparisonOnly: true,
+};
+export const V1_RISK_VARIANTS = {
+  'v1-stop': {
+    ...V1_RISK_BASE,
+    key: 'v1-stop',
+    label: 'V1 + stop',
+    name: 'V1 + stop: signal-day close, 3% stop',
+    description: "V1's rules with V2A's 3% stop",
+    stopPct: 3,
+    targetPct: null,
+    trailStartPct: null,
+    trailPct: null,
+  },
+  'v1-stop-target': {
+    ...V1_RISK_BASE,
+    key: 'v1-stop-target',
+    label: 'V1 + stop + target',
+    name: 'V1 + stop + target: signal-day close, 3% stop, 4% target',
+    description: "V1's rules with V2A's 3% stop and 4% target",
+    stopPct: 3,
+    targetPct: 4,
+    trailStartPct: null,
+    trailPct: null,
+  },
+  'v1-trail': {
+    ...V1_RISK_BASE,
+    key: 'v1-trail',
+    label: 'V1 + trailing stop',
+    name: 'V1 + trailing stop: signal-day close, 3% stop trailing 2% once up 2%',
+    description: "V1's rules with V2B's 3% stop that trails 2% behind once up 2%",
+    stopPct: 3,
+    targetPct: null,
+    trailStartPct: 2,
+    trailPct: 2,
+  },
+};
+
+/** What the Compare table and its PDF say about the V1 variants. */
+export const V1_VARIANTS_NOTE =
+  "V1 + stop, V1 + stop + target and V1 + trailing stop are comparisons only, never paper traded: V1's signal is bought at that day's own close, which assumes the order is placed just before the close, and sold on V1's bounce or at the 5th session's close, or earlier at V2's 3% stop, 4% target or trailing stop (2% behind once up 2%), at 0.05% each way. Where only daily prices exist and a day touched both the stop and the target, the stop is assumed first and those trades are counted beside the row. None of these comparison rows is a portfolio.";
+
 // Why a V2D entry could not buy at its open
 export const CANCEL_REASONS = {
   paused: 'new buys paused',
@@ -352,6 +408,66 @@ export function simulateSwingV2(
     if (i !== undefined) lastExit[s] = i;
   };
 
+  // The comparison-only V1 variants' buy at the signal's own close (no V2 version uses it). The
+  // first bar that can sell it is the next session's open
+  const buyAtClose = (row, D, g, closeAt, equity, live) => {
+    const s = row.symbol;
+    const i = index[s].get(D);
+    if (!canBuyAt(closeAt)) {
+      row.state = 'before-start';
+      return;
+    }
+    const invested = [...positions.values()].reduce((sum, x) => sum + x.qty * x.lastPrice, 0);
+    const byRisk = v.stopPct ? (equity * rules.riskPct) / 100 / (v.stopPct / 100) : Infinity;
+    const spend = Math.min(
+      cash,
+      (equity * rules.maxExposurePct) / 100 - invested,
+      (equity * rules.maxPositionPct) / 100,
+      byRisk,
+    );
+    if (!(spend >= 1)) {
+      row.state = 'cash';
+      return;
+    }
+    const price = daily[s].c[i];
+    const qty = spend / (price * (1 + cost));
+    const feeIn = qty * price * cost;
+    cash -= qty * price + feeIn;
+    const pos = {
+      symbol: s,
+      signalDay: D,
+      signalPrice: price,
+      buyDay: D,
+      buyTime: closeAt,
+      entryPrice: price,
+      qty,
+      feeIn,
+      initialStop: v.stopPct ? price * (1 - v.stopPct / 100) : null,
+      stop: v.stopPct ? price * (1 - v.stopPct / 100) : null,
+      target: v.targetPct ? price * (1 + v.targetPct / 100) : null,
+      highest: price,
+      trailOn: false,
+      trailOnAt: null,
+      sessions: 0,
+      lastPrice: price,
+      factorIn: factor(s, i),
+      // Bought at a close: the next session's open can already gap through its stop or target
+      fresh: false,
+    };
+    positions.set(s, pos);
+    (entries[s] ||= []).push(i);
+    if (live || g === begin)
+      result.events.push({
+        kind: 'buy',
+        time: closeAt,
+        symbol: s,
+        price,
+        qty,
+        stop: pos.stop,
+        target: pos.target,
+      });
+  };
+
   for (let g = begin; g < allDays.length; g += 1) {
     const D = allDays[g];
     const openAt = nyMoment(D, '09:30');
@@ -600,7 +716,11 @@ export function simulateSwingV2(
       // For the trace: the slots free when this signal's turn came
       if (trace) row.slotsFree = free;
       if (free <= 0) row.state = 'full';
-      else {
+      else if (v.entryAt === 'close') {
+        // The comparison-only V1 variants: bought at this signal's own close, as V1 is
+        free -= 1;
+        buyAtClose(row, D, g, closeAt, equity, live);
+      } else {
         free -= 1;
         pending.push({
           symbol: row.symbol,

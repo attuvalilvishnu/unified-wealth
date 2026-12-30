@@ -4,6 +4,7 @@
  * portfolio on its own; nothing is added together.
  */
 import { STRATEGIES } from '@/lib/swing/strategy';
+import { V1_RISK_VARIANTS } from '@/lib/swing/swingV2';
 
 /** Average trade, profit factor (gains over losses, in % of each trade) and average hold. */
 export function tradeStats(trades, hold = (t) => t.days) {
@@ -91,6 +92,27 @@ export function compareRows({ kind, settings, v1, v2 }) {
           since: null,
           paper: null,
           estimate: v2Estimate(norm, shared['v1-normalised'][list.key].incomplete),
+        });
+      }
+      // V1 with V2's stop, target or trailing stop, bought at the signal day's close as V1 is:
+      // calculations to compare against, never portfolios (no paper trading, never "best")
+      for (const variant of Object.values(V1_RISK_VARIANTS)) {
+        const e = shared?.[variant.key]?.[list.key];
+        if (!e?.common) continue;
+        rows.push({
+          key: `swing-${variant.key}-${list.key}`,
+          version: variant.label,
+          name: `Swing ${variant.name} (comparison only)`,
+          portfolio: list.key,
+          portfolioLabel: `${list.label} risk`,
+          comparison: true,
+          since: null,
+          paper: null,
+          estimate: {
+            ...v2Estimate(e.common, e.incomplete),
+            // Stops taken on a day with only a daily bar that also reached the target
+            ambiguous: e.common.ambiguous ?? 0,
+          },
         });
       }
       for (const [key, report] of Object.entries(v2)) {

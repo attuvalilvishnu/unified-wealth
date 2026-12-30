@@ -10,6 +10,7 @@ import {
   SWING_V2_RULES,
   CANCEL_REASONS,
   V1_NORMALISED,
+  V1_RISK_VARIANTS,
   prepareDaily,
   simulateSwingV2,
   summarizeV2,
@@ -89,12 +90,16 @@ export function swingV2Estimates(data, now = Date.now()) {
   const daily = prepareAll(data.daily);
   const runs = {};
   const value = {};
-  for (const key of [...SWING_RUN_KEYS, 'v1-normalised']) {
+  // The comparison-only calculations beside the run versions: V1 normalised and V1 with V2's
+  // risk exits (never portfolios, never paper traded)
+  const estimateVersion = (key) =>
+    key === 'v1-normalised' ? V1_NORMALISED : (V1_RISK_VARIANTS[key] ?? versionOf(key));
+  for (const key of [...SWING_RUN_KEYS, 'v1-normalised', ...Object.keys(V1_RISK_VARIANTS)]) {
     runs[key] = {};
     value[key] = {};
     for (const list of Object.values(STRATEGIES)) {
       const run = simulateSwingV2(daily, data.hourly, {
-        version: key === 'v1-normalised' ? V1_NORMALISED : versionOf(key),
+        version: estimateVersion(key),
         symbols: list.symbols,
         amount: 10000,
         now,
@@ -152,6 +157,13 @@ export function swingV2Estimates(data, now = Date.now()) {
         open: [],
       };
       value[key][listKey].common = summarizeV2(cut, 10000, { from: common.start });
+      // The V1 variants' stops taken on a day with only a daily bar that also reached the
+      // target: the stop is assumed first, the worse case, and the count is shown with the row
+      if (V1_RISK_VARIANTS[key]) {
+        value[key][listKey].common.ambiguous = cut.trades.filter(
+          (t) => t.sellDay >= common.start && t.ambiguous,
+        ).length;
+      }
     }
   }
   value.v1 = {};
