@@ -66,13 +66,27 @@ export async function fetchDailyPrices(symbol) {
   }
 }
 
-/** Every strategy's symbols' prices, lined up per strategy: { medium: aligned, higher: aligned }. */
-export async function loadStrategyPrices() {
+/**
+ * Daily rows without today's while the market is still open: before 4:00 pm New York, Yahoo's
+ * row for today holds the latest price, not the close, and V1 buys and sells at the close.
+ */
+export function completedDays(rows, now = Date.now()) {
+  if (!rows?.length) return rows;
+  const today = easternDayOf(now);
+  if (now >= Date.parse(nyMoment(today, '16:00'))) return rows;
+  return rows.at(-1).date === today ? rows.slice(0, -1) : rows;
+}
+
+/**
+ * Every strategy's symbols' prices, lined up per strategy: { medium: aligned, higher: aligned }.
+ * Completed days only, so V1 never trades on a close that has not happened yet.
+ */
+export async function loadStrategyPrices(now = Date.now()) {
   const symbols = [...new Set(Object.values(STRATEGIES).flatMap((s) => s.symbols))];
   const series = {};
   await Promise.all(
     symbols.map(async (s) => {
-      series[s] = await fetchDailyPrices(s);
+      series[s] = completedDays(await fetchDailyPrices(s), now);
     }),
   );
   return Object.fromEntries(

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { fetchDailyPrices } from '@/lib/swing/data';
+import { completedDays, fetchDailyPrices } from '@/lib/swing/data';
 
 // 9:30 AM New York (14:30 UTC) on made-up days, in seconds
 const at = (day) => Date.parse(`${day}T14:30:00Z`) / 1000;
@@ -72,5 +72,27 @@ describe("reading a symbol's daily prices", () => {
     const prices = await fetchDailyPrices('TEST-C');
     expect(prices.at(-1).close).toBe(101.4);
     expect(prices).toHaveLength(2);
+  });
+});
+
+describe("V1's completed days", () => {
+  const rows = [
+    { date: '2026-12-29', close: 343.4 },
+    { date: '2026-12-30', close: 339.2 },
+  ];
+  // 3:30 pm and 4:00 pm in New York on Dec 30 (winter time, UTC-5)
+  const before = Date.parse('2026-12-30T20:30:00Z');
+  const atClose = Date.parse('2026-12-30T21:00:00Z');
+
+  it("leaves out today's row while the market is open: its price is not the close yet", () => {
+    expect(completedDays(rows, before).map((r) => r.date)).toEqual(['2026-12-29']);
+  });
+
+  it("keeps today's row from 4:00 pm New York, when the close is known", () => {
+    expect(completedDays(rows, atClose)).toEqual(rows);
+  });
+
+  it('keeps earlier days as they are when today has no row yet', () => {
+    expect(completedDays(rows.slice(0, 1), before)).toEqual(rows.slice(0, 1));
   });
 });

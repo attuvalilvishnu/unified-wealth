@@ -77,7 +77,7 @@ export async function GET() {
   const admin = createAdminClient();
   if (!admin) loadProblems.push('The admin client is not configured: run records are not read.');
 
-  const [prices, bars] = await Promise.all([loadStrategyPrices(), loadIntradayBars(now)]);
+  const [prices, bars] = await Promise.all([loadStrategyPrices(now), loadIntradayBars(now)]);
   const cache = {};
   const data = { loadProblems };
 
