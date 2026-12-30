@@ -37,6 +37,14 @@ within the hour.
   open when the bar opens below the range low.
 - Intraday V2's live paper buys fill at the first bar opening after the signal bar was first
   seen (migration 0031). Backtests do not model this.
+- Intraday V2 takes each 5-minute bar in the order things happen inside it, across all
+  symbols: sales at the open, buys at the open, sales during the bar, then signals at the
+  close. Before, one symbol's bar was taken whole before the next symbol's, so a slot freed
+  during a bar was missed by a symbol earlier in the list and used too early by a later one,
+  and a daily loss known at an open still let a later symbol buy at it. On the Dec 30 snapshot
+  over 60 days this moved V2 from 141 trades and -2.31% to 140 trades and -1.72%; the loss
+  limit was not reached on any of those days. Saved paper days are not changed.
+- Intraday V2 reads the day's recorded bar arrivals between New York midnights.
 
 The before and after figures for each strategy are in the correction report reviewed with
 these changes.

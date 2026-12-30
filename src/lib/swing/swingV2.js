@@ -147,6 +147,19 @@ const average = (a, from, to) => {
   return sum / (to - from);
 };
 
+const stopReason = (pos) => (pos.trailOn && pos.stop > pos.initialStop ? 'trail' : 'stop');
+
+/**
+ * A position's sale at a bar's open, when the bar opens through its stop or target ({ price,
+ * reason, gap: true }), or null. Never on the bar it was bought at the open of.
+ */
+export function openExit(pos, bar) {
+  if (pos.fresh) return null;
+  if (bar.o <= pos.stop) return { price: bar.o, reason: stopReason(pos), gap: true };
+  if (pos.target && bar.o >= pos.target) return { price: bar.o, reason: 'target', gap: true };
+  return null;
+}
+
 /**
  * One bar for a position: its sale ({ price, reason, gap, ambiguous }) or null, moving the trailing
  * stop up after the bar (inside a bar the order of its high and low is unknown, so a stop raised by
@@ -155,15 +168,12 @@ const average = (a, from, to) => {
  * bar is unknown, so the stop is assumed first.
  */
 export function stepBar(pos, bar, version) {
-  const stopReason = () => (pos.trailOn && pos.stop > pos.initialStop ? 'trail' : 'stop');
-  if (!pos.fresh) {
-    if (bar.o <= pos.stop) return { price: bar.o, reason: stopReason(), gap: true };
-    if (pos.target && bar.o >= pos.target) return { price: bar.o, reason: 'target', gap: true };
-  }
+  const atOpen = openExit(pos, bar);
+  if (atOpen) return atOpen;
   pos.fresh = false;
   if (bar.l <= pos.stop) {
     const ambiguous = Boolean(pos.target && bar.h >= pos.target);
-    return { price: pos.stop, reason: stopReason(), gap: false, ambiguous };
+    return { price: pos.stop, reason: stopReason(pos), gap: false, ambiguous };
   }
   if (pos.target && bar.h >= pos.target) return { price: pos.target, reason: 'target', gap: false };
   if (bar.h > pos.highest) pos.highest = bar.h;

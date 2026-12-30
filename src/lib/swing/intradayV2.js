@@ -16,7 +16,7 @@
  */
 import { INTRADAY, openingRange, regularBars, sessionOfDay } from '@/lib/swing/intraday';
 import { easternDayOf, inPause, nyMoment } from '@/lib/swing/clock';
-import { stepBar } from '@/lib/swing/swingV2';
+import { openExit, stepBar } from '@/lib/swing/swingV2';
 import { firstSeen } from '@/lib/swing/arrivals';
 
 export const INTRADAY_V2 = {
@@ -194,14 +194,42 @@ export function simulateIntradayV2(
       highSinceExit[s] = -Infinity;
     };
 
+    // The day's loss limit, checked the moment a sale could cross it: what is open sells at the
+    // next bars' opens, and nothing more buys
+    const checkLimit = (ms) => {
+      if (traded && !stopped && realised <= (-amount * rules.maxDailyLossPct) / 100) {
+        stopped = true;
+        closeAll = true;
+        pending.clear();
+        result.events.push({ kind: 'limit', time: iso(ms), loss: realised });
+      }
+    };
+
+    // Each time's bars are taken in the order things happen inside a bar, across all symbols:
+    // sales at the open, buys at the open, sales during the bar, then signals at the close. A loss
+    // that crosses the limit stops everything after it, whichever symbol it came from
     for (const t of times) {
       const startMsBar = t * 1000;
       const endMs = startMsBar + barMs;
+      const bars = [];
       for (const s of symbols) {
         const k = at[s].get(t);
-        if (k === undefined) continue;
-        const b = { ...day[s][k], end: iso(endMs) };
-        if (traded) {
+        if (k !== undefined) bars.push({ s, k, b: { ...day[s][k], end: iso(endMs) } });
+      }
+      if (traded) {
+        // At the open: what the loss limit closes, and what opens through its stop or target
+        for (const { s, b } of bars) {
+          const pos = positions.get(s);
+          if (!pos) continue;
+          if (closeAll) sell(s, pos, b.o, 'limit', startMsBar, false);
+          else {
+            const out = openExit(pos, b);
+            if (out) sell(s, pos, out.price, out.reason, startMsBar, true);
+          }
+        }
+        // A loss known at the open stops buys at that same open
+        checkLimit(startMsBar);
+        for (const { s, b } of bars) {
           // The last bar's signal buys at this bar's open
           const p = pending.get(s);
           // A signal observed late waits for the first of this stock's bars starting after it
@@ -247,25 +275,30 @@ export function simulateIntradayV2(
               }
             }
           }
+        }
+        // During the bar: stops, targets and the trailing stop
+        for (const { s, b } of bars) {
           const pos = positions.get(s);
-          if (pos && closeAll) sell(s, pos, b.o, 'limit', startMsBar, false);
-          else if (pos) {
-            const wasOn = pos.trailOn;
-            const out = stepBar(pos, b, exits);
-            if (out) sell(s, pos, out.price, out.reason, out.gap ? startMsBar : endMs, out.gap);
-            else {
-              pos.lastPrice = b.c;
-              if (!wasOn && pos.trailOn)
-                result.events.push({
-                  kind: 'trail-on',
-                  time: b.end,
-                  symbol: s,
-                  stop: pos.stop,
-                  price: b.c,
-                });
-            }
+          if (!pos) continue;
+          const wasOn = pos.trailOn;
+          const out = stepBar(pos, b, exits);
+          if (out) sell(s, pos, out.price, out.reason, out.gap ? startMsBar : endMs, out.gap);
+          else {
+            pos.lastPrice = b.c;
+            if (!wasOn && pos.trailOn)
+              result.events.push({
+                kind: 'trail-on',
+                time: b.end,
+                symbol: s,
+                stop: pos.stop,
+                price: b.c,
+              });
           }
         }
+        // A loss taken during the bar stops the signals at its close
+        checkLimit(endMs);
+      }
+      for (const { s, k, b } of bars) {
         // The day's VWAP, to this bar's close
         const typical = (b.h + b.l + b.c) / 3;
         vwap[s].pv += typical * (b.v || 0);
@@ -321,13 +354,6 @@ export function simulateIntradayV2(
         past.push(b.v || 0);
         if (past.length > rules.volumeBars) past.shift();
         if (lastExitMs[s]) highSinceExit[s] = Math.max(highSinceExit[s], b.h);
-      }
-      // The day's loss limit: what is open sells at the next bars' opens, nothing more buys
-      if (traded && !stopped && realised <= (-amount * rules.maxDailyLossPct) / 100) {
-        stopped = true;
-        closeAll = true;
-        pending.clear();
-        result.events.push({ kind: 'limit', time: iso(endMs), loss: realised });
       }
     }
 
