@@ -17,6 +17,7 @@
 import { INTRADAY, openingRange, sessionOfBars } from '@/lib/swing/intraday';
 import { easternDayOf, inPause, nyMoment } from '@/lib/swing/clock';
 import { stepBar } from '@/lib/swing/swingV2';
+import { firstSeen } from '@/lib/swing/arrivals';
 
 export const INTRADAY_V2 = {
   key: 'intraday-v2',
@@ -58,8 +59,11 @@ const iso = (ms) => new Date(ms).toISOString();
  * Replays Intraday V2 over 5-minute bars ({ SYM: { day: [{ t, o, h, l, c, v }] } }) from `start`
  * (the moment Start was pressed, ISO; null for every day). `carry` ({ lastDay, equity }) starts
  * from saved history: days up to lastDay are not traded again, and the money starts at equity.
+ * `arrivals` (live paper trading only) holds when the app first saw each bar: a signal then buys
+ * at the first bar opening strictly after that moment, never earlier. Without it (a backtest, or
+ * before arrivals are recorded) a signal buys at the next bar's open, with no feed delay modelled.
  * Returns { trades, open, equity ([{ day, equity, returnPct }]), events, watch, cash, asOf, feed,
- * stoppedToday }.
+ * stoppedToday, skipped, unfilled }.
  */
 export function simulateIntradayV2(
   barsBySymbol,
@@ -70,6 +74,7 @@ export function simulateIntradayV2(
     pauses = [],
     carry = null,
     rules = INTRADAY_V2_RULES,
+    arrivals = null,
   } = {},
 ) {
   const symbols = INTRADAY_V2.symbols.filter((s) => barsBySymbol[s]);
@@ -98,6 +103,8 @@ export function simulateIntradayV2(
     // Days and symbols not traded, and why: no session from the calendar, or a bar missing from
     // the opening range
     skipped: [],
+    // Signals whose buy could not happen before the close, waiting for a bar after they were seen
+    unfilled: [],
   };
   let cash = carry?.equity ?? amount;
   const vols = Object.fromEntries(symbols.map((s) => [s, []]));
@@ -168,6 +175,7 @@ export function simulateIntradayV2(
         days: 0,
         reason,
         gap: Boolean(gap),
+        ...(pos.arrival ? { arrival: pos.arrival } : {}),
       };
       result.trades.push(trade);
       result.events.push({ kind: 'sell', time: trade.sellTime, ...trade });
@@ -186,7 +194,8 @@ export function simulateIntradayV2(
         if (traded) {
           // The last bar's signal buys at this bar's open
           const p = pending.get(s);
-          if (p) {
+          // A signal seen late waits for the first bar opening after it was seen
+          if (p && !(p.eligible > startMsBar)) {
             pending.delete(s);
             if (!stopped && positions.size < rules.maxOpen && canBuyAt(startMsBar)) {
               const spend = Math.min(startEquity / INTRADAY_V2.slots, cash);
@@ -209,6 +218,7 @@ export function simulateIntradayV2(
                   trailOn: false,
                   lastPrice: b.o,
                   fresh: true,
+                  arrival: p.arrival ?? null,
                 };
                 positions.set(s, pos);
                 entries[s] = (entries[s] || 0) + 1;
@@ -221,6 +231,7 @@ export function simulateIntradayV2(
                   qty,
                   stop: pos.stop,
                   target: pos.target,
+                  ...(pos.arrival ? { arrival: pos.arrival } : {}),
                 });
               }
             }
@@ -259,6 +270,7 @@ export function simulateIntradayV2(
           const lastBar = endMs >= closeMs;
           let reason = null;
           if (positions.has(s)) reason = 'holding';
+          else if (pending.has(s)) reason = 'pending';
           else if (b.c <= r.hi) reason = 'below';
           else if (stopped) reason = 'stopped';
           else if (!(avgVol > 0 && b.v > avgVol * rules.volumeRatio)) reason = 'volume';
@@ -271,7 +283,26 @@ export function simulateIntradayV2(
           else if (positions.size + pending.size >= rules.maxOpen) reason = 'full';
           else if (lastBar) reason = 'late';
           if (!reason && traded && canBuyAt(endMs)) {
-            pending.set(s, { time: b.end, price: b.c });
+            // Live: processed when the app first had the bar (never before it ended); the buy
+            // is at the first bar opening strictly after that
+            const seen = firstSeen(arrivals, s, t);
+            const processed = seen === null ? null : Math.max(seen, endMs);
+            const eligible =
+              processed === null ? null : (Math.floor(processed / barMs) + 1) * barMs;
+            pending.set(s, {
+              time: b.end,
+              price: b.c,
+              eligible,
+              arrival:
+                processed === null
+                  ? null
+                  : {
+                      signalBar: iso(startMsBar),
+                      firstSeen: iso(seen),
+                      processed: iso(processed),
+                      eligible: iso(eligible),
+                    },
+            });
             result.events.push({ kind: 'signal', time: b.end, symbol: s, price: b.c });
             reason = 'pending';
           }
@@ -291,6 +322,15 @@ export function simulateIntradayV2(
     }
 
     if (traded && complete) {
+      for (const [s, p] of pending) {
+        result.unfilled.push({
+          symbol: s,
+          day: D,
+          signalTime: p.time,
+          reason: 'day-ended',
+          arrival: p.arrival,
+        });
+      }
       for (const [s, pos] of [...positions]) {
         const last = day[s].at(-1);
         sell(s, pos, last.c, 'close', last.t * 1000 + barMs, false);
@@ -308,6 +348,7 @@ export function simulateIntradayV2(
         symbol: p.symbol,
         day: D,
         signalTime: p.signalTime,
+        ...(p.arrival ? { arrival: p.arrival } : {}),
         buyTime: p.buyTime,
         buyPrice: p.entryPrice,
         price: p.lastPrice,

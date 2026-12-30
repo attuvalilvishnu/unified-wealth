@@ -981,6 +981,12 @@ export function IntradayV2View({ data, failed, saving, error, saveRun, panel, se
           today.
         </p>
       )}
+      {run.start && r.arrivals === 'not-recorded' && (
+        <p className={v2.banner}>
+          When each price arrived is not being recorded just now, so paper buys are timed at the
+          next bar&apos;s open, as in the backtest, not at the first bar after the signal was seen.
+        </p>
+      )}
 
       <div className={run.start ? styles.grid : undefined}>
         <Card title="Intraday V2" subtitle={r.description} className={styles.accent_intraday}>

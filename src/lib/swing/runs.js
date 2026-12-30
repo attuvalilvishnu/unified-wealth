@@ -237,9 +237,11 @@ const nextDay = (day) => {
  * Intraday V2's report: the saved days (rows of { day, equity, return_pct, trades }, oldest first)
  * and then the replay of the days after them. Returns { key, label, name, description, rules,
  * settings, summary, open, trades, days, events, watch, feed, asOf, estimate, stoppedToday,
- * toSave (complete days not saved yet) }.
+ * toSave (complete days not saved yet), arrivals ('recorded' when live buys wait for a bar after
+ * their signal was seen, 'not-recorded' when the times could not be kept) }. `arrivals` is the
+ * Map of first sightings for the live run; the backtest never uses it.
  */
-export function intradayV2Report(bars, settings, saved = [], now = Date.now()) {
+export function intradayV2Report(bars, settings, saved = [], now = Date.now(), arrivals = null) {
   const last = saved.at(-1);
   const run = simulateIntradayV2(bars, {
     amount: settings.amount,
@@ -247,6 +249,7 @@ export function intradayV2Report(bars, settings, saved = [], now = Date.now()) {
     pauses: settings.pauses,
     carry: last ? { lastDay: last.day, equity: Number(last.equity) } : null,
     now,
+    arrivals,
   });
   const savedDays = saved.map((r) => ({
     day: r.day,
@@ -282,6 +285,9 @@ export function intradayV2Report(bars, settings, saved = [], now = Date.now()) {
     feed: run.feed,
     asOf: run.asOf,
     stoppedToday: run.stoppedToday,
+    arrivals: arrivals ? 'recorded' : 'not-recorded',
+    unfilled: started ? run.unfilled : [],
+    skipped: all.skipped,
     estimate: {
       ...allSummary,
       avgMinutes: avgMinutes(all.trades),
