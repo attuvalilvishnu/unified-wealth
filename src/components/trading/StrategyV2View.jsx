@@ -1061,9 +1061,14 @@ export function IntradayV2Guide({ report }) {
           When to buy: all of these at a completed 5-minute close
         </h4>
         <ol>
-          <li>The close is above the opening range&apos;s high (9:30 to 10:00).</li>
           <li>
-            That bar&apos;s volume is above the average of the {rules.volumeBars} bars before it.
+            The close is above the opening range&apos;s high (9:30 to 10:00). If any of the six bars
+            from 9:30 to 9:55 is missing, the stock is not traded that day.
+          </li>
+          <li>
+            That bar&apos;s volume is above the average of the {rules.volumeBars} bars before it,
+            not counting itself. Early in the day those include the end of the previous session;
+            with fewer than {rules.volumeBars} bars there is no signal yet.
           </li>
           <li>The close is above the day&apos;s VWAP (the average price paid today, by volume).</li>
           <li>
@@ -1072,9 +1077,11 @@ export function IntradayV2Guide({ report }) {
           </li>
         </ol>
         <p>
-          It buys at the <strong>next bar&apos;s open</strong>, a third of the money each. After a
-          sale, the stock waits {rules.cooldownMinutes} minutes and must make a new high since that
-          sale before it can buy again.
+          It buys at the <strong>next bar&apos;s open</strong>, a third of the money each. When a
+          bar reaches the app late, the buy is at the first bar opening after the app saw it, never
+          earlier. No buy comes from a bar ending at the close. After a sale, the stock waits{' '}
+          {rules.cooldownMinutes} minutes and must make a new high since that sale before it can buy
+          again.
         </p>
       </section>
       <section>
@@ -1094,12 +1101,14 @@ export function IntradayV2Guide({ report }) {
             {rules.trailPct}% under the highest price, only ever up.
           </li>
           <li>
-            <strong>The close:</strong> at the day&apos;s last bar. Nothing is held overnight.
+            <strong>The close:</strong> at the close of the day&apos;s last regular bar (3:55 PM, or
+            12:55 PM on a half day). Nothing is held overnight.
           </li>
           <li>
-            <strong>The loss limit:</strong> once the day&apos;s realised loss reaches{' '}
-            {rules.maxDailyLossPct}% of the amount, what is open sells at the next bar and nothing
-            more buys that day.
+            <strong>The loss limit:</strong> once the day&apos;s realised loss, fees included,
+            reaches {rules.maxDailyLossPct}% of the starting amount, what is open sells at the next
+            bar&apos;s open and nothing more buys that day. Losses on trades still open do not count
+            towards it.
           </li>
         </ol>
       </section>
@@ -1111,6 +1120,11 @@ export function IntradayV2Guide({ report }) {
         <ul>
           <li>Only completed 5-minute bars count; the one still forming never does.</li>
           <li>
+            Each day runs on the market&apos;s own hours from the price data: a half day closes at
+            1:00 PM, holidays have no session, and a day with no known hours is not traded. The bar
+            Yahoo adds at the closing bell is after-hours and is left out.
+          </li>
+          <li>
             When one bar touches both the stop and the target, the stop is counted (the worse case).
           </li>
           <li>A bar that opens past a stop sells at that open.</li>
@@ -1121,6 +1135,10 @@ export function IntradayV2Guide({ report }) {
           <li>
             Finished days are saved, so the record stays after Yahoo&apos;s 60 days of 5-minute
             prices move on.
+          </li>
+          <li>
+            The 60-day backtest assumes each bar arrived the moment it ended: it does not model
+            prices coming in late.
           </li>
         </ul>
       </section>

@@ -524,7 +524,8 @@ export function IntradayGuide({ report, amount }) {
         <ol>
           <li>
             <strong>The opening range.</strong> The highest and lowest price of each stock in the
-            first 30 minutes (9:30 to 10:00 AM New York time).
+            first 30 minutes (9:30 to 10:00 AM New York time). If any of those six 5-minute bars is
+            missing, the stock is not traded that day.
           </li>
           <li>
             <strong>The breakout.</strong> After 10:00, the first 5-minute close above that high
@@ -540,10 +541,13 @@ export function IntradayGuide({ report, amount }) {
         <ol>
           <li>
             <strong>The stop.</strong> If the price falls back to the opening range&apos;s low, it
-            is sold there, which keeps a loss small.
+            is sold there, which keeps a loss small. A bar that opens below the low sells at that
+            open.
           </li>
           <li>
-            <strong>The close.</strong> Otherwise it is sold at the 4 PM close.
+            <strong>The close.</strong> Otherwise it is sold at the close of the day&apos;s last
+            regular bar: 3:55 to 4:00 PM, or 12:55 to 1:00 PM on a half day. Each day&apos;s hours
+            come from the market data, and a day with no known hours is not traded.
           </li>
         </ol>
       </section>

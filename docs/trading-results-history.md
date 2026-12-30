@@ -30,6 +30,13 @@ within the hour.
 - The comparison table's backtests share one window, from Oct 24, 2017.
 - V2D's 5-session recovery window is enforced on every session, and a confirmed entry that
   cannot buy at its open is cancelled with the reason.
+- Intraday days use the market's own hours from the price data: half days end at the 12:55 PM
+  bar, and the provider's after-close bars are left out. On the Dec 29 snapshot this moved the
+  half-day sales of Nov 27 and Dec 24 and removed one V1 trade bought on an after-hours bar.
+- Intraday's opening range needs all six bars from 9:30 to 9:55; V1's stop sells at the bar's
+  open when the bar opens below the range low.
+- Intraday V2's live paper buys fill at the first bar opening after the signal bar was first
+  seen (migration 0031). Backtests do not model this.
 
 The before and after figures for each strategy are in the correction report reviewed with
 these changes.
