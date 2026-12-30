@@ -129,11 +129,35 @@ export function compareRows({ kind, settings, v1, v2 }) {
     return rows;
   }
   const r2 = v2['intraday-v2'];
+  // V1's rules at V2's costs, and also bought at the next bar's open: calculations to compare
+  // against, never portfolios (no paper trading, never "best")
+  const variant = (key, version, name) => {
+    const e = v1.variants?.[key];
+    return e?.estimate
+      ? [
+          {
+            key: `intraday-${key}`,
+            version,
+            name,
+            portfolio: 'intraday',
+            portfolioLabel: 'One portfolio',
+            comparison: true,
+            since: null,
+            paper: null,
+            estimate: {
+              ...pick(e.estimate, e.stats ?? {}),
+              perMonthPct: e.estimate.perMonthPct,
+              since: e.since,
+            },
+          },
+        ]
+      : [];
+  };
   return [
     {
       key: 'intraday-v1',
       version: 'V1',
-      name: 'Intraday V1: opening-range breakout',
+      name: 'Intraday V1: opening-range breakout (original, 0.03% each way)',
       portfolio: 'intraday',
       portfolioLabel: 'One portfolio',
       since: settings.intradayStart,
@@ -151,10 +175,16 @@ export function compareRows({ kind, settings, v1, v2 }) {
           }
         : null,
     },
+    ...variant('v1-normalised', 'V1N', 'Intraday V1 normalised: 0.05% each way (comparison only)'),
+    ...variant(
+      'v1-next-open',
+      'V1O',
+      "Intraday V1 at the next bar's open, 0.05% each way (comparison only)",
+    ),
     {
       key: 'intraday-v2',
       version: 'V2',
-      name: 'Intraday V2: breakout with VWAP and volume',
+      name: 'Intraday V2: breakout with VWAP and volume (0.05% each way)',
       portfolio: 'intraday',
       portfolioLabel: 'One portfolio',
       since: r2.settings.start,

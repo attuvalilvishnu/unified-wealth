@@ -565,6 +565,12 @@ export async function buildStrategiesPdf({ kind, rows, sections, made = new Date
       "How these results are worked out. Backtest rows cover the same days, and yearly rates are by calendar time. V1 (original) buys and sells at the signal's close and pays no costs; V2 buys at the next open and pays 0.05% each way; V1 normalised runs V1's rules on V2's terms and is a comparison, not a portfolio. Stops and targets use hourly prices from Feb 1, 2024 and only daily open, high, low and close before that, so where a day touched both, the stop is assumed and the trade is flagged ambiguous. Unused cash earns 2.5% a year; dividends are counted. A result marked incomplete was worked out while some hourly prices could not be read. The stock lists were chosen knowing which companies did well, which flatters every backtest.",
       { color: MUTED },
     );
+  } else {
+    y += 4;
+    plain(
+      "How these results are worked out. V1 (original) buys at the breakout bar's close and pays 0.03% each way; V2 buys at the next bar's open and pays 0.05%. Two comparison rows run V1's rules at 0.05%, one buying at the close and one at the next bar's open; they are not portfolios. Each day uses the market's own hours, so a half day ends at 1:00 PM, and a stock missing a price between 9:30 and 10:00 is not traded that day. The backtests do not model prices arriving late. 60 days is a short test.",
+      { color: MUTED },
+    );
   }
 
   for (const [part, title] of [

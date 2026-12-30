@@ -1163,7 +1163,7 @@ export function CompareView({ kind }) {
   }
   const rows = data.rows;
   const holdLabel = kind === 'intraday' ? 'Avg hold (min)' : 'Avg hold (days)';
-  // A comparison-only row (V1 normalised) has no paper trading: the backtest table only
+  // A comparison-only row (V1 normalised, V1 at the next open) has no paper trading: the backtest table only
   const groupsOf = (part) => {
     const shown = part === 'paper' ? rows.filter((r) => !r.comparison) : rows;
     return kind === 'swing'
@@ -1292,7 +1292,7 @@ export function CompareView({ kind }) {
         kind === 'swing' ? 'Backtest: 10 years of prices' : 'Backtest: the last 60 trading days',
         kind === 'swing'
           ? `Every row covers the same days${span ? `, ${longDay(span.since)} to ${longDay(span.until)}` : ''}, and every yearly rate is by calendar time. V1 (original) buys at the signal's own close and pays no costs; V2 buys at the next day's open, pays 0.05% each way and counts the stop first when a bar touches both. V1 normalised runs V1's rules on V2's terms, for a like-for-like comparison: it is not a portfolio.`
-          : "V1 buys at the breakout bar's close and pays 0.03% each way; V2 buys at the next bar's open and pays 0.05%. 60 days is a short test.",
+          : "V1 (original) buys at the breakout bar's close and pays 0.03% each way; V2 buys at the next bar's open and pays 0.05%. Two comparison rows run V1's rules at 0.05%: one still buying at the close, one at the next bar's open, so the difference each change makes is plain. They are not portfolios. None of these backtests models prices arriving late. 60 days is a short test.",
       )}
     </>
   );

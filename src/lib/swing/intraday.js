@@ -23,6 +23,15 @@ export const INTRADAY_RULES = {
   costEachWay: 0.0003,
 };
 
+/**
+ * For the comparison table only, never a portfolio: V1's rules at V2's 0.05% each way, and also
+ * bought at the next bar's open as V2 buys. V1 itself keeps its rules above.
+ */
+export const INTRADAY_V1_VARIANTS = {
+  'v1-normalised': { rules: { ...INTRADAY_RULES, costEachWay: 0.0005 } },
+  'v1-next-open': { rules: { ...INTRADAY_RULES, costEachWay: 0.0005, entry: 'next-open' } },
+};
+
 const BAR_SECONDS = INTRADAY_RULES.barMinutes * 60;
 const FRESH_MS = 60 * 1000;
 const cache = new Map();
@@ -156,8 +165,9 @@ const endsDay = (bars) => {
  * One symbol's opening-range breakout on one day: the first 5-minute close above the opening
  * range's high buys; a fall to the range's low sells (the stop, or the bar's open when it opens
  * below); otherwise it sells at the day's last regular bar. Returns { hi, lo, trade, missing }
- * where trade is null or { i, j (null while open), entry, exit, reason, gap }, and missing marks a
- * day skipped for a bar missing from the opening range.
+ * where trade is null or { i, j (null while open), entry, exit, reason, gap, atOpen }, and missing
+ * marks a day skipped for a bar missing from the opening range. With rules.entry 'next-open' (the
+ * comparison only) it buys at the open of the bar after the breakout: i is that bar, atOpen true.
  */
 export function breakout(bars, rules = INTRADAY_RULES, finished = false) {
   const range = openingRange(bars, rules);
@@ -167,22 +177,27 @@ export function breakout(bars, rules = INTRADAY_RULES, finished = false) {
   // The day is over with its last bar at the close, or once the close has passed: Yahoo can
   // leave the last bars of a half day out
   const dayDone = finished || endsDay(bars);
-  for (let i = rules.rangeBars; i < bars.length; i += 1) {
-    if (bars[i].c <= hi) continue;
+  const atOpen = rules.entry === 'next-open';
+  for (let k = rules.rangeBars; k < bars.length; k += 1) {
+    if (bars[k].c <= hi) continue;
     // Bought at the last bar's close would be sold the same moment: no trade
-    if (dayDone && i === bars.length - 1) break;
-    for (let j = i + 1; j < bars.length; j += 1) {
+    if (dayDone && k === bars.length - 1) break;
+    // At the next bar's open: none yet while the day runs, so nothing is bought yet
+    const i = atOpen ? k + 1 : k;
+    if (i >= bars.length) break;
+    const entry = atOpen ? bars[i].o : bars[i].c;
+    for (let j = atOpen ? i : i + 1; j < bars.length; j += 1) {
       if (bars[j].l > lo) continue;
       // A bar that opens below the low sells at its open, the first price there was
       const gap = bars[j].o < lo;
       const exit = gap ? bars[j].o : lo;
-      return { hi, lo, trade: { i, j, entry: bars[i].c, exit, reason: 'stop', gap } };
+      return { hi, lo, trade: { i, j, entry, exit, reason: 'stop', gap, atOpen } };
     }
     if (dayDone) {
       const j = bars.length - 1;
-      return { hi, lo, trade: { i, j, entry: bars[i].c, exit: bars[j].c, reason: 'close' } };
+      return { hi, lo, trade: { i, j, entry, exit: bars[j].c, reason: 'close', atOpen } };
     }
-    return { hi, lo, trade: { i, j: null, entry: bars[i].c, exit: bars.at(-1).c, reason: null } };
+    return { hi, lo, trade: { i, j: null, entry, exit: bars.at(-1).c, reason: null, atOpen } };
   }
   return { hi, lo, trade: null };
 }
@@ -261,7 +276,9 @@ export function simulateIntraday(
       (finished || found.every((f) => endsDay(f.bars))) &&
       lastEnd <= from;
     const traded = (!startDay || day >= startDay) && !endedBefore;
-    const after = (f) => !(from && day === startDay && barEnd(f.bars[f.trade.i]) <= from);
+    const boughtAt = (f) =>
+      f.trade.atOpen ? barStart(f.bars[f.trade.i]) : barEnd(f.bars[f.trade.i]);
+    const after = (f) => !(from && day === startDay && boughtAt(f) <= from);
     const candidates = found
       .filter((f) => f.trade && after(f))
       .sort((a, b) => a.trade.i - b.trade.i);
@@ -286,7 +303,7 @@ export function simulateIntraday(
         const row = {
           symbol: f.s,
           day,
-          buyTime: barEnd(f.bars[i]),
+          buyTime: boughtAt(f),
           buyPrice: entry,
           returnPct: r * 100,
         };

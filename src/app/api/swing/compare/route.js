@@ -1,11 +1,16 @@
 import { NextResponse } from 'next/server';
 import { loadStrategyPrices, strategyEstimates } from '@/lib/swing/data';
-import { intradayReport, loadIntradayBars } from '@/lib/swing/intraday';
+import {
+  INTRADAY_V1_VARIANTS,
+  intradayReport,
+  loadIntradayBars,
+  simulateIntraday,
+  summarizeIntraday,
+} from '@/lib/swing/intraday';
 import { loadSavedDays } from '@/lib/swing/history';
 import { paperReport, readSwingPaper } from '@/lib/swing/paper';
 import { compareRows, minutesHeld, tradeStats } from '@/lib/swing/compare';
 import { STRATEGIES, simulate } from '@/lib/swing/strategy';
-import { simulateIntraday } from '@/lib/swing/intraday';
 import { RUN_KEYS } from '@/lib/swing/runs';
 import { loadRunReport } from '@/lib/swing/v2load';
 import { getAuthenticatedContext } from '@/lib/supabase/server';
@@ -53,7 +58,25 @@ export async function GET(request) {
     settings.intradayStart,
   );
   const { toSave: _unused, ...report } = intradayReport(bars, settings.intradayStart, saved);
-  const v1 = { ...report, estimateStats: tradeStats(simulateIntraday(bars).trades, minutesHeld) };
+  const v1 = {
+    ...report,
+    estimateStats: tradeStats(simulateIntraday(bars).trades, minutesHeld),
+    // The comparison only: V1's rules at 0.05% each way, and at the next bar's open, over the
+    // same 60 days; V1's own result above is not touched
+    variants: Object.fromEntries(
+      Object.entries(INTRADAY_V1_VARIANTS).map(([key, { rules }]) => {
+        const run = simulateIntraday(bars, { rules });
+        return [
+          key,
+          {
+            estimate: summarizeIntraday(run),
+            stats: tradeStats(run.trades, minutesHeld),
+            since: run.days[0]?.day ?? null,
+          },
+        ];
+      }),
+    ),
+  };
   const v2 = {
     'intraday-v2': await loadRunReport('intraday-v2', settings.runs['intraday-v2'], opts),
   };
