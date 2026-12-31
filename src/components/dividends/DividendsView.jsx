@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { ChevronDown, Download, Pencil } from 'lucide-react';
@@ -12,6 +12,7 @@ import { Card } from '@/components/common/Card';
 import { EmptyState } from '@/components/common/EmptyState';
 import { FilterPillDropdown } from '@/components/common/FilterPillDropdown';
 import { InstrumentLogo } from '@/components/common/InstrumentLogo';
+import { PillSwitch } from '@/components/common/PillSwitch';
 import { usePreferences, useBrokerageLabel } from '@/components/layout/PreferencesContext';
 import { listBrokerages } from '@/lib/portfolio/brokerages';
 import { convertCurrency } from '@/lib/portfolio/calculator';
@@ -25,6 +26,8 @@ import {
 } from '@/lib/portfolio/dividends';
 import { formatCurrency, formatPercent, formatShortDate, HIDDEN_AMOUNT } from '@/utils/format';
 import { DividendBreakdown } from './DividendBreakdown';
+import { DividendForecast } from './DividendForecast';
+import { ShowAllButton } from './ShowAllButton';
 import { DividendsHeading } from './DividendsHeading';
 import styles from './DividendsView.module.css';
 
@@ -134,14 +137,7 @@ function SymbolRow({ ticker, symbol, assetType, badge, sub, value, valueSub, pos
   );
 }
 
-function ShowAllButton({ total, limit, open, onToggle }) {
-  if (total <= limit) return null;
-  return (
-    <button type="button" className={styles.showAll} aria-expanded={open} onClick={onToggle}>
-      {open ? 'Show less' : `Show all (${total})`}
-    </button>
-  );
-}
+const PHONE_QUERY = '(max-width: 720px)';
 
 export function DividendsView({
   transactions = [],
@@ -162,7 +158,18 @@ export function DividendsView({
   const [brokerFilter, setBrokerFilter] = useState('ALL');
   const [chartPeriod, setChartPeriod] = useState('12M');
   // Kept in the address, so the cards on other pages can open the same period.
-  const earnedPeriod = parseDividendPeriod(useSearchParams()?.get('period'));
+  const periodParam = useSearchParams()?.get('period');
+  const earnedPeriod = parseDividendPeriod(periodParam);
+  // With no period asked for, a phone opens on the forecast and a wider screen on what was earned.
+  useEffect(() => {
+    if (!periodParam && window.matchMedia?.(PHONE_QUERY).matches) {
+      window.history.replaceState(null, '', dividendsHref(EXPECTED_PERIOD));
+    }
+    // Only when the page opens
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  // The year shown before switching to the forecast, to go back to.
+  const [lastEarnedPeriod, setLastEarnedPeriod] = useState('ALL');
   const [hoverIdx, setHoverIdx] = useState(null);
   const [upcomingStatusFilter, setUpcomingStatusFilter] = useState('UPCOMING');
   const [expanded, setExpanded] = useState({});
@@ -452,11 +459,30 @@ export function DividendsView({
         }}
       />
 
+      <PillSwitch
+        label="Dividends view"
+        className={styles.viewSwitch}
+        value={isExpected ? 'forecast' : 'earned'}
+        options={[
+          ['earned', 'Earned'],
+          ['forecast', 'Forecast'],
+        ]}
+        onChange={(view) => {
+          if (view === 'forecast') {
+            setLastEarnedPeriod(earnedPeriod);
+            handleEarnedPeriod(EXPECTED_PERIOD);
+          } else {
+            handleEarnedPeriod(lastEarnedPeriod);
+          }
+        }}
+      />
+
       <section className={styles.hero} aria-label={isExpected ? 'Dividends expected' : 'Dividends earned'}>
         <DividendsHeading
           analytics={analytics}
           period={earnedPeriod}
           onChange={handleEarnedPeriod}
+          withExpected={false}
         />
         <div className={styles.heroAmountRow}>
           <span className={`${styles.heroAmount} tabular-nums`}>{maskOrFormat(earned.total)}</span>
@@ -481,6 +507,13 @@ export function DividendsView({
           </span>
         </div>
       </section>
+
+      {isExpected && (
+        <DividendForecast
+          symbols={analytics.projectedBySymbol}
+          formatAmount={(value) => maskOrFormat(value)}
+        />
+      )}
 
       {!isExpected && (
         <section aria-label="Dividend history chart">
@@ -572,7 +605,8 @@ export function DividendsView({
         </section>
       )}
 
-      {earned.payers.length > 0 && (
+      {/* The forecast's ring shows the same split */}
+      {!isExpected && earned.payers.length > 0 && (
         <Card
           title="Top dividend payers"
           subtitle={
@@ -588,7 +622,8 @@ export function DividendsView({
         </Card>
       )}
 
-      {!isYear && (
+      {/* Future money: the Forecast view only */}
+      {isExpected && (
         <Card title={`Expected in ${analytics.nextYear}`}>
           <div className={styles.expectedRow}>
             <span className={`${styles.expectedValue} tabular-nums`}>
@@ -705,7 +740,7 @@ export function DividendsView({
         </Card>
       )}
 
-      {(curMonth || nxtMonth) && (
+      {isExpected && (curMonth || nxtMonth) && (
         <section className={styles.listSection} aria-labelledby="dividends-upcoming">
           <SectionHeading id="dividends-upcoming" title="Upcoming dividends">
             <FilterPillDropdown

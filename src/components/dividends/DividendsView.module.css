@@ -493,3 +493,13 @@ a.row[href]:active {
     margin-left: 0;
   }
 }
+
+/* Earned / Forecast: the page's main choice, so a little bigger than other pill switches */
+.viewSwitch {
+  align-self: flex-start;
+}
+
+.viewSwitch button {
+  padding: 7px 20px;
+  font-size: 13px;
+}

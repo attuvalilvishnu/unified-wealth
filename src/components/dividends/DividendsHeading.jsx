@@ -7,16 +7,23 @@ import styles from './DividendsHeading.module.css';
 /**
  * "Dividends earned" with its period on the right: all time, one year or next year's estimate.
  * When `linked`, the whole card around it (which needs `position: relative`) opens the
- * Dividends page on the same period.
+ * Dividends page on the same period. The Dividends page has its own Earned / Forecast switch, so
+ * there the list has no expected year (`withExpected` false) and the forecast has no list.
  */
-export function DividendsHeading({ analytics, period, onChange, linked = false }) {
+export function DividendsHeading({
+  analytics,
+  period,
+  onChange,
+  linked = false,
+  withExpected = true,
+}) {
   const title = period === EXPECTED_PERIOD ? 'Dividends expected' : 'Dividends earned';
   // The chosen year stays listed after switching to a brokerage that paid nothing that year.
   const isYear = period !== 'ALL' && period !== EXPECTED_PERIOD;
   const years = new Set([...analytics.availableYears, ...(isYear ? [Number(period)] : [])]);
   const options = [
     { value: 'ALL', label: 'All time' },
-    { value: EXPECTED_PERIOD, label: `${analytics.nextYear} expected` },
+    ...(withExpected ? [{ value: EXPECTED_PERIOD, label: `${analytics.nextYear} expected` }] : []),
     ...[...years]
       .sort((a, b) => b - a)
       .map((year) => ({ value: String(year), label: String(year) })),
@@ -31,16 +38,18 @@ export function DividendsHeading({ analytics, period, onChange, linked = false }
       ) : (
         <span>{title}</span>
       )}
-      <span className={styles.period}>
-        <FilterPillDropdown
-          ariaLabel="Dividend period"
-          compact
-          align="right"
-          value={period}
-          options={options}
-          onChange={onChange}
-        />
-      </span>
+      {(withExpected || period !== EXPECTED_PERIOD) && (
+        <span className={styles.period}>
+          <FilterPillDropdown
+            ariaLabel="Dividend period"
+            compact
+            align="right"
+            value={period}
+            options={options}
+            onChange={onChange}
+          />
+        </span>
+      )}
     </div>
   );
 }

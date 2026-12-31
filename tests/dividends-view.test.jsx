@@ -65,14 +65,19 @@ describe('Dividends page', () => {
     const hero = screen.getByRole('region', { name: 'Dividends earned' });
     expect(hero).toHaveTextContent('$231.00');
     expect(hero).toHaveTextContent('$140.00 in 2026');
-    for (const name of [/^Expected in/, 'Upcoming dividends', /^By holding/, 'Dividends by year', 'Payout history (14)']) {
+    for (const name of [/^By holding/, 'Dividends by year', 'Payout history (14)']) {
       expect(screen.getByRole('heading', { name })).toBeInTheDocument();
     }
-    const headings = screen.getAllByRole('heading').map((h) => h.textContent);
-    expect(headings.indexOf('Dividends by year')).toBeLessThan(
-      headings.indexOf('Upcoming dividends')
-    );
+    // Money still to come is in the Forecast view, not with what was earned.
+    for (const name of [/^Expected in/, 'Upcoming dividends', 'Dividend forecast']) {
+      expect(screen.queryByRole('heading', { name })).not.toBeInTheDocument();
+    }
     expect(screen.queryByRole('table')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Forecast' }));
+    for (const name of ['Dividend forecast', /^Expected in/, 'Upcoming dividends']) {
+      expect(screen.getByRole('heading', { name })).toBeInTheDocument();
+    }
   });
 
   it('shows one year, or the estimate for next year, when picked', () => {
@@ -104,11 +109,23 @@ describe('Dividends page', () => {
     expect(page).toHaveTextContent('$91.00');
     expect(screen.queryByRole('heading', { name: 'Upcoming dividends' })).not.toBeInTheDocument();
 
-    pick('2027 expected');
+    // Next year's estimate is the Forecast view, not a year in the list.
+    fireEvent.click(screen.getByRole('button', { name: 'Dividend period' }));
+    expect(screen.queryByRole('option', { name: '2027 expected' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('option', { name: '2025' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Forecast' }));
     const expected = screen.getByRole('region', { name: 'Dividends expected' });
     expect(expected).toHaveTextContent('Estimate from the last 12 months');
+    expect(screen.getByRole('heading', { name: 'Dividend forecast' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Top dividend payers' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Dividend period' })).not.toBeInTheDocument();
     expect(screen.queryByRole('region', { name: 'Dividends earned' })).not.toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: /^Payout history/ })).not.toBeInTheDocument();
+
+    // Earned goes back to the year shown before, and has no forecast.
+    fireEvent.click(screen.getByRole('button', { name: 'Earned' }));
+    expect(screen.getByRole('button', { name: 'Dividend period' })).toHaveTextContent('2025');
+    expect(screen.queryByRole('heading', { name: 'Dividend forecast' })).not.toBeInTheDocument();
 
     pick('All time');
     expect(screen.getByRole('heading', { name: 'Dividends by year' })).toBeInTheDocument();
@@ -169,5 +186,20 @@ describe('Dividends page', () => {
     renderPage({ transactions: [], holdings: [] });
     expect(screen.getByText('No dividends recorded yet')).toBeInTheDocument();
     expect(screen.getByText('No payouts found')).toBeInTheDocument();
+  });
+
+  it('opens on the forecast on a phone, and on what was earned on a wider screen', () => {
+    const original = window.matchMedia;
+    window.matchMedia = (query) => ({ matches: query === '(max-width: 720px)' });
+    const { unmount } = renderPage();
+    expect(screen.getByRole('button', { name: 'Forecast' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('heading', { name: 'Dividend forecast' })).toBeInTheDocument();
+    unmount();
+
+    window.history.replaceState(null, '', '/dividends');
+    window.matchMedia = () => ({ matches: false });
+    renderPage();
+    expect(screen.getByRole('button', { name: 'Earned' })).toHaveAttribute('aria-pressed', 'true');
+    window.matchMedia = original;
   });
 });
