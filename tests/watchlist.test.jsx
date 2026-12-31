@@ -237,3 +237,20 @@ it('points out a fund that does the same job for less', async () => {
   expect(note.closest('p')).not.toHaveTextContent('Selling');
   expect(rows()[1]).not.toHaveTextContent('Cheaper twin');
 });
+
+it('picks from the list to compare', async () => {
+  show({ watchlist: ['MSFT', 'AAPL', 'XEQT.TO'] });
+  expect(await screen.findByText('Apple Inc.')).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Compare' }));
+  const picks = screen.getAllByRole('checkbox');
+  fireEvent.click(picks[0]);
+  fireEvent.click(picks[1]);
+  const bar = screen.getByRole('region', { name: 'Compare' });
+  fireEvent.click(within(bar).getByRole('button', { name: 'Compare (2)' }));
+  const panel = screen.getByRole('dialog', { name: 'Compare' });
+  expect(within(panel).getByRole('link', { name: 'See full comparison' })).toHaveAttribute(
+    'href',
+    '/plan?tab=securities&compare=XEQT.TO,AAPL'
+  );
+  expect(push).not.toHaveBeenCalled();
+});

@@ -349,4 +349,62 @@ describe('Stock & ETF Analyse', () => {
       expect(tileOf('SCHD')).toHaveTextContent('$10k →');
     });
   });
+
+  it('finds any stock or fund with the app search, and adds nothing for a name it cannot find', async () => {
+    const marketFetch = global.fetch;
+    global.fetch = vi.fn(async (url) => {
+      const u = String(url);
+      if (u.startsWith('/api/instruments/search')) {
+        const q = new URL(u, 'http://x').searchParams.get('q');
+        return {
+          ok: true,
+          json: async () => ({
+            results:
+              q === 'maple fund'
+                ? [{ symbol: 'MPLF.TO', name: 'Maple Test Index Fund', exchange: 'Toronto', type: 'ETF' }]
+                : [],
+          }),
+        };
+      }
+      return marketFetch(url);
+    });
+    render(
+      <PreferencesProvider initialCurrency="CAD" initialTheme="dark">
+        <StockAnalyseClient holdings={SAMPLE_HOLDINGS} accounts={SAMPLE_ACCOUNTS} fxRate={SAMPLE_FX_RATE} isSample />
+      </PreferencesProvider>
+    );
+    const input = screen.getByLabelText('Add ticker to compare');
+    fireEvent.focus(input);
+    fireEvent.change(input, { target: { value: 'maple fund' } });
+    expect(await screen.findByText('Stocks and funds')).toBeInTheDocument();
+    expect(screen.getByText('Maple Test Index Fund')).toBeInTheDocument();
+
+    // A name nothing matches: said so, and Add puts nothing in
+    fireEvent.change(input, { target: { value: 'zzqqxx' } });
+    expect(await screen.findByText(/No stock or fund found for “zzqqxx”/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+    expect(screen.queryByLabelText('Remove ZZQQXX')).not.toBeInTheDocument();
+
+    // Picking the found fund adds it by its full symbol
+    fireEvent.change(input, { target: { value: 'maple fund' } });
+    fireEvent.click(await screen.findByRole('option', { name: /Maple Test Index Fund/ }));
+    await waitFor(() => expect(screen.getByLabelText('Remove MPLF')).toBeInTheDocument());
+  });
+
+  it('opens on the securities picked on another page', async () => {
+    render(
+      <PreferencesProvider initialCurrency="CAD" initialTheme="dark">
+        <StockAnalyseClient
+          holdings={SAMPLE_HOLDINGS}
+          accounts={SAMPLE_ACCOUNTS}
+          fxRate={SAMPLE_FX_RATE}
+          startTickers={['SCHD', 'XEQT.TO']}
+          isSample
+        />
+      </PreferencesProvider>
+    );
+    expect(screen.getByLabelText('Remove SCHD')).toBeInTheDocument();
+    expect(screen.getByLabelText('Remove XEQT')).toBeInTheDocument();
+    expect(screen.queryByLabelText('Remove VOO')).not.toBeInTheDocument();
+  });
 });

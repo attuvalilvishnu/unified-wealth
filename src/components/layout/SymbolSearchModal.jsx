@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { ArrowRight, Loader2, Search, X } from 'lucide-react';
 import { Badge } from '@/components/common/Badge';
 import { InstrumentLogo } from '@/components/common/InstrumentLogo';
+import { useSymbolSearch } from '@/lib/market/useSymbolSearch';
 import { hasMarketPrice } from '@/lib/portfolio/planAccounts';
 import { formatCurrency, formatSymbol } from '@/utils/format';
 import styles from './SymbolSearchModal.module.css';
@@ -23,9 +24,8 @@ export function SymbolSearchModal({ open, onClose, onSelect, inline = false }) {
   const [holdings, setHoldings] = useState([]);
   const [loaded, setLoaded] = useState(false);
   const loading = open && !loaded;
-  // What the stock search found for a query: { q, results }; results null when it failed.
-  const [found, setFound] = useState({ q: '', results: [] });
-  const typed = query.trim();
+  // The app's stock and fund search, the same one every symbol box uses
+  const { typed, searched, searching, results: foundResults } = useSymbolSearch(query, open);
 
   useEffect(() => {
     if (!open) return;
@@ -51,25 +51,6 @@ export function SymbolSearchModal({ open, onClose, onSelect, inline = false }) {
       };
     }
   }, [open, loaded]);
-
-  useEffect(() => {
-    if (!open || !typed || typeof fetch !== 'function') return;
-    let cancelled = false;
-    const timer = setTimeout(() => {
-      fetch(`/api/instruments/search?q=${encodeURIComponent(typed)}`)
-        .then((res) => (res.ok ? res.json() : { results: null }))
-        .catch(() => ({ results: null }))
-        .then((data) => {
-          if (!cancelled) {
-            setFound({ q: typed, results: Array.isArray(data?.results) ? data.results : null });
-          }
-        });
-    }, 250);
-    return () => {
-      cancelled = true;
-      clearTimeout(timer);
-    };
-  }, [open, typed]);
 
   const handleClose = () => {
     setQuery('');
@@ -125,16 +106,14 @@ export function SymbolSearchModal({ open, onClose, onSelect, inline = false }) {
     );
   }, [uniqueHoldings, query]);
 
-  const searched = typed !== '' && found.q === typed;
-  const searching = typed !== '' && !searched;
   // Stocks the search found that aren't already among the matching holdings.
   const online = useMemo(() => {
-    if (!searched || !found.results) return [];
+    if (!searched || !foundResults) return [];
     const held = new Set(filtered.flatMap((f) => [f.symbol.toUpperCase(), f.ticker.toUpperCase()]));
-    return found.results.filter(
+    return foundResults.filter(
       (r) => !held.has(r.symbol.toUpperCase()) && !held.has(formatSymbol(r.symbol).toUpperCase()),
     );
-  }, [searched, found, filtered]);
+  }, [searched, foundResults, filtered]);
 
   // What was typed, as a symbol, unless it is already one of the matching holdings.
   const typedSymbol = useMemo(() => {
@@ -146,7 +125,7 @@ export function SymbolSearchModal({ open, onClose, onSelect, inline = false }) {
     return alreadyExact ? null : cleaned;
   }, [typed, filtered]);
   // Offered as typed only when the stock search couldn't be reached.
-  const directTicker = searched && !found.results ? typedSymbol : null;
+  const directTicker = searched && !foundResults ? typedSymbol : null;
 
   const pick = (item) => {
     handleClose();

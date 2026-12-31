@@ -5,6 +5,13 @@ import Link from 'next/link';
 import { Briefcase, Search, Star } from 'lucide-react';
 import { Badge } from '@/components/common/Badge';
 import { Card } from '@/components/common/Card';
+import {
+  CompareBar,
+  CompareButton,
+  PickMark,
+  pickProps,
+  useCompareSelect,
+} from '@/components/common/CompareSelect';
 import { CheaperTwinNote } from '@/components/common/CheaperTwinNote';
 import { EmptyState } from '@/components/common/EmptyState';
 import { FilterPillDropdown } from '@/components/common/FilterPillDropdown';
@@ -101,6 +108,8 @@ export function WatchlistClient({ holdings }) {
   const [isSearching, setIsSearching] = useState(false);
   const [status, setStatus] = useState(null);
   const [groupBy, pickGroup] = useStoredChoice(GROUP_KEY, GROUPS);
+  // Picking from the list to compare
+  const compare = useCompareSelect();
   const [kind, pickKind] = useStoredChoice(KIND_KEY, KINDS);
   const [owned, pickOwned] = useStoredChoice(OWNED_KEY, OWNED);
 
@@ -212,6 +221,9 @@ export function WatchlistClient({ holdings }) {
         <Card>
           <div className={styles.groupSwitch}>
             <PillSwitch label="Group by" value={groupBy} options={GROUPS} onChange={pickGroup} />
+            <span className={styles.compareAt}>
+              <CompareButton select={compare} />
+            </span>
           </div>
           {shown.length === 0 && (
             <p className={styles.status}>Nothing on your list matches these filters.</p>
@@ -234,7 +246,12 @@ export function WatchlistClient({ holdings }) {
                 >
                   {group.rows.map((row) => (
                     <li key={row.symbol} className={styles.row}>
-                      <Link href={row.href} className={styles.identity}>
+                      <Link
+                        href={row.href}
+                        className={styles.identity}
+                        {...pickProps(compare, row.holding?.ticker || row.symbol)}
+                      >
+                        <PickMark select={compare} ticker={row.holding?.ticker || row.symbol} />
                         <span className={styles.logo}>
                           <InstrumentLogo
                             symbol={row.holding?.ticker || row.symbol}
@@ -320,6 +337,7 @@ export function WatchlistClient({ holdings }) {
             ))}
         </Card>
       )}
+      <CompareBar select={compare} />
     </div>
   );
 }

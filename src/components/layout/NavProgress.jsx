@@ -10,6 +10,8 @@ function appLinkOf(event) {
   if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return null;
   const link = event.target instanceof Element ? event.target.closest('a[href]') : null;
   if (!link || link.target === '_blank' || link.hasAttribute('download')) return null;
+  // A row being picked to compare (a tick box for now): its click stays on the page.
+  if (link.getAttribute('role') === 'checkbox') return null;
   const url = new URL(link.href, window.location.href);
   if (url.origin !== window.location.origin) return null;
   // Only the part after # changes: the page stays.

@@ -26,6 +26,13 @@ import {
 } from '@/utils/format';
 import { quoteSymbolOf } from '@/lib/portfolio/dayChange';
 import { PositionLink } from '@/components/common/PositionLink';
+import {
+  CompareBar,
+  CompareButton,
+  PickMark,
+  pickProps,
+  useCompareSelect,
+} from '@/components/common/CompareSelect';
 import { isMutualFund } from '@/lib/portfolio/planAccounts';
 import { WatchButton } from '@/components/watchlist/WatchButton';
 import styles from './HoldingsView.module.css';
@@ -72,6 +79,7 @@ function HoldingRow({
   weightPct,
   isManual,
   onDelete,
+  select,
 }) {
   const symbol = formatSymbol(item.ticker);
   const watchSymbol = quoteSymbolOf(item);
@@ -91,8 +99,9 @@ function HoldingRow({
 
   return (
     <li className={styles.item}>
-      <PositionLink ticker={item.ticker} className={styles.row}>
+      <PositionLink ticker={item.ticker} className={styles.row} {...pickProps(select, item.ticker)}>
         <div className={styles.rowLeft}>
+          <PickMark select={select} ticker={item.ticker} />
           <InstrumentLogo
             symbol={item.ticker}
             assetType={item.assetType}
@@ -129,7 +138,7 @@ function HoldingRow({
         </div>
       </PositionLink>
       {watchSymbol && <WatchButton symbol={watchSymbol} plain />}
-      {onDelete && (
+      {onDelete && !select?.selecting && (
         <Button variant="ghost" size="sm" aria-label={`Delete ${symbol}`} onClick={onDelete}>
           <Trash2 size={14} aria-hidden="true" />
         </Button>
@@ -151,6 +160,8 @@ export function HoldingsView({
   const { displayCurrency, setDisplayCurrency, hideBalances, showMutualFunds } = usePreferences();
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [search, setSearch] = useState('');
+  // Picking positions to compare
+  const compare = useCompareSelect();
   const [brokerageFilter, setBrokerageFilter] = useState('ALL');
   const [accountFilter, setAccountFilter] = useState('ALL');
   const [accountTypeFilter, setAccountTypeFilter] = useState('ALL');
@@ -496,6 +507,7 @@ export function HoldingsView({
             <SlidersHorizontal size={13} aria-hidden="true" />
             Filters{activeFilterCount > 0 ? ` (${activeFilterCount})` : ''}
           </button>
+          <CompareButton select={compare} />
           <FilterPillDropdown
             prefix="Sort:"
             ariaLabel="Sort positions"
@@ -597,6 +609,7 @@ export function HoldingsView({
                 hideBalances={hideBalances}
                 weightPct={getWeightPct(item.marketValueDisplay)}
                 isManual={item.source === 'manual' && item.brokerageName !== 'Manual'}
+                select={compare}
                 onDelete={
                   item.source === 'manual' && onDeleteManualHolding
                     ? () => onDeleteManualHolding(item.id)
@@ -607,6 +620,7 @@ export function HoldingsView({
           </ul>
         )}
       </section>
+      <CompareBar select={compare} />
 
       <Modal open={modalOpen} onClose={() => setModalOpen(false)} title="Add position">
         <form onSubmit={handleCreateManual}>

@@ -24,6 +24,8 @@ import {
 } from '@/lib/market/analyseMetrics';
 import { getCatalogSummaryList, getInstrumentCatalogProfile } from '@/lib/market/etfCatalog';
 import { useMarketRefresh } from '@/lib/hooks/useMarketRefresh';
+import { useSymbolSearch } from '@/lib/market/useSymbolSearch';
+import { MAX_COMPARE } from '@/lib/market/compareLink';
 import { marketDayName, marketDayOf } from '@/lib/portfolio/dayChange';
 import { buildPortfolioSummary } from '@/lib/portfolio/calculator';
 import {
@@ -53,7 +55,6 @@ const QUICK_PRESETS = [
   { label: 'BTC vs ETH', tickers: ['BTC', 'ETH'] },
 ];
 
-const MAX_COMPARE = 5;
 
 /** Each security keeps its colour while others are added or removed. */
 function toPicks(tickers) {
@@ -134,6 +135,8 @@ export function StockAnalyseClient({
   savedMixes = [],
   onSavedMix = null,
   onUseInPlan = null,
+  // Picked on another page (a compare link): shown in place of the two largest holdings
+  startTickers = [],
   transactions = [],
   snapshots = [],
 }) {
@@ -222,7 +225,9 @@ export function StockAnalyseClient({
     return { ...byKind, ALL: together };
   }, [transactions, snapshots, accounts, holdings, fxRate]);
 
-  const [picks, setPicks] = useState(() => toPicks(defaultTickers));
+  const [picks, setPicks] = useState(() =>
+    toPicks(startTickers.length > 0 ? startTickers : defaultTickers)
+  );
   const selectedTickers = useMemo(() => picks.map((pick) => pick.ticker), [picks]);
   const [viewPicked, setView] = useState('securities'); // 'securities' | 'mixes'
   const view = viewShown || viewPicked;
@@ -351,6 +356,24 @@ export function StockAnalyseClient({
       filteredCatalogOptions: catOpts.slice(0, 8),
     };
   }, [searchInput, selectedTickers, userHoldingOptions, catalogList]);
+
+  // The app's stock and fund search (the same as the search at the top), for everything else
+  const symbolSearch = useSymbolSearch(searchInput, dropdownOpen && selectedTickers.length < MAX_COMPARE);
+  const onlineOptions = useMemo(() => {
+    if (!symbolSearch.results) return [];
+    const listed = new Set([
+      ...selectedTickers.map((t) => formatSymbol(t)),
+      ...userHoldingOptions.map((o) => o.bare),
+      ...filteredCatalogOptions.map((o) => formatSymbol(o.symbol)),
+    ]);
+    return symbolSearch.results.filter((r) => !listed.has(formatSymbol(r.symbol)));
+  }, [symbolSearch.results, selectedTickers, userHoldingOptions, filteredCatalogOptions]);
+  const nothingFound =
+    symbolSearch.searched &&
+    Array.isArray(symbolSearch.results) &&
+    filteredUserOptions.length === 0 &&
+    filteredCatalogOptions.length === 0 &&
+    onlineOptions.length === 0;
 
   // Merge catalog + live Yahoo + user position metadata for each selected ticker
   const resolvedInstruments = useMemo(() => {
@@ -845,9 +868,12 @@ export function StockAnalyseClient({
             className={styles.searchForm}
             onSubmit={(e) => {
               e.preventDefault();
-              if (searchInput.trim()) {
-                addTicker(searchInput);
-              }
+              if (!searchInput.trim()) return;
+              // The first suggestion, as the search found it; what was typed only while the
+              // search has not answered, or could not be reached
+              const first = filteredUserOptions[0] || filteredCatalogOptions[0] || onlineOptions[0];
+              if (first) addTicker(first.symbol);
+              else if (!nothingFound) addTicker(searchInput);
             }}
           >
             <Search size={15} className={styles.searchIcon} aria-hidden="true" />
@@ -880,7 +906,10 @@ export function StockAnalyseClient({
 
           {dropdownOpen &&
             selectedTickers.length < MAX_COMPARE &&
-            (filteredUserOptions.length > 0 || filteredCatalogOptions.length > 0) && (
+            (filteredUserOptions.length > 0 ||
+              filteredCatalogOptions.length > 0 ||
+              onlineOptions.length > 0 ||
+              (symbolSearch.typed !== '' && (symbolSearch.searching || nothingFound))) && (
               <div className={styles.suggestionsMenu} role="listbox" aria-label="Ticker suggestions">
                 {filteredUserOptions.length > 0 && (
                   <div className={styles.suggestionGroup}>
@@ -937,6 +966,46 @@ export function StockAnalyseClient({
                         </span>
                       </button>
                     ))}
+                  </div>
+                )}
+
+                {onlineOptions.length > 0 && (
+                  <div className={styles.suggestionGroup}>
+                    <div className={styles.groupHeading}>Stocks and funds</div>
+                    {onlineOptions.map((opt) => (
+                      <button
+                        key={`s-${opt.symbol}`}
+                        type="button"
+                        role="option"
+                        aria-selected={false}
+                        className={styles.suggestionOption}
+                        onClick={() => addTicker(opt.symbol)}
+                      >
+                        <div className={styles.suggestionLeft}>
+                          <InstrumentLogo symbol={opt.symbol} securityName={opt.name} size={24} />
+                          <span className={styles.suggestionSym}>{formatSymbol(opt.symbol)}</span>
+                          <span className={styles.suggestionName}>{opt.name}</span>
+                        </div>
+                        <span className={styles.suggestionMeta}>
+                          {[opt.type, opt.exchange].filter(Boolean).join(' · ')}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                {symbolSearch.searching && onlineOptions.length === 0 && (
+                  <div className={styles.suggestionGroup}>
+                    <div className={styles.groupHeading}>Searching stocks and funds…</div>
+                  </div>
+                )}
+
+                {nothingFound && (
+                  <div className={styles.suggestionGroup}>
+                    <div className={styles.groupHeading}>
+                      No stock or fund found for “{symbolSearch.typed}”. Check the spelling, or try the
+                      company name.
+                    </div>
                   </div>
                 )}
               </div>

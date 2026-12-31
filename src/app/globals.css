@@ -106,6 +106,12 @@ a[href]:active {
   opacity: 0.85;
 }
 
+/* A row being picked to compare stays put, so the click lands where it was pressed */
+a[href][role='checkbox']:active {
+  transform: none;
+  opacity: 1;
+}
+
 @media (prefers-reduced-motion: reduce) {
   button,
   a[href] {

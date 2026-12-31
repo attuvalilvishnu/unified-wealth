@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import { PlanSheet } from '@/components/calculator/PlanSheet';
 import { getInstrumentCatalogProfile } from '@/lib/market/etfCatalog';
+import { useSymbolSearch } from '@/lib/market/useSymbolSearch';
 import { SERIES_COLORS } from '@/lib/market/analyseMetrics';
 import {
   commonMonths,
@@ -1581,6 +1582,15 @@ export function PortfolioMixCompare({
     ],
     [holdingOptions, catalog],
   );
+  // The ticker box being typed in, looked up with the app's stock and fund search
+  const [symbolQuery, setSymbolQuery] = useState('');
+  const symbolSearch = useSymbolSearch(symbolQuery);
+  const onlineSymbols = useMemo(() => {
+    const listed = new Set(suggestions);
+    return (symbolSearch.results || []).filter(
+      (r) => !listed.has(r.symbol) && !listed.has(r.symbol.replace(/\.TO$/, '')),
+    );
+  }, [symbolSearch.results, suggestions]);
 
   const totalText = (total) => {
     if (Math.abs(total - 100) <= 0.001) return 'Total 100%';
@@ -2516,6 +2526,9 @@ export function PortfolioMixCompare({
             {suggestions.map((s) => (
               <option key={s} value={s} />
             ))}
+            {onlineSymbols.map((r) => (
+              <option key={`s-${r.symbol}`} value={r.symbol} label={r.name} />
+            ))}
           </datalist>
 
           {savedMixes.length > 0 && (
@@ -2771,7 +2784,11 @@ export function PortfolioMixCompare({
                             aria-label={`${names[k]} ticker ${i + 1}`}
                             autoCapitalize="characters"
                             spellCheck={false}
-                            onChange={(e) => setRow(k, i, { symbol: e.target.value.toUpperCase() })}
+                            onFocus={(e) => setSymbolQuery(e.target.value)}
+                            onChange={(e) => {
+                              setRow(k, i, { symbol: e.target.value.toUpperCase() });
+                              setSymbolQuery(e.target.value);
+                            }}
                           />
                           <span className={styles.weightWrap}>
                             <input

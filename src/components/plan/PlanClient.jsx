@@ -7,6 +7,7 @@ import { CalculatorView } from '@/components/calculator/CalculatorView';
 import { StockAnalyseClient } from '@/components/analyse/StockAnalyseClient';
 import { usePreferences } from '@/components/layout/PreferencesContext';
 import { TargetMixCard } from '@/components/portfolio/TargetMixCard';
+import { parseCompare } from '@/lib/market/compareLink';
 import { buildPortfolioSummary } from '@/lib/portfolio/calculator';
 import styles from './PlanClient.module.css';
 
@@ -68,6 +69,8 @@ export function PlanClient({
   }, []);
   // A saved mix sent to My plan from Compare mixes
   const [mixToUse, setMixToUse] = useState(null);
+  // Securities picked to compare on another page, from the address
+  const [startTickers] = useState(() => parseCompare(params?.get('compare')));
   const [compareView, setCompareView] = useState(tab === 'securities' ? 'securities' : 'mixes');
   const pick = (next) => {
     setTab(next);
@@ -134,6 +137,7 @@ export function PlanClient({
             savedMixes={savedMixes}
             onSavedMix={isSample ? null : changeSavedMix}
             onUseInPlan={useInPlan}
+            startTickers={startTickers}
             transactions={transactions}
             snapshots={snapshots}
             holdings={holdings}

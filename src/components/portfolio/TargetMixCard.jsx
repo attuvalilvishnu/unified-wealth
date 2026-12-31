@@ -8,6 +8,7 @@ import { FilterPillDropdown } from '@/components/common/FilterPillDropdown';
 import { Modal } from '@/components/common/Modal';
 import { usePreferences } from '@/components/layout/PreferencesContext';
 import { investedBySymbol, MAX_TARGETS, normalizeTargetMix, planNewMoney } from '@/lib/portfolio/targetMix';
+import { useSymbolSearch } from '@/lib/market/useSymbolSearch';
 import { formatCurrency, formatPercent, formatSymbol } from '@/utils/format';
 import styles from './TargetMixCard.module.css';
 
@@ -27,6 +28,13 @@ function TargetMixForm({ values, targetMix, onSave, onClose }) {
   );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  // The symbol box being typed in, looked up with the app's stock and fund search
+  const [symbolQuery, setSymbolQuery] = useState('');
+  const symbolSearch = useSymbolSearch(symbolQuery);
+  const held = new Set(suggestions.map(([symbol]) => symbol));
+  const onlineSymbols = (symbolSearch.results || []).filter(
+    (r) => !held.has(r.symbol) && !held.has(formatSymbol(r.symbol))
+  );
 
   const filled = rows.filter((row) => row.symbol.trim() || Number(row.pct) > 0);
   const total = filled.reduce((sum, row) => sum + (Number(row.pct) || 0), 0);
@@ -65,6 +73,9 @@ function TargetMixForm({ values, targetMix, onSave, onClose }) {
         {suggestions.map(([symbol]) => (
           <option key={symbol} value={symbol} />
         ))}
+        {onlineSymbols.map((r) => (
+          <option key={`s-${r.symbol}`} value={r.symbol} label={r.name} />
+        ))}
       </datalist>
       {rows.map((row, index) => (
         <div key={index} className={styles.formRow}>
@@ -74,7 +85,11 @@ function TargetMixForm({ values, targetMix, onSave, onClose }) {
             list="target-mix-symbols"
             placeholder="Symbol, such as XEQT"
             value={row.symbol}
-            onChange={(event) => change(index, { symbol: event.target.value.toUpperCase() })}
+            onFocus={(event) => setSymbolQuery(event.target.value)}
+            onChange={(event) => {
+              change(index, { symbol: event.target.value.toUpperCase() });
+              setSymbolQuery(event.target.value);
+            }}
           />
           <span className={styles.pctField}>
             <input

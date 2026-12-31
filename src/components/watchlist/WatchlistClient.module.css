@@ -150,8 +150,14 @@
 .groupSwitch {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 8px;
   margin-bottom: 12px;
+}
+
+/* Compare, at the far end of the row */
+.compareAt {
+  margin-left: auto;
 }
 
 .group + .group {

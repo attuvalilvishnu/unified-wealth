@@ -1,0 +1,95 @@
+/* The tick at the start of a row while picking */
+.mark,
+.markEmpty {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+}
+
+.mark {
+  border: 2px solid var(--border-strong);
+  color: var(--cta-fg);
+}
+
+.markOn {
+  border-color: var(--cta-bg);
+  background-color: var(--cta-bg);
+}
+
+/* Room kept, so the rows stay lined up */
+.markEmpty {
+  border: 2px dashed var(--border-subtle);
+  opacity: 0.5;
+}
+
+/* At the bottom of the screen while picking; above the phone's bottom menu */
+.bar {
+  position: fixed;
+  left: 50%;
+  bottom: 24px;
+  transform: translateX(-50%);
+  z-index: 46;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  width: min(560px, calc(100vw - 24px));
+  padding: 10px 10px 10px 18px;
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-pill);
+  background-color: var(--bg-surface-elevated);
+  box-shadow: var(--shadow-popover);
+}
+
+.barText {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.barActions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-shrink: 0;
+}
+
+.go {
+  display: inline-flex;
+  align-items: center;
+  min-height: 38px;
+  padding: 0 18px;
+  border-radius: var(--radius-pill);
+  background-color: var(--cta-bg);
+  color: var(--cta-fg);
+  font-size: 13px;
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.go:hover {
+  background-color: var(--cta-bg-hover);
+}
+
+.goOff {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.goOff:hover {
+  background-color: var(--cta-bg);
+}
+
+@media (max-width: 768px) {
+  .bar {
+    bottom: calc(72px + env(safe-area-inset-bottom));
+  }
+}

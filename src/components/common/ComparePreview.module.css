@@ -1,0 +1,348 @@
+/* From the right beside the list; from the bottom on a phone */
+.backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  display: flex;
+  justify-content: flex-end;
+  background-color: var(--bg-overlay);
+  animation: fadeIn 0.2s ease;
+}
+
+.sheet {
+  display: flex;
+  flex-direction: column;
+  width: min(1280px, 96vw);
+  height: 100dvh;
+  border-left: 1px solid var(--border-default);
+  background-color: var(--bg-surface);
+  box-shadow: var(--shadow-popover);
+  animation: fromRight 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: calc(var(--space-4) + env(safe-area-inset-top)) var(--space-5) var(--space-4);
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.title {
+  color: var(--text-primary);
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.close {
+  composes: closeBtn from './Modal.module.css';
+}
+
+.body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  display: grid;
+  gap: var(--space-4);
+  align-content: start;
+  padding: var(--space-4) var(--space-5);
+}
+
+/* Wide enough: the chart and the details side by side, both in sight */
+@media (min-width: 900px) {
+  .body {
+    grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+    align-items: stretch;
+  }
+}
+
+.detailsCard {
+  min-width: 0;
+  padding: var(--space-4);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+}
+
+.tableScroll {
+  overflow-x: auto;
+  margin-top: var(--space-2);
+}
+
+/* Fixed columns: a label that is longer for one period never moves the others */
+.table {
+  width: 100%;
+  min-width: calc(136px + var(--cols, 2) * 112px);
+  table-layout: fixed;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.table th,
+.table td {
+  padding: 9px 8px;
+  border-bottom: 1px solid var(--border-subtle);
+  text-align: left;
+  vertical-align: top;
+}
+
+.table thead th {
+  vertical-align: top;
+}
+
+/* The measure names stay in sight while the columns scroll */
+.table th:first-child {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  width: 136px;
+  padding-left: 0;
+  white-space: nowrap;
+  background-color: var(--bg-surface);
+  color: var(--text-muted);
+  font-weight: 500;
+}
+
+.table tbody tr:last-child th,
+.table tbody tr:last-child td {
+  border-bottom: none;
+}
+
+.who {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.symbol {
+  color: var(--text-primary);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.name {
+  display: -webkit-box;
+  margin-top: 4px;
+  overflow: hidden;
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 400;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.table td {
+  color: var(--text-primary);
+}
+
+.sub {
+  display: block;
+  margin-top: 2px;
+  font-size: 11px;
+}
+
+.muted {
+  color: var(--text-muted);
+}
+
+.up {
+  color: var(--accent-emerald-bright);
+}
+
+.down {
+  color: var(--accent-red-text);
+}
+
+.bestTag {
+  composes: bestTag from '../analyse/StockAnalyseClient.module.css';
+  display: table;
+  margin: 4px 0 0;
+}
+
+.footer {
+  padding: var(--space-4) var(--space-5) calc(var(--space-4) + env(safe-area-inset-bottom));
+  border-top: 1px solid var(--border-subtle);
+}
+
+.details {
+  composes: go from './CompareSelect.module.css';
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 44px;
+  font-size: 14px;
+}
+
+@keyframes fadeIn {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes fromRight {
+  from {
+    transform: translateX(100%);
+  }
+}
+
+@keyframes fromBottom {
+  from {
+    transform: translateY(100%);
+  }
+}
+
+@media (max-width: 640px) {
+  .backdrop {
+    align-items: flex-end;
+  }
+
+  .sheet {
+    width: 100vw;
+    height: auto;
+    max-height: 92dvh;
+    border-left: none;
+    border-top: 1px solid var(--border-default);
+    border-radius: var(--radius-xl) var(--radius-xl) 0 0;
+    animation-name: fromBottom;
+  }
+
+  .header {
+    padding-top: var(--space-4);
+  }
+
+  .body {
+    gap: var(--space-3);
+    padding: var(--space-3);
+  }
+
+  .chartCard,
+  .detailsCard {
+    padding: var(--space-3);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .backdrop,
+  .sheet {
+    animation: none;
+  }
+}
+
+/* The year on a chart, above the table */
+.chartCard {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: var(--space-4);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+}
+
+.chartHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  margin-bottom: var(--space-3);
+}
+
+.chartTitle {
+  color: var(--text-primary);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  margin: 0;
+  padding: 0;
+  color: var(--text-secondary);
+  font-size: 12px;
+  list-style: none;
+}
+
+.legend li {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.dot {
+  display: inline-block;
+  flex-shrink: 0;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+
+.chartBox {
+  position: relative;
+  flex: 1;
+  min-height: 220px;
+}
+
+/* Drawn over the box, so the box's height comes from the card, not from the drawing */
+.chartBox svg {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: block;
+  touch-action: pan-y;
+}
+
+.chartNote {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 160px;
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 13px;
+}
+
+.tip {
+  position: absolute;
+  top: 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 132px;
+  padding: 8px 10px;
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-md);
+  background-color: var(--bg-surface-elevated);
+  box-shadow: var(--shadow-popover);
+  color: var(--text-secondary);
+  font-size: 12px;
+  pointer-events: none;
+}
+
+.tipDate {
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
+.tipRow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.tipRow strong {
+  margin-left: auto;
+  padding-left: 12px;
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+.periods {
+  align-self: flex-start;
+  margin-bottom: var(--space-3);
+}
+
+.tiles {
+  margin-bottom: var(--space-4);
+}

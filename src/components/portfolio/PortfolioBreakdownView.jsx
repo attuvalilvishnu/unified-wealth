@@ -3,6 +3,13 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { PositionLink, positionHref } from '@/components/common/PositionLink';
+import {
+  CompareBar,
+  CompareButton,
+  PickMark,
+  pickProps,
+  useCompareSelect,
+} from '@/components/common/CompareSelect';
 import { useRouter } from 'next/navigation';
 import {
   ArrowDown,
@@ -45,7 +52,7 @@ import {
   formatPayoutCount,
 } from '@/lib/portfolio/dividends';
 import { buildFocusBreakdown } from '@/lib/portfolio/focus';
-import { planFundOf, statementGrowthOf } from '@/lib/portfolio/planAccounts';
+import { isMutualFund, planFundOf, statementGrowthOf } from '@/lib/portfolio/planAccounts';
 import { computePeriodReturn, handAddedBrokerages } from '@/lib/portfolio/valuePoints';
 import { analyzeTaxLocation } from '@/lib/portfolio/taxLocation';
 import {
@@ -164,8 +171,12 @@ export function PortfolioBreakdownView({
   const transactions = transactionsPromise
     ? (streamedTransactions ?? NO_TRANSACTIONS)
     : transactionsProp;
-  const { displayCurrency, setDisplayCurrency, hideBalances } =
+  const { displayCurrency, setDisplayCurrency, hideBalances, showMutualFunds } =
     usePreferences();
+  // Mutual funds (no live price) in the Holdings table: left out unless asked for, as set in Settings
+  const [fundsShown, setFundsShown] = useState(Boolean(showMutualFunds));
+  // Picking holdings to compare
+  const compare = useCompareSelect();
   const [selectedBrokerage, setSelectedBrokerage] = useState('ALL');
   const [selectedAccountType, setSelectedAccountType] = useState('ALL');
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
@@ -526,8 +537,11 @@ export function PortfolioBreakdownView({
   const typeKey = typeFilter.key;
 
   const query = search.trim().toLowerCase();
-  const typeHoldings =
-    typeKey === 'all' ? sortedHoldings : sortedHoldings.filter((h) => typeFilterOf(h) === typeKey);
+  const fundOf = (h) => isMutualFund({ ticker: h.rawTicker || h.symbol, assetType: h.assetType });
+  const hasFunds = sortedHoldings.some(fundOf);
+  const typeHoldings = (
+    typeKey === 'all' ? sortedHoldings : sortedHoldings.filter((h) => typeFilterOf(h) === typeKey)
+  ).filter((h) => fundsShown || !fundOf(h));
   const visibleHoldings = query
     ? typeHoldings.filter((item) =>
         [item.symbol, item.rawTicker, item.securityName].some((text) =>
@@ -988,9 +1002,9 @@ export function PortfolioBreakdownView({
                         hoveredSlice === slice.index ? styles.floatingPillActive : ''
                       }`}
                       style={{
-                        left: `${slice.pillLeftPct}%`,
-                        top: `${slice.pillTopPct}%`,
-                        '--pill-shift': `${slice.pillShift}%`,
+                        left: `${slice.pillLeftPct.toFixed(3)}%`,
+                        top: `${slice.pillTopPct.toFixed(3)}%`,
+                        '--pill-shift': `${Number(slice.pillShift).toFixed(3)}%`,
                       }}
                       aria-label={`${slice.label} ${slice.pct.toFixed(1)}% — view details`}
                       {...hoverProps(setHoveredSlice, slice.index)}
@@ -1008,9 +1022,9 @@ export function PortfolioBreakdownView({
                       hoveredSlice === slice.index ? styles.floatingPillActive : ''
                     }`}
                     style={{
-                      left: `${slice.pillLeftPct}%`,
-                      top: `${slice.pillTopPct}%`,
-                      '--pill-shift': `${slice.pillShift}%`,
+                      left: `${slice.pillLeftPct.toFixed(3)}%`,
+                      top: `${slice.pillTopPct.toFixed(3)}%`,
+                      '--pill-shift': `${Number(slice.pillShift).toFixed(3)}%`,
                     }}
                     {...hoverProps(setHoveredSlice, slice.index)}
                     aria-label={`Other ${slice.pct.toFixed(1)}% — show these ${ringGeometry.others.length} investments`}
@@ -1322,6 +1336,20 @@ export function PortfolioBreakdownView({
             ]}
             onChange={chooseSort}
           />
+          {hasFunds && (
+            <FilterPillDropdown
+              prefix="Show:"
+              ariaLabel="Mutual funds"
+              isActive={fundsShown}
+              value={fundsShown ? 'with' : 'without'}
+              options={[
+                { value: 'without', label: 'Without mutual funds' },
+                { value: 'with', label: 'With mutual funds' },
+              ]}
+              onChange={(value) => setFundsShown(value === 'with')}
+            />
+          )}
+          <CompareButton select={compare} />
         </div>
 
         {visibleHoldings.length === 0 ? (
@@ -1373,9 +1401,11 @@ export function PortfolioBreakdownView({
                     key={item.symbol}
                     ticker={item.rawTicker || item.symbol}
                     className={styles.tableRow}
+                    {...pickProps(compare, item.rawTicker || item.symbol)}
                   >
                     {/* Col 1: Holdings */}
                     <div className={styles.cellHolding}>
+                      <PickMark select={compare} ticker={item.rawTicker || item.symbol} />
                       <InstrumentLogo
                         symbol={item.rawTicker || item.symbol}
                         assetType={item.assetType}
@@ -1496,6 +1526,7 @@ export function PortfolioBreakdownView({
           All-time return here covers the shares you hold now, without dividends or past sales.
         </p>
       </section>
+      <CompareBar select={compare} />
     </div>
   );
 }
