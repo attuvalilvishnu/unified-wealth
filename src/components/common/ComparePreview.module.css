@@ -191,6 +191,19 @@
   }
 }
 
+/* The Chart | Details switch, phones only (see max-width 640) */
+.phoneSwitch {
+  display: none;
+  width: 100%;
+  margin-bottom: 4px;
+}
+
+.phoneSwitch > button {
+  flex: 1;
+  padding-block: 7px;
+  font-size: 13px;
+}
+
 @media (max-width: 640px) {
   .backdrop {
     align-items: flex-end;
@@ -218,6 +231,30 @@
   .chartCard,
   .detailsCard {
     padding: var(--space-3);
+  }
+
+  /* Chart or details, one at a time: the figures and the switch stay */
+  .phoneSwitch {
+    display: flex;
+  }
+
+  .phoneHide,
+  .phoneDetails > :not(.tiles):not(.phoneSwitch) {
+    display: none;
+  }
+
+  .phoneDetails {
+    flex: 0 0 auto;
+  }
+
+  /* Narrower columns, so two picks fit across a phone without scrolling */
+  .table {
+    min-width: calc(104px + var(--cols, 2) * 96px);
+  }
+
+  .table th:first-child {
+    width: 104px;
+    white-space: normal;
   }
 }
 

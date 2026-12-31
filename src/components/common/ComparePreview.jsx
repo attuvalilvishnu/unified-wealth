@@ -133,6 +133,7 @@ export function ComparePreview({ open, symbols, onClose }) {
   const colors = Object.fromEntries(items.map((item, i) => [item.symbol, SERIES_COLORS[i]]));
   const [period, setPeriod] = useState('1Y');
   const [mode, setMode] = useState('pct');
+  const [phoneView, setPhoneView] = useState('chart');
   const [hover, setHover] = useState(null);
   const periods = periodsFor(items);
   // The year if they all have one, else the longest they share
@@ -224,7 +225,10 @@ export function ComparePreview({ open, symbols, onClose }) {
         </div>
         <div className={styles.body}>
           {/* As on the compare page: each pick's figure, the chart, then the periods */}
-          <section className={styles.chartCard} aria-label="Performance comparison">
+          <section
+            className={`${styles.chartCard} ${phoneView === 'details' ? styles.phoneDetails : ''}`}
+            aria-label="Performance comparison"
+          >
             <ul
               className={`${analyse.tiles} ${styles.tiles}`}
               // As on the compare page: three fit across a phone; four look better as two rows of two
@@ -277,6 +281,27 @@ export function ComparePreview({ open, symbols, onClose }) {
                 );
               })}
             </ul>
+            {/* Phones show the chart or the details, one at a time, under the figures */}
+            <div
+              className={`${analyse.segmentGroup} ${styles.phoneSwitch}`}
+              role="group"
+              aria-label="Show"
+            >
+              {[
+                ['chart', 'Chart'],
+                ['details', 'Details'],
+              ].map(([view, label]) => (
+                <button
+                  key={view}
+                  type="button"
+                  aria-pressed={phoneView === view}
+                  className={`${analyse.segmentBtn} ${phoneView === view ? analyse.segmentBtnActive : ''}`}
+                  onClick={() => setPhoneView(view)}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
             <div className={analyse.chartHeader}>
               <p className={analyse.note}>
                 {hover !== null && comparison.dates[hover]
@@ -338,7 +363,10 @@ export function ComparePreview({ open, symbols, onClose }) {
               </div>
             )}
           </section>
-          <section className={styles.detailsCard} aria-label="Details">
+          <section
+            className={`${styles.detailsCard} ${phoneView === 'chart' ? styles.phoneHide : ''}`}
+            aria-label="Details"
+          >
             <h4 className={styles.chartTitle}>Details</h4>
             <div className={styles.tableScroll}>
               <table className={styles.table} style={{ '--cols': items.length }}>

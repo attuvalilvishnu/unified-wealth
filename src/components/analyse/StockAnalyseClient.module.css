@@ -641,3 +641,96 @@
 .sectorStocks {
   grid-column: 1 / -1;
 }
+
+/* The chart and the side-by-side table: one under the other, side by side on a wide screen */
+.chartAndTable {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+  min-width: 0;
+}
+
+@media (min-width: 1101px) {
+  .chartAndTable {
+    display: grid;
+    grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+    align-items: start;
+    gap: var(--space-6, 32px);
+  }
+}
+
+/* The figures over the chart, as one column beside the table */
+.chartColumn {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+  min-width: 0;
+}
+
+/* Beside the chart the layout says "side by side": the heading stays for screen readers only */
+@media (min-width: 1101px) {
+  .tableTitle {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+}
+
+/* The metric switch and the full-view button, together at the right */
+.chartTools {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.fullBtn {
+  composes: closeBtn from '../common/Modal.module.css';
+  flex-shrink: 0;
+}
+
+/* Full width: one column, the chart over the whole row and the table under it */
+@media (min-width: 1101px) {
+  .chartWide {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .chartWide .tableTitle {
+    position: static;
+    width: auto;
+    height: auto;
+    overflow: visible;
+    clip: auto;
+  }
+}
+
+/* Under this width the chart already has the whole row */
+@media (max-width: 1100px) {
+  .fullBtn {
+    display: none;
+  }
+}
+
+/* Phones: a Chart | Details switch under the figures, one shown at a time */
+.phoneSwitch {
+  display: none;
+}
+
+@media (max-width: 640px) {
+  .phoneSwitch {
+    display: flex;
+    width: 100%;
+  }
+
+  .phoneSwitch > button {
+    flex: 1;
+    padding-block: 7px;
+    font-size: 13px;
+  }
+
+  .phoneHide {
+    display: none;
+  }
+}

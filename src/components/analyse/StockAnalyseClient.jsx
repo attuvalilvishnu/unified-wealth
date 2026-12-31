@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
-import { Plus, Search, X } from 'lucide-react';
+import { Maximize2, Minimize2, Plus, Search, X } from 'lucide-react';
 import { PageHeader } from '@/components/common/PageHeader';
 import { PillSwitch } from '@/components/common/PillSwitch';
 import { PortfolioMixCompare } from '@/components/analyse/PortfolioMixCompare';
@@ -236,9 +236,15 @@ export function StockAnalyseClient({
   const [openSector, setOpenSector] = useState(null);
   const [chartRange, setChartRange] = useState('1Y');
   const [chartMode, setChartMode] = useState('pct'); // 'pct' | 'growth'
+  // Full width: the chart takes the whole row and the table moves under it
+  const [chartFull, setChartFull] = useState(false);
+  // Phones: the chart or the side-by-side table, one at a time
+  const [phoneView, setPhoneView] = useState('chart');
   const [hoverIndex, setHoverIndex] = useState(null);
   const isCompact = useCompactViewport(640);
   const isMedium = useCompactViewport(1000);
+  // Past this the chart and the side-by-side table share the row (see .chartAndTable)
+  const isSingleColumn = useCompactViewport(1100);
   const chartTouchRef = useRef({ x: 0, y: 0, scrubbing: false, lastTouchAt: 0 });
   const [searchInput, setSearchInput] = useState('');
   const [dropdownOpen, setDropdownOpen] = useState(false);
@@ -551,8 +557,8 @@ export function StockAnalyseClient({
   const chartGeometry = useMemo(() => {
     if (!comparison.series.length || comparison.dates.length < 2) return null;
 
-    const width = isCompact ? 390 : isMedium ? 820 : 1280;
-    const height = isCompact ? 240 : isMedium ? 270 : 340;
+    const width = isCompact ? 390 : isMedium ? 820 : isSingleColumn || chartFull ? 1280 : 640;
+    const height = isCompact ? 240 : isMedium ? 270 : chartFull ? 420 : isSingleColumn ? 340 : 400;
     const padLeft = isCompact ? 48 : 58;
     const padRight = isCompact ? 12 : 18;
     const padTop = 18;
@@ -647,7 +653,7 @@ export function StockAnalyseClient({
       xTicks,
       plottedSeries,
     };
-  }, [comparison, chartMode, effectiveChartRange, isCompact, isMedium]);
+  }, [comparison, chartMode, effectiveChartRange, isCompact, isMedium, isSingleColumn, chartFull]);
 
   const activeHoverDate =
     hoverIndex !== null && comparison.dates[hoverIndex]
@@ -830,38 +836,8 @@ export function StockAnalyseClient({
     },
   ].filter((row) => !row.hidden);
 
-  return (
-    <div className={styles.page}>
-      <PageHeader title={title} isSample={isSample}>
-        <CurrencySwitch value={displayCurrency} onChange={setDisplayCurrency} />
-      </PageHeader>
-
-      {tabs}
-      {!viewShown && (
-        <PillSwitch
-          label="What to compare"
-          value={view}
-          options={[
-            ['securities', 'Securities'],
-            ['mixes', 'Portfolio mixes'],
-          ]}
-          onChange={setView}
-          className={styles.viewSwitch}
-        />
-      )}
-
-      {view === 'mixes' ? (
-        <PortfolioMixCompare
-          holdingOptions={userHoldingOptions}
-          catalog={catalogList}
-          plan={plan}
-          savedMixes={savedMixes}
-          onSavedMix={onSavedMix}
-          onUseInPlan={onUseInPlan}
-          deposits={mixDeposits}
-        />
-      ) : (
-      <>
+  // Choosing what to compare: the search and the ready-made pairs
+  const pickerSection = (
       <section className={styles.picker} aria-label="Select securities to compare">
         <div className={styles.addControlWrap} ref={pickerRef}>
           <form
@@ -1028,8 +1004,10 @@ export function StockAnalyseClient({
           ))}
         </div>
       </section>
+  );
 
-      {resolvedInstruments.length > 0 && (
+  // Each security's figure, at the pointer or for the whole period
+  const tilesList = resolvedInstruments.length > 0 && (
         <ul
           className={styles.tiles}
           // Three fit across a phone; four look better as two rows of two
@@ -1086,7 +1064,43 @@ export function StockAnalyseClient({
             );
           })}
         </ul>
+  );
+
+  return (
+    <div className={styles.page}>
+      <PageHeader title={title} isSample={isSample}>
+        <CurrencySwitch value={displayCurrency} onChange={setDisplayCurrency} />
+      </PageHeader>
+
+      {tabs}
+      {!viewShown && (
+        <PillSwitch
+          label="What to compare"
+          value={view}
+          options={[
+            ['securities', 'Securities'],
+            ['mixes', 'Portfolio mixes'],
+          ]}
+          onChange={setView}
+          className={styles.viewSwitch}
+        />
       )}
+
+      {view === 'mixes' ? (
+        <PortfolioMixCompare
+          holdingOptions={userHoldingOptions}
+          catalog={catalogList}
+          plan={plan}
+          savedMixes={savedMixes}
+          onSavedMix={onSavedMix}
+          onUseInPlan={onUseInPlan}
+          deposits={mixDeposits}
+        />
+      ) : (
+      <>
+      {/* With two or more, the search and the figures sit over the chart (see .chartColumn) */}
+      {selectedTickers.length < 2 && pickerSection}
+      {selectedTickers.length < 2 && tilesList}
 
       {selectedTickers.length < 2 ? (
         <EmptyState
@@ -1095,7 +1109,31 @@ export function StockAnalyseClient({
         />
       ) : (
         <>
-          <section aria-label="Performance comparison">
+          <div className={`${styles.chartAndTable} ${chartFull ? styles.chartWide : ''}`}>
+          <div className={styles.chartColumn}>
+          {pickerSection}
+          {tilesList}
+          {/* Phones show the chart or the details, one at a time, under the figures */}
+          <div className={`${styles.segmentGroup} ${styles.phoneSwitch}`} role="group" aria-label="Show">
+            {[
+              ['chart', 'Chart'],
+              ['details', 'Details'],
+            ].map(([view, label]) => (
+              <button
+                key={view}
+                type="button"
+                aria-pressed={phoneView === view}
+                className={`${styles.segmentBtn} ${phoneView === view ? styles.segmentBtnActive : ''}`}
+                onClick={() => setPhoneView(view)}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          <section
+            aria-label="Performance comparison"
+            className={phoneView === 'chart' ? undefined : styles.phoneHide}
+          >
             <div className={styles.chartHeader}>
               <p className={styles.note}>
                 {chartGeometry && activeHoverDate
@@ -1106,6 +1144,7 @@ export function StockAnalyseClient({
                       )}`
                     : ''}
               </p>
+              <div className={styles.chartTools}>
               <div className={styles.segmentGroup} role="group" aria-label="Comparison metric">
                 {[
                   ['pct', '% Return'],
@@ -1123,6 +1162,17 @@ export function StockAnalyseClient({
                     {label}
                   </button>
                 ))}
+              </div>
+              <button
+                type="button"
+                className={styles.fullBtn}
+                onClick={() => setChartFull((full) => !full)}
+                aria-pressed={chartFull}
+                aria-label={chartFull ? 'Chart beside the table' : 'Chart full width'}
+                title={chartFull ? 'Chart beside the table' : 'Chart full width'}
+              >
+                {chartFull ? <Minimize2 size={16} aria-hidden="true" /> : <Maximize2 size={16} aria-hidden="true" />}
+              </button>
               </div>
             </div>
 
@@ -1314,9 +1364,13 @@ export function StockAnalyseClient({
               </p>
             )}
           </section>
+          </div>
 
-          <section className={styles.listSection} aria-labelledby="analyse-compare">
-            <h2 id="analyse-compare" className={styles.sectionTitle}>
+          <section
+            className={`${styles.listSection} ${phoneView === 'details' ? '' : styles.phoneHide}`}
+            aria-labelledby="analyse-compare"
+          >
+            <h2 id="analyse-compare" className={`${styles.sectionTitle} ${styles.tableTitle}`}>
               Side by side
             </h2>
             <div className={styles.tableScroll}>
@@ -1370,6 +1424,7 @@ export function StockAnalyseClient({
               </p>
             )}
           </section>
+          </div>
 
           {etfCount >= 2 && (
             <section className={styles.listSection} aria-labelledby="analyse-overlap">
