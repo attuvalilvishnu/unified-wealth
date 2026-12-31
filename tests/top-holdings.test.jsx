@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('next/navigation', () => ({
@@ -66,6 +66,19 @@ describe('Top holdings returns', () => {
     renderDashboard();
     expect(await screen.findByRole('columnheader', { name: 'All time' })).toBeInTheDocument();
     expect(screen.queryByRole('columnheader', { name: 'Today' })).not.toBeInTheDocument();
+  });
+
+  it('picks holdings to compare, as on Holdings, and opens the summary', async () => {
+    renderDashboard();
+    await screen.findByRole('columnheader', { name: 'Today' });
+    const card = rowOf('XEQT').closest('table').parentElement.parentElement;
+    fireEvent.click(within(card).getByRole('button', { name: 'Compare' }));
+    // While picking, a row's click picks it instead of opening the holding
+    fireEvent.click(screen.getByRole('checkbox', { name: 'XEQT' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'VFV' }));
+    expect(screen.getByRole('checkbox', { name: 'XEQT' })).toHaveAttribute('aria-checked', 'true');
+    fireEvent.click(screen.getByRole('button', { name: 'Compare (2)' }));
+    expect(screen.getByRole('dialog', { name: 'Compare' })).toBeInTheDocument();
   });
 
   it('opens the holdings list on the Portfolio page from View all', () => {

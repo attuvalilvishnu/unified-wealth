@@ -10,8 +10,14 @@ const PAD = { top: 12, right: 12, bottom: 24, left: 52 };
 const SHORT = new Intl.DateTimeFormat('en-CA', { month: 'short', day: 'numeric', timeZone: 'UTC' });
 const LONG = new Intl.DateTimeFormat('en-CA', { month: 'short', year: 'numeric', timeZone: 'UTC' });
 
-/** A date under the chart: the day within a year, the month and year past that. */
-function tickLabel(date, longPeriod) {
+const TIME = new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit' });
+
+/** A date under the chart: the time on 1D, the day within a year, the month and year past that. */
+function tickLabel(date, longPeriod, intraday) {
+  if (intraday) {
+    const at = new Date(date);
+    return Number.isNaN(at.getTime()) ? String(date) : TIME.format(at);
+  }
   const day = new Date(`${String(date).slice(0, 10)}T00:00:00Z`);
   if (Number.isNaN(day.getTime())) return String(date);
   return (longPeriod ? LONG : SHORT).format(day);
@@ -48,6 +54,7 @@ export function CompareChart({
   colors,
   mode = 'pct',
   longPeriod = false,
+  intraday = false,
   hover = null,
   onHover,
   description,
@@ -70,9 +77,20 @@ export function CompareChart({
     maxY += span * 0.08;
     const toX = (i) => PAD.left + (i / (dates.length - 1)) * plotW;
     const toY = (v) => PAD.top + plotH - ((v - minY) / (maxY - minY)) * plotH;
+    // Three dates under a phone-wide chart, five on wider ones, so the labels never run together
+    const gaps = width < 480 ? 2 : 4;
     const tickAt = [
-      ...new Set([0, 1, 2, 3, 4].map((n) => Math.round((n / 4) * (dates.length - 1)))),
+      ...new Set(
+        Array.from({ length: gaps + 1 }, (_, n) => Math.round((n / gaps) * (dates.length - 1))),
+      ),
     ];
+    // Enough decimals that a small move (a day's) still reads as different steps
+    const range = maxY - minY;
+    const decimals = range < 0.8 ? 2 : range < 8 ? 1 : 0;
+    const pctLabel = (value) => {
+      const shown = Number(value.toFixed(decimals));
+      return `${shown > 0 ? '+' : ''}${(shown === 0 ? 0 : shown).toFixed(decimals)}%`;
+    };
     chart = {
       plotW,
       grid: [0, 0.25, 0.5, 0.75, 1].map((t) => {
@@ -80,9 +98,7 @@ export function CompareChart({
         return {
           y: toY(value),
           label:
-            mode === 'growth'
-              ? `$${Math.round(value).toLocaleString('en-CA')}`
-              : `${value >= 0 ? '+' : ''}${value.toFixed(0)}%`,
+            mode === 'growth' ? `$${Math.round(value).toLocaleString('en-CA')}` : pctLabel(value),
         };
       }),
       baseY: toY(base),
@@ -92,7 +108,7 @@ export function CompareChart({
       })),
       ticks: tickAt.map((i, n) => ({
         x: toX(i),
-        label: tickLabel(dates[i], longPeriod),
+        label: tickLabel(dates[i], longPeriod, intraday),
         anchor: n === 0 ? 'start' : n === tickAt.length - 1 ? 'end' : 'middle',
       })),
     };

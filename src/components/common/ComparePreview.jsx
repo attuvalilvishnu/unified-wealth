@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import Link from 'next/link';
 import { ArrowRight, X } from 'lucide-react';
@@ -20,6 +20,7 @@ import analyse from '@/components/analyse/StockAnalyseClient.module.css';
 import styles from './ComparePreview.module.css';
 
 const PERIOD_WORDS = {
+  '1D': 'the latest day',
   '1M': '1 month',
   '3M': '3 months',
   '6M': '6 months',
@@ -31,18 +32,36 @@ const PERIOD_WORDS = {
 
 /**
  * The periods every pick has prices for: the youngest one's history decides, as on the compare
- * page (MAX reaches back to the day it starts).
+ * page (MAX reaches back to the day it starts). 1D, as there, uses the day's prices when any pick
+ * has them.
  */
 export function periodsFor(items) {
+  const hasIntraday = items.some((item) => (item.intradayHistory?.length ?? 0) >= 2);
   const histories = items.map((item) => item.history).filter((h) => h.length >= 2);
-  if (histories.length === 0) return [];
+  if (histories.length === 0) return getAvailableChartRanges(ANALYSE_RANGES, [], { hasIntraday });
   const youngest = histories.reduce((a, b) => (String(a[0]?.date) > String(b[0]?.date) ? a : b));
-  return getAvailableChartRanges(
-    ANALYSE_RANGES.filter((r) => r.days !== 1),
-    youngest,
-    { hasIntraday: false },
-  );
+  return getAvailableChartRanges(ANALYSE_RANGES, youngest, { hasIntraday });
 }
+
+// A moment within the day, as on the compare page: "Dec 31, 10:30 a.m."
+const STAMP = new Intl.DateTimeFormat('en-CA', {
+  month: 'short',
+  day: 'numeric',
+  hour: 'numeric',
+  minute: '2-digit',
+});
+const stampOf = (value, intraday) => {
+  if (!intraday) return formatShortDate(value);
+  const at = new Date(value);
+  return Number.isNaN(at.getTime()) ? String(value) : STAMP.format(at);
+};
+const TIME_ONLY = new Intl.DateTimeFormat('en-CA', { hour: 'numeric', minute: '2-digit' });
+// From and to: within one day, the day is said once ("Dec 31, 9:30 a.m. – 3:55 p.m.")
+const spanOf = (from, to, intraday) => {
+  const end = new Date(to);
+  const sameDay = intraday && new Date(from).toDateString() === end.toDateString();
+  return `${stampOf(from, intraday)} – ${sameDay ? TIME_ONLY.format(end) : stampOf(to, intraday)}`;
+};
 
 const known = (value) => value !== null && value !== undefined && Number.isFinite(Number(value));
 
@@ -61,6 +80,8 @@ export function previewOf(symbol, data) {
     currency: (catalog.currency || quote.currency || fund.currency || 'USD').toUpperCase(),
     price: known(quote.price) ? Number(quote.price) : null,
     dayChangePct: known(quote.dayChangePct) ? Number(quote.dayChangePct) : null,
+    // 1D is measured from here, as on the compare page
+    previousClose: known(quote.previousClose) ? Number(quote.previousClose) : null,
     merPct: known(fund.merPct)
       ? Number(fund.merPct)
       : known(catalog.merPct)
@@ -73,6 +94,7 @@ export function previewOf(symbol, data) {
         : null,
     category: fund.category || fund.sector || catalog.category || assetType,
     history: Array.isArray(data?.history) ? data.history : [],
+    intradayHistory: Array.isArray(data?.intradayHistory) ? data.intradayHistory : [],
   };
 }
 
@@ -92,38 +114,140 @@ export function bestOf(items, valueOf, low = false) {
   return leaders.length === 1 ? leaders[0].symbol : null;
 }
 
-// Loaded once per visit: opening the summary again shows it at once.
+// Loaded once per visit: opening the summary again shows it at once. Every open summary hears
+// when one arrives, whichever one asked for it, so none waits on a load another started.
 const loaded = new Map();
+const failed = new Set();
+const listeners = new Set();
+
+/**
+ * Starts loading these securities, if not loaded or loading already: called as soon as one is
+ * picked, so most are in by the time Compare is pressed. A failed load is tried again next time.
+ */
+export function preloadInstruments(symbols) {
+  for (const symbol of symbols) {
+    if (loaded.has(symbol) && !failed.has(symbol)) continue;
+    failed.delete(symbol);
+    loaded.set(symbol, null);
+    fetch(`/api/instruments/${encodeURIComponent(symbol)}`)
+      .then((res) => (res.ok ? res.json() : Promise.reject(new Error(String(res.status)))))
+      .catch(() => {
+        failed.add(symbol);
+        return {};
+      })
+      .then((data) => {
+        loaded.set(symbol, data || {});
+        listeners.forEach((heard) => heard());
+      });
+  }
+}
 
 function useInstruments(symbols, open) {
   const [, setVersion] = useState(0);
   const key = symbols.join(',');
   useEffect(() => {
-    if (!open || !key) return undefined;
-    let active = true;
-    for (const symbol of key.split(',')) {
-      if (loaded.has(symbol)) continue;
-      loaded.set(symbol, null);
-      fetch(`/api/instruments/${encodeURIComponent(symbol)}`)
-        .then((res) => (res.ok ? res.json() : {}))
-        .catch(() => ({}))
-        .then((data) => {
-          loaded.set(symbol, data || {});
-          if (active) setVersion((v) => v + 1);
-        });
-    }
-    return () => {
-      active = false;
-    };
+    const heard = () => setVersion((v) => v + 1);
+    listeners.add(heard);
+    return () => listeners.delete(heard);
+  }, []);
+  useEffect(() => {
+    if (open && key) preloadInstruments(key.split(','));
   }, [key, open]);
   return symbols.map((symbol) => ({ symbol, data: loaded.get(symbol) }));
+}
+
+// The chart's share of the width, side by side: dragged between these, kept for the next time
+const SPLIT = { initial: 52, min: 38, max: 70, step: 2, key: 'compare-preview-split' };
+const clampSplit = (value) => Math.min(SPLIT.max, Math.max(SPLIT.min, Math.round(value)));
+
+/**
+ * The handle between the chart and the details: drag it, or use the arrow keys, and one grows as
+ * the other shrinks. A double click puts it back. Side by side only (hidden on a phone).
+ */
+function useSplit() {
+  const bodyRef = useRef(null);
+  // The panel opens only in the browser (after picking), so the kept width is there to read
+  const [split, setSplit] = useState(() => {
+    if (typeof window === 'undefined') return SPLIT.initial;
+    const saved = Number(window.localStorage?.getItem(SPLIT.key));
+    return saved ? clampSplit(saved) : SPLIT.initial;
+  });
+  const [dragging, setDragging] = useState(false);
+  // Read by the moves: set on the press itself, before the page draws again
+  const draggingRef = useRef(false);
+  const keep = (value) => {
+    const next = clampSplit(value);
+    setSplit(next);
+    try {
+      window.localStorage?.setItem(SPLIT.key, String(next));
+    } catch {
+      // Private browsing: it is kept for this visit only
+    }
+  };
+  const fromPointer = (event) => {
+    const body = bodyRef.current;
+    if (!body) return split;
+    const rect = body.getBoundingClientRect();
+    const style = window.getComputedStyle(body);
+    const left = rect.left + parseFloat(style.paddingLeft || 0);
+    const width =
+      rect.width - parseFloat(style.paddingLeft || 0) - parseFloat(style.paddingRight || 0);
+    return width > 0 ? ((event.clientX - left) / width) * 100 : split;
+  };
+  const handleProps = {
+    role: 'separator',
+    tabIndex: 0,
+    'aria-orientation': 'vertical',
+    'aria-label': 'Resize the chart and the details',
+    'aria-valuemin': SPLIT.min,
+    'aria-valuemax': SPLIT.max,
+    'aria-valuenow': split,
+    title: 'Drag to resize; double-click to reset',
+    onPointerDown: (event) => {
+      event.preventDefault();
+      try {
+        // Keeps the drag going when the pointer runs past the handle
+        event.currentTarget.setPointerCapture?.(event.pointerId);
+      } catch {
+        // No pointer to capture (a pen lifted already): the drag still follows the moves
+      }
+      draggingRef.current = true;
+      setDragging(true);
+    },
+    onPointerMove: (event) => {
+      if (draggingRef.current) setSplit(clampSplit(fromPointer(event)));
+    },
+    onPointerUp: (event) => {
+      if (!draggingRef.current) return;
+      draggingRef.current = false;
+      setDragging(false);
+      keep(fromPointer(event));
+    },
+    onPointerCancel: () => {
+      draggingRef.current = false;
+      setDragging(false);
+    },
+    onDoubleClick: () => keep(SPLIT.initial),
+    onKeyDown: (event) => {
+      const moves = {
+        ArrowLeft: split - SPLIT.step,
+        ArrowRight: split + SPLIT.step,
+        Home: SPLIT.min,
+        End: SPLIT.max,
+      };
+      if (!(event.key in moves)) return;
+      event.preventDefault();
+      keep(moves[event.key]);
+    },
+  };
+  return { bodyRef, split, dragging, handleProps };
 }
 
 /**
  * The picked securities side by side, with their year on a chart, in a panel from the right
  * (from the bottom on a phone), and a way on to the full comparison on Plan → Securities.
  */
-export function ComparePreview({ open, symbols, onClose }) {
+export function ComparePreview({ open, symbols, onClose, initialPeriod = '1Y' }) {
   const entries = useInstruments(symbols, open);
   const items = entries.map(({ symbol, data }) => ({
     ...previewOf(symbol, data),
@@ -131,10 +255,12 @@ export function ComparePreview({ open, symbols, onClose }) {
   }));
   // In pick order, as the compare page colours them
   const colors = Object.fromEntries(items.map((item, i) => [item.symbol, SERIES_COLORS[i]]));
-  const [period, setPeriod] = useState('1Y');
+  // A year unless the list says otherwise (today's, from the Dashboard)
+  const [period, setPeriod] = useState(initialPeriod);
   const [mode, setMode] = useState('pct');
   const [phoneView, setPhoneView] = useState('chart');
   const [hover, setHover] = useState(null);
+  const { bodyRef, split, dragging, handleProps } = useSplit();
   const periods = periodsFor(items);
   // The year if they all have one, else the longest they share
   const shown = periods.some((r) => r.value === period)
@@ -219,11 +345,38 @@ export function ComparePreview({ open, symbols, onClose }) {
       <div className={styles.sheet} role="dialog" aria-modal="true" aria-label="Compare">
         <div className={styles.header}>
           <h3 className={styles.title}>Compare</h3>
+          {/* In the bar at the top, always in sight: it sets the figures, the chart and the details */}
+          {periods.length > 1 && (
+            <div
+              className={`${analyse.rangeRow} ${styles.periodRow}`}
+              role="group"
+              aria-label="Comparison timeframe"
+            >
+              {periods.map((range) => (
+                <button
+                  key={range.value}
+                  type="button"
+                  aria-pressed={shown === range.value}
+                  className={`${analyse.rangeBtn} ${shown === range.value ? analyse.rangeBtnActive : ''}`}
+                  onClick={() => {
+                    setPeriod(range.value);
+                    setHover(null);
+                  }}
+                >
+                  {range.label}
+                </button>
+              ))}
+            </div>
+          )}
           <button type="button" className={styles.close} onClick={onClose} aria-label="Close">
             <X size={16} />
           </button>
         </div>
-        <div className={styles.body}>
+        <div
+          ref={bodyRef}
+          className={`${styles.body} ${dragging ? styles.bodyDragging : ''}`}
+          style={{ '--split': `${split}%` }}
+        >
           {/* As on the compare page: each pick's figure, the chart, then the periods */}
           <section
             className={`${styles.chartCard} ${phoneView === 'details' ? styles.phoneDetails : ''}`}
@@ -305,11 +458,13 @@ export function ComparePreview({ open, symbols, onClose }) {
             <div className={analyse.chartHeader}>
               <p className={analyse.note}>
                 {hover !== null && comparison.dates[hover]
-                  ? formatShortDate(comparison.dates[hover])
+                  ? stampOf(comparison.dates[hover], comparison.isIntraday)
                   : comparison.commonStartDate && comparison.commonEndDate
-                    ? `${formatShortDate(comparison.commonStartDate)} – ${formatShortDate(
+                    ? spanOf(
+                        comparison.commonStartDate,
                         comparison.commonEndDate,
-                      )}`
+                        comparison.isIntraday,
+                      )
                     : ''}
               </p>
               <div className={analyse.segmentGroup} role="group" aria-label="Comparison metric">
@@ -334,7 +489,8 @@ export function ComparePreview({ open, symbols, onClose }) {
                 comparison={comparison}
                 colors={colors}
                 mode={mode}
-                longPeriod={!['1M', '3M', '6M', '1Y'].includes(shown)}
+                longPeriod={!['1D', '1M', '3M', '6M', '1Y'].includes(shown)}
+                intraday={Boolean(comparison.isIntraday)}
                 hover={hover}
                 onHover={setHover}
                 description={`${mode === 'growth' ? '$10k grown' : 'Return'} over ${words}, each pick from the same start`}
@@ -344,25 +500,8 @@ export function ComparePreview({ open, symbols, onClose }) {
                 {anyLoading ? 'Loading prices…' : 'No price history to chart for these right now.'}
               </p>
             )}
-            {periods.length > 1 && (
-              <div className={analyse.rangeRow} role="group" aria-label="Comparison timeframe">
-                {periods.map((range) => (
-                  <button
-                    key={range.value}
-                    type="button"
-                    aria-pressed={shown === range.value}
-                    className={`${analyse.rangeBtn} ${shown === range.value ? analyse.rangeBtnActive : ''}`}
-                    onClick={() => {
-                      setPeriod(range.value);
-                      setHover(null);
-                    }}
-                  >
-                    {range.label}
-                  </button>
-                ))}
-              </div>
-            )}
           </section>
+          <div className={styles.splitHandle} {...handleProps} />
           <section
             className={`${styles.detailsCard} ${phoneView === 'chart' ? styles.phoneHide : ''}`}
             aria-label="Details"

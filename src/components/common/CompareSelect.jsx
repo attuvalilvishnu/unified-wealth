@@ -1,10 +1,10 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Check, GitCompareArrows } from 'lucide-react';
 import { Button } from '@/components/common/Button';
-import { ComparePreview } from '@/components/common/ComparePreview';
+import { ComparePreview, preloadInstruments } from '@/components/common/ComparePreview';
 import { canCompare, MAX_COMPARE } from '@/lib/market/compareLink';
 import styles from './CompareSelect.module.css';
 
@@ -87,9 +87,17 @@ export function pickProps(select, ticker) {
   };
 }
 
-/** The bar at the bottom of the screen while picking: how many, and Compare. */
-export function CompareBar({ select }) {
+/**
+ * The bar at the bottom of the screen while picking: how many, and Compare. `period` is the one
+ * the summary opens on.
+ */
+export function CompareBar({ select, period }) {
   const [open, setOpen] = useState(false);
+  // Each is loaded as soon as it is picked, so the summary has them when Compare is pressed
+  const pickedKey = select.picked.join(',');
+  useEffect(() => {
+    if (pickedKey) preloadInstruments(pickedKey.split(','));
+  }, [pickedKey]);
   if (!select.selecting) return null;
   const n = select.picked.length;
   // On the page itself: the page's entrance animation leaves a transform, which would hold a
@@ -120,6 +128,7 @@ export function CompareBar({ select }) {
       <ComparePreview
         open={open && n >= 2}
         symbols={select.picked}
+        initialPeriod={period}
         onClose={() => setOpen(false)}
       />
     </div>,

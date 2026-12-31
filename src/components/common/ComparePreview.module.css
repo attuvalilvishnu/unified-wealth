@@ -52,8 +52,56 @@
 /* Wide enough: the chart and the details side by side, both in sight */
 @media (min-width: 900px) {
   .body {
-    grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+    /* The chart's share comes from the handle between them (--split) */
+    grid-template-columns: minmax(0, var(--split, 52%)) 16px minmax(0, 1fr);
+    column-gap: 0;
     align-items: stretch;
+  }
+}
+
+/* The handle between the chart and the details: a thin bar, wider to grab */
+.splitHandle {
+  display: none;
+}
+
+@media (min-width: 900px) {
+  .splitHandle {
+    position: relative;
+    display: block;
+    cursor: col-resize;
+    touch-action: none;
+    border-radius: var(--radius-pill);
+    outline: none;
+  }
+
+  .splitHandle::before {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: 4px;
+    height: 48px;
+    border-radius: var(--radius-pill);
+    background-color: var(--border-default);
+    transform: translate(-50%, -50%);
+    content: '';
+    transition: background-color 150ms ease, height 150ms ease;
+  }
+
+  .splitHandle:hover::before,
+  .splitHandle:focus-visible::before,
+  .bodyDragging .splitHandle::before {
+    height: 72px;
+    background-color: var(--text-muted);
+  }
+
+  .splitHandle:focus-visible {
+    box-shadow: 0 0 0 2px var(--focus-ring, var(--cta-bg));
+  }
+
+  /* While dragging: no text gets selected, and the cursor stays the resize one */
+  .bodyDragging {
+    cursor: col-resize;
+    user-select: none;
   }
 }
 
@@ -382,4 +430,24 @@
 
 .tiles {
   margin-bottom: var(--space-4);
+}
+
+/* The periods, in the top bar beside the title */
+.periodRow {
+  flex: 1;
+  min-width: 0;
+  margin-top: 0;
+}
+
+/* A phone: under the title, the whole width */
+@media (max-width: 640px) {
+  .header {
+    flex-wrap: wrap;
+    row-gap: var(--space-2);
+  }
+
+  .periodRow {
+    order: 3;
+    flex-basis: 100%;
+  }
 }

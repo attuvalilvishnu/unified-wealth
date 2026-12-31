@@ -16,6 +16,13 @@ import { AllocationDonutChart } from '@/components/charts/AllocationDonutChart';
 import { ActivityFeed } from '@/components/common/ActivityFeed';
 import { Badge } from '@/components/common/Badge';
 import { Button } from '@/components/common/Button';
+import {
+  CompareBar,
+  CompareButton,
+  PickMark,
+  pickProps,
+  useCompareSelect,
+} from '@/components/common/CompareSelect';
 import { Card } from '@/components/common/Card';
 import { EmptyState } from '@/components/common/EmptyState';
 import { PillSwitch } from '@/components/common/PillSwitch';
@@ -123,6 +130,9 @@ export function DashboardClient({
   // A member with no portfolio yet: the cards that would be empty are left out
   const generic = user?.hasPortfolio === false && !isSample;
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
+  // Picking Top holdings to compare, as on Holdings and the watch list
+  const compare = useCompareSelect();
+  const compareMovers = useCompareSelect();
   // While the cards are dragged into another order on the page itself.
   const [arranging, setArranging] = useState(false);
   // The user's loans, taken off the net worth
@@ -471,31 +481,47 @@ export function DashboardClient({
     connections.length === 0 ||
     connections.some((c) => c.connectionStatus !== 'connected' && c.connectionStatus !== 'manual');
 
+  // The card lists symbols as shown (XEQT); comparing needs each one's own ticker (XEQT.TO)
+  const tickerOfSymbol = new Map(summary.holdings.map((h) => [formatSymbol(h.ticker), h.ticker]));
+  const moverTicker = (symbol) => tickerOfSymbol.get(symbol) || symbol;
+  const moverCount = moverGroups.reduce((n, group) => n + group.items.length, 0);
   const moversCard = moverGroups.length > 0 && (
     <Card
       title="Best and worst"
       subtitle={showsMoversToday ? 'Price change of each holding' : 'Total return on each holding'}
       actions={
-        moversToday.length > 0 && (
-          <PillSwitch
-            label="Period"
-            value={moversPeriod}
-            onChange={setMoversPeriod}
-            options={[
-              ['today', marketDayName(dayChange.day)],
-              ['all', 'All time'],
-            ]}
-          />
-        )
+        <span className={styles.holdingsActions}>
+          {moverCount >= 2 && <CompareButton select={compareMovers} />}
+          {moversToday.length > 0 && (
+            <PillSwitch
+              label="Period"
+              value={moversPeriod}
+              onChange={setMoversPeriod}
+              options={[
+                ['today', marketDayName(dayChange.day)],
+                ['all', 'All time'],
+              ]}
+            />
+          )}
+        </span>
       }
     >
+      {/* Today's opens on 1D; all time (since each was bought) has no chart, so the usual year */}
+      <CompareBar select={compareMovers} period={showsMoversToday ? '1D' : '1Y'} />
       <div className={styles.movers}>
         {moverGroups.map((group) => (
           <ul key={group.key} className={styles.moverList} aria-label={group.label}>
             {group.items.map((m) => (
               <li key={m.symbol}>
-                <Link href={`/positions/${encodeURIComponent(m.symbol)}`} className={styles.moverRow}>
-                  <span>{m.symbol}</span>
+                <Link
+                  href={`/positions/${encodeURIComponent(m.symbol)}`}
+                  className={styles.moverRow}
+                  {...pickProps(compareMovers, moverTicker(m.symbol))}
+                >
+                  <span className={styles.moverName}>
+                    <PickMark select={compareMovers} ticker={moverTicker(m.symbol)} />
+                    {m.symbol}
+                  </span>
                   <span
                     className={`${m.pct >= 0 ? styles.positive : styles.negative} tabular-nums`}
                   >
@@ -568,13 +594,18 @@ export function DashboardClient({
       <Card
         title={withAccount('Top holdings', account)}
         actions={
-          <Link href="/portfolio#holdings">
-            <Button variant="secondary" size="sm" pill>
-              View all
-            </Button>
-          </Link>
+          <span className={styles.holdingsActions}>
+            {items.length >= 2 && <CompareButton select={compare} />}
+            <Link href="/portfolio#holdings">
+              <Button variant="secondary" size="sm" pill>
+                View all
+              </Button>
+            </Link>
+          </span>
         }
       >
+        {/* Opens on today's change, the figure this card leads with */}
+        <CompareBar select={compare} period="1D" />
         {items.length === 0 ? (
           <EmptyState
             title="No holdings yet"
@@ -597,11 +628,15 @@ export function DashboardClient({
               {items.map((item) => (
                 <tr key={item.id}>
                   <th scope="row">
+                    <div className={compare.selecting ? styles.pickCell : undefined}>
+                    <PickMark select={compare} ticker={item.ticker} />
+                    <div>
                     {hasMarketPrice(item.ticker) ? (
                       <Link
                         href={`/positions/${encodeURIComponent(item.ticker)}`}
                         className={styles.holdingLink}
                         title={item.securityName || item.ticker}
+                        {...pickProps(compare, item.ticker)}
                       >
                         {formatSymbol(item.ticker)}
                       </Link>
@@ -615,6 +650,8 @@ export function DashboardClient({
                       {formatPercent(item.weightPct, { decimals: 1 })}
                       <span className={styles.ofTotal}>{account ? ' of account' : ' of total'}</span>
                     </span>
+                    </div>
+                    </div>
                   </th>
                   {columns.map((column) =>
                     column === 'today' ? (

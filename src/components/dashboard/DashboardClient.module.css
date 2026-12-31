@@ -514,3 +514,24 @@ a.holdingLink[href]:active {
   color: var(--text-muted);
   font-size: 12px;
 }
+
+/* Compare and View all, side by side at the top of Top holdings */
+.holdingsActions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* While picking: the tick before each holding's name */
+.pickCell {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+/* Best and worst: the tick, while picking, before the symbol */
+.moverName {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
