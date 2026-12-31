@@ -200,3 +200,21 @@ describe('Milestone notifications', () => {
     expect(items.filter((item) => item.category === 'milestone')).toHaveLength(1);
   });
 });
+
+describe('read list trimming', () => {
+  it('keeps only ids of notifications still in the feed', async () => {
+    const { keepIdsOf, shortNotificationId } = await import('@/lib/notifications/readState');
+    const read = { seenAt: 5, ids: ['old-1', 'old-2', 'live-1'] };
+    const kept = keepIdsOf(read, [{ id: 'live-1' }, { id: 'live-2' }]);
+    expect(kept).toEqual({ seenAt: 5, ids: [shortNotificationId('live-1')] });
+  });
+
+  it('never drops an id saved by another device while trimming', async () => {
+    const { trimReadIds, shortNotificationId: s } = await import('@/lib/notifications/readState');
+    const earlier = { seenAt: 5, ids: ['gone', 'shown'] };
+    // Another device cleared "fresh" between the read and the save
+    const latest = { seenAt: 9, ids: ['gone', 'shown', 'fresh'] };
+    const out = trimReadIds(earlier, latest, [{ id: 'shown' }]);
+    expect(out).toEqual({ seenAt: 9, ids: [s('shown'), s('fresh')] });
+  });
+});

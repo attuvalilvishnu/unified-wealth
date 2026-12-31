@@ -6,7 +6,12 @@ import { brokerRequestsOf } from '@/lib/admin/brokerageChoices';
 import { getAuthenticatedContext } from '@/lib/supabase/server';
 import { readUserSetting, saveUserSetting } from '@/lib/supabase/userSettings';
 import { SAMPLE_CONNECTIONS, SAMPLE_TRANSACTIONS } from '@/lib/sample/portfolioSample';
-import { mergeReadStates, normalizeReadState } from '@/lib/notifications/readState';
+import {
+  mergeReadStates,
+  normalizeReadState,
+  TRIM_AT,
+  trimReadIds,
+} from '@/lib/notifications/readState';
 import { mapAccountRow } from '@/lib/portfolio/snapshots';
 import { readHiddenBrokerages } from '@/lib/portfolio/hiddenBrokerages';
 import { isClearedMessage } from '@/lib/community/clearedChats';
@@ -319,10 +324,22 @@ export async function GET() {
       return tb - ta;
     });
 
-    return NextResponse.json({
-      items: items.slice(0, 14),
-      read: normalizeReadState(await readUserSetting(ctx, 'notifications_read')),
-    });
+    let read = normalizeReadState(await readUserSetting(ctx, 'notifications_read'));
+    // A long list is trimmed to the notifications still in the feed, so it never fills up and
+    // pushes out ids still needed (they would show as unread again on other devices). Read again
+    // just before saving, so a clear saved meanwhile from another device is kept.
+    if (read.ids.length > TRIM_AT) {
+      try {
+        const latest = await readUserSetting(ctx, 'notifications_read');
+        const trimmed = trimReadIds(read, latest, items);
+        const { error } = await saveUserSetting(ctx, 'notifications_read', trimmed);
+        if (!error) read = trimmed;
+      } catch (err) {
+        console.warn('[api/notifications] Read list not trimmed:', err?.message);
+      }
+    }
+
+    return NextResponse.json({ items: items.slice(0, 14), read });
   } catch (err) {
     console.error('[api/notifications] GET error:', err);
     return NextResponse.json({ items: [] }, { status: 200 });

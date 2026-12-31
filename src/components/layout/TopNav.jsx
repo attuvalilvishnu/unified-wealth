@@ -39,6 +39,7 @@ import { AiIcon } from '@/components/assistant/AiIcon';
 import { clearStoredActivity } from '@/components/auth/IdleLogoutGuard';
 import {
   isNotificationUnread,
+  keepIdsOf,
   loadLocalReadState,
   mergeReadStates,
   saveLocalReadState,
@@ -259,7 +260,9 @@ export function TopNav({ unreadMessageCount: initialUnreadMessages = 0, onQuickS
     setNotifLoaded(true);
     // Sample data has no login to keep this with.
     if (!data.read) return;
-    const local = loadLocalReadState();
+    // Only this device's clears of what is shown now: older ids the login's copy has dropped
+    // are not sent back, so its list stays short.
+    const local = keepIdsOf(loadLocalReadState(), items);
     // The login's copy second: it has what other devices cleared since this one last looked.
     const merged = mergeReadStates(local, data.read);
     setReadState(merged);

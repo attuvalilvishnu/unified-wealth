@@ -48,6 +48,36 @@ export function mergeReadStates(a, b) {
   });
 }
 
+/** Ids past this many are trimmed to the notifications still in the feed. */
+export const TRIM_AT = 100;
+
+/**
+ * The read state with only the ids of notifications in `items`: one gone from the feed needs no
+ * id kept, so the list never fills and pushes out ids that are still needed.
+ */
+export function keepIdsOf(read, items) {
+  const inFeed = new Set(
+    (Array.isArray(items) ? items : [])
+      .map((item) => item?.id)
+      .filter(Boolean)
+      .map(shortNotificationId)
+  );
+  const state = normalizeReadState(read);
+  return { seenAt: state.seenAt, ids: state.ids.filter((id) => inFeed.has(id)) };
+}
+
+/**
+ * `latest` with the ids trimmed to `items`, but only those that were in `earlier` and are gone
+ * from the feed: an id saved in between (a clear on another device) is always kept.
+ */
+export function trimReadIds(earlier, latest, items) {
+  const before = normalizeReadState(earlier);
+  const kept = new Set(keepIdsOf(before, items).ids);
+  const dropped = new Set(before.ids.filter((id) => !kept.has(id)));
+  const state = normalizeReadState(latest);
+  return { seenAt: state.seenAt, ids: state.ids.filter((id) => !dropped.has(id)) };
+}
+
 export function isNotificationUnread(item, read) {
   if (item.id && read.ids.includes(shortNotificationId(item.id))) return false;
   if (item.priority === 'high') return true;
