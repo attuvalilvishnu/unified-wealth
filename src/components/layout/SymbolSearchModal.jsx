@@ -5,11 +5,14 @@ import { useRouter } from 'next/navigation';
 import { ArrowRight, Loader2, Search, X } from 'lucide-react';
 import { Badge } from '@/components/common/Badge';
 import { InstrumentLogo } from '@/components/common/InstrumentLogo';
+import { hasMarketPrice } from '@/lib/portfolio/planAccounts';
 import { formatCurrency, formatSymbol } from '@/utils/format';
 import styles from './SymbolSearchModal.module.css';
 
 /**
- * Searches the holdings and takes any other symbol as typed. What is picked opens its page, or
+ * Searches the holdings, and any stock or fund by part of its symbol or company name (Yahoo's
+ * search, through /api/instruments/search). A symbol is taken as typed only when that search
+ * can't be reached. What is picked opens its page, or
  * goes to `onSelect` as `{ ticker, name, assetType, currency }` (only `ticker` when not held).
  * `inline` shows it in place, in the window it is part of, instead of over the page.
  */
@@ -20,6 +23,9 @@ export function SymbolSearchModal({ open, onClose, onSelect, inline = false }) {
   const [holdings, setHoldings] = useState([]);
   const [loaded, setLoaded] = useState(false);
   const loading = open && !loaded;
+  // What the stock search found for a query: { q, results }; results null when it failed.
+  const [found, setFound] = useState({ q: '', results: [] });
+  const typed = query.trim();
 
   useEffect(() => {
     if (!open) return;
@@ -46,6 +52,25 @@ export function SymbolSearchModal({ open, onClose, onSelect, inline = false }) {
     }
   }, [open, loaded]);
 
+  useEffect(() => {
+    if (!open || !typed || typeof fetch !== 'function') return;
+    let cancelled = false;
+    const timer = setTimeout(() => {
+      fetch(`/api/instruments/search?q=${encodeURIComponent(typed)}`)
+        .then((res) => (res.ok ? res.json() : { results: null }))
+        .catch(() => ({ results: null }))
+        .then((data) => {
+          if (!cancelled) {
+            setFound({ q: typed, results: Array.isArray(data?.results) ? data.results : null });
+          }
+        });
+    }, 250);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [open, typed]);
+
   const handleClose = () => {
     setQuery('');
     onClose();
@@ -68,7 +93,8 @@ export function SymbolSearchModal({ open, onClose, onSelect, inline = false }) {
   const uniqueHoldings = useMemo(() => {
     const map = new Map();
     for (const h of holdings) {
-      if (!h?.ticker) continue;
+      // A group plan's fund has no market page or price to look up.
+      if (!h?.ticker || !hasMarketPrice(h.ticker)) continue;
       const sym = formatSymbol(h.ticker);
       const existing = map.get(sym);
       const mv = Number(h.marketValue || 0);
@@ -95,18 +121,32 @@ export function SymbolSearchModal({ open, onClose, onSelect, inline = false }) {
       (item) =>
         item.symbol.toLowerCase().includes(q) ||
         item.ticker.toLowerCase().includes(q) ||
-        item.name.toLowerCase().includes(q)
+        item.name.toLowerCase().includes(q),
     );
   }, [uniqueHoldings, query]);
 
-  const directTicker = useMemo(() => {
-    const cleaned = query.trim().toUpperCase().replace(/\s+/g, '');
+  const searched = typed !== '' && found.q === typed;
+  const searching = typed !== '' && !searched;
+  // Stocks the search found that aren't already among the matching holdings.
+  const online = useMemo(() => {
+    if (!searched || !found.results) return [];
+    const held = new Set(filtered.flatMap((f) => [f.symbol.toUpperCase(), f.ticker.toUpperCase()]));
+    return found.results.filter(
+      (r) => !held.has(r.symbol.toUpperCase()) && !held.has(formatSymbol(r.symbol).toUpperCase()),
+    );
+  }, [searched, found, filtered]);
+
+  // What was typed, as a symbol, unless it is already one of the matching holdings.
+  const typedSymbol = useMemo(() => {
+    const cleaned = typed.toUpperCase().replace(/\s+/g, '');
     if (!cleaned || !/^[A-Z0-9.-]{1,12}$/.test(cleaned)) return null;
     const alreadyExact = filtered.some(
-      (f) => f.symbol.toUpperCase() === cleaned || f.ticker.toUpperCase() === cleaned
+      (f) => f.symbol.toUpperCase() === cleaned || f.ticker.toUpperCase() === cleaned,
     );
     return alreadyExact ? null : cleaned;
-  }, [query, filtered]);
+  }, [typed, filtered]);
+  // Offered as typed only when the stock search couldn't be reached.
+  const directTicker = searched && !found.results ? typedSymbol : null;
 
   const pick = (item) => {
     handleClose();
@@ -124,8 +164,13 @@ export function SymbolSearchModal({ open, onClose, onSelect, inline = false }) {
           e.preventDefault();
           if (filtered.length > 0) {
             pick(filtered[0]);
+          } else if (online.length > 0) {
+            pick({ ticker: online[0].symbol, name: online[0].name });
           } else if (directTicker) {
             pick({ ticker: directTicker });
+          } else if (searching && typedSymbol) {
+            // Enter before the search answers: take the symbol as typed, as before.
+            pick({ ticker: typedSymbol });
           }
         }}
       >
@@ -135,10 +180,10 @@ export function SymbolSearchModal({ open, onClose, onSelect, inline = false }) {
           type="text"
           className={styles.input}
           placeholder={
-              inline
-                ? 'Search any stock or ETF'
-                : 'Search symbol or company (e.g. XEQT, VFV, AAPL)...'
-            }
+            inline
+              ? 'Search any stock or ETF'
+              : 'Search symbol or company (e.g. XEQT, VFV, AAPL)...'
+          }
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           aria-label="Search symbol"
@@ -199,6 +244,39 @@ export function SymbolSearchModal({ open, onClose, onSelect, inline = false }) {
               </>
             )}
 
+            {online.length > 0 && (
+              <>
+                <div className={styles.sectionLabel}>Stocks and funds</div>
+                {online.map((r) => (
+                  <button
+                    key={r.symbol}
+                    type="button"
+                    className={styles.itemBtn}
+                    onClick={() => pick({ ticker: r.symbol, name: r.name })}
+                  >
+                    <div className={styles.itemLeft}>
+                      <InstrumentLogo symbol={r.symbol} securityName={r.name} size={30} />
+                      <div className={styles.itemText}>
+                        <span className={styles.itemSymbol}>{r.symbol}</span>
+                        <span className={styles.itemName}>{r.name}</span>
+                      </div>
+                    </div>
+                    <div className={styles.itemRight}>
+                      {r.exchange && <Badge tone="neutral">{r.exchange}</Badge>}
+                      <ArrowRight size={14} />
+                    </div>
+                  </button>
+                ))}
+              </>
+            )}
+
+            {searching && (
+              <div className={styles.empty} role="status">
+                <Loader2 size={18} className={styles.spinIcon} />
+                <span>Searching stocks and funds…</span>
+              </div>
+            )}
+
             {directTicker && (
               <>
                 <div className={styles.sectionLabel}>Lookup symbol</div>
@@ -223,9 +301,15 @@ export function SymbolSearchModal({ open, onClose, onSelect, inline = false }) {
               </>
             )}
 
-            {filtered.length === 0 && !directTicker && (
+            {searched && filtered.length === 0 && online.length === 0 && !directTicker && (
+              <div className={styles.empty} role="status">
+                No stock or fund found for “{typed}”. Check the spelling, or try the company name.
+              </div>
+            )}
+            {!typed && filtered.length === 0 && (
               <div className={styles.empty}>
-                Type any ticker symbol (e.g. VFV.TO, AAPL, XEQT){onSelect ? '.' : ' to open its details.'}
+                Type a symbol or company name (e.g. VFV, Apple, XEQT)
+                {onSelect ? '.' : ' to open its details.'}
               </div>
             )}
           </>

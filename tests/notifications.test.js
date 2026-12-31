@@ -154,14 +154,29 @@ describe('Read notifications', () => {
   });
 
   it('stays small and ignores bad values', () => {
-    const ids = Array.from({ length: 200 }, (_, i) => `trade-${'x'.repeat(80)}-${i}`);
+    const ids = Array.from({ length: 400 }, (_, i) => `trade-${'x'.repeat(80)}-${i}`);
     const read = normalizeReadState({ seenAt: 9e15, ids: [null, 5, ...ids] });
-    expect(read.ids).toHaveLength(60);
-    expect(new Set(read.ids).size).toBe(60);
-    expect(JSON.stringify(read).length).toBeLessThan(1000);
+    expect(read.ids).toHaveLength(300);
+    expect(new Set(read.ids).size).toBe(300);
+    expect(JSON.stringify(read).length).toBeLessThan(5000);
     expect(read.seenAt).toBeLessThan(Date.now() + 2 * 86400000);
     expect(normalizeReadState({ seenAt: 'x', ids: 'y' })).toEqual({ seenAt: 0, ids: [] });
     expect(normalizeReadState(read).ids).toEqual(read.ids);
+  });
+});
+
+describe('Read on one device, read on the other', () => {
+  it('keeps what another device just cleared, even when this one remembers many', async () => {
+    const { mergeReadStates, isNotificationUnread } = await import('@/lib/notifications/readState');
+    // This device remembers 300 old clears; the other just cleared five trades.
+    const local = { seenAt: 1000, ids: Array.from({ length: 300 }, (_, i) => `old-${i}`) };
+    const fresh = Array.from({ length: 5 }, (_, i) => `trade-acct-BUY-VFV-2026-12-31-${i}`);
+    const server = { seenAt: 1000, ids: fresh };
+    const merged = mergeReadStates(local, server);
+    // A sync re-recorded them, so their time is after seenAt: only their ids keep them read.
+    for (const id of fresh) {
+      expect(isNotificationUnread({ id, timestamp: new Date(5000).toISOString() }, merged)).toBe(false);
+    }
   });
 });
 

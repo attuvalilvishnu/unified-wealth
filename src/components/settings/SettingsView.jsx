@@ -39,6 +39,9 @@ import { BrokerageConnectionRow } from './BrokerageConnectionRow';
 import { DeleteAccountCard } from './DeleteAccountCard';
 import styles from './SettingsView.module.css';
 
+// Imports shown at a time in the history.
+const HISTORY_PAGE = 3;
+
 const noopSubscribe = () => () => {};
 const getServerFalse = () => false;
 
@@ -77,7 +80,7 @@ export function SettingsView({
   const swipeTabsRef = useRef(null);
   useSwipeTabs(swipeTabsRef);
   const router = useRouter();
-  const { displayCurrency, setDisplayCurrency, theme, setTheme, user, wealthsimplePlan, setWealthsimplePlan, wealthsimpleRates, showAiButton, setShowAiButton, marketAlerts, setMarketAlerts, pushOff, setPushAlert, lowCashTime, setLowCashTime, defaultLowCashTime, priceAlerts } =
+  const { displayCurrency, setDisplayCurrency, theme, setTheme, user, wealthsimplePlan, setWealthsimplePlan, wealthsimpleRates, showAiButton, setShowAiButton, showMutualFunds, setShowMutualFunds, marketAlerts, setMarketAlerts, pushOff, setPushAlert, lowCashTime, setLowCashTime, defaultLowCashTime, priceAlerts } =
     usePreferences();
   const [aiBusy, setAiBusy] = useState(false);
   const [aiError, setAiError] = useState('');
@@ -384,6 +387,20 @@ export function SettingsView({
       setPlanBusy(false);
     }
   };
+  const [fundsBusy, setFundsBusy] = useState(false);
+  const [fundsError, setFundsError] = useState('');
+  const handleMutualFundsChange = async (show) => {
+    if (show === showMutualFunds) return;
+    setFundsError('');
+    setFundsBusy(true);
+    try {
+      await setShowMutualFunds(show);
+    } catch (err) {
+      setFundsError(err?.message || 'Could not save your choice.');
+    } finally {
+      setFundsBusy(false);
+    }
+  };
   const handleAiButtonChange = async (show) => {
     if (show === showAiButton) return;
     setAiError('');
@@ -397,6 +414,8 @@ export function SettingsView({
     }
   };
 
+  // The latest few imports at first; more on asking.
+  const [historyShown, setHistoryShown] = useState(HISTORY_PAGE);
   const importHistory = [
     ...csvHistory.map((item) => ({
       id: item.id,
@@ -669,6 +688,39 @@ export function SettingsView({
                     ? 'After you save, every member can see your total portfolio value and all-time return in dollars. With your percentages, they can also work out about how much is in each position.'
                     : 'Only you can see your total portfolio value and all-time return in dollars.'}
               </p>
+            </div>
+
+            <div className={styles.field}>
+              <span className={styles.label}>Mutual funds in stock lists</span>
+              <div className={styles.segmented} role="group" aria-label="Mutual funds in stock lists">
+                {[
+                  [false, 'Hide'],
+                  [true, 'Show'],
+                ].map(([value, label]) => (
+                  <button
+                    key={label}
+                    type="button"
+                    aria-pressed={showMutualFunds === value}
+                    disabled={fundsBusy}
+                    className={`${styles.segBtn} ${
+                      showMutualFunds === value ? styles.segBtnActive : ''
+                    }`}
+                    onClick={() => handleMutualFundsChange(value)}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+              <p className={styles.muted}>
+                Mutual funds, like a group plan&rsquo;s RRSP or pension, have no live price. Hidden,
+                they are left out of Top holdings and Positions, but still count in your totals and
+                show under Accounts. Saved right away.
+              </p>
+              {fundsError && (
+                <p className={styles.errorMsg} role="alert">
+                  {fundsError}
+                </p>
+              )}
             </div>
 
             {errorMsg && (
@@ -969,7 +1021,7 @@ export function SettingsView({
             />
           ) : (
             <div className={styles.historyList}>
-              {importHistory.map((item) => (
+              {importHistory.slice(0, historyShown).map((item) => (
                 <div key={item.id} className={styles.historyRow}>
                   <div>
                     <strong>{item.title}</strong>
@@ -985,6 +1037,18 @@ export function SettingsView({
                   </div>
                 </div>
               ))}
+              {importHistory.length > historyShown && (
+                <div className={styles.showMoreRow}>
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    pill
+                    onClick={() => setHistoryShown((n) => n + HISTORY_PAGE)}
+                  >
+                    Show more ({importHistory.length - historyShown} left)
+                  </Button>
+                </div>
+              )}
             </div>
           )}
         </Card>

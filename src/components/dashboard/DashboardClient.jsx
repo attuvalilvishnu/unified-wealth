@@ -81,6 +81,7 @@ import { WatchlistCard } from '@/components/watchlist/WatchlistCard';
 import { totalOwed } from '@/lib/portfolio/liabilities';
 import { PortfolioValueChart } from './PortfolioValueChart';
 import { EditFavoritesModal } from './modals/EditFavoritesModal';
+import { hasMarketPrice, isMutualFund } from '@/lib/portfolio/planAccounts';
 import styles from './DashboardClient.module.css';
 
 function statusTone(status) {
@@ -117,6 +118,7 @@ export function DashboardClient({
     dashboardLayout,
     watchlist,
     user,
+    showMutualFunds,
   } = usePreferences();
   // A member with no portfolio yet: the cards that would be empty are left out
   const generic = user?.hasPortfolio === false && !isSample;
@@ -282,7 +284,7 @@ export function DashboardClient({
       : Array.from(returnBySymbol, ([symbol, { totalReturnPct }]) => ({
           symbol,
           pct: totalReturnPct,
-        }));
+        })).filter((m) => hasMarketPrice(m.symbol)); // a group plan's funds have no market
     return {
       gainers: all
         .filter((m) => m.pct >= 0)
@@ -314,11 +316,8 @@ export function DashboardClient({
     const inAccount = account
       ? combineSameInvestment(summary.holdings.filter((h) => h.accountId === account.id))
       : allHoldings;
-    // Mutual funds (a group plan's) left out when the card is set to hide them
-    const combined =
-      options.mutualFunds === false
-        ? inAccount.filter((item) => String(item.assetType || '').toLowerCase() !== 'mutual fund')
-        : inAccount;
+    // Mutual funds (a group plan's) left out unless shown in Settings: they have no market price
+    const combined = showMutualFunds ? inAccount : inAccount.filter((item) => !isMutualFund(item));
     const total = combined.reduce((sum, item) => sum + Number(item.marketValueDisplay || 0), 0);
     const sortValue = {
       value: (item) => item.marketValueDisplay,
@@ -598,13 +597,20 @@ export function DashboardClient({
               {items.map((item) => (
                 <tr key={item.id}>
                   <th scope="row">
-                    <Link
-                      href={`/positions/${encodeURIComponent(item.ticker)}`}
-                      className={styles.holdingLink}
-                      title={item.securityName || item.ticker}
-                    >
-                      {formatSymbol(item.ticker)}
-                    </Link>
+                    {hasMarketPrice(item.ticker) ? (
+                      <Link
+                        href={`/positions/${encodeURIComponent(item.ticker)}`}
+                        className={styles.holdingLink}
+                        title={item.securityName || item.ticker}
+                      >
+                        {formatSymbol(item.ticker)}
+                      </Link>
+                    ) : (
+                      // A group plan's fund: valued from its statements, no market page
+                      <span className={styles.holdingLink} title={item.securityName || item.ticker}>
+                        {formatSymbol(item.ticker)}
+                      </span>
+                    )}
                     <span className={`${styles.holdingSub} tabular-nums`}>
                       {formatPercent(item.weightPct, { decimals: 1 })}
                       <span className={styles.ofTotal}>{account ? ' of account' : ' of total'}</span>

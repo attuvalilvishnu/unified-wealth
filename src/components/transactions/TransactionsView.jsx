@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useSwipeTabs } from '@/lib/hooks/useSwipeTabs';
 import Link from 'next/link';
+import { PositionLink } from '@/components/common/PositionLink';
 import { ArrowLeftRight, ArrowUpDown, Repeat, Search } from 'lucide-react';
 import {
   ActivityFeed,
@@ -869,8 +870,9 @@ export function TransactionsView({
                           </td>
                           <td>
                             {tx.ticker ? (
-                              <Link
-                                href={`/positions/${encodeURIComponent(tx.ticker)}`}
+                              <PositionLink
+                                as="span"
+                                ticker={tx.ticker}
                                 className={styles.symbolLink}
                               >
                                 <InstrumentLogo
@@ -879,7 +881,7 @@ export function TransactionsView({
                                   size={24}
                                 />
                                 <strong>{formatSymbol(tx.ticker)}</strong>
-                              </Link>
+                              </PositionLink>
                             ) : (
                               <strong>—</strong>
                             )}

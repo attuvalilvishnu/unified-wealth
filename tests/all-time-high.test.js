@@ -31,4 +31,16 @@ describe('allTimeHigh', () => {
     expect(allTimeHigh([], 10)).toBeNull();
     expect(allTimeHigh([{ date: '2024-01-01', close: 5 }], 10)).toBeNull();
   });
+  it('keeps the old high and its date when the price only repeats it', () => {
+    const flat = [
+      { date: '2025-11-07', close: 65.21 },
+      { date: '2025-12-01', close: 60 },
+    ];
+    expect(allTimeHigh(flat, 65.21)).toEqual({
+      price: 65.21,
+      date: '2025-11-07',
+      fromHighPct: 0,
+      atHigh: true,
+    });
+  });
 });

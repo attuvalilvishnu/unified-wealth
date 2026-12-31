@@ -1,3 +1,5 @@
+import { checkedDividendYield } from './dividendFrequency';
+import { dropSpikes } from './tradedHistory';
 import { getInstrumentCatalogProfile, normalizeLookupSymbol } from './etfCatalog';
 
 const CHART_TIMEOUT_MS = 5000;
@@ -24,7 +26,7 @@ function barExtras(quote, i) {
 
 // Raised when what a symbol's market data holds changes (the 30-minute week, the 4 PM close),
 // so copies saved before are not served
-const MARKET_DATA_VERSION = 5;
+const MARKET_DATA_VERSION = 8;
 const MAX_SYMBOL_CACHE = 100;
 
 const UA = 'Mozilla/5.0';
@@ -835,7 +837,8 @@ export async function fetchInstrumentMarketData(rawSymbol) {
     }
   }
 
-  const mergedHistory = mergeMaxAndDailyHistory(maxHist, parsedChart?.history || []);
+  // One-point bad prints left out, so the chart and its all-time high are of real prices
+  const mergedHistory = dropSpikes(mergeMaxAndDailyHistory(maxHist, parsedChart?.history || []));
 
   const result = {
     symbol,
@@ -849,6 +852,17 @@ export async function fetchInstrumentMarketData(rawSymbol) {
     weekHistory: week?.intradayHistory || [],
     fundamentals: fundamentals || null,
   };
+  // Yahoo's yield checked against the payments themselves (it can mix up currencies).
+  if (result.fundamentals && (result.fundamentals.dividendYieldPct != null || result.dividends.length > 0)) {
+    result.fundamentals = {
+      ...result.fundamentals,
+      dividendYieldPct: checkedDividendYield(
+        result.fundamentals.dividendYieldPct,
+        result.dividends,
+        Number(resolvedQuote?.price)
+      ),
+    };
+  }
 
   if (useCache && (result.liveAvailable || result.fundamentalsLive)) {
     if (symbolCache.size >= MAX_SYMBOL_CACHE) {
@@ -979,8 +993,9 @@ export async function fetchLiveQuotesBatch(symbols = []) {
               currency: r?.currency || null,
               name: r?.longName || r?.shortName || null,
               marketTime: toIsoTime(r?.regularMarketTime),
-              // Already a percentage here, unlike in quoteSummary
-              dividendYieldPct: rawNum(r?.dividendYield),
+              // Already a percentage here, unlike in quoteSummary. Over 100% is Yahoo mixing up
+              // currencies (a dividend in won over a US dollar price), so it is left out.
+              dividendYieldPct: rawNum(r?.dividendYield) <= 100 ? rawNum(r?.dividendYield) : null,
             };
             quotes[origSym] = quoteObj;
             batchQuoteCache.set(origSym, {

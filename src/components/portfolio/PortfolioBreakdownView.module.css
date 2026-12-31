@@ -602,7 +602,7 @@
   border-color: var(--border-default);
 }
 
-.tableRow:hover .holdingSymbol {
+a.tableRow:hover .holdingSymbol {
   color: #2dd4bf;
 }
 

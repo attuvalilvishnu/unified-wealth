@@ -105,13 +105,24 @@ const GENERIC_PRIMARY_HREFS = new Set([
 ]);
 const GENERIC_BOTTOM_HREFS = ['/dashboard', '/plan', '/watchlist', '/tax', '/community'];
 
-function saveReadState(read) {
+/**
+ * Saves what was read with the login, so other devices see it read too. A failed save is tried
+ * once more, then said in the console; the next look at the bell on this device sends it again.
+ */
+function saveReadState(read, retry = true) {
   fetch('/api/notifications', {
     method: 'PATCH',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(read),
     keepalive: true,
-  }).catch(() => {});
+  })
+    .then((res) => {
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    })
+    .catch((err) => {
+      if (retry) setTimeout(() => saveReadState(read, false), 2000);
+      else console.warn('[notifications] Read state not saved for other devices:', err?.message);
+    });
 }
 
 function formatNotifTime(iso) {
@@ -249,7 +260,8 @@ export function TopNav({ unreadMessageCount: initialUnreadMessages = 0, onQuickS
     // Sample data has no login to keep this with.
     if (!data.read) return;
     const local = loadLocalReadState();
-    const merged = mergeReadStates(data.read, local);
+    // The login's copy second: it has what other devices cleared since this one last looked.
+    const merged = mergeReadStates(local, data.read);
     setReadState(merged);
     saveLocalReadState(merged);
     // Read here before it was saved with the login, or while offline.

@@ -104,6 +104,15 @@ export async function PATCH(request) {
     return NextResponse.json({ showAiButton: body.showAiButton });
   }
 
+  // Saved on its own: whether mutual funds show in stock lists.
+  if (typeof body.showMutualFunds === 'boolean') {
+    const { error } = await saveMovedSettings({ client: ctx.supabase, user: ctx.user }, { show_mutual_funds: body.showMutualFunds });
+    if (error) {
+      return NextResponse.json({ error: 'Failed to save your choice' }, { status: 500 });
+    }
+    return NextResponse.json({ showMutualFunds: body.showMutualFunds });
+  }
+
   // Also kept with the login and saved on its own.
   if (typeof body.marketAlerts === 'boolean') {
     const { error } = await saveMovedSettings({ client: ctx.supabase, user: ctx.user }, { market_alerts: body.marketAlerts });

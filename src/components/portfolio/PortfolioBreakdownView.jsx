@@ -2,6 +2,7 @@
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
+import { PositionLink, positionHref } from '@/components/common/PositionLink';
 import { useRouter } from 'next/navigation';
 import {
   ArrowDown,
@@ -130,7 +131,7 @@ function getSliceHref(slice) {
   if (!slice) return null;
   if (slice.label === 'CASH') return '/accounts/cash';
   if (slice.label === 'OTHER') return null;
-  return `/positions/${encodeURIComponent(slice.rawTicker || slice.label)}`;
+  return positionHref(slice.rawTicker || slice.label);
 }
 
 /** What the holdings can be sorted by, and the column that shows it. */
@@ -600,7 +601,7 @@ export function PortfolioBreakdownView({
           share: h.marketValueDisplay / otherVal,
           pct: (h.marketValueDisplay / total) * 100,
           color: sliceColor(idx),
-          href: `/positions/${encodeURIComponent(h.rawTicker || h.symbol)}`,
+          href: positionHref(h.rawTicker || h.symbol),
         }));
       }
     }
@@ -1368,9 +1369,9 @@ export function PortfolioBreakdownView({
                   item.securityName.trim().toUpperCase() !== item.symbol.toUpperCase();
 
                 return (
-                  <Link
+                  <PositionLink
                     key={item.symbol}
-                    href={`/positions/${encodeURIComponent(item.rawTicker || item.symbol)}`}
+                    ticker={item.rawTicker || item.symbol}
                     className={styles.tableRow}
                   >
                     {/* Col 1: Holdings */}
@@ -1485,7 +1486,7 @@ export function PortfolioBreakdownView({
                         </span>
                       )}
                     </div>
-                  </Link>
+                  </PositionLink>
                 );
               })}
             </div>

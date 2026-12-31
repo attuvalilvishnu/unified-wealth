@@ -807,6 +807,30 @@ export function v1LiveChangePct(t, quote) {
   return ((1 + t.returnPct / 100) * (quote.price / t.price) - 1) * 100;
 }
 
+/**
+ * An open V1 trade's Change cell. With a live quote, the live change leads (what the trade is
+ * at now, for reference) and the close-based change sits under it; without one, the close leads.
+ */
+export function ChangeCell({ change, live, part }) {
+  if (live == null) {
+    return (
+      <td className={`${styles.num} ${tone(change)}`}>
+        {pct(change)}
+        <span className={styles.under}>{money((part * change) / 100, { signed: true })}</span>
+      </td>
+    );
+  }
+  return (
+    <td className={`${styles.num} ${tone(live)}`}>
+      <span title="At the live quote: an estimate, for reference only">live {pct(live)}</span>
+      <span className={styles.under}>{money((part * live) / 100, { signed: true })}</span>
+      <span className={styles.under} title="At the last close, which V1’s sales and results use">
+        close {pct(change)} · {money((part * change) / 100, { signed: true })}
+      </span>
+    </td>
+  );
+}
+
 export function TradeTables({ strategy, amount }) {
   const [shown, setShown] = useState(PAGE);
   const part = amount / strategy.slots;
@@ -832,8 +856,8 @@ export function TradeTables({ strategy, amount }) {
       ) : (
         <>
           <p className={styles.note}>
-            Close is the last day’s close, which V1’s sales and results use. Live is the market’s
-            quote, and “live ≈” what the trade would be at it: for reference only.
+            Live is the market’s quote now, and what the trade is at it: for reference only. Close
+            is the last day’s close, which V1’s sales and results use.
           </p>
           <div className={styles.tableWrap}>
             <table className={`${styles.table} tabular-nums`}>
@@ -870,24 +894,11 @@ export function TradeTables({ strategy, amount }) {
                       ${t.price.toFixed(2)}
                       <LiveQuote quote={live[t.symbol]} />
                     </td>
-                    <td className={`${styles.num} ${tone(t.returnPct)}`}>
-                      {pct(t.returnPct)}
-                      <span className={styles.under}>
-                        {money((part * t.returnPct) / 100, { signed: true })}
-                      </span>
-                      {v1LiveChangePct(t, live[t.symbol]) != null && (
-                        <span
-                          className={styles.under}
-                          title="At the live quote: an estimate, for reference only"
-                        >
-                          live ≈{' '}
-                          {money((part * v1LiveChangePct(t, live[t.symbol])) / 100, {
-                            signed: true,
-                          })}{' '}
-                          ({pct(v1LiveChangePct(t, live[t.symbol]))})
-                        </span>
-                      )}
-                    </td>
+                    <ChangeCell
+                      change={t.returnPct}
+                      live={v1LiveChangePct(t, live[t.symbol])}
+                      part={part}
+                    />
                     <td className={`${styles.num} ${styles.wide}`}>{t.sellBy}</td>
                   </tr>
                 ))}

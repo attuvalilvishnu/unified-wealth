@@ -1,3 +1,4 @@
+import { hasMarketPrice } from '@/lib/portfolio/planAccounts';
 const isCrypto = (holding) => String(holding.assetType || '').toLowerCase() === 'crypto';
 const isCash = (holding) => String(holding.assetType || '').toLowerCase() === 'cash';
 
@@ -34,7 +35,8 @@ export function marketDayName(day, now = Date.now()) {
 /** Crypto needs its currency: a bare ticker such as BTC is also the ticker of a US fund. */
 export function quoteSymbolOf(holding) {
   const ticker = String(holding.ticker || '').trim().toUpperCase();
-  if (!ticker || isCash(holding)) return null;
+  // A group plan's fund (GROUP-…) has no market price: valued from its statements only.
+  if (!ticker || isCash(holding) || !hasMarketPrice(ticker)) return null;
   return isCrypto(holding) ? `${ticker}-${holding.currency || 'CAD'}` : ticker;
 }
 

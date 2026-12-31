@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from 'react';
 import Link from 'next/link';
+import { positionHref } from '@/components/common/PositionLink';
 import {
   ArrowDownLeft,
   ArrowLeftRight,
@@ -182,14 +183,18 @@ export function TransactionDetailModal({
           {tx.ticker && (
             <div className={styles.detailRow}>
               <span className={styles.detailKey}>Symbol</span>
-              <Link
-                href={`/positions/${encodeURIComponent(tx.ticker)}`}
-                className={styles.detailVal}
-                style={{ color: 'var(--accent-emerald-bright)', textDecoration: 'underline' }}
-                onClick={onClose}
-              >
-                {formatSymbol(tx.ticker)}
-              </Link>
+              {positionHref(tx.ticker) ? (
+                <Link
+                  href={positionHref(tx.ticker)}
+                  className={styles.detailVal}
+                  style={{ color: 'var(--accent-emerald-bright)', textDecoration: 'underline' }}
+                  onClick={onClose}
+                >
+                  {formatSymbol(tx.ticker)}
+                </Link>
+              ) : (
+                <span className={styles.detailVal}>{formatSymbol(tx.ticker)}</span>
+              )}
             </div>
           )}
           {Number(tx.quantity || 0) !== 0 && (

@@ -1,7 +1,6 @@
 'use client';
 
 import { useMemo, useState } from 'react';
-import Link from 'next/link';
 import { Download, Plus, Search, SlidersHorizontal, Trash2 } from 'lucide-react';
 import { PageHeader } from '@/components/common/PageHeader';
 import { CurrencySwitch } from '@/components/common/CurrencySwitch';
@@ -26,6 +25,8 @@ import {
   HIDDEN_AMOUNT,
 } from '@/utils/format';
 import { quoteSymbolOf } from '@/lib/portfolio/dayChange';
+import { PositionLink } from '@/components/common/PositionLink';
+import { isMutualFund } from '@/lib/portfolio/planAccounts';
 import { WatchButton } from '@/components/watchlist/WatchButton';
 import styles from './HoldingsView.module.css';
 
@@ -90,7 +91,7 @@ function HoldingRow({
 
   return (
     <li className={styles.item}>
-      <Link href={`/positions/${encodeURIComponent(item.ticker)}`} className={styles.row}>
+      <PositionLink ticker={item.ticker} className={styles.row}>
         <div className={styles.rowLeft}>
           <InstrumentLogo
             symbol={item.ticker}
@@ -126,7 +127,7 @@ function HoldingRow({
             <span className={styles.weight}> · {weightPct.toFixed(1)}% of list</span>
           </span>
         </div>
-      </Link>
+      </PositionLink>
       {watchSymbol && <WatchButton symbol={watchSymbol} plain />}
       {onDelete && (
         <Button variant="ghost" size="sm" aria-label={`Delete ${symbol}`} onClick={onDelete}>
@@ -147,7 +148,7 @@ export function HoldingsView({
   onDeleteManualHolding,
 }) {
   const brokerageLabel = useBrokerageLabel();
-  const { displayCurrency, setDisplayCurrency, hideBalances } = usePreferences();
+  const { displayCurrency, setDisplayCurrency, hideBalances, showMutualFunds } = usePreferences();
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [search, setSearch] = useState('');
   const [brokerageFilter, setBrokerageFilter] = useState('ALL');
@@ -175,12 +176,13 @@ export function HoldingsView({
   const summary = useMemo(
     () =>
       buildPortfolioSummary({
-        holdings: initialHoldings,
+        // Mutual funds (a group plan's) left out unless shown in Settings: no market price
+        holdings: showMutualFunds ? initialHoldings : initialHoldings.filter((h) => !isMutualFund(h)),
         accounts,
         fxRate,
         displayCurrency,
       }),
-    [initialHoldings, accounts, fxRate, displayCurrency]
+    [initialHoldings, accounts, fxRate, displayCurrency, showMutualFunds]
   );
 
   const brokerages = useMemo(

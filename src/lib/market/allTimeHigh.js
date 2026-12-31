@@ -14,8 +14,12 @@ export function allTimeHigh(history, price = null) {
   }
   if (!best) return null;
   const now = Number(price);
-  if (Number.isFinite(now) && now > 0 && now >= best.price) {
+  if (Number.isFinite(now) && now > 0 && now > best.price) {
     return { price: now, date: null, fromHighPct: 0, atHigh: true };
+  }
+  // Level with the old high (a stock that has not traded since keeps repeating it): that day's high
+  if (Number.isFinite(now) && now > 0 && now === best.price) {
+    return { ...best, fromHighPct: 0, atHigh: true };
   }
   const fromHighPct =
     Number.isFinite(now) && now > 0 ? ((now - best.price) / best.price) * 100 : null;

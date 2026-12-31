@@ -59,6 +59,8 @@ const PreferencesContext = createContext({
   setHiddenBrokerages: async () => {},
   showAiButton: false,
   setShowAiButton: async () => {},
+  showMutualFunds: false,
+  setShowMutualFunds: async () => {},
   saveProfile: async () => {},
   deletionRequestedAt: null,
   setDeletionRequestedAt: () => {},
@@ -120,6 +122,7 @@ export function PreferencesProvider({
     initialUser?.hiddenBrokerages || []
   );
   const [showAiButton, setShowAiButtonState] = useState(initialUser?.showAiButton === true);
+  const [showMutualFunds, setShowMutualFundsState] = useState(initialUser?.showMutualFunds === true);
   // Kept here so Settings still shows the request after it is closed and opened again.
   const [deletionRequestedAt, setDeletionRequestedAt] = useState(
     initialUser?.deletionRequestedAt || null
@@ -246,6 +249,20 @@ export function PreferencesProvider({
       if (!res.ok) throw new Error(data.error || 'Unable to save your choice.');
     }
     setShowAiButtonState(show);
+  };
+
+  /** Whether mutual funds (a group plan's, with no market price) show in stock lists. */
+  const setShowMutualFunds = async (show) => {
+    if (initialUser?.id) {
+      const res = await fetch('/api/profile', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ showMutualFunds: show }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || 'Unable to save your choice.');
+    }
+    setShowMutualFundsState(show);
   };
 
   /** Whether to send a notification when the market opens and closes. */
@@ -517,6 +534,8 @@ export function PreferencesProvider({
         setHiddenBrokerages,
         showAiButton,
         setShowAiButton,
+        showMutualFunds,
+        setShowMutualFunds,
         saveProfile,
         deletionRequestedAt,
         setDeletionRequestedAt,

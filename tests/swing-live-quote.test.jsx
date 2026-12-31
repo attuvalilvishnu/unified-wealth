@@ -70,3 +70,25 @@ it('estimates a V1 open trade at the live quote from its last close', async () =
   expect(v1LiveChangePct(t, { price: 102.01 })).toBeCloseTo(2.01, 6);
   expect(v1LiveChangePct(t, null)).toBeNull();
 });
+
+it('V1 Change leads with the live change when there is a quote, close under it', async () => {
+  const { ChangeCell } = await import('@/components/trading/SwingView');
+  const row = (props) =>
+    render(
+      <table>
+        <tbody>
+          <tr>
+            <ChangeCell {...props} />
+          </tr>
+        </tbody>
+      </table>,
+    );
+  const { container, unmount } = row({ change: 0, live: -1.3, part: 666.67 });
+  const cell = container.querySelector('td');
+  expect(cell.textContent).toMatch(/^live\s*[−-]1\.3%/);
+  expect(cell.textContent).toMatch(/close \+0\.0%/);
+  unmount();
+  const plain = row({ change: 2.5, live: null, part: 1000 }).container.querySelector('td');
+  expect(plain.textContent).toMatch(/^\+2\.5%/);
+  expect(plain.textContent).not.toMatch(/live/);
+});

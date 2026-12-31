@@ -14,6 +14,7 @@ import {
 import { startTransition, useCallback, useEffect, useMemo, useState, useSyncExternalStore, useRef } from 'react';
 import { useSwipeTabs } from '@/lib/hooks/useSwipeTabs';
 import Link from 'next/link';
+import { PositionLink } from '@/components/common/PositionLink';
 import { useRouter } from 'next/navigation';
 import { useRefreshPages } from '@/lib/hooks/useRefreshPages';
 import {
@@ -1741,9 +1742,9 @@ export function AccountDetailClient({
   const holdingsList = (
     <div className={`${styles.holdingsCardList} ${isStockAccountView ? styles.stockHoldingsList : ''}`}>
       {(isStockAccountView ? sortedStockHoldings : summary.holdings).map((holding) => (
-          <Link
+          <PositionLink
             key={holding.id}
-            href={`/positions/${encodeURIComponent(holding.ticker)}`}
+            ticker={holding.ticker}
             className={`${styles.holdingItem} ${
               isStockAccountView ? styles.stockHoldingItem : ''
             }`}
@@ -1833,7 +1834,7 @@ export function AccountDetailClient({
                 </span>
               )}
             </div>
-          </Link>
+          </PositionLink>
         ))}
     </div>
   );
@@ -2808,9 +2809,9 @@ export function AccountDetailClient({
               />
             ) : (
               summary.holdings.map((h) => (
-                <Link
+                <PositionLink
                   key={`tab-h-${h.id}`}
-                  href={`/positions/${encodeURIComponent(h.ticker)}`}
+                  ticker={h.ticker}
                   className={styles.holdingItem}
                 >
                   <div className={styles.holdingLeft}>
@@ -2839,7 +2840,7 @@ export function AccountDetailClient({
                       {maskOrFormat(h.marketValueDisplay, displayCurrency)}
                     </span>
                   </div>
-                </Link>
+                </PositionLink>
               ))
             )}
           </div>

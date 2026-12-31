@@ -149,10 +149,10 @@ it('keeps only sizes and settings each card can take', () => {
     transactions: { type: 'dividends' },
     chart: { range: 'ALL' },
   });
-  expect(optionsOf(layout, 'holdings')).toEqual({ account: 'all', count: 10, mutualFunds: true, sort: 'value', columns: ['value', 'today'] });
+  expect(optionsOf(layout, 'holdings')).toEqual({ account: 'all', count: 10, sort: 'value', columns: ['value', 'today'] });
   expect(sizeOf(layout, 'holdings')).toBe('full');
   // The default layout uses the default of each.
-  expect(optionsOf({ ...layout, isMine: false }, 'holdings')).toEqual({ account: 'all', count: 5, mutualFunds: true, sort: 'value', columns: ['today', 'return', 'value'] });
+  expect(optionsOf({ ...layout, isMine: false }, 'holdings')).toEqual({ account: 'all', count: 5, sort: 'value', columns: ['today', 'return', 'value'] });
   expect(sizeOf({ ...layout, isMine: false }, 'holdings')).toBe('half');
 });
 

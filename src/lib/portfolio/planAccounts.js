@@ -428,3 +428,14 @@ export function statementGrowthOf(holdings = []) {
     }));
   });
 }
+
+/**
+ * Whether a holding trades on a market, so it has live prices and a market page. A group plan's
+ * holdings (GROUP-…) are funds valued from its statements only, so they are kept out of search,
+ * the stock price card, the watchlist and live strips, and are not linked to a market page.
+ */
+export const hasMarketPrice = (ticker) => !/^GROUP-/i.test(String(ticker || ''));
+
+/** A mutual fund holding: a group plan's fund or one its broker calls a mutual fund. */
+export const isMutualFund = (holding) =>
+  String(holding?.assetType || '').toLowerCase() === 'mutual fund' || !hasMarketPrice(holding?.ticker);

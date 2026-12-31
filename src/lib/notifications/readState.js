@@ -1,6 +1,7 @@
 // Which notifications were read: everything up to `seenAt` (ms), plus the single ones in `ids`.
-// It is saved with the login, which travels in a cookie, so ids are shortened and limited.
-const MAX_IDS = 60;
+// It is saved in the user_settings table; ids are shortened and limited, newest kept. The limit is
+// well above the 14 shown, so ids cleared on one device are not crowded out by another's.
+const MAX_IDS = 300;
 const DAY_MS = 86400000;
 const SHORT_ID = /^#[0-9a-z]{1,11}$/;
 
@@ -34,7 +35,10 @@ export function normalizeReadState(saved) {
   };
 }
 
-/** Joins two states. What was read in either one stays read. */
+/**
+ * Joins two states. What was read in either one stays read; if the ids are over the limit, the
+ * second state's are the ones kept, so pass the newer one second.
+ */
 export function mergeReadStates(a, b) {
   const left = normalizeReadState(a);
   const right = normalizeReadState(b);

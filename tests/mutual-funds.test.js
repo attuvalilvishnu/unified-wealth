@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { normalizeAssetClass } from '../src/lib/portfolio/calculator';
 import { DASHBOARD_SECTIONS } from '../src/lib/portfolio/dashboardLayout';
 import { mapManualHoldingRow } from '../src/lib/portfolio/snapshots';
+import { isMutualFund } from '../src/lib/portfolio/planAccounts';
 
 describe('mutual funds', () => {
   it('are a group plan’s funds, also those saved before as "Other"', () => {
@@ -23,11 +24,18 @@ describe('mutual funds', () => {
     expect(normalizeAssetClass('Mutual Fund')).toBe('Mutual funds');
   });
 
-  it('can be left out of the top holdings card', () => {
+  it('are hidden from stock lists by one setting, not a dashboard card option', () => {
     const holdings = DASHBOARD_SECTIONS.find((section) => section.id === 'holdings');
-    expect(holdings.options.find((option) => option.key === 'mutualFunds')).toMatchObject({
-      label: 'Mutual funds',
-      fallback: true,
-    });
+    expect(holdings.options.find((option) => option.key === 'mutualFunds')).toBeUndefined();
+    expect(isMutualFund({ ticker: 'GROUP-RPP-1', assetType: 'Mutual Fund' })).toBe(true);
+    expect(isMutualFund({ ticker: 'TDB902', assetType: 'Mutual Fund' })).toBe(true);
+    expect(isMutualFund({ ticker: 'XEQT.TO', assetType: 'ETF' })).toBe(false);
+  });
+});
+
+describe('the mutual funds setting', () => {
+  it('is saved with the member and starts hidden', async () => {
+    const { MOVED_SETTINGS } = await import('../src/lib/supabase/userSettings');
+    expect(MOVED_SETTINGS).toContain('show_mutual_funds');
   });
 });

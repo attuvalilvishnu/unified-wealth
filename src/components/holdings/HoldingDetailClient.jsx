@@ -50,7 +50,18 @@ import { allTimeHigh } from '@/lib/market/allTimeHigh';
 import { addTrade, barToPoint, groupByClock, groupByMinutes, toCandles } from '@/lib/market/candles';
 import HeldByFunds from '@/components/holdings/HeldByFunds';
 import { FilterPillDropdown } from '@/components/common/FilterPillDropdown';
+import { dividendFrequency } from '@/lib/market/dividendFrequency';
+import { lastTrade, latestDay, noTradeSince, rangesWithTrades } from '@/lib/market/tradedHistory';
 import styles from './HoldingDetailClient.module.css';
+
+/** An ex-dividend date ('2026-12-15') as 'Dec 15, 2026', kept on one line; anything else as given. */
+function exDivLabel(date) {
+  const t = /^\d{4}-\d{2}-\d{2}$/.test(date) ? Date.parse(`${date}T12:00:00Z`) : NaN;
+  if (!Number.isFinite(t)) return date;
+  return new Date(t)
+    .toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' })
+    .replace(/ /g, '\u00a0');
+}
 
 const ACTIVITY_PREVIEW = 6;
 const INSIDE_PREVIEW = 5;
@@ -607,6 +618,11 @@ export function HoldingDetailClient({
     }, [transactions, targetUpper, targetBareUpper, displayCurrency, fxRate, accountById]);
 
   const effectiveDividendYieldPct = effectiveProfile?.dividendYieldPct ?? null;
+  // How often it pays: from its recent payments, else the fund catalog's word for it.
+  const paidHowOften = useMemo(
+    () => dividendFrequency(liveData?.dividends) ?? effectiveProfile?.dividendFrequency ?? null,
+    [liveData, effectiveProfile]
+  );
   const estimatedAnnualIncomeDisplay = useMemo(() => {
     if (!positionTotals || positionTotals.totalMvDisplay <= 0) return 0;
     if (effectiveDividendYieldPct !== null && effectiveDividendYieldPct > 0) {
@@ -724,18 +740,30 @@ export function HoldingDetailClient({
     [liveHistory, headlinePrice]
   );
 
+  // The last day it really traded: a thinly traded stock's price is repeated every day after it.
+  const lastTraded = useMemo(() => lastTrade(liveHistory, liveIntraday), [liveHistory, liveIntraday]);
+  const latestPriceDay = useMemo(() => latestDay(liveHistory, liveIntraday), [liveHistory, liveIntraday]);
+  // Only the ranges with a real trade in them, so none is a flat line of one repeated price.
   const visibleChartRanges = useMemo(
     () =>
-      getAvailableChartRanges(CHART_RANGES, liveHistory, {
-        dateField: 'date',
-        hasIntraday: liveIntraday.length >= 2,
-      }),
-    [liveHistory, liveIntraday.length]
+      rangesWithTrades(
+        getAvailableChartRanges(CHART_RANGES, liveHistory, {
+          dateField: 'date',
+          hasIntraday: liveIntraday.length >= 2,
+        }),
+        lastTraded,
+        latestPriceDay
+      ),
+    [liveHistory, liveIntraday.length, lastTraded, latestPriceDay]
   );
+  // No trade in the last few days: a day change would be a made-up 0.00%.
+  const noRecentTrade = noTradeSince(lastTraded, latestPriceDay);
 
   const effectiveChartRange = visibleChartRanges.some((r) => r.value === chartRange)
     ? chartRange
     : (visibleChartRanges.find((r) => r.value === '3M') ||
+        // The shortest longer one with trades, else the longest there is
+        visibleChartRanges.find((r) => r.days == null || r.days > 90) ||
         visibleChartRanges[visibleChartRanges.length - 1])?.value || '1D';
 
   // Price chart SVG geometry
@@ -1324,6 +1352,11 @@ export function HoldingDetailClient({
                 ? `${formatShortDate(activeHoverPoint.from)} – ${formatShortDate(activeHoverPoint.date)}`
                 : `Close on ${formatShortDate(activeHoverPoint.date)}`}
           </div>
+        ) : noRecentTrade ? (
+          <div className={styles.priceSub}>
+            Last traded {formatShortDate(lastTraded.date)} at{' '}
+            {formatCurrency(lastTraded.close, nativeCurrency)}: no trades since
+          </div>
         ) : dayChangePct !== null && dayChangePct !== undefined ? (
           <div
             className={`${styles.priceChange} ${
@@ -1818,7 +1851,13 @@ export function HoldingDetailClient({
         )}
 
         <dl className={`${styles.stats} ${styles.priceStats} tabular-nums`}>
-          {liveQuote?.dayLow > 0 && liveQuote?.dayHigh > 0 && (
+          {/* Only for a stock that traded lately, and around today's price: Yahoo keeps an old
+              range for one that did not */}
+          {liveQuote?.dayLow > 0 &&
+            liveQuote?.dayHigh > 0 &&
+            !noRecentTrade &&
+            !(headlinePrice > 0 &&
+              (headlinePrice < liveQuote.dayLow * 0.99 || headlinePrice > liveQuote.dayHigh * 1.01)) && (
             <div>
               <dt>Day range</dt>
               <dd>
@@ -1827,7 +1866,8 @@ export function HoldingDetailClient({
               </dd>
             </div>
           )}
-          {week52Progress && (
+          {/* Not for a stock with no trade in the past year: its range is a repeated old price */}
+          {week52Progress && !noTradeSince(lastTraded, latestPriceDay, 365) && (
             <>
               <div>
                 <dt>52-week range</dt>
@@ -1853,7 +1893,11 @@ export function HoldingDetailClient({
                 <dt>All-time high</dt>
                 <dd title="The highest closing price, adjusted for splits">
                   {formatCurrency(highEver.price, nativeCurrency)}
-                  {highEver.atHigh ? ' · today' : highEver.date ? ` · ${formatShortDate(highEver.date)}` : ''}
+                  {highEver.date
+                    ? ` · ${formatShortDate(highEver.date).replace(/ /g, '\u00a0')}`
+                    : highEver.atHigh
+                      ? ' · today'
+                      : ''}
                 </dd>
               </div>
               {highEver.fromHighPct !== null && (
@@ -1924,11 +1968,14 @@ export function HoldingDetailClient({
                 : '—'}
             </span>
             <span className={styles.metricNote}>
-              {effectiveProfile?.exDividendDate
-                ? `Ex-div: ${effectiveProfile.exDividendDate}`
-                : effectiveProfile?.dividendFrequency
-                  ? `Distribution: ${effectiveProfile.dividendFrequency}`
-                  : symbolDividends.length > 0
+              {paidHowOften || effectiveProfile?.exDividendDate
+                ? [
+                    paidHowOften && `Paid ${paidHowOften.toLowerCase()}`.replace(/ /g, '\u00a0'),
+                    effectiveProfile?.exDividendDate && `Ex-div: ${exDivLabel(effectiveProfile.exDividendDate)}`,
+                  ]
+                    .filter(Boolean)
+                    .join(' · ')
+                : symbolDividends.length > 0
                     ? `${symbolDividends.length} payouts recorded`
                     : 'Yield metadata'}
             </span>

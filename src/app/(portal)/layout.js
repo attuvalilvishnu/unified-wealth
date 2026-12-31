@@ -46,6 +46,8 @@ async function PortalSessionShell({ children }) {
         wealthsimplePlan: ctx.user.user_metadata?.wealthsimple_plan || null,
         // Off until the member turns it on in Settings.
         showAiButton: ctx.user.user_metadata?.show_ai_button === true,
+        // Mutual funds (a group plan's) left out of stock lists until shown in Settings.
+        showMutualFunds: ctx.user.user_metadata?.show_mutual_funds === true,
         marketAlerts: ctx.user.user_metadata?.market_alerts === true,
         pushOff: alertsOff(ctx.user),
         // Null follows the admin's default.

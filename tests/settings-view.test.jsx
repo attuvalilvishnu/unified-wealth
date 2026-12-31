@@ -79,6 +79,27 @@ describe('Import history', () => {
   });
 });
 
+describe('Import history, a few at a time', () => {
+  it('shows the 3 latest, and the rest on Show more', () => {
+    const csvHistory = Array.from({ length: 5 }, (_, i) => ({
+      id: `c${i}`, filename: `file-${i}.pdf`, brokerage: 'Questrade', importType: 'transactions',
+      importStatus: 'completed', importedRows: 1, rejectedRows: 0,
+      createdAt: `2026-11-2${i}T10:00:00Z`,
+    }));
+    render(
+      <PreferencesProvider initialCurrency="CAD">
+        <SettingsView csvHistory={csvHistory} />
+      </PreferencesProvider>
+    );
+    const shown = () => screen.getAllByText(/^file-\d\.pdf$/).map((el) => el.textContent);
+    expect(shown()).toEqual(['file-4.pdf', 'file-3.pdf', 'file-2.pdf']);
+    // On a tab not open here, so found by its words
+    fireEvent.click(screen.getByText('Show more (2 left)'));
+    expect(shown()).toHaveLength(5);
+    expect(screen.queryByText(/Show more/)).toBeNull();
+  });
+});
+
 describe('AI button on screen', () => {
   const fab = () => screen.queryByRole('button', { name: 'Open AI Portfolio Assistant' });
   const off = () =>
@@ -378,5 +399,25 @@ describe('Spouse privacy, under Security', () => {
     const call = fetchMock.mock.calls.find(([url, init]) => url === '/api/profile' && init?.method === 'PATCH');
     expect(JSON.parse(call[1].body)).toEqual({ shareFinancesWithSpouse: false });
     expect(screen.getByText(/won’t show your income or refund/)).toBeInTheDocument();
+  });
+});
+
+describe('Mutual funds in stock lists', () => {
+  it('starts hidden and is saved right away when shown', async () => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response(JSON.stringify({ showMutualFunds: true }))
+    );
+    render(
+      <PreferencesProvider initialUser={{ id: 'u', displayName: 'Sam' }}>
+        <SettingsView />
+      </PreferencesProvider>
+    );
+    const group = screen.getByRole('group', { name: 'Mutual funds in stock lists', hidden: true });
+    expect(within(group).getByText('Hide')).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(within(group).getByText('Show'));
+    await waitFor(() => expect(within(group).getByText('Show')).toHaveAttribute('aria-pressed', 'true'));
+    const [, init] = fetchMock.mock.calls.find(([url, o]) => url === '/api/profile' && o?.method === 'PATCH');
+    expect(JSON.parse(init.body)).toEqual({ showMutualFunds: true });
+    fetchMock.mockRestore();
   });
 });
