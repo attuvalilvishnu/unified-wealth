@@ -15,9 +15,11 @@ import { InstrumentLogo } from '@/components/common/InstrumentLogo';
 import { PillSwitch } from '@/components/common/PillSwitch';
 import { usePreferences, useBrokerageLabel } from '@/components/layout/PreferencesContext';
 import { listBrokerages } from '@/lib/portfolio/brokerages';
+import { accountKey, listAccounts } from '@/lib/portfolio/accountFilter';
 import { convertCurrency } from '@/lib/portfolio/calculator';
 import {
   buildDividendAnalytics,
+  isDividendTransaction,
   dividendsForPeriod,
   dividendsHref,
   EXPECTED_PERIOD,
@@ -156,6 +158,8 @@ export function DividendsView({
   const [editingGoal, setEditingGoal] = useState(false);
   const [goalDraft, setGoalDraft] = useState('');
   const [brokerFilter, setBrokerFilter] = useState('ALL');
+  // One account (broker and name), or 'ALL'
+  const [accountFilter, setAccountFilter] = useState('ALL');
   const [chartPeriod, setChartPeriod] = useState('12M');
   // Kept in the address, so the cards on other pages can open the same period.
   const periodParam = useSearchParams()?.get('period');
@@ -184,31 +188,71 @@ export function DividendsView({
     [holdings, transactions]
   );
 
-  const scopedTransactions = useMemo(
+  // The chosen broker first, then (from its accounts) the chosen account
+  const brokerTransactions = useMemo(
     () =>
       brokerFilter === 'ALL'
         ? transactions
         : transactions.filter((t) => t.brokerageName === brokerFilter),
     [transactions, brokerFilter]
   );
-
-  const scopedHoldings = useMemo(
+  const brokerHoldings = useMemo(
     () =>
       brokerFilter === 'ALL'
         ? holdings
         : holdings.filter((h) => h.brokerageName === brokerFilter),
     [holdings, brokerFilter]
   );
-
-  const analytics = useMemo(
+  const brokerAnalytics = useMemo(
     () =>
       buildDividendAnalytics({
-        transactions: scopedTransactions,
-        holdings: scopedHoldings,
+        transactions: brokerTransactions,
+        holdings: brokerHoldings,
         fxRate,
         displayCurrency,
       }),
-    [scopedTransactions, scopedHoldings, fxRate, displayCurrency]
+    [brokerTransactions, brokerHoldings, fxRate, displayCurrency]
+  );
+
+  // Only accounts with dividends to show: paid one, or hold something expected to pay
+  const accountOptions = useMemo(
+    () =>
+      listAccounts([
+        ...brokerTransactions.filter(isDividendTransaction),
+        ...brokerAnalytics.projectedBySymbol
+          .filter((p) => p.expectedAnnual > 0)
+          .flatMap((p) => p.accounts || []),
+      ]),
+    [brokerTransactions, brokerAnalytics]
+  );
+  const shownAccount = accountOptions.some((a) => a.key === accountFilter) ? accountFilter : 'ALL';
+
+  const scopedTransactions = useMemo(
+    () =>
+      shownAccount === 'ALL'
+        ? brokerTransactions
+        : brokerTransactions.filter((t) => accountKey(t) === shownAccount),
+    [brokerTransactions, shownAccount]
+  );
+  const scopedHoldings = useMemo(
+    () =>
+      shownAccount === 'ALL'
+        ? brokerHoldings
+        : brokerHoldings.filter((h) => accountKey(h) === shownAccount),
+    [brokerHoldings, shownAccount]
+  );
+
+  const analytics = useMemo(
+    () =>
+      shownAccount === 'ALL'
+        ? brokerAnalytics
+        : buildDividendAnalytics({
+            transactions: scopedTransactions,
+            holdings: scopedHoldings,
+            fxRate,
+            displayCurrency,
+          }),
+    [shownAccount, brokerAnalytics, scopedTransactions, scopedHoldings, fxRate, displayCurrency]
   );
 
   const yieldOnCostPct = useMemo(() => {
@@ -455,27 +499,55 @@ export function DividendsView({
         value={brokerFilter}
         onChange={(name) => {
           setBrokerFilter(name);
+          // Another broker has other accounts
+          setAccountFilter('ALL');
           setHoverIdx(null);
         }}
       />
 
-      <PillSwitch
-        label="Dividends view"
-        className={styles.viewSwitch}
-        value={isExpected ? 'forecast' : 'earned'}
-        options={[
-          ['earned', 'Earned'],
-          ['forecast', 'Forecast'],
-        ]}
-        onChange={(view) => {
-          if (view === 'forecast') {
-            setLastEarnedPeriod(earnedPeriod);
-            handleEarnedPeriod(EXPECTED_PERIOD);
-          } else {
-            handleEarnedPeriod(lastEarnedPeriod);
-          }
-        }}
-      />
+      <div className={styles.viewRow}>
+        <PillSwitch
+          label="Dividends view"
+          className={styles.viewSwitch}
+          value={isExpected ? 'forecast' : 'earned'}
+          options={[
+            ['earned', 'Earned'],
+            ['forecast', 'Forecast'],
+          ]}
+          onChange={(view) => {
+            if (view === 'forecast') {
+              setLastEarnedPeriod(earnedPeriod);
+              handleEarnedPeriod(EXPECTED_PERIOD);
+            } else {
+              handleEarnedPeriod(lastEarnedPeriod);
+            }
+          }}
+        />
+        {accountOptions.length > 1 && (
+          <FilterPillDropdown
+            ariaLabel="Account"
+            prefix="Account:"
+            phoneShort
+            isActive={shownAccount !== 'ALL'}
+            value={shownAccount}
+            options={[
+              { value: 'ALL', label: 'All accounts', shortLabel: 'All accounts' },
+              ...accountOptions.map((a) => ({
+                value: a.key,
+                label:
+                  brokerFilter === 'ALL'
+                    ? `${a.accountName} · ${brokerageLabel(a.brokerageName)}`
+                    : a.accountName,
+                shortLabel: a.accountName,
+              })),
+            ]}
+            onChange={(key) => {
+              setAccountFilter(key);
+              setHoverIdx(null);
+            }}
+          />
+        )}
+      </div>
 
       <section className={styles.hero} aria-label={isExpected ? 'Dividends expected' : 'Dividends earned'}>
         <DividendsHeading

@@ -494,6 +494,15 @@ a.row[href]:active {
   }
 }
 
+/* Earned / Forecast, and the account, on one row */
+.viewRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+
 /* Earned / Forecast: the page's main choice, so a little bigger than other pill switches */
 .viewSwitch {
   align-self: flex-start;

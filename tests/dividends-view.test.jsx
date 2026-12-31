@@ -202,4 +202,38 @@ describe('Dividends page', () => {
     expect(screen.getByRole('button', { name: 'Earned' })).toHaveAttribute('aria-pressed', 'true');
     window.matchMedia = original;
   });
+
+  it('filters by account, listing only the chosen broker’s accounts with dividends', () => {
+    renderPage();
+    const hero = () => screen.getByRole('region', { name: 'Dividends earned' });
+    const openAccounts = () => fireEvent.click(screen.getByRole('button', { name: 'Account' }));
+
+    openAccounts();
+    // Only accounts with dividends: paid, or expected from what they hold
+    expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual([
+      'All accounts',
+      'TFSA · Wealthsimple',
+      'RRSP · Questrade',
+      'TFSA · Questrade',
+    ]);
+    fireEvent.click(screen.getByRole('option', { name: 'TFSA · Wealthsimple' }));
+    // Only the Wealthsimple TFSA's payouts: 10 + 12 + ... + 22
+    expect(hero()).toHaveTextContent('$112.00');
+
+    // The account stays picked in the forecast
+    fireEvent.click(screen.getByRole('button', { name: 'Forecast' }));
+    expect(screen.getByRole('button', { name: 'Account' })).toHaveTextContent('TFSA');
+    fireEvent.click(screen.getByRole('button', { name: 'Earned' }));
+
+    // Another broker: back to all its accounts. Only its RRSP has dividends there, so there is
+    // no account to choose
+    fireEvent.click(screen.getByRole('tab', { name: 'Questrade' }));
+    expect(hero()).toHaveTextContent('$119.00');
+    expect(screen.queryByRole('button', { name: 'Account' })).not.toBeInTheDocument();
+
+    // Wealthsimple: its accounts with dividends only
+    fireEvent.click(screen.getByRole('tab', { name: 'Wealthsimple' }));
+    expect(hero()).toHaveTextContent('$112.00');
+    expect(screen.queryByRole('button', { name: 'Account' })).not.toBeInTheDocument();
+  });
 });
