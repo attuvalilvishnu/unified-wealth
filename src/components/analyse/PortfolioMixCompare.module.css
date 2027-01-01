@@ -1317,3 +1317,10 @@
     font-size: 11px;
   }
 }
+
+/* Shown for a moment while the page loads, before the mixes saved on this device are read */
+.loadingMixes {
+  padding: var(--space-5) 0;
+  color: var(--text-muted);
+  font-size: 13px;
+}

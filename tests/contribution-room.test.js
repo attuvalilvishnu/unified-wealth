@@ -36,14 +36,12 @@ describe('Contribution room', () => {
   });
 
   it('carries the unused TFSA room from the last CRA figure into a new year, until its CRA figure is in', () => {
-    const contributions = buildRegisteredContributions({
-      accounts,
-      transactions: [
-        tx('t1', 'tfsa', 4000, '2026-03-01'),
-        { ...tx('w1', 'tfsa', 1000, '2026-09-01'), transactionType: 'WITHDRAWAL' },
-        tx('t2', 'tfsa', 500, '2027-01-01'),
-      ],
-    });
+    const transactions = [
+      tx('t1', 'tfsa', 4000, '2026-03-01'),
+      { ...tx('w1', 'tfsa', 1000, '2026-09-01'), transactionType: 'WITHDRAWAL' },
+      tx('t2', 'tfsa', 500, '2027-01-01'),
+    ];
+    const contributions = buildRegisteredContributions({ accounts, transactions });
     const tfsaOn = (today, overrides) =>
       buildContributionRoom({ contributions, today: new Date(today), overrides }).find(
         (r) => r.accountType === 'TFSA'
@@ -56,6 +54,19 @@ describe('Contribution room', () => {
     expect(room.note).toMatch(/not final/);
     expect(room.note).toMatch(/\$6,000 room at the end of 2026/);
     expect(room.note).toMatch(/\$1,000 taken out in 2026/);
+
+    // In USD the figures are converted and the note keeps the CRA's CAD amounts, named as CAD
+    const usd = buildContributionRoom({
+      contributions: buildRegisteredContributions({ accounts, transactions, fxRate: { rate: 1.4 }, targetCurrency: 'USD' }),
+      today: new Date('2027-01-01T17:00:00Z'),
+      overrides: { 2026: { TFSA: 10000 } },
+      fxRate: { rate: 1.4 },
+      targetCurrency: 'USD',
+    }).find((r) => r.accountType === 'TFSA');
+    expect(usd.previousYearClosing).toBeCloseTo(6000 / 1.4, 2);
+    expect(usd.withdrawalsBack).toBeCloseTo(1000 / 1.4, 2);
+    expect(usd.limit).toBeCloseTo(14500 / 1.4, 2);
+    expect(usd.note).toMatch(/\$6,000 CAD room at the end of 2026/);
 
     // Once the 2027 CRA figure is in, it is used as it is; last year's room left still shows beside it
     expect(tfsaOn('2027-01-01T17:00:00Z', { 2026: { TFSA: 10000 }, 2027: { TFSA: 12000 } })).toMatchObject({ limit: 12000, isPersonal: true, previousYearClosing: 6000 });

@@ -1,6 +1,6 @@
 'use client';
 
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import {
   ArrowUpRight,
   Bookmark,
@@ -746,7 +746,21 @@ const TABLE_GROUPS = (years) => [
   },
 ];
 
-export function PortfolioMixCompare({
+// False on the server and while the page first loads in the browser, true after: the mixes
+// start from what was last entered on this device (browser storage the server can't read), so
+// they are drawn only once in the browser, never as the server guessed
+const noSubscribe = () => () => {};
+function useInBrowser() {
+  return useSyncExternalStore(noSubscribe, () => true, () => false);
+}
+
+export function PortfolioMixCompare(props) {
+  const inBrowser = useInBrowser();
+  if (!inBrowser) return <p className={styles.loadingMixes}>Loading your mixes…</p>;
+  return <MixCompare {...props} />;
+}
+
+function MixCompare({
   holdingOptions = [],
   catalog = [],
   plan = null,
