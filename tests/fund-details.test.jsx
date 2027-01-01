@@ -99,6 +99,26 @@ describe('the fund company readers', () => {
     expect(page.holdingsFile).toBe('https://www.blackrock.com/ca/products/1/fund/1.ajax?fileType=csv&fileName=XAAA_holdings');
   });
 
+  it('iShares US: expense ratio, holdings count and the holdings file', () => {
+    const html = `
+      <span>Expense Ratio:</span> <span>Fees as stated in the prospectus</span> <strong>0.03%</strong>
+      <span>Distribution Frequency</span> <span>Quarterly</span>
+      <span>Number of Holdings</span> <span>2,422</span> <span>as of Dec 31, 2026</span>
+      <span>Fund Inception</span> <span>Jan 20, 2004</span>
+      <a href="/us/products/9/made-up-etf/latest-holdings.csv">x</a>`;
+    const page = readISharesPage(html, 'https://www.ishares.com');
+    expect(page).toMatchObject({ merPct: 0.03, dividendFrequency: 'Quarterly', holdingsCount: 2422, inceptionDate: '2004-01-20' });
+    expect(page.holdingsFile).toBe('https://www.ishares.com/us/products/9/made-up-etf/latest-holdings.csv');
+    const list = '<tr><td><a href="/us/products/9/made-up-etf">IAAA</a></td></tr>';
+    expect(findISharesPage(list, 'IAAA')).toBe('https://www.ishares.com/us/products/9/made-up-etf');
+  });
+
+  it('a typed-in fund gets a reader from the company name saved with its values', async () => {
+    const admin = fakeAdmin([{ symbol: 'IAAA', data: { issuer: 'BlackRock iShares' }, status: 'no_reader' }]);
+    const next = await refreshFund(admin, admin.table.get('IAAA'), { now: NOW, readers: { ishares: reader(FILLED) } });
+    expect(next).toMatchObject({ status: 'ok', issuer: 'ishares' });
+  });
+
   it('iShares: finds the fund page in the product list by its ticker', () => {
     const list = '<tr><td><a href="/ca/investors/en/products/111/x">XAAA</a></td></tr><tr><td><a href="/ca/investors/en/products/222/y">XBBB</a></td></tr>';
     expect(findISharesPage(list, 'XBBB.TO')).toContain('/products/222/');
@@ -137,9 +157,10 @@ describe('the fund company readers', () => {
 });
 
 describe('the fund details table', () => {
-  it('picks a reader only for Canadian iShares and Evolve listings', () => {
+  it('picks a reader for iShares (Canada and US) and Evolve (Canada)', () => {
     expect(issuerKeyOf('iShares', 'XAAA.TO')).toBe('ishares');
-    expect(issuerKeyOf('BlackRock', 'IAAA')).toBeNull();
+    expect(issuerKeyOf('BlackRock iShares', 'IAAA')).toBe('ishares');
+    expect(issuerKeyOf('Evolve Funds Group', 'EAAA')).toBeNull();
     expect(issuerKeyOf('Evolve Funds Group', 'EAAA.TO')).toBe('evolve');
     expect(issuerKeyOf('Vanguard', 'VAAA.TO')).toBeNull();
   });
@@ -207,6 +228,11 @@ describe('the fund details table', () => {
     });
     const problems = await refreshAll(admin, { now: NOW, readers: { ishares: read } });
     expect(problems.map((row) => row.symbol)).toEqual(['XBBB.TO']);
+
+    // The admin's Refresh all leaves manual funds alone
+    const before = admin.table.get('VAAA.TO').checked_at;
+    await refreshAll(admin, { now: new Date('2027-01-02T12:00:00Z'), readers: { ishares: read }, autoOnly: true });
+    expect(admin.table.get('VAAA.TO').checked_at).toBe(before);
   });
 });
 
@@ -350,5 +376,27 @@ describe('on screen', () => {
     fireEvent.change(box, { target: { value: 'xnew ' } });
     expect(await screen.findByText('Already in the list')).toBeInTheDocument();
     expect(screen.queryByRole('option', { name: /XNEW/ })).toBeNull();
+  });
+
+  it('the Admin card shows all, auto-read or manual funds; manual ones have no Refresh', () => {
+    vi.stubGlobal('fetch', vi.fn());
+    render(
+      <FundDetailsCard
+        rows={[
+          { symbol: 'XAAA.TO', status: 'ok', data: FILLED },
+          { symbol: 'VBBB', status: 'no_reader', data: FILLED },
+        ]}
+      />
+    );
+    expect(screen.getByRole('button', { name: 'Refresh XAAA' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Refresh VBBB' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Manual' }));
+    expect(screen.queryByRole('link', { name: 'XAAA' })).toBeNull();
+    expect(screen.getByRole('link', { name: 'VBBB' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Refresh all' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Auto-read' }));
+    expect(screen.getByRole('button', { name: 'Refresh all' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'XAAA' })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'VBBB' })).toBeNull();
   });
 });

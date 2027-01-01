@@ -408,7 +408,8 @@
 
 .fundRow {
   display: grid;
-  grid-template-columns: minmax(150px, auto) 1fr auto;
+  /* One width for every row, so the details line up (the longest label fits) */
+  grid-template-columns: 270px minmax(0, 1fr) auto;
   gap: 4px var(--space-3);
   align-items: center;
   padding: 10px 0;

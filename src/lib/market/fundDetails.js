@@ -26,13 +26,13 @@ const NEEDED = [
 ];
 
 /**
- * Which reader, from the fund company's name (Yahoo's or the fund list's) and the symbol: the
- * readers cover Canadian listings only (iShares' US funds are on another site). Null: none.
+ * Which reader, from the fund company's name (Yahoo's or the fund list's) and the symbol: iShares
+ * in Canada and the US, Evolve in Canada. Null: none.
  */
 export function issuerKeyOf(name, symbol = '') {
   const text = String(name || '').toLowerCase();
   const canadian = /\.(TO|NE)$/i.test(String(symbol));
-  if (/ishares|blackrock/.test(text) && canadian) return 'ishares';
+  if (/ishares|blackrock/.test(text)) return 'ishares';
   if (/evolve/.test(text) && canadian) return 'evolve';
   return null;
 }
@@ -105,7 +105,8 @@ async function tellAskers(row, send) {
  * what happened. `issuerName` (Yahoo's) picks the reader for a fund new to the table.
  */
 export async function refreshFund(admin, row, { now = new Date(), readers = READERS, issuerName = null, send = sendPushToUser } = {}) {
-  const issuer = row.issuer || issuerKeyOf(issuerName, row.symbol);
+  // The company name given now, else the one saved with the fund's values (typed-in funds have one)
+  const issuer = row.issuer || issuerKeyOf(issuerName || row.data?.issuer, row.symbol);
   const base = { ...row, issuer, checked_at: now.toISOString() };
   const reader = readers[issuer];
   if (!reader) {
@@ -177,10 +178,15 @@ export function needsAdmin(row) {
   return row.status === 'no_reader' && Object.keys(row.data || {}).length === 0;
 }
 
-/** Every fund, one after another. Returns the rows the admin needs to hear of. */
-export async function refreshAll(admin, { now = new Date(), readers = READERS } = {}) {
+/**
+ * Every fund, one after another (`autoOnly`: only the funds a reader covers, the admin's Refresh
+ * all; the schedule reads all, so a fund whose company gets a reader moves over by itself).
+ * Returns the rows the admin needs to hear of.
+ */
+export async function refreshAll(admin, { now = new Date(), readers = READERS, autoOnly = false } = {}) {
   const problems = [];
   for (const row of await listFundDetails(admin)) {
+    if (autoOnly && row.status === 'no_reader') continue;
     const next = await refreshFund(admin, row, { now, readers });
     if (needsAdmin(next)) problems.push(next);
   }

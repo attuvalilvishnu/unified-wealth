@@ -5,6 +5,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Plus, Search } from 'lucide-react';
 import { Button } from '@/components/common/Button';
 import { Card } from '@/components/common/Card';
+import { PillSwitch } from '@/components/common/PillSwitch';
 import { InstrumentLogo } from '@/components/common/InstrumentLogo';
 import { useSymbolSearch } from '@/lib/market/useSymbolSearch';
 import addStyles from '@/components/analyse/StockAnalyseClient.module.css';
@@ -21,6 +22,15 @@ export function statusOf(row) {
     ? { label: 'Typed in, not updated', tone: 'muted' }
     : { label: 'No reader', tone: 'bad' };
 }
+
+/** Manual: no reader covers the fund's company, so its values change only by hand. */
+export const isManual = (row) => row.status === 'no_reader';
+
+const KINDS = [
+  ['all', 'All'],
+  ['auto', 'Auto-read'],
+  ['manual', 'Manual'],
+];
 
 const VALUE_LABELS = [
   ['Fees', (v) => Number.isFinite(v.merPct) || Number.isFinite(v.managementFeePct)],
@@ -148,6 +158,7 @@ export function FundDetailsCard({ rows: initialRows = [] }) {
   const [message, setMessage] = useState(null);
   const [query, setQuery] = useState('');
   const [confirming, setConfirming] = useState(null);
+  const [kind, setKind] = useState('all');
 
   const send = async (key, body, method = 'POST') => {
     setBusy(key);
@@ -182,8 +193,11 @@ export function FundDetailsCard({ rows: initialRows = [] }) {
   const addedSymbols = useMemo(() => rows.map((row) => row.symbol), [rows]);
   const shown = useMemo(() => {
     const text = query.trim().toUpperCase();
-    return text ? rows.filter((row) => row.symbol.includes(text)) : rows;
-  }, [rows, query]);
+    return rows.filter(
+      (row) =>
+        (kind === 'all' || (kind === 'manual') === isManual(row)) && (!text || row.symbol.includes(text))
+    );
+  }, [rows, query, kind]);
 
   const counts = rows.reduce((acc, row) => {
     const { label } = statusOf(row);
@@ -198,9 +212,12 @@ export function FundDetailsCard({ rows: initialRows = [] }) {
       actions={
         <div className={styles.fundActions}>
           <AddSymbol onAdd={pick} disabled={Boolean(busy)} added={addedSymbols} />
-          <Button variant="secondary" size="sm" disabled={Boolean(busy)} onClick={() => send('all', { all: true })}>
-            {busy === 'all' ? 'Reading…' : 'Refresh all'}
-          </Button>
+          {/* Only the auto-read funds can be read again */}
+          {kind === 'auto' && (
+            <Button variant="secondary" size="sm" disabled={Boolean(busy)} onClick={() => send('all', { all: true })}>
+              {busy === 'all' ? 'Reading…' : 'Refresh all'}
+            </Button>
+          )}
         </div>
       }
     >
@@ -214,6 +231,7 @@ export function FundDetailsCard({ rows: initialRows = [] }) {
       ) : (
         <>
           <div className={styles.toolbar}>
+            <PillSwitch label="Show funds" value={kind} options={KINDS} onChange={setKind} />
             <label className={styles.search}>
               <Search size={15} aria-hidden="true" />
               <input
@@ -277,15 +295,18 @@ export function FundDetailsCard({ rows: initialRows = [] }) {
                       </>
                     ) : (
                       <>
-                        <Button
-                          variant="secondary"
-                          size="sm"
-                          disabled={Boolean(busy)}
-                          onClick={() => send(row.symbol, { symbol: row.symbol })}
-                          aria-label={`Refresh ${formatSymbol(row.symbol)}`}
-                        >
-                          {busy === row.symbol ? 'Reading…' : 'Refresh'}
-                        </Button>
+                        {/* A manual fund has no reader: reading it again changes nothing */}
+                        {!isManual(row) && (
+                          <Button
+                            variant="secondary"
+                            size="sm"
+                            disabled={Boolean(busy)}
+                            onClick={() => send(row.symbol, { symbol: row.symbol })}
+                            aria-label={`Refresh ${formatSymbol(row.symbol)}`}
+                          >
+                            {busy === row.symbol ? 'Reading…' : 'Refresh'}
+                          </Button>
+                        )}
                         <Button
                           variant="secondary"
                           size="sm"

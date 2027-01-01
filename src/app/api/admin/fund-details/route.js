@@ -20,7 +20,7 @@ async function adminOnly() {
 
 /**
  * The admin's fund details actions: `{ symbol, issuer }` adds the fund (from the search) or reads
- * it again now; `{ all: true }` reads every fund now. Answers with the whole list.
+ * it again now; `{ all: true }` reads every auto-read fund now. Answers with the whole list.
  */
 export async function POST(request) {
   const { admin, res } = await adminOnly();
@@ -28,7 +28,7 @@ export async function POST(request) {
   const body = await request.json().catch(() => ({}));
   try {
     if (body?.all === true) {
-      await refreshAll(admin);
+      await refreshAll(admin, { autoOnly: true });
     } else {
       const symbol = String(body?.symbol || '').trim().toUpperCase();
       if (!SYMBOL.test(symbol)) return NextResponse.json({ error: 'Symbol is required.' }, { status: 400 });

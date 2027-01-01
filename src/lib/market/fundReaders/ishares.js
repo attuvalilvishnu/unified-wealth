@@ -1,12 +1,15 @@
 import { fetchText, isoDateOf, mixBy, numberOf, parseCsv, tidyName } from './shared';
 
 /**
- * iShares Canada: the fund's page on blackrock.com/ca (fees, distribution frequency, number of
- * holdings, inception) and its holdings file (what it holds, each holding's country and sector).
- * The page address is kept on the fund's row; the file's address is read from the page.
+ * iShares: the fund's page (fees, distribution frequency, number of holdings, inception) and its
+ * holdings file (what it holds, each holding's country and sector). Canadian listings are on
+ * blackrock.com/ca, US ones on ishares.com. The page address is kept on the fund's row; the
+ * file's address is read from the page.
  */
 
 const SITE = 'https://www.blackrock.com';
+const US_SITE = 'https://www.ishares.com';
+const isCanadian = (symbol) => /\.(TO|NE)$/i.test(String(symbol));
 
 /** The page's text without its markup, to read the labelled figures from. */
 function pageText(html) {
@@ -21,25 +24,35 @@ function pageText(html) {
 }
 
 /** The labelled figures on the fund's page. */
-export function readISharesPage(html) {
+export function readISharesPage(html, baseUrl = SITE) {
   const text = pageText(html);
   const pct = (label) => {
     const m = new RegExp(`${label}\\s+(?:as of [A-Z][a-z]{2} \\d{1,2}, \\d{4}\\s+)?(\\d+(?:\\.\\d+)?)%`).exec(text);
     return m ? Number(m[1]) : null;
   };
   const frequency = /Distribution Frequency\s+(Monthly|Quarterly|Semi-Annual|Annual|Annually)/.exec(text)?.[1] || null;
-  const holdings = /Number of Holdings\s+as of ([A-Z][a-z]{2} \d{1,2}, \d{4})\s+([\d,]+)/.exec(text);
-  const underlying = /Number of Underlying Holdings\s+as of [A-Z][a-z]{2} \d{1,2}, \d{4}\s+([\d,]+)/.exec(text);
-  const inception = /Inception Date\s+([A-Z][a-z]{2} \d{1,2}, \d{4})/.exec(text)?.[1] || null;
-  const csv = /href="([^"]*fileType=csv[^"]*)"/.exec(html)?.[1]?.replace(/&amp;/g, '&') || null;
+  // Canada: "Number of Holdings as of <date> 8,102"; US: "Number of Holdings 2,422 as of <date>"
+  const DATE = '[A-Z][a-z]{2} \\d{1,2}, \\d{4}';
+  const holdings =
+    new RegExp(`Number of Holdings\\s+as of ${DATE}\\s+([\\d,]+)`).exec(text) ||
+    new RegExp(`Number of Holdings\\s+([\\d,]+)\\s+as of ${DATE}`).exec(text);
+  const underlying = new RegExp(`Number of Underlying Holdings\\s+as of ${DATE}\\s+([\\d,]+)`).exec(text);
+  const inception = new RegExp(`(?:Inception Date|Fund Inception)\\s+(${DATE})`).exec(text)?.[1] || null;
+  const csv =
+    (/href="([^"]*fileType=csv[^"]*)"/.exec(html) || /href="([^"]*latest-holdings\.csv[^"]*)"/.exec(html))?.[1]?.replace(
+      /&amp;/g,
+      '&'
+    ) || null;
+  // A US fund's "Expense Ratio" is what Canada calls the MER
+  const expense = /Expense Ratio:?\s+(?:Fees as stated in the prospectus\s+)?(\d+(?:\.\d+)?)%/.exec(text);
   return {
     managementFeePct: pct('Management Fee'),
-    merPct: pct('Management Expense Ratio \\(MER\\)'),
+    merPct: pct('Management Expense Ratio \\(MER\\)') ?? (expense ? Number(expense[1]) : null),
     dividendFrequency: frequency === 'Semi-Annual' ? 'Twice a year' : frequency === 'Annually' ? 'Annual' : frequency,
-    holdingsCount: holdings ? numberOf(holdings[2]) : null,
+    holdingsCount: holdings ? numberOf(holdings[1]) : null,
     underlyingHoldingsCount: underlying ? numberOf(underlying[1]) : null,
     inceptionDate: isoDateOf(inception),
-    holdingsFile: csv ? new URL(csv, SITE).toString() : null,
+    holdingsFile: csv ? new URL(csv, baseUrl).toString() : null,
   };
 }
 
@@ -91,22 +104,26 @@ export function readISharesHoldings(csvText) {
 }
 
 const PRODUCT_LIST = `${SITE}/ca/investors/en/products/product-list`;
+const US_PRODUCT_LIST = `${US_SITE}/us/products/etf-investments`;
 
-/** The fund's page address, from the iShares Canada product list: the row with its ticker. */
+/** The fund's page address, from the iShares product list (Canada's or the US one): the row with its ticker. */
 export function findISharesPage(listHtml, symbol) {
+  const canadian = isCanadian(symbol);
   const ticker = String(symbol).replace(/\.(TO|NE)$/i, '').toUpperCase();
   const row = String(listHtml)
     .split('<tr')
     .find((cells) => new RegExp(`>\\s*${ticker.replace(/[.^$]/g, '\\$&')}\\s*<`).test(cells));
-  const path = row && /\/ca\/investors\/en\/products\/\d+\/[a-z0-9-]+/.exec(row)?.[0];
-  return path ? `${SITE}${path}` : null;
+  const path = row && (canadian ? /\/ca\/investors\/en\/products\/\d+\/[a-z0-9-]+/ : /\/us\/products\/\d+\/[a-z0-9-]+/).exec(row)?.[0];
+  return path ? `${canadian ? SITE : US_SITE}${path}` : null;
 }
 
 /** Reads one fund: { values, checks, sourceUrl, sourceDate, sourceLabel }. Throws a plain message. */
 export async function readIShares(row, { fetchTextImpl = fetchText } = {}) {
-  const sourceUrl = row.source_url || findISharesPage(await fetchTextImpl(PRODUCT_LIST), row.symbol);
-  if (!sourceUrl) throw new Error('The fund is not on the iShares Canada product list.');
-  const page = readISharesPage(await fetchTextImpl(sourceUrl));
+  const canadian = isCanadian(row.symbol);
+  const sourceUrl =
+    row.source_url || findISharesPage(await fetchTextImpl(canadian ? PRODUCT_LIST : US_PRODUCT_LIST), row.symbol);
+  if (!sourceUrl) throw new Error(`The fund is not on the iShares ${canadian ? 'Canada' : 'US'} product list.`);
+  const page = readISharesPage(await fetchTextImpl(sourceUrl), new URL(sourceUrl).origin);
   if (!page.holdingsFile) throw new Error('The iShares page has no holdings file link.');
   const holdings = readISharesHoldings(await fetchTextImpl(page.holdingsFile));
   const values = {
