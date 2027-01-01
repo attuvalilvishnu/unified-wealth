@@ -121,4 +121,13 @@ describe('Dividend analytics & next-year projection engine', () => {
     expect(tfsa.amount).toBeCloseTo(xeqt.estimatedAmount * 0.75, 1);
     expect(rrsp.amount).toBeCloseTo(xeqt.estimatedAmount * 0.25, 1);
   });
+
+  it('names the estimate for the year we are in, and the coming year from December', () => {
+    const yearOn = (referenceDate) =>
+      buildDividendAnalytics({ transactions: [], holdings: [], fxRate, referenceDate }).nextYear;
+    expect(yearOn('2027-01-01')).toBe(2027);
+    expect(yearOn('2027-11-30')).toBe(2027);
+    expect(yearOn('2026-12-31')).toBe(2027);
+    expect(yearOn('2027-12-01')).toBe(2028);
+  });
 });

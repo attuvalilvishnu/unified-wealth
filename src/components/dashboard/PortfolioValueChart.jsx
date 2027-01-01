@@ -6,6 +6,7 @@ import { Card } from '@/components/common/Card';
 import { FilterPillDropdown } from '@/components/common/FilterPillDropdown';
 import { usePreferences } from '@/components/layout/PreferencesContext';
 import { getAvailableChartRanges } from '@/lib/market/analyseMetrics';
+import { useCompactViewport } from '@/lib/hooks/useCompactViewport';
 import {
   createFlowBetween,
   dayOf,
@@ -94,6 +95,8 @@ export function PortfolioValueChart({
   const { hideBalances } = usePreferences();
   const gradientId = useId();
   const [range, setRange] = useState(defaultRange);
+  // On a phone the range buttons sit under the chart, closer to the thumb
+  const phone = useCompactViewport(640);
   const [benchmark, setBenchmark] = useState('NONE');
   const [histories, setHistories] = useState({});
   const [hoverIndex, setHoverIndex] = useState(null);
@@ -389,7 +392,7 @@ export function PortfolioValueChart({
   };
 
   return (
-    <Card title="Portfolio value" subtitle={subtitle} actions={controls || undefined}>
+    <Card title="Portfolio value" subtitle={subtitle} actions={(!phone && controls) || undefined}>
       <dl className={`${styles.stats} tabular-nums`}>
         <div>
           <dt>
@@ -474,6 +477,7 @@ export function PortfolioValueChart({
           {dayInProgress ? timeLabel(SESSION_CLOSE) : is1D ? lastPoint.label : formatShortDate(lastPoint.date)}
         </span>
       </div>
+      {phone && controls && <div className={styles.controlsBelow}>{controls}</div>}
       {compared && (
         <p className={styles.note}>
           Dashed line: the same starting value and deposits invested in {benchmark}.

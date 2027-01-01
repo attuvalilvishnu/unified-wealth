@@ -132,7 +132,9 @@ export function buildDividendAnalytics({
     ? new Date(`${referenceDate}T00:00:00Z`)
     : new Date(Date.UTC(local.getFullYear(), local.getMonth(), local.getDate()));
   const currentYear = now.getUTCFullYear();
-  const nextYear = currentYear + 1;
+  // The year the 12-month estimate is named for ("2027 expected"): the year we are in, and the
+  // coming one once December starts, when little of this year is left to forecast.
+  const nextYear = now.getUTCMonth() === 11 ? currentYear + 1 : currentYear;
 
   const cutoff12mDate = new Date(Date.UTC(now.getUTCFullYear() - 1, now.getUTCMonth(), now.getUTCDate()));
   const cutoff12mStr = cutoff12mDate.toISOString().slice(0, 10);

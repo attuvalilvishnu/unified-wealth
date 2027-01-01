@@ -119,6 +119,21 @@
   gap: 8px;
 }
 
+.controlsBelow {
+  margin-top: 12px;
+}
+
+/* Under the chart on a phone: the periods across the full width, the benchmark below them */
+.controlsBelow .ranges {
+  order: -1;
+  display: flex;
+  width: 100%;
+}
+
+.controlsBelow .ranges button {
+  flex: 1 1 0;
+}
+
 .ranges {
   display: inline-flex;
   gap: 2px;
