@@ -199,11 +199,15 @@ describe('Stock & ETF Analyse', () => {
 
     fireEvent.click(screen.getByRole('button', { name: '5Y' }));
     // XEQT.TO only has ~7 years of common history, so 10Y (which VOO has) is turned off, saying
-    // why, and MAX covers the full ~7Y overlap
+    // why in its tooltip, and MAX covers the full ~7Y overlap
     expect(screen.getByRole('button', { name: '10Y' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: '10Y' })).toHaveAttribute(
+      'title',
+      '10Y needs prices for every ticker compared: XEQT has them only since Jan 2020.'
+    );
     expect(
-      screen.getByText('10Y needs prices for every ticker compared: XEQT has them only since Jan 2020.')
-    ).toBeInTheDocument();
+      screen.queryByText('10Y needs prices for every ticker compared: XEQT has them only since Jan 2020.')
+    ).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'MAX' })).toBeInTheDocument();
 
     // Add 3rd ticker SCHD via input + submit

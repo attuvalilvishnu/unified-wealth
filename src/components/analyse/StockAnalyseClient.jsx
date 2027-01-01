@@ -777,7 +777,7 @@ export function StockAnalyseClient({
         ),
     },
     {
-      label: 'Return per year',
+      label: 'Return / yr',
       hidden: !comparison.series.some((s) => s.cagrPct !== null),
       render: (inst) =>
         seriesOf(inst) &&
@@ -795,7 +795,7 @@ export function StockAnalyseClient({
         seriesOf(inst) && formatPercent(seriesOf(inst).maxDrawdownPct, { decimals: 2 }),
     },
     {
-      label: 'Volatility (per year)',
+      label: 'Volatility / yr',
       hidden: !comparison.series.some((s) => s.volatilityPct !== null),
       render: (inst) =>
         seriesOf(inst) &&
@@ -803,7 +803,7 @@ export function StockAnalyseClient({
         `${seriesOf(inst).volatilityPct.toFixed(1)}%`,
     },
     {
-      label: 'Yearly fee (MER)',
+      label: 'Fee (MER)',
       best: best.fee,
       bestLabel: 'Lowest',
       render: (inst) =>
@@ -823,7 +823,7 @@ export function StockAnalyseClient({
     },
     { label: 'Size', render: (inst) => inst.aumOrCap },
     {
-      label: '52-week range',
+      label: '52-wk range',
       render: (inst) =>
         inst.fiftyTwoWeekLow !== null &&
         inst.fiftyTwoWeekHigh !== null &&
@@ -851,9 +851,11 @@ export function StockAnalyseClient({
     },
   ].filter((row) => !row.hidden);
 
-  // On the Plan page on a laptop the search sits in the tabs bar, in reach however far you scroll;
-  // on a tablet or phone it stays over the figures, so the bar that stays in sight stays slim
+  // On the Plan page on a laptop the search sits in the tabs bar with CAD / USD, in sight however
+  // far you scroll; on a tablet or phone it stays over the figures, so that bar stays slim
   const searchInBar = Boolean(tabsWith) && !isMedium && view === 'securities';
+  // With two or more picks their figures go first in that bar, so they stay in sight too
+  const tilesInBar = searchInBar && selectedTickers.length >= 2;
 
   // Choosing what to compare: the search
   const pickerSection = (
@@ -878,7 +880,9 @@ export function StockAnalyseClient({
               placeholder={
                 selectedTickers.length >= MAX_COMPARE
                   ? '5 is the most you can compare'
-                  : 'Add a symbol, e.g. SCHD'
+                  : searchInBar
+                    ? 'Add a symbol'
+                    : 'Add a symbol, e.g. SCHD'
               }
               aria-label="Add ticker to compare"
               value={searchInput}
@@ -1109,7 +1113,9 @@ export function StockAnalyseClient({
         </PageHeader>
       )}
 
-      {searchInBar ? tabsWith(pickerSection) : tabs}
+      {searchInBar
+        ? tabsWith({ lead: tilesInBar ? tilesList : null, middle: pickerSection })
+        : tabs}
       {!viewShown && (
         <PillSwitch
           label="What to compare"
@@ -1149,7 +1155,7 @@ export function StockAnalyseClient({
           <div className={`${styles.chartAndTable} ${chartFull ? styles.chartWide : ''}`}>
           <div className={styles.chartColumn}>
           {!searchInBar && pickerSection}
-          {tilesList}
+          {!tilesInBar && tilesList}
           {/* Phones show the chart or the details, one at a time, under the figures */}
           <div className={`${styles.segmentGroup} ${styles.phoneSwitch}`} role="group" aria-label="Show">
             {[
@@ -1171,7 +1177,8 @@ export function StockAnalyseClient({
             aria-label="Performance comparison"
             className={phoneView === 'chart' ? undefined : styles.phoneHide}
           >
-            {/* The periods first, in easy reach above the chart, as in the compare summary */}
+            {/* One row over the chart: the periods, then % Return / $10k growth and full width */}
+            <div className={styles.chartHeader}>
             <div className={styles.rangeRow} role="group" aria-label="Comparison timeframe">
               {rangeButtons.map((range) => (
                 <button
@@ -1192,17 +1199,6 @@ export function StockAnalyseClient({
                 </button>
               ))}
             </div>
-            {shortRangeNote && <p className={styles.note}>{shortRangeNote}</p>}
-            <div className={styles.chartHeader}>
-              <p className={styles.note}>
-                {chartGeometry && activeHoverDate
-                  ? formatStamp(activeHoverDate)
-                  : comparison.commonStartDate && comparison.commonEndDate
-                    ? `${formatStamp(comparison.commonStartDate)} – ${formatStamp(
-                        comparison.commonEndDate
-                      )}`
-                    : ''}
-              </p>
               <div className={styles.chartTools}>
               <div className={styles.segmentGroup} role="group" aria-label="Comparison metric">
                 {[
@@ -1234,6 +1230,17 @@ export function StockAnalyseClient({
               </button>
               </div>
             </div>
+            {/* The dates shown, or the one under the pointer; a period too short for every pick
+                says why in its greyed button's tooltip */}
+              <p className={`${styles.note} ${styles.dateNote}`}>
+                {chartGeometry && activeHoverDate
+                  ? formatStamp(activeHoverDate)
+                  : comparison.commonStartDate && comparison.commonEndDate
+                    ? `${formatStamp(comparison.commonStartDate)} – ${formatStamp(
+                        comparison.commonEndDate
+                      )}`
+                    : ''}
+              </p>
 
             {chartGeometry ? (
             <svg
@@ -1445,10 +1452,16 @@ export function StockAnalyseClient({
                       <th scope="row">{row.label}</th>
                       {resolvedInstruments.map((inst) => (
                         <td key={inst.symbol} className="tabular-nums">
-                          {row.render(inst) || <span className={styles.muted}>–</span>}
-                          {row.best === inst.symbol && (
-                            <span className={styles.bestTag}>{row.bestLabel}</span>
-                          )}
+                          {/* The value, and its tag beside it when there is room */}
+                          <span className={styles.valueLine}>
+                            {row.render(inst) || <span className={styles.muted}>–</span>}
+                            {/* "Best" for short; which way is best (Lowest, Smallest…) on hover */}
+                            {row.best === inst.symbol && (
+                              <span className={styles.bestTag} title={row.bestLabel}>
+                                Best
+                              </span>
+                            )}
+                          </span>
                         </td>
                       ))}
                     </tr>

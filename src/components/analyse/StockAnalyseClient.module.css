@@ -22,6 +22,10 @@
   font-size: 12px;
 }
 
+.dateNote {
+  margin: 0 0 6px;
+}
+
 .currencyNote {
   margin-top: 10px;
 }
@@ -253,7 +257,6 @@
 .rangeRow {
   display: flex;
   gap: 4px;
-  margin-bottom: 10px;
   overflow-x: auto;
   scrollbar-width: none;
 }
@@ -401,15 +404,25 @@
   font-weight: 500;
 }
 
+.valueLine {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 4px;
+}
+
+/* Small enough to sit beside its value even with five columns */
 .bestTag {
   display: inline-block;
-  margin-left: 6px;
-  padding: 1px 7px;
+  padding: 0 5px;
   border-radius: var(--radius-pill);
   background: var(--accent-emerald-bg);
   color: var(--accent-emerald-bright);
-  font-size: 11px;
+  font-size: 10px;
   font-weight: 600;
+  line-height: 16px;
+  vertical-align: 1px;
+  white-space: nowrap;
 }
 
 .muted {

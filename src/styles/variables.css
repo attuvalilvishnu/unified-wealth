@@ -63,7 +63,7 @@
   --accent-slate-bg: rgba(100, 116, 139, 0.18);
 
   /* Chart Tokens */
-  --chart-grid: rgba(255, 255, 255, 0.06);
+  --chart-grid: rgba(255, 255, 255, 0.12);
   --chart-stroke: #4cd964;
   --chart-fill-start: rgba(76, 217, 100, 0.24);
   --chart-fill-end: rgba(76, 217, 100, 0.0);
@@ -151,7 +151,7 @@
   --accent-red-text: #b91c1c;
   --accent-red-bg: rgba(209, 52, 56, 0.09);
 
-  --chart-grid: rgba(25, 25, 25, 0.06);
+  --chart-grid: rgba(25, 25, 25, 0.1);
   --chart-stroke: #00875a;
   --chart-fill-start: rgba(0, 135, 90, 0.18);
   --chart-fill-end: rgba(0, 135, 90, 0.0);
