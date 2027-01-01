@@ -23,7 +23,7 @@ import { hasLivePrices, liveStatusOf } from '@/lib/admin/liveAccess';
 import { DELETE as takeBack, POST as ask } from '@/app/api/live-prices/route';
 import { POST as answer } from '@/app/api/admin/members/[id]/live-prices/route';
 import { GET as quotes } from '@/app/api/instruments/quotes/route';
-import { LivePricesCard } from '@/components/settings/LivePricesCard';
+import { LivePricesSection } from '@/components/settings/LivePricesSection';
 import { PreferencesProvider } from '@/components/layout/PreferencesContext';
 import { buildAdminOverview } from '@/lib/admin/members';
 import { AdminView } from '@/components/admin/AdminView';
@@ -137,7 +137,7 @@ describe('the Settings card', () => {
   const show = (user) =>
     render(
       <PreferencesProvider initialUser={user}>
-        <LivePricesCard />
+        <LivePricesSection />
       </PreferencesProvider>
     );
 

@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { Card } from '@/components/common/Card';
 import { LayoutSwitch } from '@/components/dashboard/LayoutSwitch';
+import { LivePricesSection } from './LivePricesSection';
 import styles from './SettingsView.module.css';
 
 export function DashboardLayoutCard() {
@@ -16,6 +17,7 @@ export function DashboardLayoutCard() {
           </Link>
           .
         </p>
+        <LivePricesSection />
       </div>
     </Card>
   );

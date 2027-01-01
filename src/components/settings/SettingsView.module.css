@@ -122,6 +122,14 @@
   align-items: start;
 }
 
+/* A column of cards in the grid, stacked, so a long card beside it leaves no gap */
+.column {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
 .form {
   display: flex;
   flex-direction: column;
@@ -263,6 +271,21 @@
   color: var(--text-primary);
   font-size: 13px;
   font-weight: 500;
+}
+
+.subSection {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--border-subtle);
+}
+
+.subTitle {
+  margin: 0;
+  color: var(--text-primary);
+  font-size: 15px;
+  font-weight: 600;
 }
 
 .inlineLink {

@@ -6,7 +6,6 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Bell, Fingerprint, Moon, RotateCcw, Save, Sun, X } from 'lucide-react';
 import { DashboardLayoutCard } from './DashboardLayoutCard';
-import { LivePricesCard } from './LivePricesCard';
 import { PageHeader } from '@/components/common/PageHeader';
 import { Badge } from '@/components/common/Badge';
 import { Button } from '@/components/common/Button';
@@ -582,239 +581,240 @@ export function SettingsView({
         aria-labelledby="settings-tab-profile"
         hidden={tab !== 'profile'}
       >
-        <Card title="Profile & display preferences">
-          <form id="preferences" className={styles.form} onSubmit={handleSave}>
-            <label className={styles.field}>
-              <span className={styles.label}>Account email</span>
-              <input className={styles.input} value={user?.email || 'Not signed in'} disabled />
-            </label>
+        <div className={styles.column}>
+          <Card title="Profile & display preferences">
+            <form id="preferences" className={styles.form} onSubmit={handleSave}>
+              <label className={styles.field}>
+                <span className={styles.label}>Account email</span>
+                <input className={styles.input} value={user?.email || 'Not signed in'} disabled />
+              </label>
 
-            <label className={styles.field}>
-              <span className={styles.label}>Display name</span>
-              <input
-                className={styles.input}
-                value={displayName}
-                onChange={(e) => setDisplayName(e.target.value)}
-                placeholder="Your name"
-              />
-            </label>
+              <label className={styles.field}>
+                <span className={styles.label}>Display name</span>
+                <input
+                  className={styles.input}
+                  value={displayName}
+                  onChange={(e) => setDisplayName(e.target.value)}
+                  placeholder="Your name"
+                />
+              </label>
 
-            <div className={styles.field}>
-              <span className={styles.label}>Reporting currency</span>
-              <div className={styles.segmented}>
-                {['CAD', 'USD'].map((curr) => (
+              <div className={styles.field}>
+                <span className={styles.label}>Reporting currency</span>
+                <div className={styles.segmented}>
+                  {['CAD', 'USD'].map((curr) => (
+                    <button
+                      key={curr}
+                      type="button"
+                      className={`${styles.segBtn} ${
+                        displayCurrency === curr ? styles.segBtnActive : ''
+                      }`}
+                      onClick={() => setDisplayCurrency(curr)}
+                    >
+                      {curr === 'CAD' ? 'CAD (Canadian Dollar)' : 'USD (US Dollar)'}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className={styles.field}>
+                <span className={styles.label}>Theme preference</span>
+                <div className={styles.segmented}>
                   <button
-                    key={curr}
                     type="button"
-                    className={`${styles.segBtn} ${
-                      displayCurrency === curr ? styles.segBtnActive : ''
-                    }`}
-                    onClick={() => setDisplayCurrency(curr)}
+                    className={`${styles.segBtn} ${theme === 'dark' ? styles.segBtnActive : ''}`}
+                    onClick={() => setTheme('dark')}
                   >
-                    {curr === 'CAD' ? 'CAD (Canadian Dollar)' : 'USD (US Dollar)'}
+                    <Moon size={14} style={{ marginRight: 6, verticalAlign: 'middle' }} />
+                    Dark (default)
                   </button>
-                ))}
-              </div>
-            </div>
-
-            <div className={styles.field}>
-              <span className={styles.label}>Theme preference</span>
-              <div className={styles.segmented}>
-                <button
-                  type="button"
-                  className={`${styles.segBtn} ${theme === 'dark' ? styles.segBtnActive : ''}`}
-                  onClick={() => setTheme('dark')}
-                >
-                  <Moon size={14} style={{ marginRight: 6, verticalAlign: 'middle' }} />
-                  Dark (default)
-                </button>
-                <button
-                  type="button"
-                  className={`${styles.segBtn} ${theme === 'light' ? styles.segBtnActive : ''}`}
-                  onClick={() => setTheme('light')}
-                >
-                  <Sun size={14} style={{ marginRight: 6, verticalAlign: 'middle' }} />
-                  Light
-                </button>
-              </div>
-            </div>
-
-            <div className={styles.field}>
-              <span className={styles.label}>Community allocation sharing (% only)</span>
-              <div className={styles.segmented}>
-                <button
-                  type="button"
-                  className={`${styles.segBtn} ${sharePortfolioPct ? styles.segBtnActive : ''}`}
-                  onClick={() => setSharePortfolioPct(true)}
-                >
-                  Share % only
-                </button>
-                <button
-                  type="button"
-                  className={`${styles.segBtn} ${!sharePortfolioPct ? styles.segBtnActive : ''}`}
-                  onClick={() => {
-                    setSharePortfolioPct(false);
-                    setSharePortfolioValue(false);
-                  }}
-                >
-                  Private
-                </button>
-              </div>
-            </div>
-
-            <div className={styles.field}>
-              <span className={styles.label}>Community dollar totals</span>
-              <div className={styles.segmented} role="group" aria-label="Community dollar totals">
-                {[
-                  [false, 'Hidden'],
-                  [true, 'Show totals'],
-                ].map(([value, label]) => (
                   <button
-                    key={label}
                     type="button"
-                    aria-pressed={sharePortfolioValue === value}
-                    disabled={value && !sharePortfolioPct}
-                    className={`${styles.segBtn} ${
-                      sharePortfolioValue === value ? styles.segBtnActive : ''
-                    }`}
-                    onClick={() => setSharePortfolioValue(value)}
+                    className={`${styles.segBtn} ${theme === 'light' ? styles.segBtnActive : ''}`}
+                    onClick={() => setTheme('light')}
                   >
-                    {label}
+                    <Sun size={14} style={{ marginRight: 6, verticalAlign: 'middle' }} />
+                    Light
                   </button>
-                ))}
+                </div>
               </div>
-              <p className={styles.muted}>
-                {!sharePortfolioPct
-                  ? 'Share your allocation first to show your totals.'
-                  : sharePortfolioValue
-                    ? 'After you save, every member can see your total portfolio value and all-time return in dollars. With your percentages, they can also work out about how much is in each position.'
-                    : 'Only you can see your total portfolio value and all-time return in dollars.'}
-              </p>
-            </div>
 
-            <div className={styles.field}>
-              <span className={styles.label}>Mutual funds in stock lists</span>
-              <div className={styles.segmented} role="group" aria-label="Mutual funds in stock lists">
-                {[
-                  [false, 'Hide'],
-                  [true, 'Show'],
-                ].map(([value, label]) => (
+              <div className={styles.field}>
+                <span className={styles.label}>Community allocation sharing (% only)</span>
+                <div className={styles.segmented}>
                   <button
-                    key={label}
                     type="button"
-                    aria-pressed={showMutualFunds === value}
-                    disabled={fundsBusy}
-                    className={`${styles.segBtn} ${
-                      showMutualFunds === value ? styles.segBtnActive : ''
-                    }`}
-                    onClick={() => handleMutualFundsChange(value)}
+                    className={`${styles.segBtn} ${sharePortfolioPct ? styles.segBtnActive : ''}`}
+                    onClick={() => setSharePortfolioPct(true)}
                   >
-                    {label}
+                    Share % only
                   </button>
-                ))}
+                  <button
+                    type="button"
+                    className={`${styles.segBtn} ${!sharePortfolioPct ? styles.segBtnActive : ''}`}
+                    onClick={() => {
+                      setSharePortfolioPct(false);
+                      setSharePortfolioValue(false);
+                    }}
+                  >
+                    Private
+                  </button>
+                </div>
               </div>
-              <p className={styles.muted}>
-                Mutual funds, like a group plan&rsquo;s RRSP or pension, have no live price. Hidden,
-                they are left out of Top holdings and Positions, but still count in your totals and
-                show under Accounts. Saved right away.
-              </p>
-              {fundsError && (
+
+              <div className={styles.field}>
+                <span className={styles.label}>Community dollar totals</span>
+                <div className={styles.segmented} role="group" aria-label="Community dollar totals">
+                  {[
+                    [false, 'Hidden'],
+                    [true, 'Show totals'],
+                  ].map(([value, label]) => (
+                    <button
+                      key={label}
+                      type="button"
+                      aria-pressed={sharePortfolioValue === value}
+                      disabled={value && !sharePortfolioPct}
+                      className={`${styles.segBtn} ${
+                        sharePortfolioValue === value ? styles.segBtnActive : ''
+                      }`}
+                      onClick={() => setSharePortfolioValue(value)}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+                <p className={styles.muted}>
+                  {!sharePortfolioPct
+                    ? 'Share your allocation first to show your totals.'
+                    : sharePortfolioValue
+                      ? 'After you save, every member can see your total portfolio value and all-time return in dollars. With your percentages, they can also work out about how much is in each position.'
+                      : 'Only you can see your total portfolio value and all-time return in dollars.'}
+                </p>
+              </div>
+
+              <div className={styles.field}>
+                <span className={styles.label}>Mutual funds in stock lists</span>
+                <div className={styles.segmented} role="group" aria-label="Mutual funds in stock lists">
+                  {[
+                    [false, 'Hide'],
+                    [true, 'Show'],
+                  ].map(([value, label]) => (
+                    <button
+                      key={label}
+                      type="button"
+                      aria-pressed={showMutualFunds === value}
+                      disabled={fundsBusy}
+                      className={`${styles.segBtn} ${
+                        showMutualFunds === value ? styles.segBtnActive : ''
+                      }`}
+                      onClick={() => handleMutualFundsChange(value)}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+                <p className={styles.muted}>
+                  Mutual funds, like a group plan&rsquo;s RRSP or pension, have no live price. Hidden,
+                  they are left out of Top holdings and Positions, but still count in your totals and
+                  show under Accounts. Saved right away.
+                </p>
+                {fundsError && (
+                  <p className={styles.errorMsg} role="alert">
+                    {fundsError}
+                  </p>
+                )}
+              </div>
+
+              {errorMsg && (
                 <p className={styles.errorMsg} role="alert">
-                  {fundsError}
+                  {errorMsg}
+                </p>
+              )}
+            </form>
+          </Card>
+        </div>
+
+        <div className={styles.column}>
+          <Card title="Wealthsimple plan">
+            <div id="wealthsimple-plan" className={styles.form}>
+              <p className={styles.muted}>
+                Sets the interest rate on your Wealthsimple savings and chequing accounts. Premium
+                needs $100,000 in assets or $4,000+ a month in direct deposits.
+              </p>
+              <div className={styles.segmented} role="group" aria-label="Wealthsimple plan">
+                {Object.entries(wealthsimpleRates.plans).map(([key, { label }]) => (
+                  <button
+                    key={key}
+                    type="button"
+                    aria-pressed={wealthsimplePlan?.plan === key}
+                    disabled={planBusy}
+                    className={`${styles.segBtn} ${
+                      wealthsimplePlan?.plan === key ? styles.segBtnActive : ''
+                    }`}
+                    onClick={() => handlePlanChange(key)}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+              <p className={styles.muted}>
+                {planRates
+                  ? `Registered savings ${planRates.registered}% · Savings ${planRates.savings}% · Chequing ${planRates.chequing}%`
+                  : 'Not set yet'}
+              </p>
+              <p className={styles.muted}>
+                {wealthsimpleRates.live
+                  ? 'Rates are checked with Wealthsimple every day.'
+                  : `Wealthsimple’s rates as of ${formatShortDate(WEALTHSIMPLE_RATES_DATE)}.`}
+              </p>
+              {planMsg && (
+                <p className={styles.statusMsg} role="status">
+                  {planMsg}
+                </p>
+              )}
+              {planError && (
+                <p className={styles.errorMsg} role="alert">
+                  {planError}
                 </p>
               )}
             </div>
+          </Card>
 
-            {errorMsg && (
-              <p className={styles.errorMsg} role="alert">
-                {errorMsg}
+          <DashboardLayoutCard />
+
+          <Card title="UnifiedWealth AI">
+            <div className={styles.form}>
+              <p className={styles.muted}>
+                Shows a small AI tab at the side of every page except Community. When it is off, you
+                can still open the AI from the top bar.
               </p>
-            )}
-          </form>
-        </Card>
-
-        <Card title="UnifiedWealth AI">
-          <div className={styles.form}>
-            <p className={styles.muted}>
-              Shows a small AI tab at the side of every page except Community. When it is off, you
-              can still open the AI from the top bar.
-            </p>
-            <div className={styles.segmented} role="group" aria-label="AI button on screen">
-              {[
-                [true, 'On'],
-                [false, 'Off'],
-              ].map(([value, label]) => (
-                <button
-                  key={label}
-                  type="button"
-                  aria-pressed={showAiButton === value}
-                  disabled={aiBusy}
-                  className={`${styles.segBtn} ${
-                    showAiButton === value ? styles.segBtnActive : ''
-                  }`}
-                  onClick={() => handleAiButtonChange(value)}
-                >
-                  {label}
-                </button>
-              ))}
+              <div className={styles.segmented} role="group" aria-label="AI button on screen">
+                {[
+                  [true, 'On'],
+                  [false, 'Off'],
+                ].map(([value, label]) => (
+                  <button
+                    key={label}
+                    type="button"
+                    aria-pressed={showAiButton === value}
+                    disabled={aiBusy}
+                    className={`${styles.segBtn} ${
+                      showAiButton === value ? styles.segBtnActive : ''
+                    }`}
+                    onClick={() => handleAiButtonChange(value)}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+              {aiError && (
+                <p className={styles.errorMsg} role="alert">
+                  {aiError}
+                </p>
+              )}
             </div>
-            {aiError && (
-              <p className={styles.errorMsg} role="alert">
-                {aiError}
-              </p>
-            )}
-          </div>
-        </Card>
-
-        <DashboardLayoutCard />
-
-        <LivePricesCard />
-
-        <Card title="Wealthsimple plan">
-          <div id="wealthsimple-plan" className={styles.form}>
-            <p className={styles.muted}>
-              Sets the interest rate on your Wealthsimple savings and chequing accounts. Premium
-              needs $100,000 in assets or $4,000+ a month in direct deposits.
-            </p>
-            <div className={styles.segmented} role="group" aria-label="Wealthsimple plan">
-              {Object.entries(wealthsimpleRates.plans).map(([key, { label }]) => (
-                <button
-                  key={key}
-                  type="button"
-                  aria-pressed={wealthsimplePlan?.plan === key}
-                  disabled={planBusy}
-                  className={`${styles.segBtn} ${
-                    wealthsimplePlan?.plan === key ? styles.segBtnActive : ''
-                  }`}
-                  onClick={() => handlePlanChange(key)}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-            <p className={styles.muted}>
-              {planRates
-                ? `Registered savings ${planRates.registered}% · Savings ${planRates.savings}% · Chequing ${planRates.chequing}%`
-                : 'Not set yet'}
-            </p>
-            <p className={styles.muted}>
-              {wealthsimpleRates.live
-                ? 'Rates are checked with Wealthsimple every day.'
-                : `Wealthsimple’s rates as of ${formatShortDate(WEALTHSIMPLE_RATES_DATE)}.`}
-            </p>
-            {planMsg && (
-              <p className={styles.statusMsg} role="status">
-                {planMsg}
-              </p>
-            )}
-            {planError && (
-              <p className={styles.errorMsg} role="alert">
-                {planError}
-              </p>
-            )}
-          </div>
-        </Card>
-
+          </Card>
+        </div>
       </div>
 
       <div
