@@ -33,7 +33,7 @@ const GROUP_KEY = 'uw_watchlist_group_v1';
 const GROUPS = [
   ['none', 'Newest'],
   ['sector', 'Sector'],
-  ['category', 'Category'],
+  ['alert', 'Closest to alert'],
 ];
 const KIND_KEY = 'uw_watchlist_kind_v1';
 // Which to show, whatever the grouping
@@ -49,7 +49,9 @@ const OWNED = [
   ['owned', 'In your portfolio'],
   ['notOwned', 'Not in your portfolio'],
 ];
-const TYPE_NAMES = { ETF: 'ETFs', Stock: 'Stocks', Crypto: 'Crypto' };
+const VIEW_KEY = 'uw_watchlist_view_v1';
+// All on the list, or only those with price alerts
+const VIEWS = [['all'], ['alerts']];
 
 // A choice kept in the browser for the next visit; on the server, the first
 const choiceListeners = new Set();
@@ -78,18 +80,19 @@ function useStoredChoice(key, choices) {
 }
 
 /**
- * The rows in groups, each group keeping the rows' order (the last added first), the groups in
- * the order of their newest row. Not known yet, or not known at all: 'Other', last.
+ * The rows in groups. By sector, stocks and ETFs together, each group keeping the rows' order (the
+ * last added first), the groups in the order of their newest row; not known yet, or not known at
+ * all: 'Other', last. Closest to alert: one list, the nearest alert first, those without last.
  */
 export function groupRows(rows, by) {
   if (by === 'none') return [{ name: null, rows }];
+  if (by === 'alert') {
+    const away = (row) => (row.alertPct == null ? Infinity : row.alertPct);
+    return [{ name: null, rows: [...rows].sort((a, b) => away(a) - away(b)) }];
+  }
   const nameOf = (row) => {
     const p = row.profile;
     if (!p) return null;
-    if (by === 'category') {
-      if (p.type === 'ETF') return p.category || 'Other ETFs';
-      return TYPE_NAMES[p.type] || null;
-    }
     return p.sector || (p.type === 'Crypto' ? 'Crypto' : null);
   };
   const groups = new Map();
@@ -106,20 +109,30 @@ export function groupRows(rows, by) {
 export function WatchlistClient({ holdings }) {
   const { watchlist, setWatched } = usePreferences();
   const [isSearching, setIsSearching] = useState(false);
+  // Finds one already on the list, by its symbol or name
+  const [query, setQuery] = useState('');
   const [status, setStatus] = useState(null);
   const [groupBy, pickGroup] = useStoredChoice(GROUP_KEY, GROUPS);
   // Picking from the list to compare
   const compare = useCompareSelect();
   const [kind, pickKind] = useStoredChoice(KIND_KEY, KINDS);
   const [owned, pickOwned] = useStoredChoice(OWNED_KEY, OWNED);
+  const [view, pickView] = useStoredChoice(VIEW_KEY, VIEWS);
 
   const rows = useWatchlistRows(holdings, { withProfiles: true }).map((row) => ({
     ...row,
     alertPct: nearestAlertPct(row.alerts, row.price),
   }));
+  const alertCount = rows.filter((row) => row.alerts?.length > 0).length;
+  const needle = query.trim().toLowerCase();
   // One not known yet shows only under All
   const shown = rows.filter(
     (row) =>
+      (!needle ||
+        [row.symbol, formatSymbol(row.symbol), row.name].some((text) =>
+          text?.toLowerCase().includes(needle)
+        )) &&
+      (view === 'all' || row.alerts?.length > 0) &&
       (kind === 'all' || row.profile?.type === kind) &&
       (owned === 'all' || (owned === 'owned') === Boolean(row.holding))
   );
@@ -189,6 +202,14 @@ export function WatchlistClient({ holdings }) {
 
         {rows.length > 0 && (
           <div className={styles.kindRow}>
+            <label className={styles.alertsOnly}>
+              <input
+                type="checkbox"
+                checked={view === 'alerts'}
+                onChange={(e) => pickView(e.target.checked ? 'alerts' : 'all')}
+              />
+              Alerts ({alertCount})
+            </label>
             <FilterPillDropdown
               prefix="Show:"
               ariaLabel="Show"
@@ -221,12 +242,29 @@ export function WatchlistClient({ holdings }) {
         <Card>
           <div className={styles.groupSwitch}>
             <PillSwitch label="Group by" value={groupBy} options={GROUPS} onChange={pickGroup} />
+            <div className={styles.findWrap}>
+              <Search size={15} className={styles.findIcon} aria-hidden="true" />
+              <input
+                type="search"
+                aria-label="Search your watchlist"
+                placeholder="Search your watchlist"
+                className={styles.findInput}
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+              />
+            </div>
             <span className={styles.compareAt}>
               <CompareButton select={compare} />
             </span>
           </div>
           {shown.length === 0 && (
-            <p className={styles.status}>Nothing on your list matches these filters.</p>
+            <p className={styles.status}>
+              {view === 'alerts' && alertCount === 0
+                ? 'No price alerts yet. Tap the bell on a stock to set one.'
+                : needle
+                  ? `Nothing on your list matches “${query.trim()}”.`
+                  : 'Nothing on your list matches these filters.'}
+            </p>
           )}
           {shown.length > 0 &&
             groups.map((group) => (
@@ -283,6 +321,9 @@ export function WatchlistClient({ holdings }) {
                             )}
                           </span>
                           <span className={styles.name}>{row.name}</span>
+                          {row.profile?.type === 'ETF' && row.profile.category && (
+                            <span className={styles.kindTag}>ETF · {row.profile.category}</span>
+                          )}
                         </span>
                       </Link>
                       <div className={`${styles.price} tabular-nums`}>

@@ -162,7 +162,7 @@ it('sets alerts from the bell, and removes them on the row or in the window', as
   expect(symbols()).toEqual(['XEQT.TO']);
 });
 
-it('shows only ETFs or stocks, and groups by category or sector, the last added first', async () => {
+it('shows only ETFs or stocks, and groups stocks and ETFs by sector, the last added first', async () => {
   window.localStorage.removeItem('uw_watchlist_group_v1');
   window.localStorage.removeItem('uw_watchlist_kind_v1');
   show({ watchlist: ['MSFT', 'XEQT.TO', 'AAPL'], priceAlerts: [] });
@@ -172,20 +172,21 @@ it('shows only ETFs or stocks, and groups by category or sector, the last added 
       .getAllByRole('link')
       .map((link) => link.getAttribute('href').split('/').at(-1));
   expect(screen.queryByRole('button', { name: 'Type' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Category' })).toBeNull();
+  // An ETF says its category under its name
+  expect(rows()[1]).toHaveTextContent('ETF · Global Equity');
+  expect(rows()[0]).not.toHaveTextContent('ETF ·');
   // All by default
   expect(screen.getByRole('button', { name: 'Show' })).toHaveTextContent('Show:All');
   const pickKind = (label) => {
     fireEvent.click(screen.getByRole('button', { name: 'Show' }));
     fireEvent.click(screen.getByRole('option', { name: label }));
   };
-  fireEvent.click(screen.getByRole('button', { name: 'Category' }));
-  await waitFor(() => expect(groupSymbols('Global Equity')).toEqual(['XEQT.TO']));
-  expect(groupSymbols('Stocks')).toEqual(['AAPL', 'MSFT']);
-  // Kept for the next visit
-  expect(window.localStorage.getItem('uw_watchlist_group_v1')).toBe('category');
   fireEvent.click(screen.getByRole('button', { name: 'Sector' }));
-  expect(groupSymbols('Information Technology')).toEqual(['AAPL', 'MSFT']);
+  await waitFor(() => expect(groupSymbols('Information Technology')).toEqual(['AAPL', 'MSFT']));
   expect(groupSymbols('Broad market')).toEqual(['XEQT.TO']);
+  // Kept for the next visit
+  expect(window.localStorage.getItem('uw_watchlist_group_v1')).toBe('sector');
   // The filter holds whatever the grouping
   pickKind('Stocks');
   expect(groupSymbols('Information Technology')).toEqual(['AAPL', 'MSFT']);
@@ -196,6 +197,35 @@ it('shows only ETFs or stocks, and groups by category or sector, the last added 
   expect(symbols()).toEqual(['XEQT.TO']);
   pickKind('All');
   expect(symbols()).toEqual(['AAPL', 'XEQT.TO', 'MSFT']);
+});
+
+it('puts the one closest to an alert first, those without alerts last', async () => {
+  window.localStorage.removeItem('uw_watchlist_group_v1');
+  window.localStorage.removeItem('uw_watchlist_view_v1');
+  // XEQT at $40 is 5% from $38; MSFT at $400 is 1% from $396
+  show({ watchlist: ['MSFT', 'AAPL', 'XEQT.TO'], priceAlerts: [below, { ...below, id: 'c', symbol: 'MSFT', currency: 'USD', price: 396 }] });
+  expect(await screen.findByText('Apple Inc.')).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Closest to alert' }));
+  await waitFor(() => expect(symbols()).toEqual(['MSFT', 'XEQT.TO', 'AAPL']));
+  window.localStorage.removeItem('uw_watchlist_group_v1');
+});
+
+it('finds one on the list by its symbol or name', async () => {
+  window.localStorage.removeItem('uw_watchlist_group_v1');
+  window.localStorage.removeItem('uw_watchlist_kind_v1');
+  window.localStorage.removeItem('uw_watchlist_owned_v1');
+  window.localStorage.removeItem('uw_watchlist_view_v1');
+  show({ watchlist: ['MSFT', 'AAPL', 'XEQT.TO'], priceAlerts: [] });
+  expect(await screen.findByText('Apple Inc.')).toBeInTheDocument();
+  const find = screen.getByRole('searchbox', { name: 'Search your watchlist' });
+  fireEvent.change(find, { target: { value: 'apple' } });
+  expect(symbols()).toEqual(['AAPL']);
+  fireEvent.change(find, { target: { value: 'xeqt' } });
+  expect(symbols()).toEqual(['XEQT.TO']);
+  fireEvent.change(find, { target: { value: 'zzz' } });
+  expect(screen.getByText('Nothing on your list matches “zzz”.')).toBeInTheDocument();
+  fireEvent.change(find, { target: { value: '' } });
+  expect(symbols()).toEqual(['XEQT.TO', 'AAPL', 'MSFT']);
 });
 
 it('says which are in your portfolio, and shows only those or only the others', async () => {
@@ -242,7 +272,7 @@ it('picks from the list to compare', async () => {
   show({ watchlist: ['MSFT', 'AAPL', 'XEQT.TO'] });
   expect(await screen.findByText('Apple Inc.')).toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'Compare' }));
-  const picks = screen.getAllByRole('checkbox');
+  const picks = within(screen.getByRole('list', { name: 'Watchlist' })).getAllByRole('checkbox');
   fireEvent.click(picks[0]);
   fireEvent.click(picks[1]);
   const bar = screen.getByRole('region', { name: 'Compare' });
@@ -253,4 +283,22 @@ it('picks from the list to compare', async () => {
     '/plan?tab=securities&compare=XEQT.TO,AAPL'
   );
   expect(push).not.toHaveBeenCalled();
+});
+
+it('shows only the stocks that have price alerts when Alerts is ticked', async () => {
+  window.localStorage.removeItem('uw_watchlist_group_v1');
+  window.localStorage.removeItem('uw_watchlist_kind_v1');
+  window.localStorage.removeItem('uw_watchlist_owned_v1');
+  window.localStorage.removeItem('uw_watchlist_view_v1');
+  show({ watchlist: ['MSFT', 'AAPL', 'XEQT.TO'], priceAlerts: [below, { ...below, id: 'c', symbol: 'MSFT', currency: 'USD', price: 396 }] });
+  expect(await screen.findByText('Apple Inc.')).toBeInTheDocument();
+  const tick = screen.getByRole('checkbox', { name: 'Alerts (2)' });
+  expect(tick).not.toBeChecked();
+  fireEvent.click(tick);
+  expect(symbols()).toEqual(['XEQT.TO', 'MSFT']);
+  // Kept for the next visit
+  expect(window.localStorage.getItem('uw_watchlist_view_v1')).toBe('alerts');
+  fireEvent.click(tick);
+  expect(symbols()).toEqual(['XEQT.TO', 'AAPL', 'MSFT']);
+  window.localStorage.removeItem('uw_watchlist_view_v1');
 });
