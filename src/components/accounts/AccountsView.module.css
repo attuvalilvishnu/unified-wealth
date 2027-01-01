@@ -796,6 +796,13 @@ a.acctNameLink[href]:active {
   }
 }
 
+/* Laptops have the views on the side menu (two classes: outweighs .viewTabs below) */
+@media (min-width: 1001px) {
+  .page .viewTabs {
+    display: none;
+  }
+}
+
 .viewTabs {
   display: inline-flex;
   align-items: center;

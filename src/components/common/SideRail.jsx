@@ -40,11 +40,15 @@ function saveRailOpen(open) {
  * The app's one side menu: a slim rail on the left of the page on a laptop, narrowed to icons
  * by its button; narrower screens don't show it (their pages keep their own tabs).
  *
- * groups: [{ heading?, items: [{ id, label, href, icon?, short?, active, onSelect }] }]. An item
- * shows its icon, or when it has none its `short` text, in the narrowed rail.
+ * groups: [{ heading?, items: [{ id, label, href, icon?, short?, count?, active, onSelect }] }].
+ * An item shows its icon, or when it has none its `short` text, in the narrowed rail; `count`
+ * sits small at its right end while the rail is open.
  */
 export function SideRailLayout({ label, groups, children }) {
   const open = useSyncExternalStore(subscribeRail, readRailOpen, () => true);
+  // One place only (say, Accounts without a contribution history): nothing to choose, no menu
+  const itemCount = groups.reduce((n, group) => n + group.items.length, 0);
+  if (itemCount < 2) return children;
 
   return (
     <div className={`${styles.layout} ${open ? '' : styles.closed}`}>
@@ -95,6 +99,9 @@ export function SideRailLayout({ label, groups, children }) {
                   <span className={`${styles.label} ${Icon ? styles.labelAfterIcon : ''}`}>
                     {item.label}
                   </span>
+                  {item.count !== undefined && item.count !== null && (
+                    <span className={`${styles.count} tabular-nums`}>{item.count}</span>
+                  )}
                 </a>
               );
             })}

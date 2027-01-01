@@ -50,3 +50,25 @@
   border-radius: var(--radius-pill);
   background-color: #2dd4bf;
 }
+
+/* With something at the right end: the row stays in place instead of the tabs alone */
+.withEnd {
+  position: sticky;
+  top: calc(var(--nav-height) + env(safe-area-inset-top) + var(--title-bar, 0px));
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  background-color: var(--bg-canvas);
+}
+
+.withEnd .tabs {
+  position: static;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.end {
+  flex-shrink: 0;
+  margin-left: auto;
+}

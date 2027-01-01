@@ -6,6 +6,7 @@ import { PageHeader } from '@/components/common/PageHeader';
 import { CurrencySwitch } from '@/components/common/CurrencySwitch';
 import { Badge } from '@/components/common/Badge';
 import { BrokerageTabs } from '@/components/common/BrokerageTabs';
+import { useCompactViewport } from '@/lib/hooks/useCompactViewport';
 import { Button } from '@/components/common/Button';
 import { EmptyState } from '@/components/common/EmptyState';
 import { FilterPillDropdown } from '@/components/common/FilterPillDropdown';
@@ -158,6 +159,8 @@ export function HoldingsView({
 }) {
   const brokerageLabel = useBrokerageLabel();
   const { displayCurrency, setDisplayCurrency, hideBalances, showMutualFunds } = usePreferences();
+  // Laptops: CAD / USD at the end of the brokerage row, which stays in place
+  const currencyInRow = !useCompactViewport(1000);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [search, setSearch] = useState('');
   // Picking positions to compare
@@ -436,6 +439,7 @@ export function HoldingsView({
         brokerages={brokerages}
         value={brokerageFilter}
         onChange={handleBrokerageChange}
+        end={currencyInRow ? <CurrencySwitch value={displayCurrency} onChange={setDisplayCurrency} /> : null}
       />
 
       <section className={styles.hero} aria-label="Positions summary">
@@ -448,7 +452,7 @@ export function HoldingsView({
             </span>
             <span className={styles.heroCurrency}>{displayCurrency}</span>
           </div>
-          <CurrencySwitch value={displayCurrency} onChange={setDisplayCurrency} />
+          {!currencyInRow && <CurrencySwitch value={displayCurrency} onChange={setDisplayCurrency} />}
         </div>
         {totals.reliableCount > 0 && (
           <div className={`${styles.heroReturn} tabular-nums`}>

@@ -4,7 +4,8 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useSwipeTabs } from '@/lib/hooks/useSwipeTabs';
 import Link from 'next/link';
 import { PositionLink } from '@/components/common/PositionLink';
-import { ArrowLeftRight, ArrowUpDown, Repeat, Search } from 'lucide-react';
+import { ArrowLeftRight, ArrowUpDown, ReceiptText, Repeat, Search } from 'lucide-react';
+import { SideRailLayout } from '@/components/common/SideRail';
 import {
   ActivityFeed,
   ActivityFeedRow,
@@ -85,7 +86,9 @@ export function TransactionsView({
   const brokerageLabel = useBrokerageLabel();
   const { hideBalances, recurringStatus, setRecurringStatus } = usePreferences();
   const initialAccount = accounts.find((account) => account.id === initialAccountId);
-  const [activeTab, setActiveTab] = useState(initialTab === 'recurring' ? 'recurring' : 'all');
+  const [activeTab, setActiveTab] = useState(
+    ['recurring', 'fx'].includes(initialTab) ? initialTab : 'all'
+  );
   const [selectedTx, setSelectedTx] = useState(null);
   const [selectedFx, setSelectedFx] = useState(null);
   const [search, setSearch] = useState('');
@@ -366,6 +369,27 @@ export function TransactionsView({
   }, [rowsLeft]);
 
   return (
+    <SideRailLayout
+      label="Transactions views"
+      groups={[
+        {
+          // All, recurring and FX: tabs, or the side menu on a laptop
+          items: [
+            ['all', 'All', nonFxTransactions.length, ReceiptText, '/transactions'],
+            ['recurring', 'Recurring', recurringGroups.length, Repeat, '/transactions?tab=recurring'],
+            ['fx', 'FX conversions', fxSummary.allTime.count, ArrowLeftRight, '/transactions?tab=fx'],
+          ].map(([value, label, count, icon, href]) => ({
+            id: value,
+            label,
+            count: count.toLocaleString(),
+            icon,
+            href,
+            active: activeTab === value,
+            onSelect: () => setActiveTab(value),
+          })),
+        },
+      ]}
+    >
     <div className={styles.page}>
       <PageHeader
         title="Transactions"
@@ -1049,5 +1073,6 @@ export function TransactionsView({
         )}
       </Modal>
     </div>
+    </SideRailLayout>
   );
 }

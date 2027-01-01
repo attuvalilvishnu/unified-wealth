@@ -32,18 +32,20 @@ describe('forecastSlices', () => {
 });
 
 describe('DividendForecast', () => {
-  it('shows a day on average by default, and switches period', () => {
+  it('shows a month on average by default, and switches period', () => {
+    window.localStorage.setItem('uw_dividend_forecast_period', 'day');
     render(<DividendForecast symbols={SYMBOLS} formatAmount={fmt} />);
-    // 3387 a year / 365
-    expect(screen.getByText('$9.28')).toBeTruthy();
+    // 3387 a year / 12 (a period saved before Monthly was the default is not used)
+    expect(screen.getByText('$282.25')).toBeTruthy();
     expect(screen.getByText('on average')).toBeTruthy();
     expect(screen.getByText('Based on what you hold today')).toBeTruthy();
     expect(screen.queryByText('NOPE')).toBeNull();
 
     fireEvent.click(screen.getByRole('button', { name: /Forecast period/i }));
-    fireEvent.click(screen.getByRole('option', { name: 'Monthly' }));
-    expect(screen.getByText('$282.25')).toBeTruthy();
-    expect(window.localStorage.getItem('uw_dividend_forecast_period')).toBe('month');
+    fireEvent.click(screen.getByRole('option', { name: 'Daily' }));
+    // 3387 / 365
+    expect(screen.getByText('$9.28')).toBeTruthy();
+    expect(window.localStorage.getItem('uw_dividend_forecast_period_v2')).toBe('day');
 
     fireEvent.click(screen.getByRole('button', { name: /Forecast period/i }));
     fireEvent.click(screen.getByRole('option', { name: 'Yearly' }));
@@ -54,7 +56,7 @@ describe('DividendForecast', () => {
   });
 
   it('remembers the chosen period', () => {
-    window.localStorage.setItem('uw_dividend_forecast_period', 'week');
+    window.localStorage.setItem('uw_dividend_forecast_period_v2', 'week');
     render(<DividendForecast symbols={SYMBOLS} formatAmount={fmt} />);
     expect(screen.getByText('$65.13')).toBeTruthy();
   });

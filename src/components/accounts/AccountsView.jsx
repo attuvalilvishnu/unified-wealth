@@ -2,11 +2,14 @@
 
 import { startTransition, useMemo, useState, useSyncExternalStore, useRef } from 'react';
 import { useSwipeTabs } from '@/lib/hooks/useSwipeTabs';
+import { SideRailLayout } from '@/components/common/SideRail';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
   Check,
   ChevronDown,
+  History,
+  Wallet,
   ChevronRight,
   ChevronUp,
   FileText,
@@ -690,7 +693,31 @@ export function AccountsView({
     }
   };
 
+  // Accounts and Contribution history: tabs, or the side menu on a laptop
+  const viewItems = [
+    ['accounts', 'Accounts', shownAccounts.length, Wallet, '/accounts'],
+    ...(contributions.years.length > 0
+      ? [['history', 'Contributions', `${shownContributions.years.length} yrs`, History, '/accounts?tab=history']]
+      : []),
+  ];
+
   return (
+    <SideRailLayout
+      label="Accounts views"
+      groups={[
+        {
+          items: viewItems.map(([value, label, count, icon, href]) => ({
+            id: value,
+            label,
+            count,
+            icon,
+            href,
+            active: activeTab === value,
+            onSelect: () => setActiveTab(value),
+          })),
+        },
+      ]}
+    >
     <div className={styles.page}>
       <div className={styles.topRow}>
         <PageHeader title="Accounts" isSample={isSample}>
@@ -1563,5 +1590,6 @@ export function AccountsView({
         }}
       />
     </div>
+    </SideRailLayout>
   );
 }

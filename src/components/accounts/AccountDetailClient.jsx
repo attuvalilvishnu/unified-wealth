@@ -44,6 +44,7 @@ import { Button } from '@/components/common/Button';
 import { Card } from '@/components/common/Card';
 import { EmptyState } from '@/components/common/EmptyState';
 import { BrokerageTabs } from '@/components/common/BrokerageTabs';
+import { useCompactViewport } from '@/lib/hooks/useCompactViewport';
 import { InstrumentLogo } from '@/components/common/InstrumentLogo';
 import { Modal, ModalHeaderButton } from '@/components/common/Modal';
 import { DividendBreakdown } from '@/components/dividends/DividendBreakdown';
@@ -411,6 +412,10 @@ export function AccountDetailClient({
     ? String(accountId).toUpperCase()
     : null;
   const isTypeView = Boolean(typeViewMatch);
+  // Laptops, on an account type's page: CAD / USD at the end of the brokerage row, which stays in
+  // place (one account has no brokerage row: it stays in the top bar)
+  const wideScreen = !useCompactViewport(1000);
+  const currencyInRow = isTypeView && wideScreen;
 
   const targetAccount = useMemo(
     () => (isTypeView ? null : accounts.find((a) => a.id === accountId) || null),
@@ -1985,14 +1990,21 @@ export function AccountDetailClient({
           </Link>
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-          <CurrencySwitch value={displayCurrency} onChange={setDisplayCurrency} />
-        </div>
+        {!currencyInRow && (
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+            <CurrencySwitch value={displayCurrency} onChange={setDisplayCurrency} />
+          </div>
+        )}
       </header>}
 
       {/* Account summary */}
       {isTypeView && (
-        <BrokerageTabs brokerages={brokerOptions} value={brokerFilter} onChange={setBrokerFilter} />
+        <BrokerageTabs
+          brokerages={brokerOptions}
+          value={brokerFilter}
+          onChange={setBrokerFilter}
+          end={currencyInRow ? <CurrencySwitch value={displayCurrency} onChange={setDisplayCurrency} /> : null}
+        />
       )}
 
       <section className={isCompactAccountView ? styles.stockHero : styles.hero}>

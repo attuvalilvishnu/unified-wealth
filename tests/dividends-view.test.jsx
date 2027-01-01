@@ -69,13 +69,13 @@ describe('Dividends page', () => {
       expect(screen.getByRole('heading', { name })).toBeInTheDocument();
     }
     // Money still to come is in the Forecast view, not with what was earned.
-    for (const name of [/^Expected in/, 'Upcoming dividends', 'Dividend forecast']) {
+    for (const name of ['Goal and yield', 'Upcoming dividends', /^Dividends expected in/]) {
       expect(screen.queryByRole('heading', { name })).not.toBeInTheDocument();
     }
     expect(screen.queryByRole('table')).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Forecast' }));
-    for (const name of ['Dividend forecast', /^Expected in/, 'Upcoming dividends']) {
+    for (const name of [/^Dividends expected in/, 'Goal and yield', 'Upcoming dividends']) {
       expect(screen.getByRole('heading', { name })).toBeInTheDocument();
     }
   });
@@ -95,7 +95,7 @@ describe('Dividends page', () => {
     const page = screen.getByRole('main');
     expect(page).not.toHaveTextContent('2025');
     expect(page).not.toHaveTextContent('$231.00');
-    for (const name of [/^Expected in/, 'Dividends by year']) {
+    for (const name of ['Goal and yield', 'Dividends by year']) {
       expect(screen.queryByRole('heading', { name })).not.toBeInTheDocument();
     }
     expect(screen.queryByRole('group', { name: 'Dividend chart period' })).not.toBeInTheDocument();
@@ -116,7 +116,7 @@ describe('Dividends page', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Forecast' }));
     const expected = screen.getByRole('region', { name: 'Dividends expected' });
     expect(expected).toHaveTextContent('Estimate from the last 12 months');
-    expect(screen.getByRole('heading', { name: 'Dividend forecast' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /^Dividends expected in/ })).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'Top dividend payers' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Dividend period' })).not.toBeInTheDocument();
     expect(screen.queryByRole('region', { name: 'Dividends earned' })).not.toBeInTheDocument();
@@ -125,7 +125,7 @@ describe('Dividends page', () => {
     // Earned goes back to the year shown before, and has no forecast.
     fireEvent.click(screen.getByRole('button', { name: 'Earned' }));
     expect(screen.getByRole('button', { name: 'Dividend period' })).toHaveTextContent('2025');
-    expect(screen.queryByRole('heading', { name: 'Dividend forecast' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: /^Dividends expected in/ })).not.toBeInTheDocument();
 
     pick('All time');
     expect(screen.getByRole('heading', { name: 'Dividends by year' })).toBeInTheDocument();
@@ -193,7 +193,7 @@ describe('Dividends page', () => {
     window.matchMedia = (query) => ({ matches: query === '(max-width: 720px)' });
     const { unmount } = renderPage();
     expect(screen.getByRole('button', { name: 'Forecast' })).toHaveAttribute('aria-pressed', 'true');
-    expect(screen.getByRole('heading', { name: 'Dividend forecast' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /^Dividends expected in/ })).toBeInTheDocument();
     unmount();
 
     window.history.replaceState(null, '', '/dividends');

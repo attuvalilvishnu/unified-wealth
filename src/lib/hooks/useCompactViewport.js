@@ -16,8 +16,13 @@ export function useCompactViewport(maxWidth = 640) {
     const mq = window.matchMedia(`(max-width: ${maxWidth}px)`);
     const update = () => setCompact(mq.matches);
     update();
-    mq.addEventListener('change', update);
-    return () => mq.removeEventListener('change', update);
+    // Older Safari (and test stand-ins) have addListener, or no listener at all
+    if (typeof mq.addEventListener === 'function') {
+      mq.addEventListener('change', update);
+      return () => mq.removeEventListener('change', update);
+    }
+    mq.addListener?.(update);
+    return () => mq.removeListener?.(update);
   }, [maxWidth]);
 
   return compact;

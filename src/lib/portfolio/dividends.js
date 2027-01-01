@@ -125,7 +125,12 @@ export function buildDividendAnalytics({
   const target = displayCurrency === 'USD' ? 'USD' : 'CAD';
   const usdToCad = fxRate?.rate && fxRate.rate > 0 ? Number(fxRate.rate) : null;
 
-  const now = referenceDate ? new Date(`${referenceDate}T00:00:00Z`) : new Date();
+  // Today's date where the user is (not UTC, which is a day ahead on a Canadian evening), kept
+  // as midnight UTC so the UTC getters below read that local date.
+  const local = new Date();
+  const now = referenceDate
+    ? new Date(`${referenceDate}T00:00:00Z`)
+    : new Date(Date.UTC(local.getFullYear(), local.getMonth(), local.getDate()));
   const currentYear = now.getUTCFullYear();
   const nextYear = currentYear + 1;
 
@@ -354,6 +359,39 @@ export function buildDividendAnalytics({
 
   projectedBySymbol.sort((a, b) => b.expectedAnnual - a.expectedAnnual);
 
+  // Holding by holding: what it paid in the last 12 months against what it is expected to pay
+  // next year, so a change in the yield can be explained. Biggest difference first.
+  const expectedBySymbol = new Map(projectedBySymbol.map((p) => [p.symbol, p]));
+  const yieldChanges = [];
+  for (const sym of new Set([...bySymbolTrailingMonths.keys(), ...expectedBySymbol.keys()])) {
+    const received = Array.from(bySymbolTrailingMonths.get(sym)?.values() || []).reduce(
+      (sum, amount) => sum + amount,
+      0
+    );
+    const expected = expectedBySymbol.get(sym)?.expectedAnnual || 0;
+    const change = expected - received;
+    if (Math.abs(change) < 0.5) continue;
+    const held = activeHoldingsBySymbol.get(sym);
+    const reason = !held
+      ? 'sold'
+      : received <= 0
+        ? 'new'
+        : change < 0
+          ? 'less'
+          : 'more';
+    yieldChanges.push({
+      symbol: sym,
+      rawTicker: held?.rawTicker || bySymbolLifetimeMap.get(sym)?.rawTicker || sym,
+      assetType: held?.assetType || null,
+      securityName: held?.securityName || null,
+      received: Number(received.toFixed(2)),
+      expected: Number(expected.toFixed(2)),
+      change: Number(change.toFixed(2)),
+      reason,
+    });
+  }
+  yieldChanges.sort((a, b) => Math.abs(b.change) - Math.abs(a.change));
+
   const topLifetimeSymbols = Array.from(bySymbolLifetimeMap.values())
     .map((s) => ({
       ...s,
@@ -375,6 +413,12 @@ export function buildDividendAnalytics({
   const portfolioForwardYieldPct =
     totalHoldingsValueDisplay > 0
       ? Number(((expectedNextYearTotal / totalHoldingsValueDisplay) * 100).toFixed(2))
+      : 0;
+  // What was actually paid in the last 12 months, on the same value today, so it can be set
+  // beside the expected yield.
+  const trailing12mYieldPct =
+    totalHoldingsValueDisplay > 0
+      ? Number(((trailing12mEarned / totalHoldingsValueDisplay) * 100).toFixed(2))
       : 0;
 
   // Upcoming / Expected dividends for current & next calendar month
@@ -538,6 +582,7 @@ export function buildDividendAnalytics({
       expectedNextYear: Number(expectedNextYearTotal.toFixed(2)),
       expectedNextYearMonthly: Number((expectedNextYearTotal / 12).toFixed(2)),
       portfolioForwardYieldPct,
+      trailing12mYieldPct,
       totalPayoutCount: payouts.length,
       payingHoldingsCount: projectedBySymbol.length,
     },
@@ -548,6 +593,7 @@ export function buildDividendAnalytics({
     upcomingThisMonth,
     upcomingNextMonth,
     projectedBySymbol,
+    yieldChanges,
     topLifetimeSymbols,
     byAccount,
     payouts: payoutsWithAssetType,

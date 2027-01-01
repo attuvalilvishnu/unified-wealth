@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
-import { ChevronDown, Download, Pencil } from 'lucide-react';
+import { CalendarClock, ChevronDown, ChevronRight, Download, HandCoins, Pencil } from 'lucide-react';
 import { PageHeader } from '@/components/common/PageHeader';
 import { CurrencySwitch } from '@/components/common/CurrencySwitch';
 import { Badge } from '@/components/common/Badge';
@@ -12,7 +12,10 @@ import { Card } from '@/components/common/Card';
 import { EmptyState } from '@/components/common/EmptyState';
 import { FilterPillDropdown } from '@/components/common/FilterPillDropdown';
 import { InstrumentLogo } from '@/components/common/InstrumentLogo';
+import { Modal } from '@/components/common/Modal';
 import { PillSwitch } from '@/components/common/PillSwitch';
+import { SideRailLayout } from '@/components/common/SideRail';
+import { useCompactViewport } from '@/lib/hooks/useCompactViewport';
 import { usePreferences, useBrokerageLabel } from '@/components/layout/PreferencesContext';
 import { listBrokerages } from '@/lib/portfolio/brokerages';
 import { accountKey, listAccounts } from '@/lib/portfolio/accountFilter';
@@ -75,6 +78,74 @@ function SectionHeading({ id, title, children }) {
     <div className={styles.sectionHeading}>
       <h2 id={id}>{title}</h2>
       {children && <div className={styles.sectionActions}>{children}</div>}
+    </div>
+  );
+}
+
+const CHANGE_GROUPS = [
+  { reason: 'sold', title: 'Sold since', badge: <Badge tone="amber">Sold</Badge> },
+  { reason: 'less', title: 'Paying less', badge: null },
+  { reason: 'new', title: 'New payers', badge: <Badge tone="emerald">New</Badge> },
+  { reason: 'more', title: 'Paying more', badge: null },
+];
+
+/**
+ * Holding by holding, what was paid in the last 12 months against what is expected next year:
+ * the reasons the expected yield differs from the last 12 months' (both on today's value).
+ */
+function YieldChanges({ changes, totals, format, holdingHref }) {
+  const signed = (value) => `${value < 0 ? '−' : '+'}${format(Math.abs(value))}`;
+  const difference = totals.expectedNextYear - totals.trailing12mEarned;
+  return (
+    <div className={styles.changes}>
+      <dl className={`${styles.changesSummary} tabular-nums`}>
+        <div>
+          <dt>Last 12 months</dt>
+          <dd>{format(totals.trailing12mEarned)}</dd>
+          <dd className={styles.rowSub}>
+            {formatPercent(totals.trailing12mYieldPct, { decimals: 2 })} yield
+          </dd>
+        </div>
+        <div>
+          <dt>Expected next year</dt>
+          <dd>{format(totals.expectedNextYear)}</dd>
+          <dd className={styles.rowSub}>
+            {formatPercent(totals.portfolioForwardYieldPct, { decimals: 2 })} yield
+          </dd>
+        </div>
+        <div>
+          <dt>Difference</dt>
+          <dd className={difference > 0 ? styles.positive : ''}>{signed(difference)}</dd>
+        </div>
+      </dl>
+      <p className={styles.changesNote}>
+        Each holding: what it paid you in the last 12 months, then what it is expected to pay next
+        year.
+      </p>
+      {CHANGE_GROUPS.map(({ reason, title, badge }) => {
+        const rows = changes.filter((c) => c.reason === reason);
+        if (rows.length === 0) return null;
+        return (
+          <section key={reason} aria-label={title}>
+            <h4 className={styles.changesHeading}>{title}</h4>
+            <ul className={styles.list}>
+              {rows.map((c) => (
+                <SymbolRow
+                  key={c.symbol}
+                  ticker={c.rawTicker}
+                  symbol={c.symbol}
+                  assetType={c.assetType}
+                  href={reason === 'sold' ? null : holdingHref(c.symbol)}
+                  badge={badge}
+                  sub={`${format(c.received)} → ${format(c.expected)}`}
+                  value={signed(c.change)}
+                  positive={c.change > 0}
+                />
+              ))}
+            </ul>
+          </section>
+        );
+      })}
     </div>
   );
 }
@@ -149,6 +220,8 @@ export function DividendsView({
 }) {
   const brokerageLabel = useBrokerageLabel();
   const { displayCurrency, setDisplayCurrency, hideBalances } = usePreferences();
+  // Up to a tablet (as the side menu's own breakpoint, 1001px)
+  const isMediumScreen = useCompactViewport(1000);
   const [monthlyGoal, setMonthlyGoal] = useState(() => {
     if (typeof window === 'undefined') return 150;
     const raw = window.localStorage.getItem('uw_dividend_goal_monthly');
@@ -156,6 +229,7 @@ export function DividendsView({
     return Number.isFinite(parsed) && parsed > 0 ? parsed : 150;
   });
   const [editingGoal, setEditingGoal] = useState(false);
+  const [changesOpen, setChangesOpen] = useState(false);
   const [goalDraft, setGoalDraft] = useState('');
   const [brokerFilter, setBrokerFilter] = useState('ALL');
   // One account (broker and name), or 'ALL'
@@ -411,6 +485,18 @@ export function DividendsView({
     month && (isAllTime || month.monthKey.startsWith(`${upcomingYear}-`)) ? month : null;
   const curMonth = inPeriod(analytics.upcomingThisMonth);
   const nxtMonth = inPeriod(analytics.upcomingNextMonth);
+  // The soonest dividend still to come (dated today or later), this month or next. One whose
+  // date has gone by without the money arriving ('Pending') is not the next payout.
+  const nextPayout = useMemo(
+    () =>
+      [
+        ...(analytics.upcomingThisMonth?.items || []),
+        ...(analytics.upcomingNextMonth?.items || []),
+      ]
+        .filter((i) => i.status === 'Upcoming')
+        .sort((a, b) => a.estimatedDate.localeCompare(b.estimatedDate))[0] || null,
+    [analytics.upcomingThisMonth, analytics.upcomingNextMonth]
+  );
   const combinedUpcoming = useMemo(
     () => [...(curMonth?.items || []), ...(nxtMonth?.items || [])],
     [curMonth, nxtMonth]
@@ -487,11 +573,65 @@ export function DividendsView({
     { value: 'YEARLY', label: 'Yearly' },
   ];
   const largestYear = Math.max(0, ...analytics.yearlyBreakdown.map((yr) => yr.total));
+  // The account picker, in one place: beside Earned / Forecast up to a tablet, at the end of the
+  // brokerage row on a laptop (where Earned / Forecast are on the side menu)
+  const pickerBeside = isMediumScreen;
+  const accountPicker = accountOptions.length > 1 && (
+    <FilterPillDropdown
+      ariaLabel="Account"
+      prefix="Account:"
+      phoneShort
+      isActive={shownAccount !== 'ALL'}
+      value={shownAccount}
+      options={[
+        { value: 'ALL', label: 'All accounts', shortLabel: 'All accounts' },
+        ...accountOptions.map((a) => ({
+          value: a.key,
+          label:
+            brokerFilter === 'ALL'
+              ? `${a.accountName} · ${brokerageLabel(a.brokerageName)}`
+              : a.accountName,
+          shortLabel: a.accountName,
+        })),
+      ]}
+      onChange={(key) => {
+        setAccountFilter(key);
+        setHoverIdx(null);
+      }}
+    />
+  );
+  // Earned or Forecast: from the tabs, or the side menu on a laptop
+  const chooseView = (view) => {
+    if (view === 'forecast') {
+      setLastEarnedPeriod(earnedPeriod);
+      handleEarnedPeriod(EXPECTED_PERIOD);
+    } else {
+      handleEarnedPeriod(lastEarnedPeriod);
+    }
+  };
 
   return (
+    <SideRailLayout
+      label="Dividends views"
+      groups={[
+        {
+          items: [
+            ['earned', 'Earned', HandCoins, dividendsHref(lastEarnedPeriod)],
+            ['forecast', 'Forecast', CalendarClock, dividendsHref(EXPECTED_PERIOD)],
+          ].map(([value, label, icon, href]) => ({
+            id: value,
+            label,
+            icon,
+            href,
+            active: (isExpected ? 'forecast' : 'earned') === value,
+            onSelect: () => chooseView(value),
+          })),
+        },
+      ]}
+    >
     <div className={styles.page}>
       <PageHeader title="Dividends" isSample={isSample}>
-        <CurrencySwitch value={displayCurrency} onChange={setDisplayCurrency} />
+        {pickerBeside && <CurrencySwitch value={displayCurrency} onChange={setDisplayCurrency} />}
       </PageHeader>
 
       <BrokerageTabs
@@ -503,6 +643,15 @@ export function DividendsView({
           setAccountFilter('ALL');
           setHoverIdx(null);
         }}
+        // Laptop: the account and CAD / USD at the end of this row, which stays in place
+        end={
+          pickerBeside ? null : (
+            <div className={styles.rowEnd}>
+              {accountPicker}
+              <CurrencySwitch value={displayCurrency} onChange={setDisplayCurrency} />
+            </div>
+          )
+        }
       />
 
       <div className={styles.viewRow}>
@@ -514,76 +663,64 @@ export function DividendsView({
             ['earned', 'Earned'],
             ['forecast', 'Forecast'],
           ]}
-          onChange={(view) => {
-            if (view === 'forecast') {
-              setLastEarnedPeriod(earnedPeriod);
-              handleEarnedPeriod(EXPECTED_PERIOD);
-            } else {
-              handleEarnedPeriod(lastEarnedPeriod);
-            }
-          }}
+          onChange={chooseView}
         />
-        {accountOptions.length > 1 && (
-          <FilterPillDropdown
-            ariaLabel="Account"
-            prefix="Account:"
-            phoneShort
-            isActive={shownAccount !== 'ALL'}
-            value={shownAccount}
-            options={[
-              { value: 'ALL', label: 'All accounts', shortLabel: 'All accounts' },
-              ...accountOptions.map((a) => ({
-                value: a.key,
-                label:
-                  brokerFilter === 'ALL'
-                    ? `${a.accountName} · ${brokerageLabel(a.brokerageName)}`
-                    : a.accountName,
-                shortLabel: a.accountName,
-              })),
-            ]}
-            onChange={(key) => {
-              setAccountFilter(key);
-              setHoverIdx(null);
-            }}
-          />
-        )}
+        {pickerBeside && accountPicker}
       </div>
 
-      <section className={styles.hero} aria-label={isExpected ? 'Dividends expected' : 'Dividends earned'}>
-        <DividendsHeading
-          analytics={analytics}
-          period={earnedPeriod}
-          onChange={handleEarnedPeriod}
-          withExpected={false}
-        />
-        <div className={styles.heroAmountRow}>
-          <span className={`${styles.heroAmount} tabular-nums`}>{maskOrFormat(earned.total)}</span>
-          <span className={styles.heroCurrency}>{displayCurrency}</span>
-        </div>
-        <div className={`${styles.heroReturn} tabular-nums`}>
-          {isAllTime && (
-            <span className={styles.positive}>
-              {maskOrFormat(totals.totalEarnedYtd)} in {analytics.currentYear}
+      {!isExpected && (
+        <section className={styles.hero} aria-label="Dividends earned">
+          <DividendsHeading
+            analytics={analytics}
+            period={earnedPeriod}
+            onChange={handleEarnedPeriod}
+            withExpected={false}
+          />
+          <div className={styles.heroAmountRow}>
+            <span className={`${styles.heroAmount} tabular-nums`}>{maskOrFormat(earned.total)}</span>
+            <span className={styles.heroCurrency}>{displayCurrency}</span>
+          </div>
+          <div className={`${styles.heroReturn} tabular-nums`}>
+            {isAllTime && (
+              <span className={styles.positive}>
+                {maskOrFormat(totals.totalEarnedYtd)} in {analytics.currentYear}
+              </span>
+            )}
+            <span className={styles.muted}>
+              {isAllTime
+                  ? ` · ${formatPayoutCount(earned.payouts.length)} all time`
+                  : `${formatPayoutCount(earned.payouts.length)}${
+                      yearSummary
+                        ? ` · avg ${maskOrFormat(yearSummary.monthlyAverage)} per paying month`
+                        : ''
+                    }`}
             </span>
-          )}
-          <span className={styles.muted}>
-            {isExpected
-              ? 'Estimate from the last 12 months'
-              : isAllTime
-                ? ` · ${formatPayoutCount(earned.payouts.length)} all time`
-                : `${formatPayoutCount(earned.payouts.length)}${
-                    yearSummary
-                      ? ` · avg ${maskOrFormat(yearSummary.monthlyAverage)} per paying month`
-                      : ''
-                  }`}
-          </span>
-        </div>
-      </section>
+          </div>
+        </section>
+      )}
 
       {isExpected && (
         <DividendForecast
+          title={`Dividends expected in ${analytics.nextYear}`}
           symbols={analytics.projectedBySymbol}
           formatAmount={(value) => maskOrFormat(value)}
+          summary={
+            <section className={styles.forecastSummary} aria-label="Dividends expected">
+              <p className={`${styles.summaryLine} tabular-nums`}>
+                <span className={styles.summaryMain}>
+                  {maskOrFormat(totals.expectedNextYear)} a year
+                </span>
+                {/* The year / 12, as the ring works it out, so both show the same cents */}
+                <span>about {maskOrFormat(totals.expectedNextYear / 12)} a month</span>
+                {nextPayout && (
+                  <span>
+                    next payout {nextPayout.symbol}, {formatShortDate(nextPayout.estimatedDate)}
+                  </span>
+                )}
+              </p>
+              <p className={styles.summaryNote}>Estimate from the last 12 months</p>
+            </section>
+          }
         />
       )}
 
@@ -696,35 +833,55 @@ export function DividendsView({
 
       {/* Future money: the Forecast view only */}
       {isExpected && (
-        <Card title={`Expected in ${analytics.nextYear}`}>
-          <div className={styles.expectedRow}>
-            <span className={`${styles.expectedValue} tabular-nums`}>
-              {maskOrFormat(totals.expectedNextYear)}
-            </span>
-            <span className={styles.heroCurrency}>{displayCurrency}</span>
-          </div>
+        <Card title="Goal and yield">
           <dl className={styles.stats}>
-            <div>
-              <dt>Monthly average</dt>
-              <dd className="tabular-nums">{maskOrFormat(totals.expectedNextYearMonthly)}</dd>
-            </div>
-            <div>
-              <dt>Last 12 months average</dt>
-              <dd className="tabular-nums">{maskOrFormat(totals.trailingMonthlyAvg)}</dd>
-            </div>
-            <div>
-              <dt>Portfolio yield</dt>
+            <div title="Expected dividends for a year ÷ what all your holdings are worth today, holdings that pay nothing included">
+              <dt>Expected yield</dt>
               <dd className="tabular-nums">
                 {formatPercent(totals.portfolioForwardYieldPct, { decimals: 2 })}
               </dd>
             </div>
-            <div>
+            <div title="Dividends received in the last 12 months ÷ what all your holdings are worth today, holdings that pay nothing included">
+              <dt>Last 12 months yield</dt>
+              <dd className="tabular-nums">
+                {formatPercent(totals.trailing12mYieldPct, { decimals: 2 })}
+              </dd>
+            </div>
+            <div title="Expected dividends for a year ÷ what you paid for your holdings (your purchase cost, not today's value)">
               <dt>Yield on cost</dt>
               <dd className="tabular-nums">
                 {yieldOnCostPct !== null ? formatPercent(yieldOnCostPct, { decimals: 2 }) : '—'}
               </dd>
             </div>
+            <div>
+              <dt>Last 12 months, a month</dt>
+              <dd className="tabular-nums">{maskOrFormat(totals.trailingMonthlyAvg)}</dd>
+            </div>
           </dl>
+
+          {analytics.yieldChanges.length > 0 && (
+            <button
+              type="button"
+              className={`${styles.pillBtn} ${styles.changesBtn}`}
+              onClick={() => setChangesOpen(true)}
+            >
+              Why the yield changed
+              <ChevronRight size={14} aria-hidden="true" />
+            </button>
+          )}
+          <Modal
+            open={changesOpen}
+            onClose={() => setChangesOpen(false)}
+            title="Why the yield changed"
+            drawer
+          >
+            <YieldChanges
+              changes={analytics.yieldChanges}
+              totals={totals}
+              format={maskOrFormat}
+              holdingHref={(symbol) => holdingHref({ symbol, rawTicker: symbol })}
+            />
+          </Modal>
 
           <section className={styles.goal} aria-label="Monthly dividend goal">
             <div className={styles.goalHeader}>
@@ -758,7 +915,7 @@ export function DividendsView({
               ) : (
                 <div className={styles.goalForm}>
                   <span className={`${styles.goalMeta} tabular-nums`}>
-                    {maskOrFormat(totals.expectedNextYearMonthly)} of {maskOrFormat(monthlyGoal)} (
+                    {maskOrFormat(totals.expectedNextYear / 12)} of {maskOrFormat(monthlyGoal)} (
                     {goalProgressPct.toFixed(0)}%)
                   </span>
                   <button
@@ -1014,5 +1171,6 @@ export function DividendsView({
         </section>
       )}
     </div>
+    </SideRailLayout>
   );
 }

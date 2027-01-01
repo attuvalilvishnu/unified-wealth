@@ -24,6 +24,7 @@ import { CurrencySwitch } from '@/components/common/CurrencySwitch';
 import { PageHeader } from '@/components/common/PageHeader';
 import { Badge } from '@/components/common/Badge';
 import { BrokerageTabs } from '@/components/common/BrokerageTabs';
+import { useCompactViewport } from '@/lib/hooks/useCompactViewport';
 import { compareBrokerages } from '@/lib/portfolio/brokerages';
 import { EmptyState } from '@/components/common/EmptyState';
 import { FilterPillDropdown } from '@/components/common/FilterPillDropdown';
@@ -177,6 +178,8 @@ export function PortfolioBreakdownView({
   const [fundsShown, setFundsShown] = useState(Boolean(showMutualFunds));
   // Picking holdings to compare
   const compare = useCompareSelect();
+  // Laptops: CAD / USD at the end of the brokerage row, which stays in place
+  const currencyInRow = !useCompactViewport(1000);
   const [selectedBrokerage, setSelectedBrokerage] = useState('ALL');
   const [selectedAccountType, setSelectedAccountType] = useState('ALL');
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
@@ -789,7 +792,7 @@ export function PortfolioBreakdownView({
   return (
     <div className={styles.page}>
       <PageHeader title="Portfolio" isSample={isSample}>
-        <CurrencySwitch value={displayCurrency} onChange={setDisplayCurrency} />
+        {!currencyInRow && <CurrencySwitch value={displayCurrency} onChange={setDisplayCurrency} />}
 
         {/* Showing: Account Type Dropdown */}
         <div className={styles.accountDropdownWrap} ref={accountMenuRef}>
@@ -858,6 +861,7 @@ export function PortfolioBreakdownView({
         brokerages={brokerageTabs}
         value={selectedBrokerage}
         onChange={changeBrokerage}
+        end={currencyInRow ? <CurrencySwitch value={displayCurrency} onChange={setDisplayCurrency} /> : null}
       />
 
       {/* Bento Summary Grid: Donut Card Left, Return and Dividend KPIs Right */}

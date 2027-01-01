@@ -485,7 +485,7 @@ describe('Account detail page', () => {
   });
 
   it('shows dividends earned on combined and single account pages', () => {
-    const year = new Date().getUTCFullYear();
+    const year = new Date().getFullYear();
     const account = (id, accountType) => ({
       id, brokerageName: 'Questrade', accountName: accountType, accountType,
       currency: 'CAD', cashBalance: 0, totalBalance: 100,

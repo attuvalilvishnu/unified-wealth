@@ -50,6 +50,20 @@ describe('Dividend analytics & next-year projection engine', () => {
     // SOLD: 0 (no longer held)
     expect(res.totals.expectedNextYear).toBe(396);
     expect(res.projectedBySymbol.find((p) => p.symbol === 'SOLD')).toBeUndefined();
+
+    // Yields, both on what is held today: 2800 + 8500 + 2500 USD (3500 CAD) = 14,800
+    // Expected: 396 / 14,800. Last 12 months: the 160 paid in 2026 (SOLD's 2025 payout is older)
+    expect(res.totals.portfolioForwardYieldPct).toBe(2.68);
+    expect(res.totals.trailing12mEarned).toBe(160);
+    expect(res.totals.trailing12mYieldPct).toBe(1.08);
+
+    // Holding by holding, last 12 months against next year. SOLD's payout is older than 12
+    // months, so it is not listed; XEQT: 82 paid, 164 expected (its next two quarters)
+    const bySym = Object.fromEntries(res.yieldChanges.map((c) => [c.symbol, c]));
+    expect(bySym.SOLD).toBeUndefined();
+    expect(bySym.XEQT).toMatchObject({ received: 82, expected: 164, change: 82, reason: 'more' });
+    expect(bySym.VDY).toMatchObject({ received: 50, expected: 120, reason: 'more' });
+    expect(res.yieldChanges[0].symbol).toBe('SCHD');
     expect(res.topLifetimeSymbols.find((s) => s.symbol === 'SOLD')?.currentlyHeld).toBe(false);
 
     // Upcoming dividends for Dec 2026 (current month): VDY ($10) + XEQT ($41) + SCHD ($28) = $79
@@ -77,6 +91,18 @@ describe('Dividend analytics & next-year projection engine', () => {
     expect(vdyDec.status).toBe('Received');
     expect(vdyDec.estimatedAmount).toBe(10.5);
     expect(withDecPayout.upcomingThisMonth.totalReceived).toBe(10.5);
+  });
+
+  it('lists a holding sold in the last 12 months as sold', () => {
+    // Made-up holdings and figures
+    const transactions = [
+      { id: '1', ticker: 'OLD.TO', transactionType: 'DIVIDEND', totalAmount: 30, currency: 'CAD', transactionDate: '2026-03-15', brokerageName: 'Broker', accountName: 'TFSA' },
+      { id: '2', ticker: 'NEW.TO', transactionType: 'DIVIDEND', totalAmount: 5, currency: 'CAD', transactionDate: '2026-12-01', brokerageName: 'Broker', accountName: 'TFSA' },
+    ];
+    const holdings = [{ ticker: 'NEW.TO', quantity: 10, marketValue: 1000, currency: 'CAD' }];
+    const res = buildDividendAnalytics({ transactions, holdings, fxRate, displayCurrency: 'CAD', referenceDate: '2026-12-14' });
+    const old = res.yieldChanges.find((c) => c.symbol === 'OLD');
+    expect(old).toMatchObject({ received: 30, expected: 0, change: -30, reason: 'sold' });
   });
 
   it('splits an upcoming dividend by account, by the shares each holds', () => {

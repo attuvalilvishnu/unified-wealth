@@ -32,8 +32,7 @@
   gap: 8px;
 }
 
-.heroAmountRow,
-.expectedRow {
+.heroAmountRow {
   display: inline-flex;
   align-items: baseline;
   gap: 7px;
@@ -163,19 +162,64 @@
   background: var(--bg-surface-elevated);
 }
 
-/* Expected income card */
-.expectedValue {
-  color: var(--text-primary);
-  font-size: clamp(24px, 3vw, 32px);
-  font-weight: 700;
-  letter-spacing: -0.02em;
+/* The forecast's totals, at the top of its card: one line that wraps, dot-separated */
+.forecastSummary {
+  margin: 0 0 var(--space-4);
 }
 
+.summaryLine {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 0;
+  row-gap: 4px;
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 14px;
+}
+
+.summaryLine > span:not(:last-child)::after {
+  content: '·';
+  margin: 0 8px;
+  color: var(--text-muted);
+}
+
+.summaryMain {
+  color: var(--text-primary);
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+
+.summaryMain::after {
+  font-size: 14px;
+  font-weight: 400;
+}
+
+/* A phone: one figure a line, no dots */
+@media (max-width: 720px) {
+  .summaryLine {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .summaryLine > span:not(:last-child)::after {
+    content: none;
+  }
+}
+
+.summaryNote {
+  margin: 4px 0 0;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+/* Goal and yield card */
 .stats {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
   gap: 14px;
-  margin: 14px 0 0;
+  margin: 0;
 }
 
 .stats dt {
@@ -508,7 +552,80 @@ a.row[href]:active {
   align-self: flex-start;
 }
 
+/* Laptops have Earned / Forecast on the side menu (two classes: outweighs the switch's own) */
+/* The account picker and CAD / USD at the end of the brokerage row (laptops) */
+.rowEnd {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+@media (min-width: 1001px) {
+  .viewRow .viewSwitch {
+    display: none;
+  }
+
+  /* Earned / Forecast on the side menu, the account picker in the brokerage row: nothing left */
+  .viewRow {
+    display: none;
+  }
+}
+
 .viewSwitch button {
   padding: 7px 20px;
   font-size: 13px;
+}
+
+/* "Why the yield changed": the link under the yields, and the drawer it opens */
+.changesBtn {
+  margin-top: 14px;
+}
+
+.changes {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.changesSummary {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  margin: 0;
+}
+
+.changesSummary dt {
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
+.changesSummary dd {
+  margin: 4px 0 0;
+  color: var(--text-primary);
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.changesSummary dd.rowSub {
+  margin-top: 2px;
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 400;
+}
+
+.changesNote {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.changesHeading {
+  margin: 0 0 4px;
+  color: var(--text-secondary);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.changesSummary dd.positive {
+  color: var(--accent-emerald-bright);
 }

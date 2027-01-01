@@ -16,7 +16,9 @@ export const FORECAST_PERIODS = [
   { value: 'month', label: 'Monthly', per: 12, caption: 'a month' },
   { value: 'year', label: 'Yearly', per: 1, caption: 'a year' },
 ];
-const STORAGE_KEY = 'uw_dividend_forecast_period';
+// v2: the ring now opens on Monthly, so a period saved before that is not carried over
+const STORAGE_KEY = 'uw_dividend_forecast_period_v2';
+const DEFAULT_PERIOD = 'month';
 // Rows listed before "Show all"
 const SHOWN = 5;
 // A slice this small gets no label around the ring (it is still in the list).
@@ -72,12 +74,12 @@ export function forecastSlices(symbols) {
 }
 
 function savedPeriod() {
-  if (typeof window === 'undefined') return 'day';
+  if (typeof window === 'undefined') return DEFAULT_PERIOD;
   try {
     const saved = window.localStorage.getItem(STORAGE_KEY);
-    return FORECAST_PERIODS.some((p) => p.value === saved) ? saved : 'day';
+    return FORECAST_PERIODS.some((p) => p.value === saved) ? saved : DEFAULT_PERIOD;
   } catch {
-    return 'day';
+    return DEFAULT_PERIOD;
   }
 }
 
@@ -86,8 +88,10 @@ const sharePct = (share) => formatPercent(share * 100, { decimals: share < 0.1 ?
 /**
  * What the holdings pay in dividends a day, week, month or year, worked out from each one's
  * expected yearly dividend. A day, a week or a month is that year's average, not a pay date.
+ * `summary`, when given, is shown at the top of the card (the page's totals), so the page needs
+ * no separate heading repeating the same figures.
  */
-export function DividendForecast({ symbols = [], formatAmount }) {
+export function DividendForecast({ symbols = [], formatAmount, summary = null, title = 'Dividend forecast' }) {
   const [period, setPeriod] = useState(savedPeriod);
   const [activeIndex, setActiveIndex] = useState(null);
   const [showAll, setShowAll] = useState(false);
@@ -135,7 +139,8 @@ export function DividendForecast({ symbols = [], formatAmount }) {
   };
 
   return (
-    <Card title="Dividend forecast" subtitle="Based on what you hold today">
+    <Card title={title} subtitle="Based on what you hold today">
+      {summary}
       <div className={styles.content} ref={cardRef}>
         <div className={styles.layout}>
           <div className={styles.ringWrap}>

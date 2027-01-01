@@ -117,3 +117,47 @@
     padding: var(--space-3) var(--space-4) var(--space-4);
   }
 }
+
+/* A drawer: from the right, the full height of the screen. After the phone rules above, so it
+   keeps its place there too, then takes the whole width. */
+.drawerBackdrop {
+  align-items: stretch;
+  justify-content: flex-end;
+  padding: 0;
+}
+
+.drawer {
+  max-width: 460px;
+  height: 100dvh;
+  max-height: 100dvh;
+  border-width: 0 0 0 1px;
+  border-radius: var(--radius-xl) 0 0 var(--radius-xl);
+  animation: drawerIn 200ms ease-out;
+}
+
+@keyframes drawerIn {
+  from {
+    transform: translateX(24px);
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .drawer {
+    animation: none;
+  }
+}
+
+@media (max-width: 640px) {
+  .drawerBackdrop {
+    padding: 0;
+  }
+
+  .drawer {
+    max-width: none;
+    max-height: 100dvh;
+    border-radius: 0;
+    padding-top: env(safe-area-inset-top);
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+}

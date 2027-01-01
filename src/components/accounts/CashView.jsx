@@ -8,6 +8,7 @@ import { AllocationDonutChart } from '@/components/charts/AllocationDonutChart';
 import { CurrencySwitch } from '@/components/common/CurrencySwitch';
 import { ActivityFeed } from '@/components/common/ActivityFeed';
 import { BrokerageTabs } from '@/components/common/BrokerageTabs';
+import { useCompactViewport } from '@/lib/hooks/useCompactViewport';
 import { Card } from '@/components/common/Card';
 import { EmptyState } from '@/components/common/EmptyState';
 import { usePreferences, useBrokerageLabel } from '@/components/layout/PreferencesContext';
@@ -49,6 +50,8 @@ export function CashView({ accounts = [], holdings = [], transactions = [], fxRa
   const { displayCurrency, setDisplayCurrency, hideBalances, wealthsimplePlan, wealthsimpleRates } =
     usePreferences();
   const [broker, setBroker] = useState('ALL');
+  // Laptops: CAD / USD at the end of the brokerage row, which stays in place
+  const currencyInRow = !useCompactViewport(1000);
   const [kind, setKind] = useState('ALL');
 
   const money = (value, currency = displayCurrency) => {
@@ -191,7 +194,12 @@ export function CashView({ accounts = [], holdings = [], transactions = [], fxRa
         <h1 className={styles.title}>Cash</h1>
       </header>
 
-      <BrokerageTabs brokerages={brokers} value={broker} onChange={setBroker} />
+      <BrokerageTabs
+        brokerages={brokers}
+        value={broker}
+        onChange={setBroker}
+        end={currencyInRow ? <CurrencySwitch value={displayCurrency} onChange={setDisplayCurrency} /> : null}
+      />
 
       {hasBothKinds && (
         <div className={styles.kinds} role="group" aria-label="Filter cash by account kind">
@@ -222,7 +230,7 @@ export function CashView({ accounts = [], holdings = [], transactions = [], fxRa
             <span className={`${styles.heroAmount} tabular-nums`}>{money(total)}</span>
             <span className={styles.heroCurrency}>{displayCurrency}</span>
           </div>
-          <CurrencySwitch value={displayCurrency} onChange={setDisplayCurrency} />
+          {!currencyInRow && <CurrencySwitch value={displayCurrency} onChange={setDisplayCurrency} />}
         </div>
         <p className={styles.heroMeta}>Not invested, across {accountCount(rows.length)}</p>
       </section>
