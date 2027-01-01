@@ -3,6 +3,13 @@
 import Link from 'next/link';
 import { Button } from '@/components/common/Button';
 import { Card } from '@/components/common/Card';
+import {
+  CompareBar,
+  CompareButton,
+  PickMark,
+  pickProps,
+  useCompareSelect,
+} from '@/components/common/CompareSelect';
 import { formatCurrency, formatPercent, formatSymbol } from '@/utils/format';
 import { useWatchlistRows } from './useWatchlistRows';
 import styles from './WatchlistCard.module.css';
@@ -23,26 +30,39 @@ function ranked(rows, sort) {
 export function WatchlistCard({ holdings, sort = 'list', columns = ['price', 'today'] }) {
   const rows = ranked(useWatchlistRows(holdings), sort);
   const template = ['minmax(0, 1fr)', ...columns.map((column) => WIDTHS[column])].join(' ');
+  // Compare: tick two to five of the rows shown, as on the Positions card
+  const compare = useCompareSelect();
+  const tickerOf = (row) => row.holding?.ticker || row.symbol;
+  const shown = rows.slice(0, SHOWN);
   return (
     <Card
       title="Watchlist"
       actions={
-        <Link href="/watchlist">
-          <Button variant="secondary" size="sm" pill>
-            {rows.length > SHOWN ? `View all (${rows.length})` : 'View all'}
-          </Button>
-        </Link>
+        <span className={styles.actions}>
+          {shown.length >= 2 && <CompareButton select={compare} />}
+          <Link href="/watchlist">
+            <Button variant="secondary" size="sm" pill>
+              {rows.length > SHOWN ? `View all (${rows.length})` : 'View all'}
+            </Button>
+          </Link>
+        </span>
       }
     >
+      {/* Today's prices: the summary opens on 1D */}
+      <CompareBar select={compare} period="1D" />
       <ul className={styles.list} aria-label="Watchlist">
-        {rows.slice(0, SHOWN).map((row) => (
+        {shown.map((row) => (
           <li key={row.symbol}>
             <Link
               href={row.href}
               className={`${styles.row} tabular-nums`}
               style={{ gridTemplateColumns: template }}
+              {...pickProps(compare, tickerOf(row))}
             >
-              <span className={styles.symbol}>{formatSymbol(row.symbol)}</span>
+              <span className={styles.symbol}>
+                <PickMark select={compare} ticker={tickerOf(row)} />
+                {formatSymbol(row.symbol)}
+              </span>
               {columns.map((column) =>
                 column === 'price' ? (
                   <span key={column} className={styles.price}>

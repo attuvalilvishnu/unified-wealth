@@ -1,6 +1,6 @@
 'use client';
 
-import { ChevronRight, Info, ListChecks } from 'lucide-react';
+import { ArrowLeftRight, ChevronRight, Info, ListChecks } from 'lucide-react';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { Button } from '@/components/common/Button';
@@ -10,6 +10,7 @@ import { Modal } from '@/components/common/Modal';
 import { PlanSheet } from '@/components/calculator/PlanSheet';
 import { PageHeader } from '@/components/common/PageHeader';
 import { PillSwitch } from '@/components/common/PillSwitch';
+import { SideRailLayout } from '@/components/common/SideRail';
 import { dayAfter, marketHoursOn } from '@/lib/market/marketHours';
 import { IntradayView } from './IntradayView';
 import { Loading, Updating } from './Loading';
@@ -30,6 +31,31 @@ import styles from './SwingView.module.css';
 const AMOUNTS = [1000, 2000, 5000, 10000];
 const SWING_VERSIONS = ['v1', 'v2a', 'v2b', 'v2c', 'v2d', 'compare'];
 const INTRADAY_VERSIONS = ['v1', 'v2', 'compare'];
+// Each kind's versions, as the tabs and the side menu name them
+const VERSION_LABELS = {
+  swing: [
+    ['v1', 'V1'],
+    ['v2a', 'V2A'],
+    ['v2b', 'V2B'],
+    ['v2c', 'V2C'],
+    ['v2d', 'V2D'],
+    ['compare', 'Compare'],
+  ],
+  intraday: [
+    ['v1', 'V1'],
+    ['v2', 'V2'],
+    ['compare', 'Compare'],
+  ],
+};
+
+// Where a kind and version live in the address (?tab=intraday&v=v2)
+function signalsHref(kind, version) {
+  const params = new URLSearchParams();
+  if (kind === 'intraday') params.set('tab', 'intraday');
+  if (version !== 'v1') params.set('v', version);
+  const query = params.toString();
+  return query ? `/signals?${query}` : '/signals';
+}
 // The run key of a version on a tab, for the V2 strategies
 const runKeyOf = (tab, version) =>
   tab === 'intraday'
@@ -232,6 +258,16 @@ export function SwingView({ initialTab = 'swing', initialVersion = 'v1' }) {
     setQuery(next, next === 'intraday' ? intradayVersion : swingVersion);
   };
 
+  // From the side menu: a kind and its version at once
+  const chooseBoth = (nextTab, nextVersion) => {
+    setTab(nextTab);
+    if (nextTab === 'intraday') setIntradayVersion(nextVersion);
+    else setSwingVersion(nextVersion);
+    markOpened(runKeyOf(nextTab, nextVersion));
+    setRunPanel(null);
+    setQuery(nextTab, nextVersion);
+  };
+
   const chooseVersion = (next) => {
     if (tab === 'intraday') setIntradayVersion(next);
     else setSwingVersion(next);
@@ -331,8 +367,9 @@ export function SwingView({ initialTab = 'swing', initialVersion = 'v1' }) {
       {exportKind && <StrategiesExport kind={exportKind} onClose={() => setExportKind(null)} />}
     </PageHeader>
   );
+  // On a laptop the side menu has every kind and version, so these rows are for narrower screens
   const tabs = (
-    <div className={styles.tabs}>
+    <div className={`${styles.tabs} ${styles.narrowOnly}`}>
       <PillSwitch
         label="Kind of trading"
         value={tab}
@@ -346,34 +383,42 @@ export function SwingView({ initialTab = 'swing', initialVersion = 'v1' }) {
   );
   const versions = (
     <div className={v2styles.versionRow}>
-      <PillSwitch
-        label="Version"
-        value={version}
-        options={
-          tab === 'intraday'
-            ? [
-                ['v1', 'V1'],
-                ['v2', 'V2'],
-                ['compare', 'Compare'],
-              ]
-            : [
-                ['v1', 'V1'],
-                ['v2a', 'V2A'],
-                ['v2b', 'V2B'],
-                ['v2c', 'V2C'],
-                ['v2d', 'V2D'],
-                ['compare', 'Compare'],
-              ]
-        }
-        onChange={chooseVersion}
-      />
+      <div className={styles.narrowOnly}>
+        <PillSwitch
+          label="Version"
+          value={version}
+          options={VERSION_LABELS[tab === 'intraday' ? 'intraday' : 'swing']}
+          onChange={chooseVersion}
+        />
+      </div>
       {runKey && refreshing[runKey] && runs[runKey] && <Updating />}
     </div>
   );
 
+  // Every state of the page sits beside the side menu (laptops)
+  const frame = (page) => (
+    <SideRailLayout
+      label="Signals versions"
+      groups={['swing', 'intraday'].map((kind) => ({
+        heading: kind === 'swing' ? 'Swing' : 'Intraday',
+        items: VERSION_LABELS[kind].map(([value, label]) => ({
+          id: `${kind}-${value}`,
+          label,
+          short: label,
+          icon: value === 'compare' ? ArrowLeftRight : null,
+          href: signalsHref(kind, value),
+          active: tab === kind && version === value,
+          onSelect: () => chooseBoth(kind, value),
+        })),
+      }))}
+    >
+      {page}
+    </SideRailLayout>
+  );
+
   // The V2 strategies and the comparison stand on their own: V1's prices are not needed
   if (version !== 'v1') {
-    return (
+    return frame(
       <div className={styles.page}>
         {header}
         {tabs}
@@ -409,7 +454,7 @@ export function SwingView({ initialTab = 'swing', initialVersion = 'v1' }) {
 
   // Intraday V1 has its own prices and settings: it never waits for the swing lists' 10 years
   if (tab === 'intraday') {
-    return (
+    return frame(
       <div className={styles.page}>
         {header}
         {tabs}
@@ -429,7 +474,7 @@ export function SwingView({ initialTab = 'swing', initialVersion = 'v1' }) {
   }
 
   if (failed && !data) {
-    return (
+    return frame(
       <div className={styles.page}>
         {header}
         {tabs}
@@ -439,7 +484,7 @@ export function SwingView({ initialTab = 'swing', initialVersion = 'v1' }) {
     );
   }
   if (!data) {
-    return (
+    return frame(
       <div className={styles.page}>
         {header}
         {tabs}
@@ -456,7 +501,7 @@ export function SwingView({ initialTab = 'swing', initialVersion = 'v1' }) {
   const asOf = strategies[keys[0]]?.asOf;
   const elapsed = tradingDaysBetween(settings.startDay ?? settings.start, asOf);
 
-  return (
+  return frame(
     <div className={styles.page}>
       {header}
       {tabs}

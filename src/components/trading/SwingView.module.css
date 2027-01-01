@@ -448,3 +448,17 @@
 .watchButton.watchNear .watchIcon {
   color: var(--accent-emerald-bright);
 }
+
+/* Swing / Intraday and the versions: laptops have them on the side menu instead */
+@media (min-width: 1001px) {
+  .narrowOnly {
+    display: none;
+  }
+}
+
+@media (min-width: 1001px) {
+  /* The versions' row, left with nothing to show, takes no room */
+  .page > div:has(> .narrowOnly:only-child) {
+    display: none;
+  }
+}

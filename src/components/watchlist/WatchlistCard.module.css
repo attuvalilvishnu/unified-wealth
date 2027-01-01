@@ -44,3 +44,20 @@
 .change.down {
   color: var(--accent-red-text);
 }
+
+/* Compare and View all, side by side at the top of the card */
+.actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* While picking: the tick before the symbol. Centred in the row: the tick has no text line of
+   its own, so lining up by text would push the row's figures down. */
+.symbol {
+  display: inline-flex;
+  align-self: center;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}

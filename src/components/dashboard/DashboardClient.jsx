@@ -925,8 +925,10 @@ export function DashboardClient({
 
   return (
     <div className={styles.page}>
+      {/* Stays at the top while the page scrolls (see .stickyHeader) */}
       <PageHeader
         compact
+        className={styles.stickyHeader}
         title="Dashboard"
         subtitle={<MarketStatus />}
         isSample={isSample}

@@ -1,0 +1,207 @@
+/* The app's side menu (see SideRail.jsx). Laptops only: narrower, pages keep their own tabs. */
+.rail {
+  display: none;
+}
+
+@media (min-width: 1001px) {
+  .layout {
+    display: grid;
+    grid-template-columns: 168px minmax(0, 1fr);
+    gap: var(--space-8);
+    align-items: start;
+    transition:
+      grid-template-columns 0.25s ease,
+      gap 0.25s ease;
+  }
+
+  /* Over a page bar's page-colour backdrop, which may reach across to the left edge */
+  .rail {
+    position: sticky;
+    z-index: 31;
+    top: calc(var(--nav-height) + env(safe-area-inset-top) + var(--space-2));
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    width: 100%;
+    padding-top: var(--space-2);
+    transition:
+      margin-left 0.25s ease,
+      width 0.25s ease;
+  }
+
+  /* Narrowed: icons only (40px), moved out into the empty margin beside the page as far as
+     there is room (--shift, up to its width and gap, keeping 8px from the window's edge), so
+     the page takes its full width; on a narrow window, with no margin, it keeps a column. */
+  .closed {
+    --shift: min(56px, max(0px, (100vw - var(--container-max)) / 2 + var(--space-5) - 8px));
+    grid-template-columns: calc(56px - var(--shift)) minmax(0, 1fr);
+    gap: 0;
+  }
+
+  .closed .rail {
+    width: 40px;
+    margin-left: calc(-1 * var(--shift));
+  }
+
+  /* The labels fade and fold away as it narrows; icons (or short names) stay where they are */
+  .closed .label {
+    max-width: 0;
+    margin-left: 0;
+    opacity: 0;
+  }
+
+  .closed .short {
+    max-width: 40px;
+    opacity: 1;
+  }
+
+  /* A group's name becomes a thin line between the groups */
+  .closed .heading {
+    height: 1px;
+    margin: 8px 8px;
+    padding: 0;
+    background-color: var(--border-subtle);
+  }
+
+  .closed .item {
+    justify-content: center;
+    padding-inline: 0;
+  }
+
+  .closed .chevron {
+    transform: rotate(180deg);
+  }
+}
+
+.content {
+  min-width: 0;
+}
+
+.group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.group + .group {
+  margin-top: 10px;
+}
+
+.heading {
+  overflow: hidden;
+  padding: 4px 12px;
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  transition:
+    height 0.25s ease,
+    margin 0.25s ease,
+    padding 0.25s ease;
+}
+
+.label {
+  display: inline-block;
+  max-width: 140px;
+  overflow: hidden;
+  white-space: nowrap;
+  transition:
+    max-width 0.25s ease,
+    margin-left 0.25s ease,
+    opacity 0.2s ease;
+}
+
+.labelAfterIcon {
+  margin-left: 10px;
+}
+
+/* An item with no icon: its short name, seen only when narrowed */
+.short {
+  display: inline-block;
+  max-width: 0;
+  overflow: hidden;
+  opacity: 0;
+  font-size: 12px;
+  white-space: nowrap;
+  transition:
+    max-width 0.25s ease,
+    opacity 0.2s ease;
+}
+
+.chevron {
+  transition: transform 0.25s ease;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .layout,
+  .rail,
+  .heading,
+  .label,
+  .short,
+  .chevron {
+    transition: none;
+  }
+}
+
+.head {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  padding-bottom: 6px;
+}
+
+/* Narrow and widen the rail: a small round icon button, as the charts' zoom buttons */
+.toggle {
+  display: inline-grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-pill);
+  color: var(--text-muted);
+  background: var(--bg-surface);
+  cursor: pointer;
+}
+
+.toggle:hover {
+  color: var(--text-primary);
+  background-color: var(--bg-surface-elevated);
+}
+
+.toggle:focus-visible {
+  outline: 2px solid var(--focus-ring, var(--cta-bg));
+  outline-offset: 2px;
+}
+
+.item {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  padding: 9px 12px;
+  overflow: hidden;
+  border-radius: var(--radius-sm);
+  color: var(--text-muted);
+  font-size: 14px;
+  font-weight: 600;
+  text-decoration: none;
+  transition:
+    background-color 0.15s ease,
+    color 0.15s ease;
+}
+
+.item:hover {
+  color: var(--text-primary);
+  background-color: var(--bg-surface);
+}
+
+.itemActive,
+.itemActive:hover {
+  color: var(--text-primary);
+  background-color: var(--bg-surface-elevated);
+}
+
+.item:focus-visible {
+  outline: 2px solid var(--focus-ring, var(--cta-bg));
+  outline-offset: 2px;
+}
