@@ -1,7 +1,7 @@
 import { getAccountCategory, getInvestedAccountIds } from './accountLabel';
 import { classifyCashflowTransaction } from './contributions';
 import { documentedGain, statementDate, statementRate, statementRateText } from './planAccounts';
-import { formatSymbol } from '@/utils/format';
+import { formatSymbol, getAccountDisplayName } from '@/utils/format';
 
 /**
  * Core UnifiedWealth Portfolio Calculation Engine.
@@ -631,9 +631,17 @@ export function buildPortfolioSummary({
   const brokerageBuckets = new Map();
   const currencyBuckets = new Map();
 
-  const addBucket = (map, key, val) => {
+  // Each slice keeps what it is made of (holdings, added up by symbol, and cash by account), so
+  // a chart can list them when a slice is opened.
+  const addBucket = (map, key, val, part = null) => {
     if (val === null || Number.isNaN(val) || val <= 0) return;
-    map.set(key, (map.get(key) || 0) + val);
+    const bucket = map.get(key) || { value: 0, parts: new Map() };
+    bucket.value += val;
+    if (part) {
+      const prev = bucket.parts.get(part.key);
+      bucket.parts.set(part.key, prev ? { ...prev, value: prev.value + val } : { ...part, value: val });
+    }
+    map.set(key, bucket);
   };
 
   for (const acct of accounts) {
@@ -651,9 +659,15 @@ export function buildPortfolioSummary({
       fxMissingForConversion = true;
     }
     if (cashDisplay !== null && cashDisplay > 0) {
-      addBucket(assetBuckets, 'Cash', cashDisplay);
-      addBucket(brokerageBuckets, acct.brokerageName || 'Manual', cashDisplay);
-      addBucket(currencyBuckets, curr, cashDisplay);
+      const cashPart = {
+        key: `cash:${acct.id || `${acct.brokerageName}|${acct.accountName}`}`,
+        kind: 'cash',
+        label: `Cash · ${getAccountDisplayName(acct)}`,
+        sub: acct.brokerageName || 'Manual',
+      };
+      addBucket(assetBuckets, 'Cash', cashDisplay, cashPart);
+      addBucket(brokerageBuckets, acct.brokerageName || 'Manual', cashDisplay, cashPart);
+      addBucket(currencyBuckets, curr, cashDisplay, cashPart);
     }
   }
 
@@ -717,9 +731,18 @@ export function buildPortfolioSummary({
     const brokerageName = h.brokerageName || 'Manual';
 
     if (valueDisplay !== null) {
-      addBucket(assetBuckets, assetCategory, valueDisplay);
-      addBucket(brokerageBuckets, brokerageName, valueDisplay);
-      addBucket(currencyBuckets, curr, valueDisplay);
+      const symbol = h.ticker ? formatSymbol(h.ticker) : h.securityName || h.name || 'Holding';
+      const holdingPart = {
+        key: `h:${symbol}`,
+        kind: 'holding',
+        label: symbol,
+        ticker: h.ticker || null,
+        sub: h.securityName || h.name || null,
+        assetType: h.assetType || null,
+      };
+      addBucket(assetBuckets, assetCategory, valueDisplay, holdingPart);
+      addBucket(brokerageBuckets, brokerageName, valueDisplay, holdingPart);
+      addBucket(currencyBuckets, curr, valueDisplay, holdingPart);
     }
 
     return {
@@ -760,7 +783,11 @@ export function buildPortfolioSummary({
 
   const toAllocationArray = (map) =>
     Array.from(map.entries())
-      .map(([label, value]) => ({ label, value }))
+      .map(([label, { value, parts }]) => ({
+        label,
+        value,
+        parts: Array.from(parts.values()).sort((a, b) => b.value - a.value),
+      }))
       .sort((a, b) => b.value - a.value);
 
   const holdingsWithWeight = enrichedHoldings

@@ -124,14 +124,19 @@
   align-items: stretch;
   justify-content: flex-end;
   padding: 0;
+  /* The page stays in view beside the drawer: no blur, no darkening (a click on it still closes) */
+  background-color: transparent;
+  backdrop-filter: none;
 }
 
 .drawer {
-  max-width: 460px;
+  /* Wide enough for long names beside their amounts, and never more than most of the screen */
+  max-width: min(640px, 92vw);
   height: 100dvh;
   max-height: 100dvh;
   border-width: 0 0 0 1px;
   border-radius: var(--radius-xl) 0 0 var(--radius-xl);
+  box-shadow: var(--shadow-popover);
   animation: drawerIn 200ms ease-out;
 }
 

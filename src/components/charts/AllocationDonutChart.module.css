@@ -139,3 +139,24 @@
     gap: var(--space-4);
   }
 }
+
+/* A row that opens what the slice is made of */
+.rowButton {
+  grid-template-columns: minmax(0, 1fr) auto auto 14px;
+  width: 100%;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.rowButton:focus-visible {
+  outline: 2px solid var(--border-strong);
+  outline-offset: 1px;
+}
+
+.chevron {
+  color: var(--text-muted);
+}

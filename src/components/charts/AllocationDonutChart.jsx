@@ -1,12 +1,18 @@
 'use client';
 
 import { useState } from 'react';
+import { ChevronRight } from 'lucide-react';
 import { Card } from '@/components/common/Card';
+import { Modal } from '@/components/common/Modal';
 import { FilterPillDropdown } from '@/components/common/FilterPillDropdown';
 import { usePreferences } from '@/components/layout/PreferencesContext';
 import { formatCurrency, formatPercent, HIDDEN_AMOUNT } from '@/utils/format';
+import { AllocationSliceDetails } from './AllocationSliceDetails';
 import { RingSlices, sliceColor } from './RingSlices';
 import styles from './AllocationDonutChart.module.css';
+
+// A slice that knows what it is made of opens in a drawer
+const canOpen = (seg) => Boolean(seg?.parts?.length || seg?.folded?.length);
 
 export function AllocationDonutChart({
   byAssetClass = [],
@@ -25,6 +31,8 @@ export function AllocationDonutChart({
     hideBalances ? HIDDEN_AMOUNT : formatCurrency(value, currency, options);
   const [dimension, setDimension] = useState(defaultDimension);
   const [activeIndex, setActiveIndex] = useState(null);
+  // The slice opened in the drawer (by label, so it survives a change of figures)
+  const [openLabel, setOpenLabel] = useState(null);
 
   const activeItems =
     dimension === 'sector' && bySector.length > 0
@@ -38,7 +46,7 @@ export function AllocationDonutChart({
   const total = activeItems.reduce((sum, item) => sum + Number(item.value || 0), 0);
 
   const rawTenths = activeItems.map((item) =>
-    total > 0 ? (Number(item.value || 0) / total) * 1000 : 0
+    total > 0 ? (Number(item.value || 0) / total) * 1000 : 0,
   );
   const floorTenths = rawTenths.map((v) => Math.floor(v));
   let remTenths = total > 0 ? 1000 - floorTenths.reduce((a, b) => a + b, 0) : 0;
@@ -72,18 +80,44 @@ export function AllocationDonutChart({
       onChange={(val) => {
         setDimension(val);
         setActiveIndex(null);
+        setOpenLabel(null);
       }}
     />
   );
 
+  const opened = segments.find((seg) => seg.label === openLabel) || null;
+  const drawer = (
+    <Modal
+      open={Boolean(opened)}
+      onClose={() => setOpenLabel(null)}
+      title={opened ? opened.label : ''}
+      drawer
+    >
+      {opened && (
+        <AllocationSliceDetails
+          slice={opened}
+          total={total}
+          format={(value) => formatAmount(value)}
+          withUnderlying={dimension === 'asset'}
+        />
+      )}
+    </Modal>
+  );
+
   const content = (
     <div className={styles.content}>
+      {drawer}
       {segments.length === 0 || total <= 0 ? (
         <div className={styles.empty}>No holdings available to compute allocation.</div>
       ) : (
         <div className={`${styles.layout} ${embedded ? styles.layoutEmbedded : ''}`}>
           <div className={styles.donutWrap}>
-            <svg viewBox="0 0 164 164" className={styles.donutSvg} role="img" aria-label="Allocation donut chart">
+            <svg
+              viewBox="0 0 164 164"
+              className={styles.donutSvg}
+              role="img"
+              aria-label="Allocation donut chart"
+            >
               <RingSlices
                 slices={segments}
                 cx={82}
@@ -91,6 +125,9 @@ export function AllocationDonutChart({
                 radius={62}
                 activeIndex={activeIndex}
                 onActiveChange={setActiveIndex}
+                onSelect={(arc) => {
+                  if (canOpen(segments[arc.index])) setOpenLabel(segments[arc.index].label);
+                }}
               />
             </svg>
             <div className={styles.centerLabel}>
@@ -99,7 +136,7 @@ export function AllocationDonutChart({
                   activeIndex !== null && segments[activeIndex]
                     ? segments[activeIndex].value
                     : total,
-                  { compact: total >= 1000000 }
+                  { compact: total >= 1000000 },
                 )}
               </span>
               <span className={styles.centerCaption}>
@@ -111,29 +148,43 @@ export function AllocationDonutChart({
           </div>
 
           <div className={styles.rows}>
-            {segments.map((seg) => (
-              <div
-                key={`${seg.label}-${seg.index}`}
-                className={`${styles.row} ${activeIndex === seg.index ? styles.rowActive : ''}`}
-                onMouseEnter={() => setActiveIndex(seg.index)}
-                onMouseLeave={() => setActiveIndex(null)}
-              >
-                <div className={styles.labelCell}>
-                  <span
-                    className={styles.dot}
-                    style={{ backgroundColor: seg.color }}
-                    aria-hidden="true"
-                  />
-                  <span className={styles.name}>{seg.label}</span>
-                </div>
-                <span className={`${styles.pct} tabular-nums`}>
-                  {formatPercent(seg.sharePct, { decimals: 1 })}
-                </span>
-                <span className={`${styles.val} tabular-nums`}>
-                  {formatAmount(seg.value)}
-                </span>
-              </div>
-            ))}
+            {segments.map((seg) => {
+              const openable = canOpen(seg);
+              const Row = openable ? 'button' : 'div';
+              return (
+                <Row
+                  key={`${seg.label}-${seg.index}`}
+                  {...(openable
+                    ? {
+                        type: 'button',
+                        onClick: () => setOpenLabel(seg.label),
+                        'aria-label': `${seg.label}: show what's in it`,
+                      }
+                    : {})}
+                  className={`${styles.row} ${openable ? styles.rowButton : ''} ${
+                    activeIndex === seg.index ? styles.rowActive : ''
+                  }`}
+                  onMouseEnter={() => setActiveIndex(seg.index)}
+                  onMouseLeave={() => setActiveIndex(null)}
+                >
+                  <div className={styles.labelCell}>
+                    <span
+                      className={styles.dot}
+                      style={{ backgroundColor: seg.color }}
+                      aria-hidden="true"
+                    />
+                    <span className={styles.name}>{seg.label}</span>
+                  </div>
+                  <span className={`${styles.pct} tabular-nums`}>
+                    {formatPercent(seg.sharePct, { decimals: 1 })}
+                  </span>
+                  <span className={`${styles.val} tabular-nums`}>{formatAmount(seg.value)}</span>
+                  {openable && (
+                    <ChevronRight size={14} className={styles.chevron} aria-hidden="true" />
+                  )}
+                </Row>
+              );
+            })}
           </div>
         </div>
       )}
