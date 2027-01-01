@@ -49,21 +49,26 @@ describe('Contribution room', () => {
         (r) => r.accountType === 'TFSA'
       );
 
-    // 2026 CRA room 10,000, less 4,000 put in, plus 1,000 taken out = 7,000 left, + 7,500 for 2027
+    // 2026 CRA room 10,000, less 4,000 put in = 6,000 at the end of 2026; the 1,000 taken out in
+    // 2026 comes back in 2027, with the 7,500 limit
     const room = tfsaOn('2027-01-01T17:00:00Z', { 2026: { TFSA: 10000 } });
-    expect(room).toMatchObject({ year: 2027, limit: 14500, carriedForward: 7000, annualLimit: 7500, contributed: 500, remaining: 14000, isEstimate: true });
+    expect(room).toMatchObject({ year: 2027, limit: 14500, carriedForward: 7000, previousYearClosing: 6000, withdrawalsBack: 1000, annualLimit: 7500, contributed: 500, remaining: 14000, isEstimate: true });
     expect(room.note).toMatch(/not final/);
-    expect(room.note).toMatch(/left from 2026/);
+    expect(room.note).toMatch(/\$6,000 room at the end of 2026/);
+    expect(room.note).toMatch(/\$1,000 taken out in 2026/);
 
-    // Once the 2027 CRA figure is in, it is used as it is
-    expect(tfsaOn('2027-01-01T17:00:00Z', { 2026: { TFSA: 10000 }, 2027: { TFSA: 12000 } })).toMatchObject({ limit: 12000, isPersonal: true });
+    // Once the 2027 CRA figure is in, it is used as it is; last year's room left still shows beside it
+    expect(tfsaOn('2027-01-01T17:00:00Z', { 2026: { TFSA: 10000 }, 2027: { TFSA: 12000 } })).toMatchObject({ limit: 12000, isPersonal: true, previousYearClosing: 6000 });
+    // No CRA figure at all: nothing to show for last year
+    expect(tfsaOn('2027-01-01T17:00:00Z', {}).previousYearClosing).toBeNull();
 
     // Years later with no newer CRA figure: each year between adds its limit (2027: 7,500) and
     // a year the CRA has not announced uses the latest limit, and says so
     const later = tfsaOn('2028-06-01T12:00:00Z', { 2026: { TFSA: 10000 } });
     expect(later.carriedForward).toBe(7000 + 7500 - 500);
     expect(later.limit).toBe(14000 + 7500);
-    expect(later.note).toMatch(/left from 2026 to 2027/);
+    expect(later.previousYearClosing).toBe(7000 + 7500 - 500);
+    expect(later.note).toMatch(/room at the end of 2027/);
     expect(later.note).toMatch(/not announced the 2028 limit/);
   });
 

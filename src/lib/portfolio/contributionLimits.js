@@ -196,13 +196,18 @@ function tfsaCarryForward(overrides, year, group, toCad) {
   if (known.length === 0) return null;
   const fromYear = known[0];
   let left = pickOverride(overrides, fromYear, 'TFSA');
+  let lastWithdrawals = 0;
   for (let y = fromYear; y < year; y += 1) {
     if (y > fromYear) left += getTfsaAnnualLimit(y);
     const entry = group?.byYearMap?.[String(y)];
     left -= toCad(Number(entry?.contributions || 0));
-    left += toCad(Number(entry?.withdrawals || 0));
+    const withdrawn = toCad(Number(entry?.withdrawals || 0));
+    // Last year's withdrawals come back on January 1: kept apart from last year's closing room
+    if (y === year - 1) lastWithdrawals = withdrawn;
+    else left += withdrawn;
   }
-  return { fromYear, leftCad: Math.max(0, left) };
+  const closingCad = Math.max(0, left);
+  return { fromYear, closingCad, withdrawalsBackCad: lastWithdrawals, leftCad: closingCad + lastWithdrawals };
 }
 
 /** 'unknown' without a figure, then 'ok', 'low' (10% or less left), 'full' or 'over'. */
@@ -263,7 +268,8 @@ export function buildContributionRoom({
     const contributed = contributedIn(group, year);
     const annual = getTfsaAnnualLimit(year);
     const override = pickOverride(overrides, year, 'TFSA');
-    const carry = Number.isFinite(override) ? null : tfsaCarryForward(overrides, year, group, (amount) => convertCurrency(amount, currency, 'CAD', rate));
+    // Worked out even when this year's CRA figure is in, to show beside it
+    const carry = tfsaCarryForward(overrides, year, group, (amount) => convertCurrency(amount, currency, 'CAD', rate));
     const money = (cad) => `$${Math.round(cad).toLocaleString('en-CA')}`;
     // A year the CRA has not announced yet uses the last announced limit, and says so
     const limitNote = isTfsaLimitAnnounced(year)
@@ -272,7 +278,7 @@ export function buildContributionRoom({
     let note;
     if (Number.isFinite(override)) note = 'Your CRA TFSA room for this year';
     else if (carry)
-      note = `Estimate, not final: ${money(carry.leftCad)} left from ${carry.fromYear === year - 1 ? year - 1 : `${carry.fromYear} to ${year - 1}`} (your ${carry.fromYear} CRA room, less what went in, plus what came out) + the ${year} limit of ${money(annual)}. Final once you add your ${year} TFSA room from CRA My Account.${limitNote}`;
+      note = `Estimate, not final: ${money(carry.closingCad)} room at the end of ${year - 1} (your ${carry.fromYear} CRA room, less what went in${carry.fromYear < year - 1 ? ', with the limits of the years since' : ''})${carry.withdrawalsBackCad > 0 ? ` + ${money(carry.withdrawalsBackCad)} taken out in ${year - 1}, which comes back this year` : ''} + the ${year} limit of ${money(annual)}. Final once you add your ${year} TFSA room from CRA My Account.${limitNote}`;
     else
       note = `Estimate, not final: the ${year} limit only, without unused room from earlier years. Add your CRA TFSA room (Paste CRA text) for the exact figure.${limitNote}`;
     result.push({
@@ -281,6 +287,10 @@ export function buildContributionRoom({
       ...roomFigures(override, (carry?.leftCad || 0) + annual, contributed),
       annualLimit: toTarget(annual),
       carriedForward: carry ? toTarget(carry.leftCad) : 0,
+      // Last year's closing room, to compare with this year's (null: no CRA figure to start from),
+      // and last year's withdrawals, which are room again this year
+      previousYearClosing: carry ? toTarget(carry.closingCad) : null,
+      withdrawalsBack: carry ? toTarget(carry.withdrawalsBackCad) : 0,
       note,
     });
   }

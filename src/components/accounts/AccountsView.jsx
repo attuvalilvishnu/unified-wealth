@@ -567,7 +567,11 @@ export function AccountsView({
 
     return (
       <div className={styles.groupContributionSummary} aria-label={`${accountType} contribution summary`}>
-        <div className={styles.groupContributionMetrics}>
+        <div
+          className={`${styles.groupContributionMetrics} ${
+            room?.previousYearClosing != null ? styles.groupContributionMetricsFour : ''
+          }`}
+        >
           <div>
             <span className={styles.statLabel}>Total contributed</span>
             <strong className={`${styles.groupContributionTotal} tabular-nums`}>
@@ -584,6 +588,22 @@ export function AccountsView({
           )}
           {room && (
             <>
+              {room.previousYearClosing != null && (
+                <div>
+                  <span className={styles.statLabel}>{room.year - 1} closing room</span>
+                  <strong className={`${styles.groupContributionValue} tabular-nums`}>
+                    {maskCurrency(room.previousYearClosing, displayCurrency)}
+                  </strong>
+                </div>
+              )}
+              {room.previousYearClosing != null && (
+                <div>
+                  <span className={styles.statLabel}>{room.year - 1} withdrawals</span>
+                  <strong className={`${styles.groupContributionValue} tabular-nums`}>
+                    {maskCurrency(room.withdrawalsBack, displayCurrency)}
+                  </strong>
+                </div>
+              )}
               <div>
                 <span className={styles.statLabel}>
                   {room.year} {accountType === 'RESP' ? 'grant target' : 'room'}

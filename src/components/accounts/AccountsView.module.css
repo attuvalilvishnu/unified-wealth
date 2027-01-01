@@ -459,6 +459,17 @@ a.acctNameLink[href]:active {
   gap: 10px;
 }
 
+/* TFSA with last year's closing room and withdrawals beside this year's room */
+.groupContributionMetricsFour {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+
+@media (max-width: 640px) {
+  .groupContributionMetricsFour {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
 .groupContributionMetrics > div {
   min-width: 0;
 }
