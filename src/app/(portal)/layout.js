@@ -18,6 +18,7 @@ import { normalizeBrokerageLabels } from '@/lib/portfolio/brokerageLabels';
 import { readHiddenBrokerages } from '@/lib/portfolio/hiddenBrokerages';
 import { readWatchlist } from '@/lib/portfolio/watchlist';
 import { isAdmin } from '@/lib/admin/access';
+import { hasLivePrices, liveStatusOf } from '@/lib/admin/liveAccess';
 import { deletionRequestOf } from '@/lib/account/deleteAccount';
 import { readUserSetting } from '@/lib/supabase/userSettings';
 import { brokerAccessOf, brokerRequestsOf, connectableOf } from '@/lib/admin/brokerAccess';
@@ -66,6 +67,9 @@ async function PortalSessionShell({ children }) {
         sharePortfolioValue: ctx.user.user_metadata?.share_portfolio_value === true,
         shareFinancesWithSpouse: ctx.user.user_metadata?.share_finances_with_spouse !== false,
         deletionRequestedAt: deletionRequestOf(ctx.user),
+        // Live prices: 'approved', 'requested', 'declined' or 'none' ('admin' for the admin)
+        liveStatus: liveStatusOf(ctx.user),
+        livePrices: hasLivePrices(ctx.user),
         // Added only for the admin, so nobody else is sent any trace of the page.
         ...(isAdmin(ctx.user) ? { isAdmin: true } : {}),
       }

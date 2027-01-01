@@ -1,7 +1,7 @@
 import { unstable_rethrow } from 'next/navigation';
 import { NextResponse } from 'next/server';
 import { getAuthenticatedContext } from '@/lib/supabase/server';
-import { isAdmin } from '@/lib/admin/access';
+import { hasLivePrices } from '@/lib/admin/liveAccess';
 import {
   fetchLiveQuotesBatch,
   LIVE_QUOTE_MAX_AGE_MS,
@@ -26,10 +26,10 @@ export async function GET(request) {
       return NextResponse.json({ quotes: {} });
     }
 
-    // Live prices (kept 8 seconds, for the dashboard's 10-second refresh) for the admin alone;
-    // the rest get prices kept up to 2 minutes, so the price service is asked little
+    // Live prices (kept 8 seconds, for the dashboard's 10-second refresh) for the admin and the
+    // members they approved; the rest get prices kept up to 2 minutes, so Yahoo is asked little
     const quotes = await fetchLiveQuotesBatch(symbols, {
-      maxAgeMs: isAdmin(user) ? LIVE_QUOTE_MAX_AGE_MS : QUOTE_MAX_AGE_MS,
+      maxAgeMs: hasLivePrices(user) ? LIVE_QUOTE_MAX_AGE_MS : QUOTE_MAX_AGE_MS,
     });
     return NextResponse.json({ quotes });
   } catch (err) {

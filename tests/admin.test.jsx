@@ -35,7 +35,7 @@ beforeEach(() => vi.clearAllMocks());
 
 it('counts members, sign-ins, brokerages and AI questions of this month', () => {
   const { totals, members } = buildAdminOverview({ users, profiles: [{ id: 'a', display_name: 'Sam' }], connections, accounts, now: NOW });
-  expect(totals).toEqual({ members: 2, newThisWeek: 1, signedInThisWeek: 1, withBrokerage: 1, brokerageConnections: 2, aiQuestions: 4 });
+  expect(totals).toEqual({ members: 2, newThisWeek: 1, signedInThisWeek: 1, withBrokerage: 1, brokerageConnections: 2, aiQuestions: 4, livePrices: 0, liveWaiting: 0 });
   expect(members.map((m) => [m.name, m.signInWith, m.brokerages.length, m.aiQuestions, m.isConfirmed])).toEqual([
     ['Sam', ['email', 'google'], 3, 4, true],
     ['Bea', ['email'], 0, 0, false],

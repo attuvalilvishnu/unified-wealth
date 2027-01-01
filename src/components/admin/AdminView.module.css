@@ -8,7 +8,7 @@
 
 .stats {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: var(--space-3);
   margin: 0;
 }
@@ -409,6 +409,11 @@
 @media (max-width: 960px) {
   .stats {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  /* An odd last tile takes the whole row */
+  .stats > :last-child:nth-child(odd) {
+    grid-column: 1 / -1;
   }
 }
 

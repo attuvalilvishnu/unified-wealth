@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { Link2, Mail, Search, Sparkles, UserCheck, Users } from 'lucide-react';
+import { Activity, Link2, Mail, Search, Sparkles, UserCheck, Users } from 'lucide-react';
 import { GoogleLogo } from '@/components/auth/GoogleLogo';
 import { Badge } from '@/components/common/Badge';
 import { Button } from '@/components/common/Button';
@@ -48,6 +48,7 @@ const FILTERS = [
 ];
 const DELETION_FILTER = ['deletion', 'Asked to delete'];
 const BROKER_FILTER = ['broker', 'Asks for broker'];
+const LIVE_FILTER = ['live', 'Asks for live prices'];
 
 const isActive = (member, now) =>
   Boolean(member.lastSignInAt) && now - new Date(member.lastSignInAt).getTime() < WEEK;
@@ -59,6 +60,7 @@ const MATCHES = {
   unconfirmed: (member) => !member.isConfirmed,
   deletion: (member) => Boolean(member.deletionRequestedAt),
   broker: (member) => asksForBroker(member),
+  live: (member) => member.liveStatus === 'requested',
 };
 
 /** True when the member has brokerages waiting for an answer. */
@@ -285,6 +287,95 @@ function DeleteMember({ member, isSelf, onDeleted }) {
   );
 }
 
+/**
+ * A member's live prices: Approve or Decline while they wait; once approved, Turn off. The
+ * answer shows straight away, and the totals come back from the server.
+ */
+function LiveAccess({ member, onAnswered }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [status, setStatus] = useState(member.liveStatus);
+
+  const answer = async (approve) => {
+    setBusy(true);
+    setError('');
+    try {
+      const res = await fetch(`/api/admin/members/${member.id}/live-prices`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ approve }),
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(body.error || 'Could not save that.');
+      setStatus(body.status);
+      onAnswered?.(member);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (status !== 'requested' && status !== 'approved') return null;
+  const name = member.name || member.email;
+  return (
+    <div className={styles.broker}>
+      <div className={styles.brokerRow}>
+        <span className={styles.brokerName}>
+          Live prices
+          {member.liveAt && ` · ${formatShortDate(member.liveAt)}`}
+        </span>
+        {status === 'requested' ? (
+          <Badge tone="amber" dot>
+            Waiting
+          </Badge>
+        ) : (
+          <Badge tone="emerald">On</Badge>
+        )}
+        <span className={styles.brokerButtons}>
+          {status === 'requested' ? (
+            <>
+              <Button
+                variant="primary"
+                size="sm"
+                disabled={busy}
+                aria-label={`Approve live prices for ${name}`}
+                onClick={() => answer(true)}
+              >
+                Approve
+              </Button>
+              <Button
+                variant="secondary"
+                size="sm"
+                disabled={busy}
+                aria-label={`Decline live prices for ${name}`}
+                onClick={() => answer(false)}
+              >
+                Decline
+              </Button>
+            </>
+          ) : (
+            <Button
+              variant="secondary"
+              size="sm"
+              disabled={busy}
+              aria-label={`Turn off live prices for ${name}`}
+              onClick={() => answer(false)}
+            >
+              Turn off
+            </Button>
+          )}
+        </span>
+      </div>
+      {error && (
+        <span className={styles.deleteError} role="alert">
+          {error}
+        </span>
+      )}
+    </div>
+  );
+}
+
 function StatTile({ icon: Icon, tone, label, value, detail }) {
   return (
     <div className={styles.stat}>
@@ -331,6 +422,7 @@ function MemberRow({ member, now, isSelf, onDeleted, onAnswered }) {
           (member.brokerAnyApproved && member.brokerages.length === 0)) && (
           <BrokerAccess member={member} onAnswered={onAnswered} />
         )}
+        {!isSelf && <LiveAccess member={member} onAnswered={onAnswered} />}
         {!member.isConfirmed && <Badge tone="amber">Email not confirmed</Badge>}
         {member.brokerages.map((brokerage, index) => (
           <BrokerageLink
@@ -412,9 +504,11 @@ export function AdminView({ overview, schedule = null, selfId = null }) {
   };
   const deletionCount = members?.filter(MATCHES.deletion).length || 0;
   const brokerCount = members?.filter(MATCHES.broker).length || 0;
+  const liveCount = members?.filter(MATCHES.live).length || 0;
   const filters = [
     ...FILTERS,
     ...(brokerCount > 0 ? [BROKER_FILTER] : []),
+    ...(liveCount > 0 ? [LIVE_FILTER] : []),
     ...(deletionCount > 0 ? [DELETION_FILTER] : []),
   ];
   // The totals and the count of open requests are worked out on the server.
@@ -469,6 +563,15 @@ export function AdminView({ overview, schedule = null, selfId = null }) {
       label: 'AI questions',
       value: totals.aiQuestions,
       detail: 'This month',
+    },
+    {
+      icon: Activity,
+      tone: 'blue',
+      label: 'Live prices',
+      value: totals.livePrices ?? 0,
+      detail: totals.liveWaiting
+        ? `Members, besides you · ${totals.liveWaiting} waiting`
+        : 'Members, besides you',
     },
   ];
 

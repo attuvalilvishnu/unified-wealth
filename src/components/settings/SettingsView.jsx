@@ -6,6 +6,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Bell, Fingerprint, Moon, RotateCcw, Save, Sun, X } from 'lucide-react';
 import { DashboardLayoutCard } from './DashboardLayoutCard';
+import { LivePricesCard } from './LivePricesCard';
 import { PageHeader } from '@/components/common/PageHeader';
 import { Badge } from '@/components/common/Badge';
 import { Button } from '@/components/common/Button';
@@ -766,6 +767,8 @@ export function SettingsView({
         </Card>
 
         <DashboardLayoutCard />
+
+        <LivePricesCard />
 
         <Card title="Wealthsimple plan">
           <div id="wealthsimple-plan" className={styles.form}>

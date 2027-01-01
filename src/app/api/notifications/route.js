@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { deletionBellItems } from '@/lib/account/deletionNotices';
 import { brokerBellItems } from '@/lib/admin/brokerNotices';
+import { liveBellItems } from '@/lib/admin/liveNotices';
 import { brokerRequestsOf } from '@/lib/admin/brokerageChoices';
 import { getAuthenticatedContext } from '@/lib/supabase/server';
 import { readUserSetting, saveUserSetting } from '@/lib/supabase/userSettings';
@@ -282,6 +283,7 @@ export async function GET() {
 
     items.push(...(await deletionBellItems({ admin: createAdminClient(), user })));
     items.push(...(await brokerBellItems({ admin: createAdminClient(), user })));
+    items.push(...(await liveBellItems({ admin: createAdminClient(), user })));
 
     for (const imp of csvImports || []) {
       items.push({

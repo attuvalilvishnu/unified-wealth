@@ -169,13 +169,14 @@ export function DashboardClient({
   const transactionsLoading = transactionsProp === null;
   const transactions = transactionsProp ?? NO_TRANSACTIONS;
 
-  // Prices: one request for every holding, every 5 minutes. Live for the admin: every 10 seconds
+  // Prices: one request for every holding, every 5 minutes. Live prices (the admin, and members
+  // the admin approved): every 10 seconds
   // while the market is open (and at any hour with crypto held), once a minute after two
   // failures. None while the page is hidden.
   const [quotes, setQuotes] = useState({ bySymbol: {} });
   const [quoteFailures, setQuoteFailures] = useState(0);
   const quoteSymbols = [...new Set(holdings.map(quoteSymbolOf).filter(Boolean))].sort().join(',');
-  const livePrices = Boolean(user?.isAdmin);
+  const livePrices = Boolean(user?.isAdmin || user?.livePrices);
   const liveTick = useLiveTick({
     crypto: holdsCrypto(holdings),
     slow: quoteFailures >= 2,

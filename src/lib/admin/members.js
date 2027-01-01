@@ -1,6 +1,7 @@
 import { googlePictureOf } from '@/lib/auth/googlePicture';
 import { deletionRequestOf } from '@/lib/account/deleteAccount';
 import { brokerRequestsOf } from './brokerageChoices';
+import { liveAtOf, liveStatusOf } from './liveAccess';
 import { lastActiveOf } from './lastSeen';
 import { aiQuestionsThisMonth } from './aiUsage';
 
@@ -54,6 +55,9 @@ export function buildAdminOverview({
       brokerRequests: brokerRequestsOf(user.app_metadata).requests,
       brokerAnyApproved: brokerRequestsOf(user.app_metadata).any,
       brokerAccessAt: user.app_metadata?.broker_access_at || null,
+      // Live prices: 'admin', 'approved', 'requested', 'declined' or 'none'
+      liveStatus: liveStatusOf(user),
+      liveAt: liveAtOf(user),
     }))
     .sort((a, b) => String(b.lastSignInAt || b.createdAt).localeCompare(String(a.lastSignInAt || a.createdAt)));
 
@@ -66,6 +70,10 @@ export function buildAdminOverview({
       withBrokerage: members.filter((member) => member.brokerages.some((b) => b.status !== 'disconnected')).length,
       brokerageConnections: connected.length,
       aiQuestions: members.reduce((sum, member) => sum + member.aiQuestions, 0),
+      // Members given live prices (not the admin), and those waiting: so the admin sees when the
+      // price service is asked more
+      livePrices: members.filter((member) => member.liveStatus === 'approved').length,
+      liveWaiting: members.filter((member) => member.liveStatus === 'requested').length,
     },
     members,
     loadedAt: now,
