@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
-import { Maximize2, Minimize2, Plus, Search, X } from 'lucide-react';
+import { Eye, EyeOff, Maximize2, Minimize2, Plus, Search, X } from 'lucide-react';
 import { PageHeader } from '@/components/common/PageHeader';
 import { PillSwitch } from '@/components/common/PillSwitch';
 import { PortfolioMixCompare } from '@/components/analyse/PortfolioMixCompare';
@@ -46,15 +46,6 @@ import { netDepositsByMonth } from '@/lib/portfolio/valuePoints';
 import { SectorStocks } from './SectorStocks';
 import { CommonStocks } from './CommonStocks';
 import styles from './StockAnalyseClient.module.css';
-
-const QUICK_PRESETS = [
-  { label: 'XEQT vs VOO', tickers: ['XEQT.TO', 'VOO'] },
-  { label: 'VOO vs SCHD', tickers: ['VOO', 'SCHD'] },
-  { label: 'VFV vs QQC', tickers: ['VFV.TO', 'QQC.TO'] },
-  { label: 'NVDA vs AMD', tickers: ['NVDA', 'AMD'] },
-  { label: 'BTC vs ETH', tickers: ['BTC', 'ETH'] },
-];
-
 
 /** Each security keeps its colour while others are added or removed. */
 function toPicks(tickers) {
@@ -130,6 +121,8 @@ export function StockAnalyseClient({
   // On the Plan page: its title, its tabs, and which of the two views its tab shows
   title = 'Analyse',
   tabs = null,
+  // The same tabs bar with something put in its middle: on a laptop the search goes there
+  tabsWith = null,
   view: viewShown,
   plan = null,
   savedMixes = [],
@@ -137,6 +130,11 @@ export function StockAnalyseClient({
   onUseInPlan = null,
   // Picked on another page (a compare link): shown in place of the two largest holdings
   startTickers = [],
+  // Of those, the ones hidden where they were picked: shown faded, out of the chart and table
+  startHidden = [],
+  // And the period and view (% return or $10k growth) the summary was on
+  startPeriod = null,
+  startMode = 'pct',
   transactions = [],
   snapshots = [],
 }) {
@@ -234,8 +232,8 @@ export function StockAnalyseClient({
   const [sectorView, setSectorView] = useState('compare'); // 'compare' | 'rings' | 'common'
   // The sector opened to show its stocks, fund by fund
   const [openSector, setOpenSector] = useState(null);
-  const [chartRange, setChartRange] = useState('1Y');
-  const [chartMode, setChartMode] = useState('pct'); // 'pct' | 'growth'
+  const [chartRange, setChartRange] = useState(startPeriod || '1Y');
+  const [chartMode, setChartMode] = useState(startMode === 'growth' ? 'growth' : 'pct'); // 'pct' | 'growth'
   // Full width: the chart takes the whole row and the table moves under it
   const [chartFull, setChartFull] = useState(false);
   // Phones: the chart or the side-by-side table, one at a time
@@ -382,7 +380,7 @@ export function StockAnalyseClient({
     onlineOptions.length === 0;
 
   // Merge catalog + live Yahoo + user position metadata for each selected ticker
-  const resolvedInstruments = useMemo(() => {
+  const allInstruments = useMemo(() => {
     return picks.map(({ ticker: rawSym, slot }) => {
       const upper = rawSym.toUpperCase();
       const bare = formatSymbol(upper);
@@ -477,6 +475,23 @@ export function StockAnalyseClient({
       };
     });
   }, [picks, marketBySymbol, positionByTicker]);
+  // Tapping a figure hides it from the chart and the tables, and shows it again; two stay. A
+  // hidden one keeps its colour and its place.
+  const [hiddenTickers, setHiddenTickers] = useState(() => {
+    const picked = startTickers.map((t) => t.toUpperCase());
+    const off = startHidden.map((t) => t.toUpperCase()).filter((t) => picked.includes(t));
+    return picked.length - off.length >= 2 ? off : [];
+  });
+  const resolvedInstruments = useMemo(
+    () => allInstruments.filter((inst) => !hiddenTickers.includes(inst.symbol)),
+    [allInstruments, hiddenTickers]
+  );
+  const canHide = resolvedInstruments.length > 2;
+  const toggleShown = (symbol) => {
+    if (hiddenTickers.includes(symbol)) setHiddenTickers((list) => list.filter((s) => s !== symbol));
+    else if (canHide) setHiddenTickers((list) => [...list, symbol]);
+    setHoverIndex(null);
+  };
 
   // Aligned performance comparison series — use shortest common history so 10Y/MAX only show if all compared tickers have data
   // The ranges every compared ticker has prices for, from the one whose history starts last. A
@@ -836,7 +851,11 @@ export function StockAnalyseClient({
     },
   ].filter((row) => !row.hidden);
 
-  // Choosing what to compare: the search and the ready-made pairs
+  // On the Plan page on a laptop the search sits in the tabs bar, in reach however far you scroll;
+  // on a tablet or phone it stays over the figures, so the bar that stays in sight stays slim
+  const searchInBar = Boolean(tabsWith) && !isMedium && view === 'securities';
+
+  // Choosing what to compare: the search
   const pickerSection = (
       <section className={styles.picker} aria-label="Select securities to compare">
         <div className={styles.addControlWrap} ref={pickerRef}>
@@ -987,41 +1006,44 @@ export function StockAnalyseClient({
               </div>
             )}
         </div>
-
-        <div className={styles.presetsRow} role="group" aria-label="Quick compare">
-          {QUICK_PRESETS.map((preset) => (
-            <button
-              key={preset.label}
-              type="button"
-              className={styles.presetBtn}
-              onClick={() => {
-                setPicks(toPicks(preset.tickers));
-                setHoverIndex(null);
-              }}
-            >
-              {preset.label}
-            </button>
-          ))}
-        </div>
       </section>
   );
 
   // Each security's figure, at the pointer or for the whole period
-  const tilesList = resolvedInstruments.length > 0 && (
+  const tilesList = allInstruments.length > 0 && (
         <ul
           className={styles.tiles}
           // Three fit across a phone; four look better as two rows of two
-          style={{ '--phone-columns': [2, 4].includes(resolvedInstruments.length) ? 2 : 3 }}
+          style={{ '--phone-columns': [2, 4].includes(allInstruments.length) ? 2 : 3 }}
           aria-label="Securities being compared"
         >
-          {resolvedInstruments.map((inst) => {
-            const series = seriesOf(inst);
+          {allInstruments.map((inst) => {
+            const off = hiddenTickers.includes(inst.symbol);
+            const series = off ? null : seriesOf(inst);
             const point = series?.points[hoverIndex ?? series.points.length - 1];
+            // Only with three or more picked: two are always both compared
+            const toggles = allInstruments.length > 2;
+            const locked = !off && !canHide;
             return (
               <li
                 key={inst.symbol}
-                className={styles.tile}
+                className={`${styles.tile} ${toggles ? styles.toggleTile : ''} ${off ? styles.tileOff : ''}`}
                 style={{ borderTopColor: inst.color }}
+                {...(toggles && {
+                  role: 'checkbox',
+                  'aria-checked': !off,
+                  'aria-disabled': locked || undefined,
+                  'aria-label': `${inst.displaySymbol}: ${off ? 'hidden' : 'shown'}`,
+                  title: off ? 'Show it again' : locked ? 'Two at least stay in the comparison' : 'Hide it',
+                  tabIndex: 0,
+                  onClick: () => toggleShown(inst.symbol),
+                  onKeyDown: (event) => {
+                    if (event.target !== event.currentTarget) return;
+                    if (event.key !== ' ' && event.key !== 'Enter') return;
+                    event.preventDefault();
+                    toggleShown(inst.symbol);
+                  },
+                })}
               >
                 <div className={styles.tileTop}>
                   <InstrumentLogo
@@ -1031,16 +1053,28 @@ export function StockAnalyseClient({
                     size={24}
                   />
                   <span className={styles.tileSymbol}>{inst.displaySymbol}</span>
+                  {toggles && !locked && (
+                    <span className={styles.tileEye} aria-hidden="true">
+                      {off ? <EyeOff size={14} /> : <Eye size={14} />}
+                    </span>
+                  )}
                   <button
                     type="button"
                     className={styles.removeBtn}
-                    onClick={() => removeTicker(inst.symbol)}
+                    onClick={(event) => {
+                      // Removes it from the comparison; the tile's own click only hides it
+                      event.stopPropagation();
+                      setHiddenTickers((list) => list.filter((s) => s !== inst.symbol));
+                      removeTicker(inst.symbol);
+                    }}
                     aria-label={`Remove ${inst.displaySymbol}`}
                   >
                     <X size={14} aria-hidden="true" />
                   </button>
                 </div>
-                {point ? (
+                {off ? (
+                  <span className={styles.tileMeta}>Tap to show</span>
+                ) : point ? (
                   <>
                     <span
                       className={`${styles.tileValue} ${gainClass(point.pctReturn)} tabular-nums`}
@@ -1068,11 +1102,14 @@ export function StockAnalyseClient({
 
   return (
     <div className={styles.page}>
-      <PageHeader title={title} isSample={isSample}>
-        <CurrencySwitch value={displayCurrency} onChange={setDisplayCurrency} />
-      </PageHeader>
+      {/* On the Plan page its tabs bar takes the title's place, with CAD / USD in it */}
+      {!tabs && (
+        <PageHeader title={title} isSample={isSample}>
+          <CurrencySwitch value={displayCurrency} onChange={setDisplayCurrency} />
+        </PageHeader>
+      )}
 
-      {tabs}
+      {searchInBar ? tabsWith(pickerSection) : tabs}
       {!viewShown && (
         <PillSwitch
           label="What to compare"
@@ -1099,19 +1136,19 @@ export function StockAnalyseClient({
       ) : (
       <>
       {/* With two or more, the search and the figures sit over the chart (see .chartColumn) */}
-      {selectedTickers.length < 2 && pickerSection}
+      {selectedTickers.length < 2 && !searchInBar && pickerSection}
       {selectedTickers.length < 2 && tilesList}
 
       {selectedTickers.length < 2 ? (
         <EmptyState
           title="Select at least 2 securities to compare"
-          description="Search for another stock or ETF above, or tap one of the ready-made pairs."
+          description="Search for another stock or ETF above."
         />
       ) : (
         <>
           <div className={`${styles.chartAndTable} ${chartFull ? styles.chartWide : ''}`}>
           <div className={styles.chartColumn}>
-          {pickerSection}
+          {!searchInBar && pickerSection}
           {tilesList}
           {/* Phones show the chart or the details, one at a time, under the figures */}
           <div className={`${styles.segmentGroup} ${styles.phoneSwitch}`} role="group" aria-label="Show">
@@ -1134,6 +1171,28 @@ export function StockAnalyseClient({
             aria-label="Performance comparison"
             className={phoneView === 'chart' ? undefined : styles.phoneHide}
           >
+            {/* The periods first, in easy reach above the chart, as in the compare summary */}
+            <div className={styles.rangeRow} role="group" aria-label="Comparison timeframe">
+              {rangeButtons.map((range) => (
+                <button
+                  key={range.value}
+                  type="button"
+                  disabled={shortRanges.includes(range)}
+                  title={shortRanges.includes(range) ? shortRangeNote : undefined}
+                  aria-pressed={effectiveChartRange === range.value}
+                  className={`${styles.rangeBtn} ${
+                    effectiveChartRange === range.value ? styles.rangeBtnActive : ''
+                  }`}
+                  onClick={() => {
+                    setChartRange(range.value);
+                    setHoverIndex(null);
+                  }}
+                >
+                  {range.label}
+                </button>
+              ))}
+            </div>
+            {shortRangeNote && <p className={styles.note}>{shortRangeNote}</p>}
             <div className={styles.chartHeader}>
               <p className={styles.note}>
                 {chartGeometry && activeHoverDate
@@ -1336,27 +1395,6 @@ export function StockAnalyseClient({
               </div>
             )}
 
-            <div className={styles.rangeRow} role="group" aria-label="Comparison timeframe">
-              {rangeButtons.map((range) => (
-                <button
-                  key={range.value}
-                  type="button"
-                  disabled={shortRanges.includes(range)}
-                  title={shortRanges.includes(range) ? shortRangeNote : undefined}
-                  aria-pressed={effectiveChartRange === range.value}
-                  className={`${styles.rangeBtn} ${
-                    effectiveChartRange === range.value ? styles.rangeBtnActive : ''
-                  }`}
-                  onClick={() => {
-                    setChartRange(range.value);
-                    setHoverIndex(null);
-                  }}
-                >
-                  {range.label}
-                </button>
-              ))}
-            </div>
-            {shortRangeNote && <p className={styles.note}>{shortRangeNote}</p>}
             {currencies.size > 1 && (
               <p className={`${styles.note} ${styles.currencyNote}`}>
                 Each return is in the security’s own currency, so exchange rate changes are not

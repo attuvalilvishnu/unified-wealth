@@ -1385,6 +1385,26 @@ export function HoldingDetailClient({
       <section aria-label="Price history">
         {chartData ? (
           <>
+            {/* The periods first, above the chart, as on every chart in the app */}
+            <div className={styles.rangeRow} role="group" aria-label="Price chart range">
+              {visibleChartRanges.map((range) => (
+                <button
+                  key={range.value}
+                  type="button"
+                  className={`${styles.rangeBtn} ${
+                    effectiveChartRange === range.value ? styles.rangeBtnActive : ''
+                  }`}
+                  aria-pressed={effectiveChartRange === range.value}
+                  onClick={() => {
+                    setChartRange(range.value);
+                    setHoverIdx(null);
+                    setView(FULL_VIEW);
+                  }}
+                >
+                  {range.label}
+                </button>
+              ))}
+            </div>
             <div className={styles.chartPeriodMeta}>
               {shownPeriod.low !== undefined ? (
                 <>
@@ -1819,25 +1839,6 @@ export function HoldingDetailClient({
                   </>
                 )}
               </svg>
-            </div>
-            <div className={styles.rangeRow} role="group" aria-label="Price chart range">
-              {visibleChartRanges.map((range) => (
-                <button
-                  key={range.value}
-                  type="button"
-                  className={`${styles.rangeBtn} ${
-                    effectiveChartRange === range.value ? styles.rangeBtnActive : ''
-                  }`}
-                  aria-pressed={effectiveChartRange === range.value}
-                  onClick={() => {
-                    setChartRange(range.value);
-                    setHoverIdx(null);
-                    setView(FULL_VIEW);
-                  }}
-                >
-                  {range.label}
-                </button>
-              ))}
             </div>
           </>
         ) : (

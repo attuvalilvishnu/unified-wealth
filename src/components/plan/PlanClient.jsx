@@ -3,11 +3,13 @@
 import { useCallback, useMemo, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { PillSwitch } from '@/components/common/PillSwitch';
+import { CurrencySwitch } from '@/components/common/CurrencySwitch';
+import { Badge } from '@/components/common/Badge';
 import { CalculatorView } from '@/components/calculator/CalculatorView';
 import { StockAnalyseClient } from '@/components/analyse/StockAnalyseClient';
 import { usePreferences } from '@/components/layout/PreferencesContext';
 import { TargetMixCard } from '@/components/portfolio/TargetMixCard';
-import { parseCompare } from '@/lib/market/compareLink';
+import { parseCompare, parseMode, parsePeriod } from '@/lib/market/compareLink';
 import { buildPortfolioSummary } from '@/lib/portfolio/calculator';
 import styles from './PlanClient.module.css';
 
@@ -71,6 +73,11 @@ export function PlanClient({
   const [mixToUse, setMixToUse] = useState(null);
   // Securities picked to compare on another page, from the address
   const [startTickers] = useState(() => parseCompare(params?.get('compare')));
+  // Of those, the ones hidden in the summary they came from: they open hidden too
+  const [startHidden] = useState(() => parseCompare(params?.get('hide')));
+  // And the period and view the summary was on
+  const [startPeriod] = useState(() => parsePeriod(params?.get('period')));
+  const [startMode] = useState(() => parseMode(params?.get('view')));
   const [compareView, setCompareView] = useState(tab === 'securities' ? 'securities' : 'mixes');
   const pick = (next) => {
     setTab(next);
@@ -83,18 +90,27 @@ export function PlanClient({
     setMixToUse({ mix, at: Date.now() });
     pick('plan');
   };
-  const tabs = (
-    <PillSwitch
-      label="Plan"
-      value={tab}
-      options={PLAN_TABS}
-      onChange={pick}
-      className={styles.tabs}
-    />
+  const { displayCurrency, setDisplayCurrency } = usePreferences();
+  // The tabs, and on the two compare tabs CAD / USD: stays in sight under the top bar on scroll.
+  // No title above it: the tabs say where you are (the page's name stays for screen readers).
+  // `middle`: what goes between them, such as the search on Securities on a laptop.
+  const tabsWith = (middle = null) => (
+    <div className={styles.tabBar}>
+      <PillSwitch label="Plan" value={tab} options={PLAN_TABS} onChange={pick} />
+      {middle && <div className={styles.tabBarMiddle}>{middle}</div>}
+      {(isSample || tab !== 'plan') && (
+        <div className={styles.tabBarEnd}>
+          {isSample && <Badge tone="amber">Sample data</Badge>}
+          {tab !== 'plan' && (
+            <CurrencySwitch value={displayCurrency} onChange={setDisplayCurrency} />
+          )}
+        </div>
+      )}
+    </div>
   );
+  const tabs = tabsWith();
   const comparingOpened = opened.has('mixes') || opened.has('securities');
   // Where to put new money: the holdings' values in the shown currency
-  const { displayCurrency } = usePreferences();
   const valued = useMemo(
     () => buildPortfolioSummary({ holdings, accounts, fxRate, displayCurrency }).holdings,
     [holdings, accounts, fxRate, displayCurrency]
@@ -102,6 +118,7 @@ export function PlanClient({
 
   return (
     <>
+      <h1 className="sr-only">Plan</h1>
       {opened.has('plan') && (
         <div hidden={tab !== 'plan'}>
           <CalculatorView
@@ -132,12 +149,16 @@ export function PlanClient({
           <StockAnalyseClient
             title="Plan"
             tabs={tabs}
+            tabsWith={tabsWith}
             view={compareView}
             plan={plan}
             savedMixes={savedMixes}
             onSavedMix={isSample ? null : changeSavedMix}
             onUseInPlan={useInPlan}
             startTickers={startTickers}
+            startHidden={startHidden}
+            startPeriod={startPeriod}
+            startMode={startMode}
             transactions={transactions}
             snapshots={snapshots}
             holdings={holdings}

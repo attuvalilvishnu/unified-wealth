@@ -692,28 +692,35 @@ export function CalculatorView({
       : []),
   ];
 
+  // Which kinds of account the plan counts (shown when the brokerage has kinds to pick)
+  const accountsFilter = typesAt(broker).length > 0 && (
+    <FilterPillDropdown
+      prefix="Accounts:"
+      value={accountType}
+      options={[
+        { value: 'ALL', label: 'All' },
+        ...typesAt(broker).map((type) => ({ value: type, label: type })),
+      ]}
+      onChange={setAccountType}
+      ariaLabel="Accounts in the plan"
+      isActive={accountType !== 'ALL'}
+    />
+  );
+
   return (
     <div className={styles.page}>
-      <PageHeader
-        title={title}
-        subtitle="See what your portfolio could grow to, and what it would pay you each year."
-      >
-        {typesAt(broker).length > 0 && (
-          <FilterPillDropdown
-            prefix="Accounts:"
-            value={accountType}
-            options={[
-              { value: 'ALL', label: 'All' },
-              ...typesAt(broker).map((type) => ({ value: type, label: type })),
-            ]}
-            onChange={setAccountType}
-            ariaLabel="Accounts in the plan"
-            isActive={accountType !== 'ALL'}
-          />
-        )}
-      </PageHeader>
+      {/* On the Plan page its tabs bar takes the title's place; the accounts filter sits under it */}
+      {!tabs && (
+        <PageHeader
+          title={title}
+          subtitle="See what your portfolio could grow to, and what it would pay you each year."
+        >
+          {accountsFilter}
+        </PageHeader>
+      )}
 
       {tabs}
+      {tabs && accountsFilter && <div className={styles.planFilters}>{accountsFilter}</div>}
 
       <BrokerageTabs brokerages={brokerages} value={broker} onChange={handleBrokerChange} />
 

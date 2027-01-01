@@ -1,5 +1,5 @@
 import React from 'react';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PreferencesProvider } from '@/components/layout/PreferencesContext';
 import { StockAnalyseClient } from '@/components/analyse/StockAnalyseClient';
@@ -406,5 +406,69 @@ describe('Stock & ETF Analyse', () => {
     expect(screen.getByLabelText('Remove SCHD')).toBeInTheDocument();
     expect(screen.getByLabelText('Remove XEQT')).toBeInTheDocument();
     expect(screen.queryByLabelText('Remove VOO')).not.toBeInTheDocument();
+  });
+
+  it('opens with the picks hidden in the summary still hidden', async () => {
+    render(
+      <PreferencesProvider initialCurrency="CAD" initialTheme="dark">
+        <StockAnalyseClient
+          holdings={SAMPLE_HOLDINGS}
+          accounts={SAMPLE_ACCOUNTS}
+          fxRate={SAMPLE_FX_RATE}
+          startTickers={['SCHD', 'XEQT.TO', 'VOO']}
+          startHidden={['VOO']}
+          isSample
+        />
+      </PreferencesProvider>
+    );
+    expect(await screen.findByRole('checkbox', { name: 'VOO: hidden' })).toBeInTheDocument();
+    expect(screen.getByRole('table')).not.toHaveTextContent('VOO');
+  });
+
+  it('opens on the period and the view the summary was on', async () => {
+    render(
+      <PreferencesProvider initialCurrency="CAD" initialTheme="dark">
+        <StockAnalyseClient
+          holdings={SAMPLE_HOLDINGS}
+          accounts={SAMPLE_ACCOUNTS}
+          fxRate={SAMPLE_FX_RATE}
+          startTickers={['SCHD', 'XEQT.TO']}
+          startPeriod="6M"
+          startMode="growth"
+          isSample
+        />
+      </PreferencesProvider>
+    );
+    const timeframe = await screen.findByRole('group', { name: 'Comparison timeframe' });
+    await waitFor(() =>
+      expect(within(timeframe).getByRole('button', { name: '6M' })).toHaveAttribute('aria-pressed', 'true')
+    );
+    expect(screen.getByRole('button', { name: '$10k Growth' })).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('hides a pick from the chart and the table by tapping its figure, and shows it again', async () => {
+    render(
+      <PreferencesProvider initialCurrency="CAD" initialTheme="dark">
+        <StockAnalyseClient
+          holdings={SAMPLE_HOLDINGS}
+          accounts={SAMPLE_ACCOUNTS}
+          fxRate={SAMPLE_FX_RATE}
+          startTickers={['SCHD', 'XEQT.TO', 'VOO']}
+          isSample
+        />
+      </PreferencesProvider>
+    );
+    const table = () => screen.getByRole('table');
+    const voo = await screen.findByRole('checkbox', { name: 'VOO: shown' });
+    expect(table()).toHaveTextContent('VOO');
+    fireEvent.click(voo);
+    // Its figure stays, faded, to show it again; its column goes
+    expect(screen.getByRole('checkbox', { name: 'VOO: hidden' })).toBeInTheDocument();
+    expect(table()).not.toHaveTextContent('VOO');
+    // Two left: neither can be hidden, and removing is still the cross
+    expect(screen.getByRole('checkbox', { name: 'SCHD: shown' })).toHaveAttribute('aria-disabled', 'true');
+    expect(screen.getByLabelText('Remove SCHD')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('checkbox', { name: 'VOO: hidden' }));
+    expect(table()).toHaveTextContent('VOO');
   });
 });

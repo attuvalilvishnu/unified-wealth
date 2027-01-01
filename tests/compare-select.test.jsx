@@ -9,7 +9,7 @@ vi.mock('next/navigation', () => ({
 
 import { PreferencesProvider } from '@/components/layout/PreferencesContext';
 import { PortfolioBreakdownView } from '@/components/portfolio/PortfolioBreakdownView';
-import { compareHref, parseCompare } from '@/lib/market/compareLink';
+import { compareHref, parseCompare, parseMode, parsePeriod } from '@/lib/market/compareLink';
 
 describe('compare links', () => {
   it('opens Plan → Securities with the picked securities, at most five, no group plan funds', () => {
@@ -23,7 +23,30 @@ describe('compare links', () => {
       'B',
       'C',
     ]);
+    // Hidden ones go along, only those picked, and never all but one
+    expect(compareHref(['VFV.TO', 'VOO', 'XEQT.TO'], ['VOO', 'SCHD'])).toBe(
+      '/plan?tab=securities&compare=VFV.TO,VOO,XEQT.TO&hide=VOO',
+    );
+    expect(compareHref(['VFV.TO', 'VOO', 'XEQT.TO'], ['VOO', 'XEQT.TO'])).toBe(
+      '/plan?tab=securities&compare=VFV.TO,VOO,XEQT.TO',
+    );
     expect(parseCompare(null)).toEqual([]);
+  });
+
+  it('carries the period and the $10k growth view, and drops ones the page lacks', () => {
+    expect(compareHref(['VFV.TO', 'VOO'], [], { period: '1d', mode: 'growth' })).toBe(
+      '/plan?tab=securities&compare=VFV.TO,VOO&period=1D&view=growth',
+    );
+    expect(compareHref(['VFV.TO', 'VOO'], [], { period: '1Y' })).toBe(
+      '/plan?tab=securities&compare=VFV.TO,VOO',
+    );
+    expect(compareHref(['VFV.TO', 'VOO'], [], { period: '2W', mode: 'pct' })).toBe(
+      '/plan?tab=securities&compare=VFV.TO,VOO',
+    );
+    expect(parsePeriod('max')).toBe('MAX');
+    expect(parsePeriod('x')).toBeNull();
+    expect(parseMode('GROWTH')).toBe('growth');
+    expect(parseMode(null)).toBe('pct');
   });
 });
 

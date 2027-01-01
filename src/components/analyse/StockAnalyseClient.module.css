@@ -162,31 +162,6 @@
   font-weight: 600;
 }
 
-.presetsRow {
-  display: flex;
-  gap: 8px;
-  overflow-x: auto;
-  scrollbar-width: none;
-}
-
-.presetBtn {
-  flex: 0 0 auto;
-  min-height: 32px;
-  padding: 5px 12px;
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-pill);
-  background: var(--bg-surface);
-  color: var(--text-secondary);
-  font-size: 12px;
-  font-weight: 600;
-  white-space: nowrap;
-}
-
-.presetBtn:hover {
-  border-color: var(--border-default);
-  color: var(--text-primary);
-}
-
 /* The securities, each with its return at the pointer or for the whole period */
 .tiles {
   display: grid;
@@ -278,7 +253,7 @@
 .rangeRow {
   display: flex;
   gap: 4px;
-  margin-top: 8px;
+  margin-bottom: 10px;
   overflow-x: auto;
   scrollbar-width: none;
 }
@@ -731,6 +706,44 @@
   }
 
   .phoneHide {
+    display: none;
+  }
+}
+
+/* With three or more: a figure is also the switch for its line and its column */
+.toggleTile {
+  cursor: pointer;
+  border-radius: 4px 4px 0 0;
+  transition: opacity 150ms ease;
+}
+
+.toggleTile[aria-disabled='true'] {
+  cursor: default;
+}
+
+.toggleTile:focus-visible {
+  outline: 2px solid var(--focus-ring, var(--cta-bg));
+  outline-offset: 2px;
+}
+
+/* Hidden: faded, its colour kept so it is found again */
+.tileOff {
+  opacity: 0.45;
+}
+
+/* Beside the name, before the remove button */
+.tileEye {
+  display: inline-flex;
+  color: var(--text-muted);
+}
+
+.toggleTile:hover .tileEye {
+  color: var(--text-primary);
+}
+
+/* A phone has room for the name and the cross only: fading and "Tap to show" mark a hidden one */
+@media (max-width: 640px) {
+  .tileEye {
     display: none;
   }
 }

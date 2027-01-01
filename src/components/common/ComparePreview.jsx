@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import Link from 'next/link';
-import { ArrowRight, X } from 'lucide-react';
+import { ArrowRight, Eye, EyeOff, X } from 'lucide-react';
 import { InstrumentLogo } from '@/components/common/InstrumentLogo';
 import { Skeleton } from '@/components/common/Skeleton';
 import { CompareChart } from '@/components/common/CompareChart';
@@ -249,12 +249,22 @@ function useSplit() {
  */
 export function ComparePreview({ open, symbols, onClose, initialPeriod = '1Y' }) {
   const entries = useInstruments(symbols, open);
-  const items = entries.map(({ symbol, data }) => ({
+  const allItems = entries.map(({ symbol, data }) => ({
     ...previewOf(symbol, data),
     loading: data === null || data === undefined,
   }));
-  // In pick order, as the compare page colours them
-  const colors = Object.fromEntries(items.map((item, i) => [item.symbol, SERIES_COLORS[i]]));
+  // In pick order, as the compare page colours them; a hidden one keeps its colour
+  const colors = Object.fromEntries(allItems.map((item, i) => [item.symbol, SERIES_COLORS[i]]));
+  // Tapping a figure hides it from the chart and the details, and shows it again; two stay
+  const [hiddenList, setHiddenList] = useState([]);
+  const hidden = new Set(hiddenList.filter((symbol) => symbols.includes(symbol)));
+  const items = allItems.filter((item) => !hidden.has(item.symbol));
+  const canHide = items.length > 2;
+  const toggleShown = (symbol) => {
+    if (hidden.has(symbol)) setHiddenList((list) => list.filter((s) => s !== symbol));
+    else if (canHide) setHiddenList((list) => [...list, symbol]);
+    setHover(null);
+  };
   // A year unless the list says otherwise (today's, from the Dashboard)
   const [period, setPeriod] = useState(initialPeriod);
   const [mode, setMode] = useState('pct');
@@ -302,7 +312,7 @@ export function ComparePreview({ open, symbols, onClose, initialPeriod = '1Y' })
     },
     {
       label: `Return (${shown})`,
-      best: bestOf(items, yearReturn),
+      best: anyLoading ? null : bestOf(items, yearReturn),
       bestLabel: 'Best',
       render: (item) =>
         yearReturn(item) !== null && (
@@ -314,21 +324,21 @@ export function ComparePreview({ open, symbols, onClose, initialPeriod = '1Y' })
     {
       label: `Biggest drop (${shown})`,
       // The drop is negative: the smallest is the highest number.
-      best: bestOf(items, biggestDrop),
+      best: anyLoading ? null : bestOf(items, biggestDrop),
       bestLabel: 'Smallest',
       render: (item) =>
         biggestDrop(item) !== null && formatPercent(biggestDrop(item), { decimals: 2 }),
     },
     {
       label: 'Yearly fee (MER)',
-      best: bestOf(items, (item) => item.merPct, true),
+      best: anyLoading ? null : bestOf(items, (item) => item.merPct, true),
       bestLabel: 'Lowest',
       render: (item) =>
         item.merPct !== null ? `${item.merPct.toFixed(2)}%` : item.assetType !== 'ETF' && 'No fee',
     },
     {
       label: 'Dividend yield',
-      best: bestOf(items, (item) => item.dividendYieldPct),
+      best: anyLoading ? null : bestOf(items, (item) => item.dividendYieldPct),
       bestLabel: 'Highest',
       render: (item) => item.dividendYieldPct !== null && `${item.dividendYieldPct.toFixed(2)}%`,
     },
@@ -385,17 +395,39 @@ export function ComparePreview({ open, symbols, onClose, initialPeriod = '1Y' })
             <ul
               className={`${analyse.tiles} ${styles.tiles}`}
               // As on the compare page: three fit across a phone; four look better as two rows of two
-              style={{ '--phone-columns': [2, 4].includes(items.length) ? 2 : 3 }}
+              style={{ '--phone-columns': [2, 4].includes(allItems.length) ? 2 : 3 }}
               aria-label="Securities being compared"
             >
-              {items.map((item) => {
-                const line = series.get(item.symbol);
+              {allItems.map((item) => {
+                const off = hidden.has(item.symbol);
+                const line = off ? null : series.get(item.symbol);
                 const point = line?.points[hover ?? line.points.length - 1];
+                const locked = !off && !canHide;
+                // Only with three or more picked: two are always both compared
+                const toggles = allItems.length > 2;
                 return (
                   <li
                     key={item.symbol}
-                    className={analyse.tile}
+                    className={`${analyse.tile} ${toggles ? styles.toggleTile : ''} ${off ? styles.tileOff : ''}`}
                     style={{ borderTopColor: colors[item.symbol] }}
+                    {...(toggles && {
+                      role: 'checkbox',
+                      'aria-checked': !off,
+                      'aria-disabled': locked || undefined,
+                      'aria-label': `${item.displaySymbol}: ${off ? 'hidden' : 'shown'}`,
+                      title: off
+                        ? 'Show it again'
+                        : locked
+                          ? 'Two at least stay in the comparison'
+                          : 'Hide it',
+                      tabIndex: 0,
+                      onClick: () => toggleShown(item.symbol),
+                      onKeyDown: (event) => {
+                        if (event.key !== ' ' && event.key !== 'Enter') return;
+                        event.preventDefault();
+                        toggleShown(item.symbol);
+                      },
+                    })}
                   >
                     <div className={analyse.tileTop}>
                       <InstrumentLogo
@@ -405,8 +437,15 @@ export function ComparePreview({ open, symbols, onClose, initialPeriod = '1Y' })
                         size={24}
                       />
                       <span className={analyse.tileSymbol}>{item.displaySymbol}</span>
+                      {toggles && !locked && (
+                        <span className={styles.tileEye} aria-hidden="true">
+                          {off ? <EyeOff size={14} /> : <Eye size={14} />}
+                        </span>
+                      )}
                     </div>
-                    {point ? (
+                    {off ? (
+                      <span className={analyse.tileMeta}>Tap to show</span>
+                    ) : point ? (
                       <>
                         <span
                           className={`${analyse.tileValue} ${
@@ -558,7 +597,10 @@ export function ComparePreview({ open, symbols, onClose, initialPeriod = '1Y' })
           </section>
         </div>
         <div className={styles.footer}>
-          <Link href={compareHref(symbols)} className={styles.details}>
+          <Link
+            href={compareHref(symbols, [...hidden], { period: shown, mode })}
+            className={styles.details}
+          >
             See full comparison
             <ArrowRight size={16} aria-hidden="true" />
           </Link>

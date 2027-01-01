@@ -1,6 +1,54 @@
-.tabs {
-  align-self: flex-start;
-  margin-bottom: var(--space-4);
+/* The tabs and CAD / USD: they stay under the top bar when the page scrolls. ::before paints the
+   page colour edge to edge behind them, so what scrolls under is hidden; nothing is clipped, so
+   the search's suggestions can open below the bar. */
+.tabBar {
+  position: sticky;
+  top: calc(var(--nav-height) + env(safe-area-inset-top));
+  z-index: 30;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  margin-bottom: var(--space-2);
+  padding: var(--space-2) 0;
+}
+
+.tabBar::before {
+  content: '';
+  position: absolute;
+  inset: 0 -100vmax;
+  z-index: -1;
+  background-color: var(--bg-canvas);
+}
+
+/* The search, between the tabs and CAD / USD */
+.tabBarMiddle {
+  flex: 1 1 280px;
+  max-width: 480px;
+  min-width: 0;
+}
+
+.tabBarMiddle > * {
+  width: 100%;
+}
+
+.tabBarEnd {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+/* Phones: the tabs and CAD / USD on one line, their pills a little tighter */
+@media (max-width: 480px) {
+  .tabBar {
+    gap: 6px;
+  }
+
+  .tabBar button {
+    padding: 5px 8px;
+    font-size: 11.5px;
+  }
 }
 
 /* Where to put new money, under My plan */

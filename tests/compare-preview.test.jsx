@@ -63,9 +63,16 @@ describe('ComparePreview', () => {
       'aria-pressed',
       'true',
     );
-    expect(within(panel).getByRole('link', { name: 'See full comparison' })).toHaveAttribute(
+    // The full comparison opens on the same period, and on $10k growth once that is picked
+    const full = () => within(panel).getByRole('link', { name: 'See full comparison' });
+    expect(full()).toHaveAttribute(
       'href',
-      '/plan?tab=securities&compare=AAAA.TO,BBBB.TO',
+      '/plan?tab=securities&compare=AAAA.TO,BBBB.TO&period=1M',
+    );
+    fireEvent.click(within(panel).getByRole('button', { name: '$10k Growth' }));
+    expect(full()).toHaveAttribute(
+      'href',
+      '/plan?tab=securities&compare=AAAA.TO,BBBB.TO&period=1M&view=growth',
     );
   });
 });
@@ -181,6 +188,48 @@ describe('ComparePreview loading', () => {
     const panel = screen.getByRole('dialog', { name: 'Compare' });
     await waitFor(() => expect(within(panel).getByText('0.10%')).toBeInTheDocument());
     expect(within(panel).queryByText('Loading prices…')).not.toBeInTheDocument();
+  });
+});
+
+describe('ComparePreview hide and show', () => {
+  it('hides a pick from the chart and the details by tapping its figure, keeping two', async () => {
+    const funds = {
+      'JJJJ.TO': DATA['AAAA.TO'],
+      'KKKK.TO': DATA['BBBB.TO'],
+      'LLLL.TO': {
+        ...DATA['AAAA.TO'],
+        fundamentals: { merPct: 0.05, dividendYieldPct: 2, category: 'Test bonds' },
+      },
+    };
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url) => {
+        const symbol = decodeURIComponent(String(url).split('/').pop());
+        return { ok: true, json: async () => funds[symbol] };
+      }),
+    );
+    render(<ComparePreview open symbols={['JJJJ.TO', 'KKKK.TO', 'LLLL.TO']} onClose={() => {}} />);
+    const panel = screen.getByRole('dialog', { name: 'Compare' });
+    await waitFor(() => expect(within(panel).getByText('0.05%')).toBeInTheDocument());
+    const fee = () => within(panel).getByRole('row', { name: /Yearly fee/ });
+    expect(within(fee()).getByText('Lowest').closest('td')).toHaveTextContent('0.05%');
+
+    // Hidden: its column goes, the best is worked out again, and the full comparison opens it hidden
+    fireEvent.click(within(panel).getByRole('checkbox', { name: 'LLLL: shown' }));
+    expect(within(panel).queryByText('0.05%')).not.toBeInTheDocument();
+    expect(within(fee()).getByText('Lowest').closest('td')).toHaveTextContent('0.10%');
+    expect(within(panel).getByRole('link', { name: 'See full comparison' })).toHaveAttribute(
+      'href',
+      '/plan?tab=securities&compare=JJJJ.TO,KKKK.TO,LLLL.TO&hide=LLLL.TO&period=6M',
+    );
+    // Two left: neither can be hidden
+    const jjjj = within(panel).getByRole('checkbox', { name: 'JJJJ: shown' });
+    expect(jjjj).toHaveAttribute('aria-disabled', 'true');
+    fireEvent.click(jjjj);
+    expect(within(panel).getByRole('checkbox', { name: 'JJJJ: shown' })).toBeInTheDocument();
+    // Shown again
+    fireEvent.click(within(panel).getByRole('checkbox', { name: 'LLLL: hidden' }));
+    expect(within(panel).getByText('0.05%')).toBeInTheDocument();
   });
 });
 

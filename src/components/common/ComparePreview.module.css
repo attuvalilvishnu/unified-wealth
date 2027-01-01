@@ -451,3 +451,34 @@
     flex-basis: 100%;
   }
 }
+
+/* A figure is also the switch for its line: tap to hide it from the chart and the details */
+.toggleTile {
+  cursor: pointer;
+  border-radius: 4px 4px 0 0;
+  transition: opacity 150ms ease;
+}
+
+.toggleTile[aria-disabled='true'] {
+  cursor: default;
+}
+
+.toggleTile:focus-visible {
+  outline: 2px solid var(--focus-ring, var(--cta-bg));
+  outline-offset: 2px;
+}
+
+/* Hidden: faded, its colour kept so it is found again */
+.tileOff {
+  opacity: 0.45;
+}
+
+.tileEye {
+  display: inline-flex;
+  margin-left: auto;
+  color: var(--text-muted);
+}
+
+.toggleTile:hover .tileEye {
+  color: var(--text-primary);
+}

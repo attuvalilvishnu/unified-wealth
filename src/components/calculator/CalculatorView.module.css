@@ -866,3 +866,9 @@
   clip: rect(0 0 0 0);
   white-space: nowrap;
 }
+
+/* On the Plan page: the accounts filter, under the tabs bar, where the title's controls were */
+.planFilters {
+  display: flex;
+  justify-content: flex-end;
+}
