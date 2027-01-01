@@ -119,47 +119,94 @@ it('has a star outside the list that adds a stock, and asks before removing its 
   await waitFor(() => expect(star).toHaveAttribute('aria-pressed', 'false'));
 });
 
-it('removes all alerts of a stock at once and keeps the stock', async () => {
+it('removes all alerts of a stock at once in its window and keeps the stock', async () => {
   const other = { ...below, id: 'c', symbol: 'AAPL' };
   show({ watchlist: ['AAPL', 'XEQT.TO'], priceAlerts: [below, above, other] });
-  save.mockReturnValue({ watchlist: ['AAPL', 'XEQT.TO'], priceAlerts: [other] });
-  fireEvent.click(screen.getByRole('button', { name: 'Remove XEQT alerts' }));
+  await screen.findByText('$40.00');
+  // The bell sits beside the symbol, with how many are set
+  const bell = screen.getByRole('button', { name: 'XEQT: Price alerts (2)' });
+  expect(bell).toHaveTextContent('2');
+  // And beside it, one tap removes them all
+  expect(screen.queryByRole('button', { name: 'Remove VFV alerts' })).toBeNull();
+  save.mockReturnValueOnce({ watchlist: ['AAPL', 'XEQT.TO'], priceAlerts: [below, above] });
+  fireEvent.click(screen.getByRole('button', { name: 'Remove AAPL alerts' }));
+  await waitFor(() => expect(screen.queryByRole('button', { name: 'Remove AAPL alerts' })).toBeNull());
+  expect(save).toHaveBeenLastCalledWith('/api/price-alerts', 'DELETE', { symbol: 'AAPL' });
+  expect(screen.getByRole('button', { name: 'Remove XEQT alerts' })).toBeInTheDocument();
+  // In the window too
+  fireEvent.click(bell);
+  const dialog = within(screen.getByRole('dialog', { name: 'XEQT price alert' }));
+  save.mockReturnValue({ watchlist: ['AAPL', 'XEQT.TO'], priceAlerts: [] });
+  fireEvent.click(dialog.getByRole('button', { name: 'Remove all 2 alerts' }));
   await waitFor(() => expect(screen.queryByRole('button', { name: /^Remove XEQT (above|below)/ })).toBeNull());
   expect(save).toHaveBeenCalledWith('/api/price-alerts', 'DELETE', { symbol: 'XEQT.TO' });
+  expect(dialog.queryByRole('button', { name: /^Remove all/ })).toBeNull();
   expect(symbols()).toEqual(['XEQT.TO', 'AAPL']);
-  expect(screen.queryByRole('button', { name: 'Remove XEQT alerts' })).toBeNull();
-  expect(screen.getByRole('button', { name: 'Remove AAPL alerts' })).toBeInTheDocument();
 });
 
-it('sets alerts from the bell, and removes them on the row or in the window', async () => {
+it('saves an alert on a tap, removes it on the next, and adds a typed price', async () => {
   ensurePush.mockResolvedValue({ here: false, anywhere: true });
   show({ watchlist: ['XEQT.TO'] });
   await screen.findByText('$40.00');
   fireEvent.click(screen.getByRole('button', { name: 'XEQT: Set a price alert' }));
   const dialog = within(screen.getByRole('dialog', { name: 'XEQT price alert' }));
-  fireEvent.click(dialog.getByRole('button', { name: /^-5%/ }));
-  fireEvent.change(dialog.getByLabelText('Your own %'), { target: { value: '2.5' } });
-  fireEvent.click(dialog.getByRole('button', { name: /^-2.5%/ }));
-  expect(dialog.getByRole('button', { name: /^-5%/ })).toHaveAttribute('aria-pressed', 'true');
-  save.mockReturnValue({ watchlist: ['XEQT.TO'], priceAlerts: [below, above] });
-  fireEvent.click(dialog.getByRole('button', { name: 'Save alerts' }));
+  // No Save button: a tap saves at once
+  expect(dialog.queryByRole('button', { name: 'Save alerts' })).toBeNull();
+  save.mockReturnValueOnce({ watchlist: ['XEQT.TO'], priceAlerts: [below] });
+  fireEvent.click(dialog.getByRole('button', { name: 'Add -5% at $38.00' }));
   // A browser that refuses notifications does not stop the alert.
   expect(await dialog.findByText(/your other device does/)).toBeInTheDocument();
   expect(dialog.getByText('Saved')).toBeInTheDocument();
-  expect(save.mock.calls[0]).toEqual(['/api/price-alerts', 'POST', { symbol: 'XEQT.TO', currency: 'CAD', alerts: [{ price: 38, pct: -5 }, { price: 39, pct: -2.5 }] }]);
+  expect(screen.getByRole('button', { name: 'XEQT: Price alerts (1)' })).toHaveTextContent('1');
+  expect(save.mock.calls[0]).toEqual(['/api/price-alerts', 'POST', { symbol: 'XEQT.TO', currency: 'CAD', alerts: [{ price: 38, pct: -5 }] }]);
+  // Own %: the changes beside it save on a tap too
+  fireEvent.change(dialog.getByLabelText('Your own %'), { target: { value: '6.5' } });
+  save.mockReturnValueOnce({ watchlist: ['XEQT.TO'], priceAlerts: [below, above] });
+  fireEvent.click(dialog.getByRole('button', { name: 'Add +6.5% at $42.60' }));
+  await waitFor(() => expect(save).toHaveBeenCalledTimes(2));
+  expect(save.mock.calls[1][2].alerts).toEqual([{ price: 42.6, pct: 6.5 }]);
   // What is set is highlighted in its place among the changes.
   const changes = within(dialog.getByRole('group', { name: 'Changes to be told about' }));
-  expect(changes.getAllByRole('button').map((b) => b.textContent.split('$')[0])).toEqual(['-10%', '-5%', '+5%', '+6.5%', '+10%']);
-  save.mockReturnValue({ watchlist: ['XEQT.TO'], priceAlerts: [above] });
+  await waitFor(() =>
+    expect(changes.getAllByRole('button').map((b) => b.textContent.split('$')[0])).toEqual(['-10%', '-5%', '+5%', '+6.5%', '+10%'])
+  );
+  // A tap on one that is set removes it
+  save.mockReturnValueOnce({ watchlist: ['XEQT.TO'], priceAlerts: [above] });
   fireEvent.click(changes.getByRole('button', { name: 'Remove XEQT below $38.00 (-5%)' }));
-  await waitFor(() => expect(changes.getByRole('button', { name: /^-5%/ })).toHaveAttribute('aria-pressed', 'false'));
+  await waitFor(() => expect(changes.getByRole('button', { name: 'Add -5% at $38.00' })).toBeInTheDocument());
   expect(save).toHaveBeenLastCalledWith('/api/price-alerts', 'DELETE', { id: 'a' });
+  // A price typed in is saved with Add
+  const add = dialog.getByRole('button', { name: 'Add' });
+  expect(add).toBeDisabled();
+  fireEvent.change(dialog.getByLabelText('Or a price in CAD'), { target: { value: '36' } });
+  expect(dialog.getByText('A drop of 10.0% from now.')).toBeInTheDocument();
+  save.mockReturnValueOnce({ watchlist: ['XEQT.TO'], priceAlerts: [above, { ...below, id: 'd', price: 36, pct: null }] });
+  fireEvent.click(add);
+  await waitFor(() => expect(dialog.getByLabelText('Or a price in CAD')).toHaveValue(null));
+  expect(save).toHaveBeenLastCalledWith('/api/price-alerts', 'POST', { symbol: 'XEQT.TO', currency: 'CAD', alerts: [{ price: 36 }] });
   fireEvent.click(dialog.getByRole('button', { name: 'Close modal' }));
   save.mockReturnValue({ watchlist: ['XEQT.TO'], priceAlerts: [] });
   fireEvent.click(screen.getByRole('button', { name: 'Remove XEQT above $42.60 (+6.5%)' }));
-  await waitFor(() => expect(screen.queryByRole('button', { name: /^Remove XEQT (above|below)/ })).toBeNull());
+  await waitFor(() => expect(screen.queryByRole('button', { name: /^Remove XEQT above/ })).toBeNull());
   // Without its alerts it is still on the list.
   expect(symbols()).toEqual(['XEQT.TO']);
+});
+
+it('keeps the alert window open under Alerts when its last alert is removed', async () => {
+  window.localStorage.setItem('uw_watchlist_view_v1', 'alerts');
+  show({ watchlist: ['AAPL', 'XEQT.TO'], priceAlerts: [below] });
+  await screen.findByText('$40.00');
+  expect(symbols()).toEqual(['XEQT.TO']);
+  fireEvent.click(screen.getByRole('button', { name: 'XEQT: Price alerts (1)' }));
+  const dialog = within(screen.getByRole('dialog', { name: 'XEQT price alert' }));
+  save.mockReturnValue({ watchlist: ['AAPL', 'XEQT.TO'], priceAlerts: [] });
+  fireEvent.click(dialog.getByRole('button', { name: 'Remove XEQT below $38.00 (-5%)' }));
+  await waitFor(() => expect(dialog.getByRole('button', { name: 'Add -5% at $38.00' })).toBeInTheDocument());
+  expect(screen.getByRole('dialog', { name: 'XEQT price alert' })).toBeInTheDocument();
+  // Closed, it leaves the Alerts list
+  fireEvent.click(dialog.getByRole('button', { name: 'Close modal' }));
+  await waitFor(() => expect(screen.queryByRole('list', { name: 'Watchlist' })).toBeNull());
+  window.localStorage.removeItem('uw_watchlist_view_v1');
 });
 
 it('shows only ETFs or stocks, and groups stocks and ETFs by sector, the last added first', async () => {
@@ -235,8 +282,10 @@ it('says which are in your portfolio, and shows only those or only the others', 
   show({ watchlist: ['AAPL', 'XEQT.TO'], priceAlerts: [] });
   expect(await screen.findByText('Apple Inc.')).toBeInTheDocument();
   const [xeqt, aapl] = rows();
-  expect(xeqt).toHaveTextContent('In your portfolio');
-  expect(aapl).not.toHaveTextContent('In your portfolio');
+  // A briefcase on the logo, without words
+  expect(within(xeqt).getByRole('img', { name: 'In your portfolio' })).toBeInTheDocument();
+  expect(xeqt).not.toHaveTextContent('In your portfolio');
+  expect(within(aapl).queryByRole('img', { name: 'In your portfolio' })).toBeNull();
   const pick = (label, filter = 'Portfolio') => {
     fireEvent.click(screen.getByRole('button', { name: filter }));
     fireEvent.click(screen.getByRole('option', { name: label }));

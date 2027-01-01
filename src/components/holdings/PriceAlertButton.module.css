@@ -19,6 +19,39 @@
   padding: 0;
 }
 
+/* Beside a name: small, with how many are set */
+.bellInline {
+  height: 26px;
+  min-width: 26px;
+  padding: 0 7px;
+  gap: 3px;
+  font-size: 12px;
+}
+
+/* Remove them all: red when pointed at */
+.bellOff:hover {
+  color: var(--accent-red);
+}
+
+/* Every alert at once, quiet under the form */
+.removeAll {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  gap: 6px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-muted);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.removeAll:hover {
+  color: var(--accent-red);
+}
+
 .bell:hover {
   color: var(--text-primary);
 }
@@ -61,7 +94,7 @@
 
 .custom {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(3, 1fr);
   align-items: end;
   gap: 8px;
 }
@@ -104,12 +137,6 @@
   opacity: 0.7;
 }
 
-.stepOn {
-  border-color: var(--cta-bg);
-  background-color: var(--cta-bg);
-  color: var(--cta-fg);
-}
-
 /* Already set, unlike one that is only picked. */
 .savedUp {
   border-color: var(--accent-emerald-border);
@@ -133,35 +160,54 @@
   gap: 2px;
 }
 
-.save {
+.saved {
   display: inline-flex;
   align-items: center;
-  justify-content: center;
-  width: 34px;
-  height: 34px;
-  border: 1px solid var(--cta-bg);
-  border-radius: var(--radius-pill);
-  background-color: var(--cta-bg);
-  color: var(--cta-fg);
-}
-
-/* Quiet, like the close button, until there is a price. */
-.save:disabled {
-  border-color: var(--border-subtle);
-  background-color: var(--bg-surface-elevated);
-  color: var(--text-muted);
-  opacity: 0.6;
-}
-
-.saved {
+  gap: 4px;
   color: var(--accent-emerald-bright);
   font-size: 13px;
   font-weight: 600;
 }
 
-/* While it is empty it takes no room between the buttons. */
+/* While it is empty it takes no room beside the close button. */
 .saved:empty {
   margin-right: -8px;
+}
+
+/* A price typed in, with its Add button */
+.byPrice {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+}
+
+.byPrice .label {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.add {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 42px;
+  padding: 0 16px;
+  border: 1px solid var(--cta-bg);
+  border-radius: var(--radius-md);
+  background-color: var(--cta-bg);
+  color: var(--cta-fg);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+/* Quiet, like the close button, until there is a price. */
+.add:disabled {
+  border-color: var(--border-subtle);
+  background-color: var(--bg-surface-elevated);
+  color: var(--text-muted);
+  opacity: 0.6;
 }
 
 .label {

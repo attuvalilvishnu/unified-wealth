@@ -1,7 +1,7 @@
 'use client';
 
 import { useId, useState } from 'react';
-import { Bell, BellRing, Save, X } from 'lucide-react';
+import { Bell, BellOff, BellRing, Check, Plus, X } from 'lucide-react';
 import { Modal, ModalHeaderAction } from '@/components/common/Modal';
 import { usePreferences } from '@/components/layout/PreferencesContext';
 import { describePriceAlert, pctBetween, pctText } from '@/lib/portfolio/priceAlerts';
@@ -74,10 +74,12 @@ export function PriceAlertTags({ alerts, price, children }) {
   );
 }
 
-/** The form for one-time notifications at the prices picked. */
+/**
+ * The form for one-time notifications. A tap on a change saves it at once and a tap on one that is
+ * set removes it; a price typed in is saved with Add. Nothing waits to be saved.
+ */
 function PriceAlertForm({ symbol, currency, price }) {
   const { priceAlerts, addPriceAlerts, removePriceAlerts } = usePreferences();
-  const [steps, setSteps] = useState([]);
   const [ownPct, setOwnPct] = useState('');
   const [typed, setTyped] = useState('');
   const [busy, setBusy] = useState(false);
@@ -90,37 +92,27 @@ function PriceAlertForm({ symbol, currency, price }) {
   const decimals = price < 1 ? 6 : 2;
   const own = Math.round(Number(ownPct) * 100) / 100;
   const priceAt = (step) => Number((price * (1 + step / 100)).toFixed(decimals));
-  const wanted = [
-    ...steps.map((pct) => ({ price: priceAt(pct), pct })),
-    { price: Number(typed) },
-  ].filter((alert) => alert.price > 0);
-  const typedChange = Number(typed) > 0 ? (Number(typed) / price - 1) * 100 : null;
-  const edited = () => {
+  const typedPrice = Number(typed);
+  const typedChange = typedPrice > 0 ? (typedPrice / price - 1) * 100 : null;
+
+  const run = async (action, failure) => {
     setError('');
     setIsSaved(false);
     setNote('');
-  };
-
-  const run = async (action) => {
-    edited();
     setBusy(true);
     try {
       await action();
+      setIsSaved(true);
     } catch (err) {
-      setError(err?.message || 'Could not save the price alert.');
+      setError(err?.message || failure);
     } finally {
       setBusy(false);
     }
   };
 
-  const save = (event) => {
-    event.preventDefault();
+  const add = (wanted) =>
     run(async () => {
       await addPriceAlerts({ symbol, currency, alerts: wanted });
-      setSteps([]);
-      setOwnPct('');
-      setTyped('');
-      setIsSaved(true);
       const push = await ensurePush();
       if (push.here) return;
       setNote(
@@ -128,7 +120,12 @@ function PriceAlertForm({ symbol, currency, price }) {
           ? 'Saved. This browser does not get notifications, but your other device does.'
           : `Saved, but nothing can be sent yet. ${push.reason}`
       );
-    });
+    }, 'Could not save the price alert.');
+
+  const addTyped = (event) => {
+    event.preventDefault();
+    if (!(typedPrice > 0)) return;
+    add([{ price: typedPrice }]).then(() => setTyped(''));
   };
 
   // A saved change keeps its own price, whatever the price does since. Alerts from before the
@@ -137,7 +134,7 @@ function PriceAlertForm({ symbol, currency, price }) {
     alerts.find((alert) =>
       alert.pct ? alert.pct === step : Math.abs(pctBetween(price, alert.price) - step) < 0.5
     );
-  const remove = (id) => run(() => removePriceAlerts({ id }));
+  const remove = (id) => run(() => removePriceAlerts({ id }), 'Could not remove the price alert.');
   const stepButton = (step) => {
     const saved = savedAt(step);
     if (saved) {
@@ -145,20 +142,14 @@ function PriceAlertForm({ symbol, currency, price }) {
         <SavedAlert key={step} alert={saved} price={price} pct={step} disabled={busy} onRemove={remove} />
       );
     }
-    const isChosen = steps.includes(step);
     return (
       <button
         key={step}
         type="button"
-        aria-pressed={isChosen}
+        aria-label={`Add ${pctText(step)} at ${formatCurrency(priceAt(step), currency)}`}
         disabled={busy || !(priceAt(step) > 0)}
-        className={`${styles.step} ${isChosen ? styles.stepOn : ''}`}
-        onClick={() => {
-          edited();
-          setSteps((all) =>
-            all.includes(step) ? all.filter((item) => item !== step) : [...all, step]
-          );
-        }}
+        className={styles.step}
+        onClick={() => add([{ price: priceAt(step), pct: step }])}
       >
         <span className={styles.stepPct}>{pctText(step)}</span>
         <span className={`${styles.stepPrice} tabular-nums`}>
@@ -182,115 +173,168 @@ function PriceAlertForm({ symbol, currency, price }) {
   ].sort((a, b) => a.pct - b.pct);
 
   return (
-    <>
-        <form id={formId} className={styles.form} onSubmit={save}>
-          <p className={styles.now}>
-            Now {formatCurrency(price, currency)} {currency}
-          </p>
-          <div className={styles.steps} role="group" aria-label="Changes to be told about">
-            {choices.map((choice) => choice.button)}
-          </div>
-          <div className={styles.custom}>
-            <label className={styles.label}>
-              Own %
-              <input
-                aria-label="Your own %"
-                className={styles.input}
-                type="number"
-                inputMode="decimal"
-                min="0"
-                step="any"
-                placeholder="3"
-                value={ownPct}
-                onChange={(event) => {
-                  edited();
-                  setOwnPct(event.target.value);
-                  // The buttons beside it now stand for another change.
-                  setSteps((all) => all.filter((step) => STEPS.includes(step)));
-                }}
-              />
-            </label>
-            {own > 0 ? (
-              [-own, own].map(stepButton)
-            ) : (
-              <>
-                <button type="button" className={styles.step} disabled>
-                  Down
-                </button>
-                <button type="button" className={styles.step} disabled>
-                  Up
-                </button>
-              </>
-            )}
-            <label className={styles.label}>
-              Or price
-              <input
-                aria-label={`Or a price in ${currency}`}
-                className={styles.input}
-                type="number"
-                inputMode="decimal"
-                min="0"
-                step="any"
-                value={typed}
-                onChange={(event) => {
-                  edited();
-                  setTyped(event.target.value);
-                }}
-              />
-            </label>
-          </div>
-          <p className={styles.note}>
-            {typedChange === null
-              ? 'Pick as many as you like, up and down. Each is sent once, usually within half an hour.'
-              : `A ${typedChange < 0 ? 'drop' : 'rise'} of ${Math.abs(typedChange).toFixed(1)}% from now.`}
-          </p>
-          {note && (
-            <p className={styles.warning} role="status">
-              {note}
-            </p>
-          )}
-          {error && (
-            <p className={styles.error} role="alert">
-              {error}
-            </p>
-          )}
-          <ModalHeaderAction>
-            <span role="status" className={styles.saved}>
-              {busy ? 'Saving…' : isSaved ? 'Saved' : ''}
-            </span>
-            <button
-              type="submit"
-              form={formId}
-              className={styles.save}
-              aria-label="Save alerts"
-              title="Save alerts"
-              disabled={busy || wanted.length === 0}
-            >
-              <Save size={16} aria-hidden="true" />
+    <form id={formId} className={styles.form} onSubmit={addTyped}>
+      <p className={styles.now}>
+        Now {formatCurrency(price, currency)} {currency}
+      </p>
+      <div className={styles.steps} role="group" aria-label="Changes to be told about">
+        {choices.map((choice) => choice.button)}
+      </div>
+      <div className={styles.custom}>
+        <label className={styles.label}>
+          Own %
+          <input
+            aria-label="Your own %"
+            className={styles.input}
+            type="number"
+            inputMode="decimal"
+            min="0"
+            step="any"
+            placeholder="3"
+            value={ownPct}
+            onChange={(event) => setOwnPct(event.target.value)}
+          />
+        </label>
+        {own > 0 ? (
+          [-own, own].map(stepButton)
+        ) : (
+          <>
+            <button type="button" className={styles.step} disabled>
+              Down
             </button>
-          </ModalHeaderAction>
-        </form>
-
-    </>
+            <button type="button" className={styles.step} disabled>
+              Up
+            </button>
+          </>
+        )}
+      </div>
+      <div className={styles.byPrice}>
+        <label className={styles.label}>
+          Or a price
+          <input
+            aria-label={`Or a price in ${currency}`}
+            className={styles.input}
+            type="number"
+            inputMode="decimal"
+            min="0"
+            step="any"
+            value={typed}
+            onChange={(event) => setTyped(event.target.value)}
+          />
+        </label>
+        <button type="submit" className={styles.add} disabled={busy || !(typedPrice > 0)}>
+          <Plus size={15} aria-hidden="true" />
+          Add
+        </button>
+      </div>
+      <p className={styles.note}>
+        {typedChange === null
+          ? 'Tap a change to set it, tap it again to remove it. Each is sent once, usually within half an hour.'
+          : `A ${typedChange < 0 ? 'drop' : 'rise'} of ${Math.abs(typedChange).toFixed(1)}% from now.`}
+      </p>
+      {alerts.length > 1 && (
+        <button
+          type="button"
+          className={styles.removeAll}
+          disabled={busy}
+          onClick={() =>
+            run(() => removePriceAlerts({ symbol }), 'Could not remove the price alerts.')
+          }
+        >
+          <BellOff size={14} aria-hidden="true" />
+          Remove all {alerts.length} alerts
+        </button>
+      )}
+      {note && (
+        <p className={styles.warning} role="status">
+          {note}
+        </p>
+      )}
+      {error && (
+        <p className={styles.error} role="alert">
+          {error}
+        </p>
+      )}
+      <ModalHeaderAction>
+        <span role="status" className={styles.saved}>
+          {busy ? (
+            'Saving…'
+          ) : isSaved ? (
+            <>
+              <Check size={14} aria-hidden="true" /> Saved
+            </>
+          ) : (
+            ''
+          )}
+        </span>
+      </ModalHeaderAction>
+    </form>
   );
 }
 
-/** The bell that opens the alerts of an investment; `compact` for only the icon. */
-export function PriceAlertButton({ symbol, currency, price, compact = false }) {
+/** One tap removes every alert of an investment: small, beside its bell. Nothing when none is set. */
+export function RemoveAllAlertsButton({ symbol, onError }) {
+  const { priceAlerts, removePriceAlerts } = usePreferences();
+  const [busy, setBusy] = useState(false);
+  if (!priceAlerts.some((alert) => alert.symbol === symbol)) return null;
+  const remove = async () => {
+    onError?.('');
+    setBusy(true);
+    try {
+      await removePriceAlerts({ symbol });
+    } catch (err) {
+      onError?.(err?.message || 'Could not remove the price alerts.');
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <button
+      type="button"
+      className={`${styles.bell} ${styles.bellInline} ${styles.bellOff}`}
+      aria-label={`Remove ${formatSymbol(symbol)} alerts`}
+      title="Remove all alerts"
+      disabled={busy}
+      onClick={remove}
+    >
+      <BellOff size={13} aria-hidden="true" />
+    </button>
+  );
+}
+
+/**
+ * The bell that opens the alerts of an investment; `compact` for only the icon, `inline` for a
+ * small one beside a name, with how many are set.
+ */
+export function PriceAlertButton({
+  symbol,
+  currency,
+  price,
+  compact = false,
+  inline = false,
+  onOpenChange,
+}) {
   const { priceAlerts } = usePreferences();
-  const [open, setOpen] = useState(false);
+  const [open, setOpenState] = useState(false);
+  const setOpen = (value) => {
+    setOpenState(value);
+    onOpenChange?.(value);
+  };
   const count = priceAlerts.filter((alert) => alert.symbol === symbol).length;
   const Icon = count > 0 ? BellRing : Bell;
   return (
     <>
       <button
         type="button"
-        className={`${styles.bell} ${compact ? styles.bellCompact : ''} ${count > 0 ? styles.bellOn : ''}`}
-        aria-label={`${compact ? `${formatSymbol(symbol)}: ` : ''}${count > 0 ? `Price alerts (${count})` : 'Set a price alert'}`}
+        className={`${styles.bell} ${compact ? styles.bellCompact : ''} ${inline ? styles.bellInline : ''} ${count > 0 ? styles.bellOn : ''}`}
+        aria-label={`${compact || inline ? `${formatSymbol(symbol)}: ` : ''}${count > 0 ? `Price alerts (${count})` : 'Set a price alert'}`}
+        title={count > 0 ? 'Price alerts' : 'Set a price alert'}
         onClick={() => setOpen(true)}
       >
-        <Icon size={15} aria-hidden="true" />
-        {!compact && <span>Alert</span>}
+        <Icon size={inline ? 13 : 15} aria-hidden="true" />
+        {inline
+          ? count > 0 && <span className="tabular-nums">{count}</span>
+          : !compact && <span>Alert</span>}
       </button>
       <Modal open={open} onClose={() => setOpen(false)} title={`${formatSymbol(symbol)} price alert`}>
         <PriceAlertForm symbol={symbol} currency={currency} price={price} />

@@ -61,13 +61,3 @@
   gap: 8px;
   margin-top: 16px;
 }
-
-.noAlerts {
-  width: 36px;
-}
-
-@media (max-width: 640px) {
-  .noAlerts {
-    display: none;
-  }
-}

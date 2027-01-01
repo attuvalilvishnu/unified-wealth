@@ -56,6 +56,7 @@
 }
 
 .identity {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 10px;
@@ -126,6 +127,27 @@
 
 .alerts {
   grid-column: 1 / -1;
+}
+
+/* The symbol, then the bells of its alerts */
+.symbolLine {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+/* The link reaches over the logo and the names, so the whole of them opens the page */
+.rowLink::after {
+  position: absolute;
+  inset: 0;
+  content: '';
+}
+
+/* Above the link's reach, so a tap on them works */
+.symbolLine button {
+  position: relative;
+  z-index: 1;
 }
 
 @media (max-width: 640px) {
@@ -286,25 +308,18 @@
   min-width: 0;
 }
 
-.owned {
-  flex-shrink: 0;
-  gap: 4px;
-  font-size: 11px;
-  white-space: nowrap;
-}
-
 .logo {
   position: relative;
   display: inline-flex;
   flex-shrink: 0;
 }
 
-/* Held: a briefcase on the logo's corner, shown on a phone in place of the badge */
+/* Held: a briefcase on the logo's corner */
 .ownedMark {
   position: absolute;
   right: -4px;
   bottom: -4px;
-  display: none;
+  display: inline-flex;
   align-items: center;
   justify-content: center;
   width: 16px;
@@ -315,19 +330,6 @@
   color: var(--bg-canvas);
 }
 
-@media (max-width: 640px) {
-  .owned {
-    display: none;
-  }
-
-  .ownedMark {
-    display: inline-flex;
-  }
-}
-
-.identity:hover .owned {
-  text-decoration: none;
-}
 
 .toolbar {
   position: sticky;

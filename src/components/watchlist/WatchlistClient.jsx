@@ -3,7 +3,6 @@
 import { useState, useSyncExternalStore } from 'react';
 import Link from 'next/link';
 import { Briefcase, Search, Star } from 'lucide-react';
-import { Badge } from '@/components/common/Badge';
 import { Card } from '@/components/common/Card';
 import {
   CompareBar,
@@ -18,13 +17,16 @@ import { FilterPillDropdown } from '@/components/common/FilterPillDropdown';
 import { InstrumentLogo } from '@/components/common/InstrumentLogo';
 import { PageHeader } from '@/components/common/PageHeader';
 import { PillSwitch } from '@/components/common/PillSwitch';
-import { PriceAlertButton, PriceAlertTags } from '@/components/holdings/PriceAlertButton';
+import {
+  PriceAlertButton,
+  PriceAlertTags,
+  RemoveAllAlertsButton,
+} from '@/components/holdings/PriceAlertButton';
 import { usePreferences } from '@/components/layout/PreferencesContext';
 import { SymbolSearchModal } from '@/components/layout/SymbolSearchModal';
 import { quoteSymbolOf } from '@/lib/portfolio/dayChange';
 import { nearestAlertPct } from '@/lib/portfolio/watchlist';
 import { formatCurrency, formatPercent, formatSymbol } from '@/utils/format';
-import { RemoveAlertsButton } from './RemoveAlertsButton';
 import { RemoveFromWatchlist } from './RemoveFromWatchlist';
 import { loadQuotes, useWatchlistRows } from './useWatchlistRows';
 import styles from './WatchlistClient.module.css';
@@ -32,8 +34,8 @@ import styles from './WatchlistClient.module.css';
 const GROUP_KEY = 'uw_watchlist_group_v1';
 const GROUPS = [
   ['none', 'Newest'],
-  ['sector', 'Sector'],
   ['alert', 'Closest to alert'],
+  ['sector', 'Sector'],
 ];
 const KIND_KEY = 'uw_watchlist_kind_v1';
 // Which to show, whatever the grouping
@@ -111,6 +113,8 @@ export function WatchlistClient({ holdings }) {
   const [isSearching, setIsSearching] = useState(false);
   // Finds one already on the list, by its symbol or name
   const [query, setQuery] = useState('');
+  // The one whose alert window is open stays on the Alerts list, even without an alert left
+  const [alertsOpenFor, setAlertsOpenFor] = useState(null);
   const [status, setStatus] = useState(null);
   const [groupBy, pickGroup] = useStoredChoice(GROUP_KEY, GROUPS);
   // Picking from the list to compare
@@ -132,7 +136,7 @@ export function WatchlistClient({ holdings }) {
         [row.symbol, formatSymbol(row.symbol), row.name].some((text) =>
           text?.toLowerCase().includes(needle)
         )) &&
-      (view === 'all' || row.alerts?.length > 0) &&
+      (view === 'all' || row.alerts?.length > 0 || row.symbol === alertsOpenFor) &&
       (kind === 'all' || row.profile?.type === kind) &&
       (owned === 'all' || (owned === 'owned') === Boolean(row.holding))
   );
@@ -284,11 +288,8 @@ export function WatchlistClient({ holdings }) {
                 >
                   {group.rows.map((row) => (
                     <li key={row.symbol} className={styles.row}>
-                      <Link
-                        href={row.href}
-                        className={styles.identity}
-                        {...pickProps(compare, row.holding?.ticker || row.symbol)}
-                      >
+                      {/* The symbol's link covers the whole of this, all but the bells beside it */}
+                      <div className={styles.identity}>
                         <PickMark select={compare} ticker={row.holding?.ticker || row.symbol} />
                         <span className={styles.logo}>
                           <InstrumentLogo
@@ -297,8 +298,8 @@ export function WatchlistClient({ holdings }) {
                             securityName={row.name}
                             size={32}
                           />
-                          {/* On a phone the mark of one held sits on the logo, to keep the
-                              row's room for the symbol and the price */}
+                          {/* The mark of one held sits on the logo, to keep the row's room
+                              for the symbol and the price */}
                           {row.holding && (
                             <span
                               className={styles.ownedMark}
@@ -311,21 +312,31 @@ export function WatchlistClient({ holdings }) {
                           )}
                         </span>
                         <span className={styles.names}>
-                          <span className={styles.symbol}>
-                            {formatSymbol(row.symbol)}
-                            {row.holding && (
-                              <Badge tone="emerald" className={styles.owned}>
-                                <Briefcase size={11} aria-hidden="true" />
-                                In your portfolio
-                              </Badge>
+                          <span className={styles.symbolLine}>
+                            <Link
+                              href={row.href}
+                              className={`${styles.symbol} ${styles.rowLink}`}
+                              {...pickProps(compare, row.holding?.ticker || row.symbol)}
+                            >
+                              {formatSymbol(row.symbol)}
+                            </Link>
+                            {row.price && (
+                              <PriceAlertButton
+                                inline
+                                symbol={row.symbol}
+                                currency={row.currency}
+                                price={row.price}
+                                onOpenChange={(open) => setAlertsOpenFor(open ? row.symbol : null)}
+                              />
                             )}
+                            <RemoveAllAlertsButton symbol={row.symbol} onError={showError} />
                           </span>
                           <span className={styles.name}>{row.name}</span>
                           {row.profile?.type === 'ETF' && row.profile.category && (
                             <span className={styles.kindTag}>ETF · {row.profile.category}</span>
                           )}
                         </span>
-                      </Link>
+                      </div>
                       <div className={`${styles.price} tabular-nums`}>
                         <span className={styles.now}>
                           {row.price ? formatCurrency(row.price, row.currency) : '—'}{' '}
@@ -341,15 +352,6 @@ export function WatchlistClient({ holdings }) {
                         )}
                       </div>
                       <div className={styles.buttons}>
-                        <RemoveAlertsButton symbol={row.symbol} onError={showError} />
-                        {row.price && (
-                          <PriceAlertButton
-                            compact
-                            symbol={row.symbol}
-                            currency={row.currency}
-                            price={row.price}
-                          />
-                        )}
                         <RemoveFromWatchlist symbol={row.symbol} onError={showError} />
                       </div>
                       {row.alerts.length > 0 && (
