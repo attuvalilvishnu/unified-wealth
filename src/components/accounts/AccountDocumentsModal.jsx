@@ -7,7 +7,8 @@ import { Badge } from '@/components/common/Badge';
 import { Button } from '@/components/common/Button';
 import { Modal } from '@/components/common/Modal';
 import { statementDate } from '@/lib/portfolio/planAccounts';
-import { formatCurrency, formatShortDate } from '@/utils/format';
+import { usePreferences } from '@/components/layout/PreferencesContext';
+import { formatCurrency, formatShortDate, inView } from '@/utils/format';
 import styles from './AccountDocumentsModal.module.css';
 
 /**
@@ -24,7 +25,14 @@ export function AccountDocumentsModal({
   onUploadReceipts,
   // Changed to load the lists again (after an upload)
   reloadKey = 0,
+  fxRate = null,
 }) {
+  const { displayCurrency } = usePreferences();
+  // Statements are in Canadian dollars: shown in US dollars with the page in USD
+  const cad = (amount) => {
+    const shown = inView(amount, 'CAD', displayCurrency, fxRate?.rate);
+    return formatCurrency(shown.amount, shown.currency);
+  };
   const [state, setState] = useState({ key: null, data: null, error: '' });
   const key = open ? `${brokerage}|${reloadKey}` : null;
 
@@ -104,18 +112,18 @@ export function AccountDocumentsModal({
                           <td>
                             {row.parts.length > 1 && (
                               <span className={styles.muted}>
-                                {row.parts.map((p) => formatCurrency(p.amount, 'CAD')).join(' + ')}{' '}
+                                {row.parts.map((p) => cad(p.amount)).join(' + ')}{' '}
                                 =
                               </span>
                             )}
                             <strong>
-                              {row.parts.length ? formatCurrency(row.putIn, 'CAD') : '—'}
+                              {row.parts.length ? cad(row.putIn) : '—'}
                             </strong>
                           </td>
                           <td>
                             {row.statement ? (
                               <>
-                                <strong>{formatCurrency(row.statement.value, 'CAD')}</strong>
+                                <strong>{cad(row.statement.value)}</strong>
                                 <span className={styles.muted}>
                                   {statementDate(row.statement.asOf)}
                                   {row.statement.rateText ? ` · ${row.statement.rateText}` : ''}
@@ -128,7 +136,7 @@ export function AccountDocumentsModal({
                           <td>
                             {row.latest ? (
                               <>
-                                <strong>{formatCurrency(row.latest.value, 'CAD')}</strong>
+                                <strong>{cad(row.latest.value)}</strong>
                                 <span className={styles.muted}>
                                   {statementDate(row.latest.asOf)}, from the app
                                 </span>
@@ -143,7 +151,7 @@ export function AccountDocumentsModal({
                                 className={row.latest.gain >= 0 ? styles.gainPos : styles.gainNeg}
                               >
                                 {row.latest.gain >= 0 ? '+' : '−'}
-                                {formatCurrency(Math.abs(row.latest.gain), 'CAD')} (
+                                {cad(Math.abs(row.latest.gain))} (
                                 {row.latest.pct >= 0 ? '+' : '−'}
                                 {Math.abs(row.latest.pct).toFixed(1)}%)
                               </strong>
@@ -191,7 +199,7 @@ export function AccountDocumentsModal({
                           </span>
                         )}
                       </div>
-                      <strong className="tabular-nums">{formatCurrency(item.value, 'CAD')}</strong>
+                      <strong className="tabular-nums">{cad(item.value)}</strong>
                     </li>
                   ))}
                 </ul>
@@ -211,7 +219,7 @@ export function AccountDocumentsModal({
                       <div>
                         <strong>{item.statement.label} statement</strong>
                         <span className={styles.muted}>
-                          {formatCurrency(item.statement.value, 'CAD')}
+                          {cad(item.statement.value)}
                           {item.statement.asOf
                             ? ` as of ${statementDate(item.statement.asOf)}`
                             : ''}

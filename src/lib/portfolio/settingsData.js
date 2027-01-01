@@ -1,4 +1,5 @@
-import { SAMPLE_CONNECTIONS } from '@/lib/sample/portfolioSample';
+import { getLatestUsdToCadRate } from '@/lib/currency/fx';
+import { SAMPLE_CONNECTIONS, SAMPLE_FX_RATE } from '@/lib/sample/portfolioSample';
 import { contributionBrokerages, listCraImports } from './contributions';
 import { expectedStatements, PLAN_ACCOUNTS, savedPlanStatements } from './planAccounts';
 import { mapConnectionRow, mapContributionEntryRow, mapCsvImportRow } from './repository';
@@ -6,14 +7,14 @@ import { mapConnectionRow, mapContributionEntryRow, mapCsvImportRow } from './re
 /** The brokerages and imports for Settings, without the rest of the portfolio, so it opens quickly. */
 export async function loadSettingsData({ supabase, user }) {
   if (!supabase || !user)
-    return { connections: SAMPLE_CONNECTIONS, csvHistory: [], craImports: [] };
+    return { connections: SAMPLE_CONNECTIONS, csvHistory: [], craImports: [], fxRate: SAMPLE_FX_RATE };
 
   const rowsOf = async (query) => {
     const { data, error } = await query;
     if (error) throw error;
     return data || [];
   };
-  const [connections, accounts, imports, entries, manual] = await Promise.all([
+  const [connections, accounts, imports, entries, manual, fxRate] = await Promise.all([
     rowsOf(
       supabase
         .from('brokerage_connections')
@@ -49,6 +50,8 @@ export async function loadSettingsData({ supabase, user }) {
         ({ data }) => data || [],
         () => [],
       ),
+    // Statement values are in CAD: shown in US dollars with the page in USD
+    getLatestUsdToCadRate({ supabase }).catch(() => null),
   ]);
 
   const accountCounts = new Map();
@@ -71,6 +74,7 @@ export async function loadSettingsData({ supabase, user }) {
     ],
     csvHistory: withHeldStatements(imports.map(mapCsvImportRow), manual),
     craImports: listCraImports(entries.map(mapContributionEntryRow)),
+    fxRate,
   };
 }
 

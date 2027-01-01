@@ -63,7 +63,7 @@ import {
   isSavingsAccount,
 } from '@/lib/portfolio/accountLabel';
 import { maskAccountNumber } from '@/lib/portfolio/accountNumber';
-import { formatCurrency, formatPercent, formatShortDate, formatSignedCurrency } from '@/utils/format';
+import { formatCurrency, formatPercent, formatShortDate, formatSignedCurrency, inView } from '@/utils/format';
 import { planLatestGain, statementDate } from '@/lib/portfolio/planAccounts';
 import {
   buildContributionRoom,
@@ -141,6 +141,11 @@ export function AccountsView({
   const transactions = transactionsProp ?? NO_TRANSACTIONS;
   const maskCurrency = (amount, currency = displayCurrency) =>
     hideBalances ? '$••••••' : formatCurrency(amount, currency);
+  // A CAD amount (the RESP grant), in US dollars with the page in USD
+  const maskCad = (amount) => {
+    const shown = inView(amount, 'CAD', displayCurrency, fxRate?.rate);
+    return maskCurrency(shown.amount, shown.currency);
+  };
   const [busyAction, setBusyAction] = useState(null);
   const [manageChoice, setManageChoice] = useState(null);
   const [errorMsg, setErrorMsg] = useState('');
@@ -521,7 +526,7 @@ export function AccountsView({
             <div>
               <span className={styles.statLabel}>{respGrant.year} grant limit</span>
               <strong className={`${styles.groupContributionValue} tabular-nums`}>
-                {maskCurrency(respGrant.available, 'CAD')}
+                {maskCad(respGrant.available)}
               </strong>
             </div>
             <div>
@@ -530,7 +535,7 @@ export function AccountsView({
                 className={`${styles.groupContributionValue} ${styles.roomValue} tabular-nums`}
                 data-status={respGrant.left > 0 ? 'ok' : undefined}
               >
-                {maskCurrency(respGrant.left, 'CAD')}
+                {maskCad(respGrant.left)}
               </strong>
             </div>
           </div>
@@ -543,13 +548,13 @@ export function AccountsView({
             </div>
             <div className={styles.groupContributionMeta}>
               <span className={`${styles.contribSubBrokerage} tabular-nums`}>
-                {maskCurrency(earned, 'CAD')} of {maskCurrency(respGrant.available, 'CAD')} grant
-                {respGrant.pending > 0 ? ` (${maskCurrency(respGrant.pending, 'CAD')} on the way)` : ''}
+                {maskCad(earned)} of {maskCad(respGrant.available)} grant
+                {respGrant.pending > 0 ? ` (${maskCad(respGrant.pending)} on the way)` : ''}
               </span>
             </div>
             <span className={styles.contribSubBrokerage}>
               {respGrant.left > 0
-                ? `Put in ${maskCurrency(respGrant.contributionLeft, 'CAD')} more by December 31 to get the ${maskCurrency(respGrant.left, 'CAD')} left. Unused grant from earlier years is included.`
+                ? `Put in ${maskCad(respGrant.contributionLeft)} more by December 31 to get the ${maskCad(respGrant.left)} left. Unused grant from earlier years is included.`
                 : `All of the ${respGrant.year} grant is earned.`}
             </span>
             {room?.lifetimeRemaining != null && (

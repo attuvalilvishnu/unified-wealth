@@ -351,3 +351,24 @@ it('shows only the stocks that have price alerts when Alerts is ticked', async (
   expect(symbols()).toEqual(['XEQT.TO', 'AAPL', 'MSFT']);
   window.localStorage.removeItem('uw_watchlist_view_v1');
 });
+
+it('shows CAD prices in US dollars with the page in USD, and keeps a typed alert in CAD', async () => {
+  save.mockReturnValue({ watchlist: ['XEQT.TO'], priceAlerts: [{ ...below, id: 'e', price: 37.5, pct: null }] });
+  render(
+    <PreferencesProvider initialUser={{ id: 'u', watchlist: ['XEQT.TO'], priceAlerts: [] }} initialCurrency="USD">
+      <WatchlistClient holdings={[held]} fxRate={{ rate: 1.25 }} />
+    </PreferencesProvider>
+  );
+  // $40.00 CAD is $32.00 US
+  expect(await screen.findByText('$32.00')).toBeInTheDocument();
+  expect(rows()[0]).not.toHaveTextContent('CAD');
+  fireEvent.click(screen.getByRole('button', { name: 'XEQT: Set a price alert' }));
+  const dialog = within(screen.getByRole('dialog', { name: 'XEQT price alert' }));
+  expect(dialog.getByText('Now $32.00 USD')).toBeInTheDocument();
+  expect(screen.getByRole('dialog')).not.toHaveTextContent('CAD');
+  // $30 US is $37.50 CAD, the currency the alert is checked in
+  fireEvent.change(dialog.getByLabelText('Or a price in USD'), { target: { value: '30' } });
+  fireEvent.click(dialog.getByRole('button', { name: 'Add' }));
+  await waitFor(() => expect(save).toHaveBeenCalled());
+  expect(save.mock.calls[0]).toEqual(['/api/price-alerts', 'POST', { symbol: 'XEQT.TO', currency: 'CAD', alerts: [{ price: 37.5 }] }]);
+});

@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { statementDate } from '@/lib/portfolio/planAccounts';
-import { formatCurrency } from '@/utils/format';
+import { formatCurrency, formatInView } from '@/utils/format';
 import { useState } from 'react';
 import { Badge } from '@/components/common/Badge';
 import { RelativeTime } from '@/components/common/RelativeTime';
@@ -25,8 +25,8 @@ const IMPORTED_BADGES = { manual: 'Manual', receipts: 'Receipts' };
  * One linked brokerage in Settings: its name, how it syncs, the name it is shown as, and
  * whether it is hidden from every other page.
  */
-export function BrokerageConnectionRow({ connection }) {
-  const { brokerageLabel, hiddenBrokerages, setHiddenBrokerages } = usePreferences();
+export function BrokerageConnectionRow({ connection, fxRate = null }) {
+  const { displayCurrency, brokerageLabel, hiddenBrokerages, setHiddenBrokerages } = usePreferences();
   const refreshPages = useRefreshPages();
   const [hideState, setHideState] = useState('idle');
   const name = connection.brokerageName;
@@ -89,7 +89,7 @@ export function BrokerageConnectionRow({ connection }) {
             <li key={item.accountId}>
               <Link href={`/accounts/${encodeURIComponent(item.accountId)}`}>{item.name}</Link>
               <span className="tabular-nums">
-                {formatCurrency(item.value, 'CAD')} ·{' '}
+                {formatInView(item.value, 'CAD', displayCurrency, fxRate?.rate)} ·{' '}
                 {item.asOf
                   ? `latest statement of ${statementDate(item.asOf)}`
                   : 'balance added by hand'}

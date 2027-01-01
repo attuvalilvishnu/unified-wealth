@@ -21,9 +21,23 @@ import {
   formatSymbol,
   formatTransactionType,
   getAccountDisplayName,
+  inView,
 } from '@/utils/format';
 import styles from './ActivityFeed.module.css';
-import { useBrokerageLabel } from '@/components/layout/PreferencesContext';
+import { useBrokerageLabel, usePreferences } from '@/components/layout/PreferencesContext';
+
+/**
+ * A transaction's amounts as the page shows them: in its own currency, or with the page in USD,
+ * a CAD one in US dollars. `code` adds the currency after it.
+ */
+function useTxMoney(fxRate) {
+  const { displayCurrency } = usePreferences();
+  return (tx, value, { signed = false, code = true } = {}) => {
+    const shown = inView(value, tx.currency, displayCurrency, fxRate?.rate);
+    const text = (signed ? formatSignedCurrency : formatCurrency)(shown.amount, shown.currency);
+    return code && shown.currency ? `${text} ${shown.currency}` : text;
+  };
+}
 
 function formatDateGroupLabel(dateValue) {
   if (!dateValue) return 'Other';
@@ -135,7 +149,9 @@ export function TransactionDetailModal({
   accounts = [],
   onClose,
   hideBalances = false,
+  fxRate = null,
 }) {
+  const txMoney = useTxMoney(fxRate);
   if (!tx) return null;
   const meta = getActivityMeta(tx);
   const isPos = Number(tx.totalAmount) > 0;
@@ -159,7 +175,7 @@ export function TransactionDetailModal({
             >
               {hideBalances
                 ? '$••••'
-                : `${formatSignedCurrency(tx.totalAmount, tx.currency)} ${tx.currency || ''}`}
+                : txMoney(tx, tx.totalAmount, { signed: true })}
             </div>
           </div>
           <Badge tone={isPos ? 'emerald' : 'neutral'}>
@@ -209,7 +225,7 @@ export function TransactionDetailModal({
             <div className={styles.detailRow}>
               <span className={styles.detailKey}>Price</span>
               <span className={`${styles.detailVal} tabular-nums`}>
-                {formatCurrency(tx.price, tx.currency)} {tx.currency}
+                {txMoney(tx, tx.price)}
               </span>
             </div>
           )}
@@ -217,7 +233,7 @@ export function TransactionDetailModal({
             <div className={styles.detailRow}>
               <span className={styles.detailKey}>Fees</span>
               <span className={`${styles.detailVal} tabular-nums`}>
-                {formatCurrency(tx.fees, tx.currency)} {tx.currency}
+                {txMoney(tx, tx.fees)}
               </span>
             </div>
           )}
@@ -303,8 +319,10 @@ export function ActivityFeed({
   accounts = [],
   hideBalances = false,
   showAccount = true,
+  fxRate = null,
 }) {
   const brokerageLabel = useBrokerageLabel();
+  const txMoney = useTxMoney(fxRate);
   const [selectedTx, setSelectedTx] = useState(null);
   const accountsById = useMemo(
     () => new Map(accounts.map((account) => [account.id, account])),
@@ -350,10 +368,8 @@ export function ActivityFeed({
 
               const rightSub =
                 tx.quantity && tx.price && !hideBalances
-                  ? `${formatQuantity(tx.quantity)} @ ${formatCurrency(tx.price, tx.currency)}`
-                  : hideBalances
-                    ? tx.currency || ''
-                    : '';
+                  ? `${formatQuantity(tx.quantity)} @ ${txMoney(tx, tx.price, { code: false })}`
+                  : '';
 
               return (
                 <ActivityFeedRow
@@ -363,7 +379,7 @@ export function ActivityFeed({
                   amount={
                     hideBalances
                       ? '$••••'
-                      : `${formatSignedCurrency(tx.totalAmount, tx.currency)} ${tx.currency}`
+                      : txMoney(tx, tx.totalAmount, { signed: true })
                   }
                   amountSub={rightSub}
                   icon={meta.icon}
@@ -381,6 +397,7 @@ export function ActivityFeed({
         accounts={accounts}
         onClose={() => setSelectedTx(null)}
         hideBalances={hideBalances}
+        fxRate={fxRate}
       />
     </div>
   );

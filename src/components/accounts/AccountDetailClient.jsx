@@ -106,6 +106,7 @@ import {
   formatShortDate,
   formatSignedCurrency,
   formatSymbol,
+  inView,
 } from '@/utils/format';
 import { marketDayName, marketDayOf } from '@/lib/portfolio/dayChange';
 import { useMarketRefresh } from '@/lib/hooks/useMarketRefresh';
@@ -336,11 +337,15 @@ export function planRangeGain(allTime, range) {
 
 // A group plan's account: the gain its statements show (exact, or estimated from its own rate of
 // return since the first contribution), and the statements still missing
-export function planGainLine(holdings) {
+export function planGainLine(holdings, displayCurrency = 'CAD', usdToCad = null) {
   const shown = documentedGain(holdings);
   if (!shown || shown.estimate === null) return null;
   const first = statementDate(shown.returns?.firstContribution);
-  const money = (n) => formatCurrency(n, 'CAD');
+  // The statements are in CAD; with the page in USD, in US dollars
+  const money = (n) => {
+    const v = inView(n, 'CAD', displayCurrency, usdToCad);
+    return formatCurrency(v.amount, v.currency);
+  };
   const parts = [
     `${shown.estimate >= 0 ? '+' : ''}${money(shown.estimate)} gain${
       shown.approximate ? ' (approx.)' : ''
@@ -1170,6 +1175,11 @@ export function AccountDetailClient({
     if (hideBalances) return '$••••••';
     return formatCurrency(val, curr);
   };
+  // A CAD amount (the RESP grant), in US dollars with the page in USD
+  const maskCad = (val) => {
+    const shown = inView(val, 'CAD', displayCurrency, fxRate?.rate);
+    return maskOrFormat(shown.amount, shown.currency);
+  };
 
   if (!isTypeView && !targetAccount) {
     return (
@@ -1330,6 +1340,7 @@ export function AccountDetailClient({
             <p className={styles.mutedMeta}>No transactions match this filter.</p>
           ) : (
             <ActivityFeed
+              fxRate={fxRate}
               transactions={visibleActivity}
               accounts={accounts}
               hideBalances={hideBalances}
@@ -1447,7 +1458,7 @@ export function AccountDetailClient({
             year={contributionYear}
             byYear={respByYearCad.byYear}
             grants={respByYearCad.grants}
-            format={(value) => maskOrFormat(value, 'CAD')}
+            format={maskCad}
             beneficiaryState={respBeneficiary}
             detailsOpen={grantDetailsOpen}
             onDetailsChange={setGrantDetailsOpen}
@@ -1657,6 +1668,7 @@ export function AccountDetailClient({
         <p className={styles.mutedMeta}>{isTypeView ? 'No recent activity for these accounts.' : 'No recent activity for this account.'}</p>
       ) : (
         <ActivityFeed
+          fxRate={fxRate}
           transactions={recentAccountTransactions}
           accounts={accounts}
           hideBalances={hideBalances}
@@ -1771,7 +1783,11 @@ export function AccountDetailClient({
                         ? String(holding.ticker || '').toUpperCase()
                         : formatSymbol(holding.ticker)}
                   </span>
-                  {!isStockAccountView && <Badge tone="neutral">{holding.currency}</Badge>}
+                  {!isStockAccountView && (
+                    <Badge tone="neutral">
+                      {inView(1, holding.currency, displayCurrency, fxRate?.rate).currency || holding.currency}
+                    </Badge>
+                  )}
                 </div>
                 <div className={`${styles.wsRowSub} tabular-nums`}>
                   {planFundOf(holding)
@@ -1785,9 +1801,17 @@ export function AccountDetailClient({
                 {holding.assetMix?.length > 0 && (
                   <div className={styles.wsRowSub}>Mix: {assetMixText(holding.assetMix)}</div>
                 )}
-                {planGainLine(scopedHoldings.filter((h) => h.accountId === holding.accountId)) && (
+                {planGainLine(
+                  scopedHoldings.filter((h) => h.accountId === holding.accountId),
+                  displayCurrency,
+                  fxRate?.rate
+                ) && (
                   <div className={styles.wsRowSub}>
-                    {planGainLine(scopedHoldings.filter((h) => h.accountId === holding.accountId))}
+                    {planGainLine(
+                  scopedHoldings.filter((h) => h.accountId === holding.accountId),
+                  displayCurrency,
+                  fxRate?.rate
+                )}
                   </div>
                 )}
               </div>
@@ -2584,7 +2608,7 @@ export function AccountDetailClient({
                     year={typeRoom?.year || new Date().getFullYear()}
                     byYear={respByYearCad.byYear}
             grants={respByYearCad.grants}
-                    format={(value) => maskOrFormat(value, 'CAD')}
+                    format={maskCad}
                     beneficiaryState={respBeneficiary}
                     detailsOpen={grantDetailsOpen}
                     onDetailsChange={setGrantDetailsOpen}
@@ -3317,6 +3341,7 @@ export function AccountDetailClient({
           brokerage={documentsBroker}
           brokerageLabel={brokerageLabel(documentsBroker)}
           reloadKey={documentsReload}
+          fxRate={fxRate}
           onUploadStatements={() => {
             setDocumentsOpen(false);
             setDocumentsUpload('statements');

@@ -20,6 +20,8 @@ import {
   formatSignedCurrency,
   formatSymbol,
   HIDDEN_AMOUNT,
+  cashSplitText,
+  inView,
 } from '@/utils/format';
 import { KpiQuickLook } from './KpiQuickLook';
 import styles from './KpiGrid.module.css';
@@ -106,7 +108,11 @@ export function KpiGrid({
             leftOut.length > 0
               ? ` · ${leftOut.map((name) => brokerageLabel(name)).join(', ')} left out (added by hand)${
                   handAddedGain
-                    ? `: about ${formatSignedCurrency(handAddedGain, 'CAD')} gain, from its statements`
+                    ? `: about ${(() => {
+                        // The statements are in CAD; with the page in USD, in US dollars
+                        const v = inView(handAddedGain, 'CAD', displayCurrency, summary.fxRate?.rate);
+                        return formatSignedCurrency(v.amount, v.currency);
+                      })()} gain, from its statements`
                     : ': its value is money put in'
                 }`
               : ''
@@ -152,7 +158,13 @@ export function KpiGrid({
       label: 'Cash',
       href: '/accounts/cash',
       value: totals.totalCashDisplay,
-      detail: `${money(totals.cashCadNative, 'CAD')} CAD · ${money(totals.cashUsdNative, 'USD')} USD`,
+      detail: cashSplitText({
+        cadNative: totals.cashCadNative,
+        usdNative: totals.cashUsdNative,
+        displayCurrency,
+        usdToCad: summary.fxRate?.rate,
+        money,
+      }),
       note: `${accountsWithCash} ${accountsWithCash === 1 ? 'account' : 'accounts'} with cash`,
     },
   ];

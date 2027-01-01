@@ -6,7 +6,7 @@ import { Modal, ModalHeaderAction } from '@/components/common/Modal';
 import { usePreferences } from '@/components/layout/PreferencesContext';
 import { describePriceAlert, pctBetween, pctText } from '@/lib/portfolio/priceAlerts';
 import { ensurePush } from '@/lib/push/client';
-import { formatCurrency, formatSymbol } from '@/utils/format';
+import { formatCurrency, formatSymbol, inView } from '@/utils/format';
 import styles from './PriceAlertButton.module.css';
 
 const STEPS = [-10, -5, 5, 10];
@@ -14,8 +14,30 @@ const STEPS = [-10, -5, 5, 10];
 /** The change an alert stands for; null when it was not saved and there is no price now. */
 const pctOf = (alert, price) => alert.pct || (price > 0 ? pctBetween(price, alert.price) : null);
 
+/**
+ * Prices as the page shows them: in their own currency, or with the page in USD, a CAD one in US
+ * dollars at `usdToCad`. The alerts themselves stay in the security's own currency.
+ */
+function usePriceText(usdToCad, pageCurrency) {
+  const { displayCurrency } = usePreferences();
+  const shown = pageCurrency || displayCurrency;
+  const convert = (value, currency) => inView(value, currency, shown, usdToCad);
+  return {
+    convert,
+    money: (value, currency) => {
+      const v = convert(value, currency);
+      return formatCurrency(v.amount, v.currency);
+    },
+    // The CAD a shown dollar is worth, to turn a price typed in US dollars back into CAD
+    toNative: (typed, currency) => {
+      const one = convert(1, currency);
+      return one.amount > 0 && one.amount !== 1 ? typed / one.amount : typed;
+    },
+  };
+}
+
 /** An alert that is set: green for a rise, red for a drop, and a tap removes it. `price` is the price now. */
-function SavedAlert({ alert, price, pct = pctOf(alert, price), disabled, onRemove }) {
+function SavedAlert({ alert, price, pct = pctOf(alert, price), disabled, onRemove, text }) {
   return (
     <button
       type="button"
@@ -30,7 +52,7 @@ function SavedAlert({ alert, price, pct = pctOf(alert, price), disabled, onRemov
         <X size={11} aria-hidden="true" />
       </span>
       <span className={`${styles.stepPrice} tabular-nums`}>
-        {formatCurrency(alert.price, alert.currency)}
+        {text ? text.money(alert.price, alert.currency) : formatCurrency(alert.price, alert.currency)}
       </span>
     </button>
   );
@@ -40,8 +62,9 @@ function SavedAlert({ alert, price, pct = pctOf(alert, price), disabled, onRemov
  * The alerts of one investment on a line, each with a cross to remove it. `price` is the price now;
  * `children` follow the alerts.
  */
-export function PriceAlertTags({ alerts, price, children }) {
+export function PriceAlertTags({ alerts, price, children, usdToCad = null }) {
   const { removePriceAlerts } = usePreferences();
+  const text = usePriceText(usdToCad);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
@@ -62,7 +85,14 @@ export function PriceAlertTags({ alerts, price, children }) {
       {[...alerts]
         .sort((a, b) => a.price - b.price)
         .map((alert) => (
-          <SavedAlert key={alert.id} alert={alert} price={price} disabled={busy} onRemove={remove} />
+          <SavedAlert
+            key={alert.id}
+            alert={alert}
+            price={price}
+            disabled={busy}
+            onRemove={remove}
+            text={text}
+          />
         ))}
       {children}
       {error && (
@@ -78,8 +108,10 @@ export function PriceAlertTags({ alerts, price, children }) {
  * The form for one-time notifications. A tap on a change saves it at once and a tap on one that is
  * set removes it; a price typed in is saved with Add. Nothing waits to be saved.
  */
-function PriceAlertForm({ symbol, currency, price }) {
+function PriceAlertForm({ symbol, currency, price, usdToCad, pageCurrency }) {
   const { priceAlerts, addPriceAlerts, removePriceAlerts } = usePreferences();
+  const text = usePriceText(usdToCad, pageCurrency);
+  const shownCurrency = text.convert(1, currency).currency || currency;
   const [ownPct, setOwnPct] = useState('');
   const [typed, setTyped] = useState('');
   const [busy, setBusy] = useState(false);
@@ -92,7 +124,8 @@ function PriceAlertForm({ symbol, currency, price }) {
   const decimals = price < 1 ? 6 : 2;
   const own = Math.round(Number(ownPct) * 100) / 100;
   const priceAt = (step) => Number((price * (1 + step / 100)).toFixed(decimals));
-  const typedPrice = Number(typed);
+  // Typed in the currency shown, kept in the security's own
+  const typedPrice = Number((text.toNative(Number(typed), currency)).toFixed(decimals));
   const typedChange = typedPrice > 0 ? (typedPrice / price - 1) * 100 : null;
 
   const run = async (action, failure) => {
@@ -139,7 +172,15 @@ function PriceAlertForm({ symbol, currency, price }) {
     const saved = savedAt(step);
     if (saved) {
       return (
-        <SavedAlert key={step} alert={saved} price={price} pct={step} disabled={busy} onRemove={remove} />
+        <SavedAlert
+          key={step}
+          alert={saved}
+          price={price}
+          pct={step}
+          disabled={busy}
+          onRemove={remove}
+          text={text}
+        />
       );
     }
     return (
@@ -153,7 +194,7 @@ function PriceAlertForm({ symbol, currency, price }) {
       >
         <span className={styles.stepPct}>{pctText(step)}</span>
         <span className={`${styles.stepPrice} tabular-nums`}>
-          {formatCurrency(priceAt(step), currency)}
+          {text.money(priceAt(step), currency)}
         </span>
       </button>
     );
@@ -167,7 +208,14 @@ function PriceAlertForm({ symbol, currency, price }) {
       .map((alert) => ({
         pct: pctOf(alert, price),
         button: (
-          <SavedAlert key={alert.id} alert={alert} price={price} disabled={busy} onRemove={remove} />
+          <SavedAlert
+            key={alert.id}
+            alert={alert}
+            price={price}
+            disabled={busy}
+            onRemove={remove}
+            text={text}
+          />
         ),
       })),
   ].sort((a, b) => a.pct - b.pct);
@@ -175,7 +223,7 @@ function PriceAlertForm({ symbol, currency, price }) {
   return (
     <form id={formId} className={styles.form} onSubmit={addTyped}>
       <p className={styles.now}>
-        Now {formatCurrency(price, currency)} {currency}
+        Now {text.money(price, currency)} {shownCurrency}
       </p>
       <div className={styles.steps} role="group" aria-label="Changes to be told about">
         {choices.map((choice) => choice.button)}
@@ -212,7 +260,7 @@ function PriceAlertForm({ symbol, currency, price }) {
         <label className={styles.label}>
           Or a price
           <input
-            aria-label={`Or a price in ${currency}`}
+            aria-label={`Or a price in ${shownCurrency}`}
             className={styles.input}
             type="number"
             inputMode="decimal"
@@ -313,6 +361,10 @@ export function PriceAlertButton({
   compact = false,
   inline = false,
   onOpenChange,
+  // The CAD a US dollar buys, to show CAD prices in US dollars with the page in USD
+  usdToCad = null,
+  // A page with its own CAD / USD choice; else the app's
+  pageCurrency = null,
 }) {
   const { priceAlerts } = usePreferences();
   const [open, setOpenState] = useState(false);
@@ -337,7 +389,13 @@ export function PriceAlertButton({
           : !compact && <span>Alert</span>}
       </button>
       <Modal open={open} onClose={() => setOpen(false)} title={`${formatSymbol(symbol)} price alert`}>
-        <PriceAlertForm symbol={symbol} currency={currency} price={price} />
+        <PriceAlertForm
+          symbol={symbol}
+          currency={currency}
+          price={price}
+          usdToCad={usdToCad}
+          pageCurrency={pageCurrency}
+        />
       </Modal>
     </>
   );

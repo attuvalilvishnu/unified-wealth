@@ -270,8 +270,8 @@ export function buildContributionRoom({
     const override = pickOverride(overrides, year, 'TFSA');
     // Worked out even when this year's CRA figure is in, to show beside it
     const carry = tfsaCarryForward(overrides, year, group, (amount) => convertCurrency(amount, currency, 'CAD', rate));
-    // CRA room is in CAD: named so when the page shows USD
-    const money = (cad) => `$${Math.round(cad).toLocaleString('en-CA')}${currency === 'USD' ? ' CAD' : ''}`;
+    // CRA room is in CAD: in US dollars when the page shows USD
+    const money = (cad) => `$${Math.round(toTarget(cad)).toLocaleString('en-CA')}`;
     // A year the CRA has not announced yet uses the last announced limit, and says so
     const limitNote = isTfsaLimitAnnounced(year)
       ? ''

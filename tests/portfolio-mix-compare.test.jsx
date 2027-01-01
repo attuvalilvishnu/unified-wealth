@@ -984,6 +984,36 @@ describe('comparing portfolio mixes', () => {
     expect(screen.getByLabelText('Start with')).toHaveValue('22,000');
   });
 
+  it('shows the amounts in US dollars with the page in USD, and keeps what is typed in CAD', () => {
+    const holdingOptions = [
+      {
+        symbol: 'VFV.TO',
+        bare: 'VFV',
+        marketValueDisplay: 8000,
+        byAccount: { TFSA: 8000 },
+        byAccountCad: { TFSA: 10000 },
+      },
+    ];
+    const plan = { years: 25, yearly: 24000, byAccount: { TFSA: 7000 } };
+    render(
+      <PreferencesProvider initialCurrency="USD" initialTheme="dark">
+        <PortfolioMixCompare holdingOptions={holdingOptions} catalog={[]} plan={plan} usdToCad={1.25} />
+      </PreferencesProvider>,
+    );
+    // $10,000 CAD is $8,000 US; $583 CAD a month is $466 US
+    expect(screen.getByRole('button', { name: /Edit mixes/ })).toHaveTextContent(
+      '$8,000 to start · $466 a month · 25 years · TFSA',
+    );
+    expect(screen.getByRole('button', { name: /Edit mixes/ })).not.toHaveTextContent('CAD');
+    fireEvent.click(screen.getByRole('button', { name: /Edit mixes/ }));
+    expect(screen.getByLabelText('Start with')).toHaveValue('8,000');
+    fireEvent.change(screen.getByLabelText('Start with'), { target: { value: '4,000' } });
+    expect(screen.getByLabelText('Start with')).toHaveValue('4,000');
+    // Kept in CAD for the next visit: $4,000 US is $5,000 CAD
+    fireEvent.click(screen.getByRole('button', { name: 'Show the comparison' }));
+    expect(JSON.parse(window.localStorage.getItem(Object.keys(window.localStorage).find((k) => k.includes('mix')))).start).toBe('5000');
+  });
+
   it('keeps each mix its letter, dropping unknown or repeated ones and filling the gaps', () => {
     expect(fitTags([1, 0], 2)).toEqual([1, 0]);
     expect(fitTags([2, 2, 'x'], 3)).toEqual([2, 0, 1]);

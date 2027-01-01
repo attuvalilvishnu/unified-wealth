@@ -20,7 +20,7 @@ import {
   accountInterestRate,
   expectedInterest,
 } from '@/lib/portfolio/interest';
-import { formatCurrency, formatPercent, HIDDEN_AMOUNT } from '@/utils/format';
+import { formatCurrency, formatPercent, HIDDEN_AMOUNT, inView } from '@/utils/format';
 import styles from './CashView.module.css';
 
 const RECENT_ACTIVITY_COUNT = 4;
@@ -141,7 +141,10 @@ export function CashView({ accounts = [], holdings = [], transactions = [], fxRa
   const stats = [
     {
       label: 'Canadian dollars',
-      value: money(totals.cashCadNative, 'CAD'),
+      // Cash held in CAD, in US dollars with the page in USD
+      value: (({ amount, currency }) => money(amount, currency))(
+        inView(totals.cashCadNative, 'CAD', displayCurrency, fxRate?.rate)
+      ),
       detail: accountCount(countIn('CAD')),
     },
     {
@@ -326,6 +329,7 @@ export function CashView({ accounts = [], holdings = [], transactions = [], fxRa
             />
           ) : (
             <ActivityFeed
+              fxRate={fxRate}
               transactions={recentActivity}
               accounts={accounts}
               hideBalances={hideBalances}

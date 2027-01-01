@@ -55,7 +55,7 @@ describe('Contribution room', () => {
     expect(room.note).toMatch(/\$6,000 room at the end of 2026/);
     expect(room.note).toMatch(/\$1,000 taken out in 2026/);
 
-    // In USD the figures are converted and the note keeps the CRA's CAD amounts, named as CAD
+    // In USD the figures and the note's CRA amounts are in US dollars
     const usd = buildContributionRoom({
       contributions: buildRegisteredContributions({ accounts, transactions, fxRate: { rate: 1.4 }, targetCurrency: 'USD' }),
       today: new Date('2027-01-01T17:00:00Z'),
@@ -66,7 +66,8 @@ describe('Contribution room', () => {
     expect(usd.previousYearClosing).toBeCloseTo(6000 / 1.4, 2);
     expect(usd.withdrawalsBack).toBeCloseTo(1000 / 1.4, 2);
     expect(usd.limit).toBeCloseTo(14500 / 1.4, 2);
-    expect(usd.note).toMatch(/\$6,000 CAD room at the end of 2026/);
+    expect(usd.note).toMatch(/\$4,286 room at the end of 2026/);
+    expect(usd.note).not.toMatch(/CAD/);
 
     // Once the 2027 CRA figure is in, it is used as it is; last year's room left still shows beside it
     expect(tfsaOn('2027-01-01T17:00:00Z', { 2026: { TFSA: 10000 }, 2027: { TFSA: 12000 } })).toMatchObject({ limit: 12000, isPersonal: true, previousYearClosing: 6000 });

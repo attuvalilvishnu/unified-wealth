@@ -26,7 +26,7 @@ import { usePreferences } from '@/components/layout/PreferencesContext';
 import { SymbolSearchModal } from '@/components/layout/SymbolSearchModal';
 import { quoteSymbolOf } from '@/lib/portfolio/dayChange';
 import { nearestAlertPct } from '@/lib/portfolio/watchlist';
-import { formatCurrency, formatPercent, formatSymbol } from '@/utils/format';
+import { formatCurrency, formatPercent, formatSymbol, inView } from '@/utils/format';
 import { RemoveFromWatchlist } from './RemoveFromWatchlist';
 import { loadQuotes, useWatchlistRows } from './useWatchlistRows';
 import styles from './WatchlistClient.module.css';
@@ -108,8 +108,9 @@ export function groupRows(rows, by) {
 }
 
 /** The investments with a star, held or not, with their price alerts. */
-export function WatchlistClient({ holdings }) {
-  const { watchlist, setWatched } = usePreferences();
+export function WatchlistClient({ holdings, fxRate = null }) {
+  const { watchlist, setWatched, displayCurrency } = usePreferences();
+  const usdToCad = fxRate?.rate;
   const [isSearching, setIsSearching] = useState(false);
   // Finds one already on the list, by its symbol or name
   const [query, setQuery] = useState('');
@@ -326,6 +327,7 @@ export function WatchlistClient({ holdings }) {
                                 symbol={row.symbol}
                                 currency={row.currency}
                                 price={row.price}
+                                usdToCad={usdToCad}
                                 onOpenChange={(open) => setAlertsOpenFor(open ? row.symbol : null)}
                               />
                             )}
@@ -339,8 +341,16 @@ export function WatchlistClient({ holdings }) {
                       </div>
                       <div className={`${styles.price} tabular-nums`}>
                         <span className={styles.now}>
-                          {row.price ? formatCurrency(row.price, row.currency) : '—'}{' '}
-                          <small>{row.price ? row.currency : ''}</small>
+                          {(() => {
+                            // In its own currency; with the page in USD, a CAD one in US dollars
+                            const v = inView(row.price, row.currency, displayCurrency, usdToCad);
+                            return (
+                              <>
+                                {row.price ? formatCurrency(v.amount, v.currency) : '—'}{' '}
+                                <small>{row.price ? v.currency : ''}</small>
+                              </>
+                            );
+                          })()}
                         </span>
                         {row.dayPct !== null && (
                           <span className={styles.day}>
@@ -356,7 +366,7 @@ export function WatchlistClient({ holdings }) {
                       </div>
                       {row.alerts.length > 0 && (
                         <div className={styles.alerts}>
-                          <PriceAlertTags alerts={row.alerts} price={row.price}>
+                          <PriceAlertTags alerts={row.alerts} price={row.price} usdToCad={usdToCad}>
                             {row.alertPct !== null && (
                               <span className={styles.away}>{row.alertPct.toFixed(1)}% away</span>
                             )}

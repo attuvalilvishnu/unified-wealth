@@ -32,7 +32,7 @@ import {
   unsubscribeFromPush,
 } from '@/lib/push/client';
 import { WEALTHSIMPLE_RATES_DATE } from '@/lib/portfolio/wealthsimplePlan';
-import { formatCurrency, formatShortDate } from '@/utils/format';
+import { formatCurrency, formatShortDate, formatInView } from '@/utils/format';
 import { statementDate } from '@/lib/portfolio/planAccounts';
 import { previousPage } from '@/lib/hooks/usePreviousPage';
 import { BrokerageConnectionRow } from './BrokerageConnectionRow';
@@ -66,6 +66,7 @@ const TABS = [
 const SECTION_TABS = { preferences: 'profile', 'wealthsimple-plan': 'profile' };
 
 export function SettingsView({
+  fxRate = null,
   connections = [],
   csvHistory = [],
   craImports = [],
@@ -425,7 +426,7 @@ export function SettingsView({
       detail: item.statement
         ? [
             item.filename,
-            `${formatCurrency(item.statement.value, 'CAD')}${
+            `${formatInView(item.statement.value, 'CAD', displayCurrency, fxRate?.rate)}${
               statementDate(item.statement.asOf) ? ` as of ${statementDate(item.statement.asOf)}` : ''
             }`,
           ].join(' · ')
@@ -997,7 +998,7 @@ export function SettingsView({
           ) : (
             <div className={styles.historyList}>
               {sortByBrokerage(connections).map((c) => (
-                <BrokerageConnectionRow key={c.id} connection={c} />
+                <BrokerageConnectionRow key={c.id} connection={c} fxRate={fxRate} />
               ))}
             </div>
           )}

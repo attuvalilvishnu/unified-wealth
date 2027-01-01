@@ -11,7 +11,7 @@ import { usePreferences } from '@/components/layout/PreferencesContext';
 import { listBrokerages } from '@/lib/portfolio/brokerages';
 import { combineSameInvestment, normalizeAssetClass } from '@/lib/portfolio/calculator';
 import { EXPECTED_PERIOD } from '@/lib/portfolio/dividends';
-import { formatPercent, formatShortDate, formatSymbol } from '@/utils/format';
+import { cashSplitText, formatPercent, formatShortDate, formatSymbol } from '@/utils/format';
 import rows from '@/components/charts/AllocationSliceDetails.module.css';
 import styles from './KpiQuickLook.module.css';
 
@@ -367,7 +367,13 @@ function CashLook({ summary, money }) {
         lines={
           broker === 'ALL'
             ? [
-                `${money(totals.cashCadNative, 'CAD')} CAD · ${money(totals.cashUsdNative, 'USD')} USD`,
+                cashSplitText({
+                  cadNative: totals.cashCadNative,
+                  usdNative: totals.cashUsdNative,
+                  displayCurrency: summary.displayCurrency,
+                  usdToCad: summary.fxRate?.rate,
+                  money,
+                }),
                 totals.totalPortfolioDisplay > 0
                   ? `${share(cash, totals.totalPortfolioDisplay)} of your net worth`
                   : null,

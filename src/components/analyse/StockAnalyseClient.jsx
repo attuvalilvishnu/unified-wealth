@@ -35,6 +35,8 @@ import {
   formatShortDate,
   formatSymbol,
   HIDDEN_AMOUNT,
+  inView,
+  sizeLabelInView,
 } from '@/utils/format';
 import { depositsByMonth, mixAccountOf } from '@/lib/market/portfolioMix';
 import {
@@ -821,16 +823,21 @@ export function StockAnalyseClient({
       label: 'P/E ratio',
       render: (inst) => inst.trailingPE !== null && inst.trailingPE.toFixed(2),
     },
-    { label: 'Size', render: (inst) => inst.aumOrCap },
+    {
+      label: 'Size',
+      render: (inst) => sizeLabelInView(inst.aumOrCap, displayCurrency, fxRate?.rate),
+    },
     {
       label: '52-wk range',
       render: (inst) =>
         inst.fiftyTwoWeekLow !== null &&
         inst.fiftyTwoWeekHigh !== null &&
-        `${formatCurrency(inst.fiftyTwoWeekLow, inst.currency)} – ${formatCurrency(
-          inst.fiftyTwoWeekHigh,
-          inst.currency
-        )}`,
+        (() => {
+          // In its own currency; with the page in USD, a CAD one in US dollars
+          const low = inView(inst.fiftyTwoWeekLow, inst.currency, displayCurrency, fxRate?.rate);
+          const high = inView(inst.fiftyTwoWeekHigh, inst.currency, displayCurrency, fxRate?.rate);
+          return `${formatCurrency(low.amount, low.currency)} – ${formatCurrency(high.amount, high.currency)}`;
+        })(),
     },
     { label: 'Category', render: (inst) => inst.category },
     {
@@ -1138,6 +1145,7 @@ export function StockAnalyseClient({
           onSavedMix={onSavedMix}
           onUseInPlan={onUseInPlan}
           deposits={mixDeposits}
+          usdToCad={Number(fxRate?.rate) || 1}
         />
       ) : (
       <>
@@ -1440,7 +1448,9 @@ export function StockAnalyseClient({
                             aria-hidden="true"
                           />
                           {inst.displaySymbol}
-                          <span className={styles.columnCurrency}>{inst.currency}</span>
+                          <span className={styles.columnCurrency}>
+                            {inView(1, inst.currency, displayCurrency, fxRate?.rate).currency}
+                          </span>
                         </Link>
                       </th>
                     ))}

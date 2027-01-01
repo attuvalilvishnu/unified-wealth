@@ -37,7 +37,7 @@ import {
 } from '@/lib/portfolio/liabilities';
 import { statementDate } from '@/lib/portfolio/planAccounts';
 import { isPhotoFile, isReadablePhoto, readPhotoText } from '@/lib/tax/readPhoto';
-import { formatCurrency } from '@/utils/format';
+import { formatCurrency, inView } from '@/utils/format';
 import styles from './LiabilitiesSection.module.css';
 
 const HIDDEN = '••••';
@@ -118,7 +118,7 @@ const monthsText = (n) => `${n} ${n === 1 ? 'month' : 'months'}`;
  * what pays the loan down; a popup to plan paying it off sooner (paying extra, or a day to have it
  * paid off by) and save that as the target; and every payment still to come.
  */
-function LoanPlan({ loan, money, showAll, onClose, onSaveTarget, onRemoveTarget, saving }) {
+function LoanPlan({ loan, money, typeNote, showAll, onClose, onSaveTarget, onRemoveTarget, saving }) {
   const [planOpen, setPlanOpen] = useState(false);
   const [extraNow, setExtraNow] = useState('');
   const [extraEach, setExtraEach] = useState('');
@@ -317,6 +317,7 @@ function LoanPlan({ loan, money, showAll, onClose, onSaveTarget, onRemoveTarget,
         <div className={styles.sheetForm}>
           <section className={styles.panel} aria-label="What if I pay extra?">
             <span className={styles.panelLabel}>What if I pay extra?</span>
+            {typeNote && <p className={styles.muted}>{typeNote}</p>}
             <div className={styles.whatIfInputs}>
               <label className={styles.field}>
                 <span>Lump sum now</span>
@@ -772,6 +773,7 @@ function PaymentSheet({
   saving,
   error,
   money,
+  typeNote,
 }) {
   const now = loan ? loanToday(loan) : null;
   const paid = amountOf(amount);
@@ -809,6 +811,7 @@ function PaymentSheet({
           <p className={styles.muted}>
             A lump sum or any amount paid on top of the regular payments. It comes off today’s
             balance; the regular payments are counted on their own.
+            {typeNote ? ` ${typeNote}` : ''}
           </p>
           <label className={styles.field}>
             <span>Extra payment</span>
@@ -851,8 +854,8 @@ function PaymentSheet({
  * updates), its payment, what is left and when it is paid off. A loan is typed in, or read from a
  * screenshot of the lender's app (on this device) or a PDF statement (only its figures are kept).
  */
-export function LiabilitiesSection() {
-  const { hideBalances } = usePreferences();
+export function LiabilitiesSection({ fxRate = null }) {
+  const { hideBalances, displayCurrency } = usePreferences();
   const refreshPages = useRefreshPages();
   const [loans, setLoans] = useState(null);
   const [error, setError] = useState('');
@@ -875,7 +878,16 @@ export function LiabilitiesSection() {
     const input = formRef.current.querySelector(`[name="${focusField || 'balance'}"]`);
     input?.focus({ preventScroll: true });
   }, [formOpen, focusField]);
-  const money = (n) => (hideBalances ? HIDDEN : formatCurrency(n, 'CAD'));
+  // Loans are in Canadian dollars: shown in US dollars with the page in USD, typed in CAD
+  const money = (n) => {
+    if (hideBalances) return HIDDEN;
+    const shown = inView(n, 'CAD', displayCurrency, fxRate?.rate);
+    return formatCurrency(shown.amount, shown.currency);
+  };
+  const typeNote =
+    displayCurrency === 'USD' && fxRate?.rate > 0
+      ? 'Type amounts in Canadian dollars, as on your loan statement.'
+      : null;
   // Kept the same between renders, so a side panel does not take the cursor back while typing
   const closeForm = useCallback(() => setForm(null), []);
   const closePaying = useCallback(() => setPaying(null), []);
@@ -1317,6 +1329,7 @@ export function LiabilitiesSection() {
               <LoanPlan
                 loan={loan}
                 money={money}
+                typeNote={typeNote}
                 showAll={scheduleFor === loan.id}
                 onClose={closeSchedule}
                 saving={saving}
@@ -1411,6 +1424,7 @@ export function LiabilitiesSection() {
                 <span className={styles.muted}>
                   {reading ||
                     'Fill in from a screenshot of your lender’s app or a PDF statement, then check the figures. Its account number is not kept.'}
+                  {typeNote && !reading ? ` ${typeNote}` : ''}
                 </span>
               </div>
               <div className={styles.grid}>
@@ -1538,6 +1552,7 @@ export function LiabilitiesSection() {
         saving={saving}
         error={error}
         money={money}
+        typeNote={typeNote}
       />
     </div>
   );

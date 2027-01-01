@@ -24,6 +24,7 @@ import {
   formatSignedCurrency,
   formatSymbol,
   HIDDEN_AMOUNT,
+  inView,
 } from '@/utils/format';
 import { quoteSymbolOf } from '@/lib/portfolio/dayChange';
 import { PositionLink } from '@/components/common/PositionLink';
@@ -76,6 +77,7 @@ function HoldingRow({
   item,
   accountText,
   displayCurrency,
+  usdToCad,
   hideBalances,
   weightPct,
   isManual,
@@ -91,9 +93,11 @@ function HoldingRow({
     gain !== null && !hideBalances ? formatSignedCurrency(gain, displayCurrency) : null,
     gainPct !== null ? formatPercent(gainPct, { signed: true, decimals: 1 }) : null,
   ].filter(Boolean);
+  // The price in its own currency; with the page in USD, a CAD one in US dollars
+  const price = inView(item.currentPrice, item.currency, displayCurrency, usdToCad);
   const positionText =
     item.currentPrice !== null && item.currentPrice !== undefined
-      ? `${formatQuantity(item.quantity)} @ ${formatCurrency(item.currentPrice, item.currency, {
+      ? `${formatQuantity(item.quantity)} @ ${formatCurrency(price.amount, price.currency, {
           showCode: true,
         })}`
       : formatQuantity(item.quantity);
@@ -610,6 +614,7 @@ export function HoldingsView({
                   .filter(Boolean)
                   .join(' · ')}
                 displayCurrency={displayCurrency}
+                usdToCad={fxRate?.rate}
                 hideBalances={hideBalances}
                 weightPct={getWeightPct(item.marketValueDisplay)}
                 isManual={item.source === 'manual' && item.brokerageName !== 'Manual'}

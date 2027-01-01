@@ -45,6 +45,7 @@ import {
   formatSymbol,
   formatTransactionType,
   getAccountDisplayName,
+  inView,
 } from '@/utils/format';
 import styles from './TransactionsView.module.css';
 
@@ -84,7 +85,14 @@ export function TransactionsView({
   const swipeTabsRef = useRef(null);
   useSwipeTabs(swipeTabsRef);
   const brokerageLabel = useBrokerageLabel();
-  const { hideBalances, recurringStatus, setRecurringStatus } = usePreferences();
+  const { hideBalances, recurringStatus, setRecurringStatus, displayCurrency } = usePreferences();
+  // An amount as the page shows it: with the page in USD, a CAD one in US dollars
+  const shown = (value, currency) => inView(value, currency, displayCurrency, fxRate?.rate);
+  const shownMoney = (value, currency, { signed = false, code = true, ...options } = {}) => {
+    const v = shown(value, currency);
+    const text = (signed ? formatSignedCurrency : formatCurrency)(v.amount, v.currency, options);
+    return code && v.currency ? `${text} ${v.currency}` : text;
+  };
   const initialAccount = accounts.find((account) => account.id === initialAccountId);
   const [activeTab, setActiveTab] = useState(
     ['recurring', 'fx'].includes(initialTab) ? initialTab : 'all'
@@ -666,15 +674,12 @@ export function TransactionsView({
                             amount={
                               hideBalances
                                 ? '$••••'
-                                : `${formatCurrency(
-                                    group.displayAmount ?? item.typicalAmount,
-                                    item.currency
-                                  )} ${item.currency}`
+                                : shownMoney(group.displayAmount ?? item.typicalAmount, item.currency)
                             }
                             amountSub={
                               hideBalances
                                 ? 'Est. monthly hidden'
-                                : `~${formatCurrency(item.estimatedMonthly, item.currency)}/mo`
+                                : `~${shownMoney(item.estimatedMonthly, item.currency, { code: false })}/mo`
                             }
                             icon={<Repeat size={17} />}
                             action={<PauseRecurringButton item={item} />}
@@ -704,7 +709,7 @@ export function TransactionsView({
                     amount={
                       hideBalances
                         ? '$••••'
-                        : `${formatCurrency(item.typicalAmount, item.currency)} ${item.currency}`
+                        : shownMoney(item.typicalAmount, item.currency)
                     }
                     icon={<Repeat size={17} />}
                     action={<PauseRecurringButton item={item} />}
@@ -840,6 +845,7 @@ export function TransactionsView({
         ) : (
           accountFilter !== 'ALL' ? (
             <ActivityFeed
+              fxRate={fxRate}
               transactions={shownRows}
               accounts={accounts}
               hideBalances={hideBalances}
@@ -899,12 +905,19 @@ export function TransactionsView({
                                 ticker={tx.ticker}
                                 className={styles.symbolLink}
                               >
-                                <InstrumentLogo
-                                  symbol={tx.ticker}
-                                  securityName={formatSymbol(tx.ticker)}
-                                  size={24}
-                                />
-                                <strong>{formatSymbol(tx.ticker)}</strong>
+                                {!(displayCurrency === 'USD' && String(tx.ticker).toUpperCase() === 'CAD') && (
+                                  <InstrumentLogo
+                                    symbol={tx.ticker}
+                                    securityName={formatSymbol(tx.ticker)}
+                                    size={24}
+                                  />
+                                )}
+                                <strong>
+                                  {/* Cash moved in CAD: no CAD with the page in USD */}
+                                  {displayCurrency === 'USD' && String(tx.ticker).toUpperCase() === 'CAD'
+                                    ? 'Cash'
+                                    : formatSymbol(tx.ticker)}
+                                </strong>
                               </PositionLink>
                             ) : (
                               <strong>—</strong>
@@ -919,10 +932,10 @@ export function TransactionsView({
                             {tx.quantity ? formatQuantity(tx.quantity) : '—'}
                           </td>
                           <td className={`${styles.num} tabular-nums`}>
-                            {tx.price ? formatCurrency(tx.price, tx.currency, { showCode: true }) : '—'}
+                            {tx.price ? shownMoney(tx.price, tx.currency) : '—'}
                           </td>
                           <td className={`${styles.num} tabular-nums`}>
-                            {tx.fees ? formatCurrency(tx.fees, tx.currency) : '—'}
+                            {tx.fees ? shownMoney(tx.fees, tx.currency, { code: false }) : '—'}
                           </td>
                           <td
                             className={`${styles.num} tabular-nums ${
@@ -933,8 +946,8 @@ export function TransactionsView({
                               '$••••'
                             ) : (
                               <>
-                                {formatSignedCurrency(tx.totalAmount, tx.currency)}{' '}
-                                <span className={styles.muted}>{tx.currency}</span>
+                                {shownMoney(tx.totalAmount, tx.currency, { signed: true, code: false })}{' '}
+                                <span className={styles.muted}>{shown(tx.totalAmount, tx.currency).currency}</span>
                               </>
                             )}
                           </td>
@@ -947,6 +960,7 @@ export function TransactionsView({
 
               <div className={styles.mobileList}>
                 <ActivityFeed
+                  fxRate={fxRate}
                   transactions={shownRows}
                   accounts={accounts}
                   hideBalances={hideBalances}
@@ -966,6 +980,7 @@ export function TransactionsView({
         </>
       )}
       <TransactionDetailModal
+        fxRate={fxRate}
         tx={selectedTx}
         accounts={accounts}
         onClose={() => setSelectedTx(null)}

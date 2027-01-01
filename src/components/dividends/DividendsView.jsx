@@ -1154,7 +1154,8 @@ export function DividendsView({
                   value={`+${maskOrFormat(p.displayAmount)}`}
                   positive
                   valueSub={
-                    p.nativeCurrency !== displayCurrency && !hideBalances
+                    // The US-dollar amount under a CAD total; in USD nothing says CAD
+                    displayCurrency === 'CAD' && p.nativeCurrency !== 'CAD' && !hideBalances
                       ? `${formatCurrency(p.nativeAmount, p.nativeCurrency)} ${p.nativeCurrency}`
                       : null
                   }

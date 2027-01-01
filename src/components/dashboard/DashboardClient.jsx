@@ -728,6 +728,7 @@ export function DashboardClient({
           />
         ) : (
           <ActivityFeed
+            fxRate={fxRate}
             transactions={shown}
             accounts={accounts}
             hideBalances={hideBalances}
@@ -786,7 +787,8 @@ export function DashboardClient({
             {investmentReturn.since ? ` since ${formatShortDate(investmentReturn.since)}` : ''}
           </p>
         )}
-        {netWorthOptions.otherCurrency && (
+        {/* The other currency, and the rate, beside a CAD total only: in USD nothing says CAD */}
+        {netWorthOptions.otherCurrency && displayCurrency === 'CAD' && (
           <p className={`${styles.heroMeta} tabular-nums`}>
             {otherTotal !== null && `${maskOrFormat(otherTotal, otherCurrency)} ${otherCurrency} · `}
             {summary.fxRate.rate

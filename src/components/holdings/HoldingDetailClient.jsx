@@ -42,6 +42,8 @@ import {
   formatSignedCurrency,
   formatSymbol,
   HIDDEN_AMOUNT,
+  inView,
+  sizeLabelInView,
 } from '@/utils/format';
 import { marketDayName, marketDayOf, quoteSymbolOf } from '@/lib/portfolio/dayChange';
 import { assetMixText, documentedGain, planFundOf, statementDate } from '@/lib/portfolio/planAccounts';
@@ -433,6 +435,19 @@ export function HoldingDetailClient({
       : nativeCurrency === 'USD'
         ? 'USD'
         : globalDisplayCurrency;
+
+  // The security's prices as the page shows them: in its own currency, or with the page in USD, a
+  // CAD one in US dollars
+  const priceIn = (value) => inView(value, nativeCurrency, displayCurrency, fxRate?.rate);
+  const priceCurrency = priceIn(1).currency || nativeCurrency;
+  const priceMoney = (value, options) => {
+    const v = priceIn(value);
+    return formatCurrency(v.amount, v.currency || nativeCurrency, options);
+  };
+  const priceSigned = (value, options) => {
+    const v = priceIn(value);
+    return formatSignedCurrency(v.amount, v.currency || nativeCurrency, options);
+  };
 
   // Build full portfolio summary so we get converted values & portfolio weight %
   const fullSummary = useMemo(
@@ -1311,6 +1326,8 @@ export function HoldingDetailClient({
               })}
               currency={nativeCurrency}
               price={Number(shownPrice)}
+              usdToCad={fxRate?.rate}
+              pageCurrency={displayCurrency}
             />
           )}
           <CurrencySwitch
@@ -1340,9 +1357,9 @@ export function HoldingDetailClient({
 
         <div className={`${styles.priceValue} tabular-nums`}>
           {shownPrice !== null && shownPrice !== undefined
-            ? formatCurrency(shownPrice, nativeCurrency)
+            ? priceMoney(shownPrice)
             : '—'}
-          <span className={styles.priceCcy}> {nativeCurrency}</span>
+          <span className={styles.priceCcy}> {priceCurrency}</span>
         </div>
         {activeHoverPoint ? (
           <div className={styles.priceSub}>
@@ -1355,7 +1372,7 @@ export function HoldingDetailClient({
         ) : noRecentTrade ? (
           <div className={styles.priceSub}>
             Last traded {formatShortDate(lastTraded.date)} at{' '}
-            {formatCurrency(lastTraded.close, nativeCurrency)}: no trades since
+            {priceMoney(lastTraded.close)}: no trades since
           </div>
         ) : dayChangePct !== null && dayChangePct !== undefined ? (
           <div
@@ -1368,7 +1385,7 @@ export function HoldingDetailClient({
             ) : (
               <TrendingDown size={14} aria-hidden="true" />
             )}
-            {dayChange !== null ? `${formatSignedCurrency(dayChange, nativeCurrency)} ` : ''}(
+            {dayChange !== null ? `${priceSigned(dayChange)} ` : ''}(
             {formatPercent(Number(dayChangePct), { signed: true, decimals: 2 })}) {dayName}
           </div>
         ) : (
@@ -1410,9 +1427,9 @@ export function HoldingDetailClient({
                 <>
                   <span className={`${styles.chartDayRange} tabular-nums`}>
                     <span className={styles.chartRangeLabel}>Low</span>{' '}
-                    {formatCurrency(shownPeriod.low, nativeCurrency)}
+                    {priceMoney(shownPeriod.low)}
                     <span className={styles.chartRangeLabel}> · High</span>{' '}
-                    {formatCurrency(shownPeriod.high, nativeCurrency)}
+                    {priceMoney(shownPeriod.high)}
                   </span>
                   <span className={styles.chartRangeLabel}>{shownPeriod.label}</span>
                 </>
@@ -1423,7 +1440,7 @@ export function HoldingDetailClient({
                       shownPeriod.delta >= 0 ? styles.gainGreen : styles.gainRed
                     } ${styles.chartReturnText} tabular-nums`}
                   >
-                    {formatSignedCurrency(shownPeriod.delta, nativeCurrency)} (
+                    {priceSigned(shownPeriod.delta)} (
                     {formatPercent(shownPeriod.pct, { signed: true, decimals: 2 })})
                   </span>
                   <span className={styles.chartRangeLabel}>{shownPeriod.label}</span>
@@ -1604,14 +1621,14 @@ export function HoldingDetailClient({
                     <>
                       <span className={styles.candleStripWhen}>{when}</span>
                       <dl>
-                        <div><dt>Open</dt><dd>{formatCurrency(pt.open, nativeCurrency)}</dd></div>
-                        <div><dt>High</dt><dd>{formatCurrency(pt.high, nativeCurrency)}</dd></div>
-                        <div><dt>Low</dt><dd>{formatCurrency(pt.low, nativeCurrency)}</dd></div>
-                        <div><dt>Close</dt><dd>{formatCurrency(pt.close, nativeCurrency)}</dd></div>
+                        <div><dt>Open</dt><dd>{priceMoney(pt.open)}</dd></div>
+                        <div><dt>High</dt><dd>{priceMoney(pt.high)}</dd></div>
+                        <div><dt>Low</dt><dd>{priceMoney(pt.low)}</dd></div>
+                        <div><dt>Close</dt><dd>{priceMoney(pt.close)}</dd></div>
                         <div>
                           <dt>Change</dt>
                           <dd className={change >= 0 ? styles.gainGreen : styles.gainRed}>
-                            {formatSignedCurrency(change, nativeCurrency)}
+                            {priceSigned(change)}
                             {changePct !== null &&
                               ` (${formatPercent(changePct, { signed: true, decimals: 2 })})`}
                           </dd>
@@ -1862,8 +1879,8 @@ export function HoldingDetailClient({
             <div>
               <dt>Day range</dt>
               <dd>
-                {formatCurrency(liveQuote.dayLow, nativeCurrency)} –{' '}
-                {formatCurrency(liveQuote.dayHigh, nativeCurrency)}
+                {priceMoney(liveQuote.dayLow)} –{' '}
+                {priceMoney(liveQuote.dayHigh)}
               </dd>
             </div>
           )}
@@ -1873,8 +1890,8 @@ export function HoldingDetailClient({
               <div>
                 <dt>52-week range</dt>
                 <dd>
-                  {formatCurrency(week52Progress.low, nativeCurrency)} –{' '}
-                  {formatCurrency(week52Progress.high, nativeCurrency)}
+                  {priceMoney(week52Progress.low)} –{' '}
+                  {priceMoney(week52Progress.high)}
                 </dd>
               </div>
               <div>
@@ -1893,7 +1910,7 @@ export function HoldingDetailClient({
               <div>
                 <dt>All-time high</dt>
                 <dd title="The highest closing price, adjusted for splits">
-                  {formatCurrency(highEver.price, nativeCurrency)}
+                  {priceMoney(highEver.price)}
                   {highEver.date
                     ? ` · ${formatShortDate(highEver.date).replace(/ /g, '\u00a0')}`
                     : highEver.atHigh
@@ -1993,11 +2010,15 @@ export function HoldingDetailClient({
                     : 'Exchange'}
             </span>
             <span className={styles.metricValue}>
-              {assetType === 'ETF'
-                ? effectiveProfile?.aumLabel || '—'
-                : assetType === 'Crypto'
-                  ? effectiveProfile?.maxSupply || effectiveProfile?.marketCapLabel || 'Dynamic'
-                  : effectiveProfile?.marketCapLabel || exchangeLabel}
+              {sizeLabelInView(
+                assetType === 'ETF'
+                  ? effectiveProfile?.aumLabel || '—'
+                  : assetType === 'Crypto'
+                    ? effectiveProfile?.maxSupply || effectiveProfile?.marketCapLabel || 'Dynamic'
+                    : effectiveProfile?.marketCapLabel || exchangeLabel,
+                displayCurrency,
+                fxRate?.rate
+              )}
             </span>
             <span className={styles.metricNote}>
               {assetType === 'ETF'
@@ -2006,7 +2027,7 @@ export function HoldingDetailClient({
                   : `Inception: ${effectiveProfile?.inceptionYear || '—'}`
                 : effectiveProfile?.trailingPE !== null && effectiveProfile?.trailingPE !== undefined
                   ? `P/E: ${effectiveProfile.trailingPE} · ${effectiveProfile?.headquarters || exchangeLabel}`
-                  : effectiveProfile?.headquarters || `Currency: ${nativeCurrency}`}
+                  : effectiveProfile?.headquarters || `Trades in ${nativeCurrency === 'CAD' ? 'Canadian' : nativeCurrency === 'USD' ? 'US' : nativeCurrency} dollars`}
             </span>
           </div>
 
@@ -2250,7 +2271,7 @@ export function HoldingDetailClient({
                 ? null
                 : `${formatQuantity(positionTotals.totalQty)} shares${
                     canComparePrice && syncedPrice !== null
-                      ? ` @ ${formatCurrency(syncedPrice, nativeCurrency)}`
+                      ? ` @ ${priceMoney(syncedPrice)}`
                       : ''
                   }`,
               `${positionTotals.portfolioWeightPct.toFixed(2)}% of portfolio`,
@@ -2301,9 +2322,15 @@ export function HoldingDetailClient({
                   ? '—'
                   : hideBalances
                     ? HIDDEN_AMOUNT
-                    : `${formatCurrency(avgCost, positionTotals.nativeCurrency)} ${
-                        positionTotals.nativeCurrency
-                      }`}
+                    : (() => {
+                        const v = inView(
+                          avgCost,
+                          positionTotals.nativeCurrency,
+                          displayCurrency,
+                          fxRate?.rate
+                        );
+                        return `${formatCurrency(v.amount, v.currency)} ${v.currency}`;
+                      })()}
               </dd>
             </div>
             <div>
@@ -2476,6 +2503,7 @@ export function HoldingDetailClient({
             </p>
           ) : (
             <ActivityFeed
+              fxRate={fxRate}
               transactions={
                 showAllActivity ? activityItems : activityItems.slice(0, ACTIVITY_PREVIEW)
               }

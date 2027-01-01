@@ -4,8 +4,9 @@ import { LiabilitiesSection } from '@/components/accounts/LiabilitiesSection';
 
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
 vi.mock('@/lib/actions/refreshPages', () => ({ clearLoadedPages: () => Promise.resolve() }));
+const prefs = vi.hoisted(() => ({ displayCurrency: 'CAD' }));
 vi.mock('@/components/layout/PreferencesContext', () => ({
-  usePreferences: () => ({ hideBalances: false }),
+  usePreferences: () => ({ hideBalances: false, displayCurrency: prefs.displayCurrency }),
 }));
 
 // Made-up loan
@@ -28,7 +29,10 @@ const loan = {
   currency: 'CAD',
 };
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  prefs.displayCurrency = 'CAD';
+});
 
 describe('LiabilitiesSection', () => {
   it('shows the total loan amount, what is owed and what is paid down', async () => {
@@ -42,6 +46,25 @@ describe('LiabilitiesSection', () => {
     expect(screen.getAllByText('$20,000.00').length).toBeGreaterThan(0);
     expect(screen.getAllByText(/\$5,000\.00/).length).toBeGreaterThan(0);
     expect(screen.getByRole('button', { name: 'Add a car loan' })).toBeInTheDocument();
+  });
+
+  it('shows the loan in US dollars with the page in USD, and asks for amounts in CAD', async () => {
+    prefs.displayCurrency = 'USD';
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => ({ ok: true, json: async () => ({ liabilities: [loan] }) })),
+    );
+    render(<LiabilitiesSection fxRate={{ rate: 1.25 }} />);
+    expect(await screen.findByText('Total loan amount')).toBeInTheDocument();
+    // $20,000 CAD is $16,000 US
+    expect(screen.getAllByText('$16,000.00').length).toBeGreaterThan(0);
+    expect(screen.queryByText('$20,000.00')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Record a payment' }));
+    const panel = screen.getByRole('dialog', { name: /Record a payment/ });
+    expect(panel).toHaveTextContent('Type amounts in Canadian dollars, as on your loan statement.');
+    // $1,000 CAD off $15,000 CAD leaves $14,000 CAD, $11,200 US
+    fireEvent.change(screen.getByLabelText('Extra payment'), { target: { value: '1000' } });
+    expect(panel).toHaveTextContent('$11,200.00');
   });
 
   it('opens the form at the start date from "Add its start date"', async () => {

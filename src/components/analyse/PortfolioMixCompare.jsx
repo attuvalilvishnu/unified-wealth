@@ -132,15 +132,18 @@ const pct = (v, decimals = 1, signed = false) =>
   v === null || v === undefined || !Number.isFinite(v)
     ? '—'
     : `${signed && v > 0 ? '+' : ''}${(v * 100).toFixed(decimals)}%`;
-// The comparison is in CAD. With the page in USD its amounts say so (`tag` ' CAD'), so they
-// aren't read as US dollars
-function moneyFormats(tag = '') {
-  const money = (v) => `${formatCurrency(v, 'CAD', { decimals: 0 })}${tag}`;
+// The comparison works in CAD. With the page in USD its amounts are shown in US dollars: CAD
+// divided by `rate`, the CAD a US dollar buys
+function moneyFormats(rate = 1, currency = 'CAD') {
+  const money = (v) => formatCurrency(v / rate, currency, { decimals: 0 });
   return {
+    rate,
     money,
     signedMoney: (v) => (v > 0 ? `+${money(v)}` : money(v)),
     // Rounded to read at a glance in the result cards: $53.5K, $1.1M
-    short: (v) => `${formatEstimate(v, 'CAD')}${tag}`,
+    short: (v) => formatEstimate(v / rate, currency),
+    // On a chart's axis
+    compact: (v) => formatCurrency(v / rate, currency, { compact: true, decimals: 0 }),
   };
 }
 const CAD_FORMATS = moneyFormats();
@@ -411,6 +414,7 @@ function PastChart({
   label,
   gain = false,
   format = CAD_FORMATS.money,
+  fmt = CAD_FORMATS,
   pointLabels = null,
   axisTicks = null,
 }) {
@@ -432,10 +436,11 @@ function PastChart({
   const min = Math.min(...all);
   const max = Math.max(...all);
   // Values start at $0 at most; a gain can go below it, so $0 (what was put in) is kept in view
+  // Round in the currency shown, so the axis reads $50K, $100K in US dollars too
   const ticks = niceTicks(
-    gain ? Math.min(0, min) : Math.max(0, min),
-    Math.max(max, gain ? 0 : max),
-  );
+    (gain ? Math.min(0, min) : Math.max(0, min)) / fmt.rate,
+    Math.max(max, gain ? 0 : max) / fmt.rate,
+  ).map((t) => t * fmt.rate);
   const lo = ticks[0];
   const hi = ticks[ticks.length - 1];
   const plotW = W - PAD.left - PAD.right;
@@ -512,7 +517,7 @@ function PastChart({
               fill="var(--text-muted)"
               fontSize="11"
             >
-              {formatCurrency(t, 'CAD', { compact: true, decimals: 0 })}
+              {fmt.compact(t)}
             </text>
           </g>
         ))}
@@ -614,6 +619,7 @@ function AheadChart({ outcome, names, colors, start, monthly, view, fmt = CAD_FO
       }
       gain={gain}
       format={gain ? signedMoney : money}
+      fmt={fmt}
       lines={outcome.mixes.map((m, k) => ({
         name: names[k],
         color: colors[k],
@@ -782,10 +788,22 @@ function MixCompare({
   onUseInPlan = null,
   // Real money in and out each month, by kind of account ({ ALL, TFSA, … }: month → CAD)
   deposits = null,
+  // The CAD a US dollar buys, with the page in USD; 1 in CAD
+  usdToCad = 1,
 }) {
-  // The amounts are in CAD, named so when the page is in USD
+  // Worked out in CAD, shown in the page's currency; amounts typed in USD are kept in CAD
   const { displayCurrency } = usePreferences();
-  const fmt = useMemo(() => moneyFormats(displayCurrency === 'USD' ? ' CAD' : ''), [displayCurrency]);
+  const rate = displayCurrency === 'USD' && usdToCad > 0 ? usdToCad : 1;
+  const fmt = useMemo(
+    () => moneyFormats(rate, rate === 1 ? 'CAD' : 'USD'),
+    [rate],
+  );
+  const shownAmount = (cad) =>
+    rate === 1 || cad === '' || !Number.isFinite(Number(cad))
+      ? cad
+      : String(Math.round(Number(cad) / rate));
+  const keptAmount = (typed) =>
+    rate === 1 || typed === '' ? typed : String(Math.round(Number(typed) * rate * 100) / 100);
   const { money, signedMoney, short } = fmt;
   // What was last entered on this device, else your example to start from
   const [saved] = useState(readSavedMixes);
@@ -2196,6 +2214,7 @@ function MixCompare({
                       label="What each mix gained over the money put in"
                       gain
                       format={signedMoney}
+                      fmt={fmt}
                       lines={result.past.map((values, k) => ({
                         name: names[k],
                         color: colors[k],
@@ -2210,6 +2229,8 @@ function MixCompare({
                   <PastChart
                     months={[previousMonth(result.pastMonths[0]), ...result.pastMonths]}
                     label="What each mix would have grown to"
+                    format={money}
+                    fmt={fmt}
                     lines={result.past.map((values, k) => ({
                       name: names[k],
                       color: colors[k],
@@ -2435,8 +2456,8 @@ function MixCompare({
                   aria-label="Start with"
                   className={calc.input}
                   inputMode="decimal"
-                  value={withCommas(start)}
-                  onChange={(e) => typeStart(amountTyped(e.target.value))}
+                  value={withCommas(shownAmount(start))}
+                  onChange={(e) => typeStart(keptAmount(amountTyped(e.target.value)))}
                 />
               </span>
             </label>
@@ -2450,8 +2471,8 @@ function MixCompare({
                     aria-label={every === 'year' ? 'Add each year' : 'Add each month'}
                     className={calc.input}
                     inputMode="decimal"
-                    value={withCommas(added)}
-                    onChange={(e) => typeMonthly(amountTyped(e.target.value))}
+                    value={withCommas(shownAmount(added))}
+                    onChange={(e) => typeMonthly(keptAmount(amountTyped(e.target.value)))}
                   />
                 </span>
                 <div className={calc.segments} role="group" aria-label="How often">

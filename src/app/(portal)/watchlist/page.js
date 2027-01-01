@@ -24,6 +24,7 @@ async function WatchlistDataLoader() {
         currency: holding.currency,
         currentPrice: holding.currentPrice,
       }))}
+      fxRate={data.fxRate}
     />
   );
 }

@@ -83,6 +83,60 @@ export function formatEstimate(value, currency = 'CAD') {
     .replace(/^(-?)(?:US|CA)\$/, '$1$');
 }
 
+/**
+ * An amount as the page shows it: with the page in USD, a CAD amount in US dollars at `usdToCad`
+ * CAD to the dollar. Anything else, or without a rate, stays as it is.
+ */
+export function inView(amount, currency, displayCurrency, usdToCad) {
+  const num = Number(amount);
+  const rate = Number(usdToCad);
+  if (
+    displayCurrency === 'USD' &&
+    (currency || 'CAD') === 'CAD' &&
+    rate > 0 &&
+    amount !== null &&
+    amount !== undefined &&
+    amount !== '' &&
+    Number.isFinite(num)
+  ) {
+    return { amount: num / rate, currency: 'USD' };
+  }
+  return { amount, currency };
+}
+
+/** An amount formatted as the page shows it: see inView. */
+export function formatInView(amount, currency, displayCurrency, usdToCad) {
+  const shown = inView(amount, currency, displayCurrency, usdToCad);
+  return formatCurrency(shown.amount, shown.currency);
+}
+
+/**
+ * The cash held in each currency, on one line: each in its own currency, or with the page in USD,
+ * both in US dollars, the Canadian cash named as such. `money(value, currency)` formats.
+ */
+export function cashSplitText({ cadNative, usdNative, displayCurrency, usdToCad, money }) {
+  if (displayCurrency === 'USD' && Number(usdToCad) > 0) {
+    return `${money(Number(cadNative || 0) / Number(usdToCad), 'USD')} Canadian · ${money(usdNative, 'USD')} US`;
+  }
+  return `${money(cadNative, 'CAD')} CAD · ${money(usdNative, 'USD')} USD`;
+}
+
+/**
+ * A size written out, such as "$24.4B CAD", as the page shows it: with the page in USD, a CAD one
+ * in US dollars ("$17.0B USD"). Anything it can't read stays as it is.
+ */
+export function sizeLabelInView(label, displayCurrency, usdToCad) {
+  const rate = Number(usdToCad);
+  if (displayCurrency !== 'USD' || !(rate > 0) || typeof label !== 'string') return label;
+  const m = label.trim().match(/^\$([\d,.]+)\s*([KMBT]?)\s*CAD$/i);
+  if (!m) return label;
+  const unit = m[2].toUpperCase();
+  const value = Number(m[1].replace(/,/g, '')) / rate;
+  const digits = unit === 'T' ? 2 : unit ? 1 : 0;
+  const number = unit ? value.toFixed(digits) : Math.round(value).toLocaleString('en-CA');
+  return `$${number}${unit} USD`;
+}
+
 export function formatSignedCurrency(value, currency = 'CAD', options = {}) {
   if (value === null || value === undefined || Number.isNaN(Number(value))) {
     return '—';
