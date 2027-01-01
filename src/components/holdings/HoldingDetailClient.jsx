@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import {
   ArrowLeft,
@@ -53,6 +53,8 @@ import { addTrade, barToPoint, groupByClock, groupByMinutes, toCandles } from '@
 import HeldByFunds from '@/components/holdings/HeldByFunds';
 import { FilterPillDropdown } from '@/components/common/FilterPillDropdown';
 import { dividendFrequency } from '@/lib/market/dividendFrequency';
+import { missingDetails } from '@/lib/market/missingDetails';
+import { MissingDetails } from './MissingDetails';
 import { lastTrade, latestDay, noTradeSince, rangesWithTrades } from '@/lib/market/tradedHistory';
 import styles from './HoldingDetailClient.module.css';
 
@@ -246,13 +248,16 @@ export function HoldingDetailClient({
 
   // Fetch live quote & 1Y history from /api/instruments/[symbol]
   const marketRefresh = useMarketRefresh();
+  // Bumped when a fund's missing details were just filled: its data is read again
+  const [detailsVersion, setDetailsVersion] = useState(0);
+  const onDetailsFilled = useCallback(() => setDetailsVersion((v) => v + 1), []);
   useEffect(() => {
     if (!lookupTicker) return undefined;
     let cancelled = false;
     const controller = new AbortController();
 
     // `v` changes with what the data holds, so the browser's saved copy is not used
-    fetch(`/api/instruments/${encodeURIComponent(lookupTicker)}?v=5`, {
+    fetch(`/api/instruments/${encodeURIComponent(lookupTicker)}?v=9&d=${detailsVersion}`, {
       signal: controller.signal,
     })
       .then((res) => (res.ok ? res.json() : null))
@@ -269,12 +274,20 @@ export function HoldingDetailClient({
       cancelled = true;
       controller.abort();
     };
-  }, [lookupTicker, marketRefresh]);
+  }, [lookupTicker, marketRefresh, detailsVersion]);
 
   const isLoadingLive = Boolean(lookupTicker) && marketState.ticker !== lookupTicker;
   const liveData = marketState.ticker === lookupTicker ? marketState.data : null;
   const liveQuote = liveData?.quote || null;
   const liveFundamentals = liveData?.fundamentals || null;
+  // What Yahoo doesn't give, from the fund_details table (read from the fund company), over the
+  // app's built-in list; labelled with its source and date
+  const referenceProfile = useMemo(() => {
+    const row = liveData?.fundDetails;
+    if (!row) return catalogProfile;
+    const date = row.sourceDate ? formatShortDate(row.sourceDate) : 'date unknown';
+    return { ...(catalogProfile || {}), ...row.data, source: `${row.sourceLabel || 'Fund details'}, ${date}` };
+  }, [catalogProfile, liveData]);
   const liveHistory = useMemo(
     () => (Array.isArray(liveData?.history) ? liveData.history : []),
     [liveData]
@@ -351,8 +364,10 @@ export function HoldingDetailClient({
 
   // Merge static catalog metadata with live Yahoo Finance quoteSummary fundamentals
   const effectiveProfile = useMemo(() => {
-    const base = catalogProfile || {};
+    const base = referenceProfile || {};
     const live = liveFundamentals || {};
+    // A fund checked against its issuer's page: those figures win over Yahoo's
+    const checked = Boolean(base.source);
 
     let mergedUnderlyingEtfs = base.underlyingEtfs || null;
     let mergedTopHoldings = base.topHoldings || null;
@@ -398,16 +413,16 @@ export function HoldingDetailClient({
           : (base.dividendYieldPct ?? null),
       dividendRate: live.dividendRate ?? null,
       exDividendDate: live.exDividendDate || null,
-      aumLabel: live.aumLabel || base.aumLabel || null,
+      aumLabel: (checked ? base.aumLabel || live.aumLabel : live.aumLabel || base.aumLabel) || null,
       marketCapLabel: live.marketCapLabel || base.marketCapLabel || null,
       trailingPE: live.trailingPE ?? null,
       beta: live.beta ?? null,
-      category: live.category || base.category || null,
-      issuer: live.issuer || base.issuer || null,
+      category: (checked ? base.category || live.category : live.category || base.category) || null,
+      issuer: (checked ? base.issuer || live.issuer : live.issuer || base.issuer) || null,
       sector: live.sector || base.sector || null,
       industry: live.industry || base.industry || null,
       headquarters: live.headquarters || base.headquarters || null,
-      description: live.description || base.description || null,
+      description: (checked ? base.description || live.description : live.description || base.description) || null,
       underlyingEtfs: mergedUnderlyingEtfs,
       topHoldings: mergedTopHoldings,
       sectorAllocation: mergedSectors,
@@ -419,7 +434,7 @@ export function HoldingDetailClient({
         sectors: mergedSectors === (base.sectorAllocation || null),
       },
     };
-  }, [catalogProfile, liveFundamentals]);
+  }, [referenceProfile, liveFundamentals]);
 
   const nativeCurrency = (
     catalogProfile?.currency ||
@@ -663,6 +678,18 @@ export function HoldingDetailClient({
     (effectiveProfile?.merPct !== null && effectiveProfile?.merPct !== undefined)
       ? 'ETF'
       : 'Equity');
+  const feeOnly =
+    assetType === 'ETF' &&
+    (effectiveProfile?.merPct === null || effectiveProfile?.merPct === undefined) &&
+    Number.isFinite(effectiveProfile?.managementFeePct);
+  // What the page misses, once Yahoo has answered (not while it loads, or when it failed)
+  const missing = useMemo(
+    () =>
+      liveData
+        ? missingDetails({ assetType, profile: effectiveProfile, dividends: liveData.dividends })
+        : [],
+    [liveData, assetType, effectiveProfile]
+  );
   const exchangeLabel =
     catalogProfile?.exchange || effectiveProfile?.exchange || liveQuote?.exchangeName || 'Market';
   const issuerLabel = effectiveProfile?.issuer || null;
@@ -1948,7 +1975,11 @@ export function HoldingDetailClient({
         title={`About ${displaySymbol}`}
         actions={
           <span className={styles.note}>
-            {liveData?.fundamentalsLive
+            {referenceProfile?.source
+              ? liveData?.liveAvailable
+                ? `${referenceProfile.source} · Yahoo prices`
+                : referenceProfile.source
+              : liveData?.fundamentalsLive
               ? 'Live Yahoo Finance'
               : catalogProfile && liveData?.liveAvailable
                 ? 'Live Quote + Reference profile'
@@ -1960,16 +1991,21 @@ export function HoldingDetailClient({
       >
         <div className={styles.metricsGrid}>
           <div className={styles.metricTile}>
-            <span className={styles.metricLabel}>Expense Ratio (MER)</span>
+            {/* A new fund has no MER until its first full year: its management fee instead */}
+            <span className={styles.metricLabel}>{feeOnly ? 'Management fee' : 'Expense Ratio (MER)'}</span>
             <span className={`${styles.metricValue} tabular-nums`}>
-              {effectiveProfile?.merPct !== null && effectiveProfile?.merPct !== undefined
+              {feeOnly
+                ? `${effectiveProfile.managementFeePct.toFixed(2)}%`
+                : effectiveProfile?.merPct !== null && effectiveProfile?.merPct !== undefined
                 ? `${effectiveProfile.merPct.toFixed(2)}%`
                 : assetType === 'ETF'
                   ? 'N/A'
                   : '0.00%'}
             </span>
             <span className={styles.metricNote}>
-              {effectiveProfile?.managementFeePct !== null &&
+              {feeOnly
+                ? 'MER comes after its first full year'
+                : effectiveProfile?.managementFeePct !== null &&
               effectiveProfile?.managementFeePct !== undefined
                 ? `Mgmt fee: ${effectiveProfile.managementFeePct.toFixed(2)}%`
                 : assetType === 'ETF'
@@ -1995,7 +2031,9 @@ export function HoldingDetailClient({
                     .join(' · ')
                 : symbolDividends.length > 0
                     ? `${symbolDividends.length} payouts recorded`
-                    : 'Yield metadata'}
+                    : liveData?.dividends?.length > 0
+                      ? `Last paid ${exDivLabel(liveData.dividends[liveData.dividends.length - 1].date)}`
+                      : 'Not known yet'}
             </span>
           </div>
 
@@ -2090,6 +2128,13 @@ export function HoldingDetailClient({
               )}
           </div>
         )}
+        <MissingDetails
+          symbol={lookupTicker}
+          missing={missing}
+          enabled={!isSample && !isLoadingLive && assetType === 'ETF'}
+          issuer={liveFundamentals?.issuer || null}
+          onFilled={onDetailsFilled}
+        />
       </Card>
 
       {underlyingTabOptions.length > 0 && (

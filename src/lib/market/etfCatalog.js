@@ -65,6 +65,34 @@ const RAW_PROFILES = [
     ],
   },
   {
+    // Typed in from Evolve's fund page, read Jan 1, 2027 (a stopgap until live fund data). New in
+    // Nov 2026: no MER, yield, sector or country mix published yet, so none is given here.
+    symbol: 'EEQT.TO',
+    aliases: ['EEQT'],
+    // Checked against the issuer: these figures win over Yahoo's, and the page names the source
+    source: 'Evolve fund page, Dec 31, 2026',
+    yahooSymbol: 'EEQT.TO',
+    name: 'Evolve All-Equity Dividend ETF Portfolio',
+    assetType: 'ETF',
+    exchange: 'TSX',
+    currency: 'CAD',
+    issuer: 'Evolve ETFs',
+    category: 'Global All-Equity Dividend Asset Allocation',
+    managementFeePct: 0.20,
+    aumLabel: '$1.95M CAD',
+    holdingsCountLabel: '4 ETFs',
+    inceptionYear: 2026,
+    dividendFrequency: 'Monthly',
+    description:
+      'All-in-one 100% equity portfolio of dividend-paying ETFs from the U.S., Canada, international developed and emerging markets, rebalanced to its target weights every quarter. Pays monthly distributions.',
+    underlyingEtfs: [
+      { symbol: 'SCHD', name: 'Schwab U.S. Dividend Equity ETF', region: 'United States', weightPct: 45 },
+      { symbol: 'VDY.TO', name: 'Vanguard FTSE Canadian High Dividend Yield Index ETF', region: 'Canada', weightPct: 30 },
+      { symbol: 'IDV', name: 'iShares International Select Dividend ETF', region: 'Intl Developed', weightPct: 20 },
+      { symbol: 'DVYE', name: 'iShares Emerging Markets Dividend ETF', region: 'Emerging Markets', weightPct: 5 },
+    ],
+  },
+  {
     symbol: 'VEQT.TO',
     aliases: ['VEQT'],
     yahooSymbol: 'VEQT.TO',

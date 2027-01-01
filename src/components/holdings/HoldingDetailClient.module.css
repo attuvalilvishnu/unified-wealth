@@ -762,3 +762,27 @@ a.row[href]:active,
   font-size: 15px;
   font-weight: 600;
 }
+
+/* What the page misses, with a button to ask for it */
+.missingDetails {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  margin-top: var(--space-4);
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--border-subtle);
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+
+.missingDetails p {
+  flex: 1 1 240px;
+  margin: 0;
+}
+
+.missingError {
+  flex-basis: 100%;
+  color: var(--accent-red-text);
+}

@@ -1,8 +1,9 @@
 'use client';
 
+import { FundDetailsCard } from './FundDetailsCard';
 import { useEffect, useMemo, useState } from 'react';
-import { useRouter } from 'next/navigation';
-import { Activity, Link2, Mail, Search, Sparkles, UserCheck, Users } from 'lucide-react';
+import { useRouter, useSearchParams } from 'next/navigation';
+import { Activity, CalendarClock, Database, Link2, Mail, Search, Sparkles, UserCheck, Users } from 'lucide-react';
 import { GoogleLogo } from '@/components/auth/GoogleLogo';
 import { Badge } from '@/components/common/Badge';
 import { Button } from '@/components/common/Button';
@@ -10,6 +11,7 @@ import { Card } from '@/components/common/Card';
 import { PageHeader } from '@/components/common/PageHeader';
 import { PillSwitch } from '@/components/common/PillSwitch';
 import { RelativeTime } from '@/components/common/RelativeTime';
+import { SideRailLayout } from '@/components/common/SideRail';
 import { AdminSchedule } from './AdminSchedule';
 import { ProfilePicture } from '@/components/layout/ProfilePicture';
 import { DELETION_REQUEST_EVENT } from '@/lib/account/deleteAccount';
@@ -18,6 +20,14 @@ import { formatShortDate } from '@/utils/format';
 import styles from './AdminView.module.css';
 
 const WEEK = 7 * 86400000;
+
+// The Admin page's parts: on the side menu on a laptop, as a switch above on a phone or tablet
+const TABS = [
+  ['members', 'Members', Users],
+  ['funds', 'Fund details', Database],
+  ['schedule', 'Schedule', CalendarClock],
+];
+const tabOf = (value) => (TABS.some(([id]) => id === value) ? value : 'members');
 const REFRESH_GAP_MS = 10000;
 
 const initialsOf = (text) =>
@@ -455,12 +465,22 @@ function MemberRow({ member, now, isSelf, onDeleted, onAnswered }) {
   );
 }
 
-export function AdminView({ overview, schedule = null, selfId = null }) {
+export function AdminView({ overview, schedule = null, selfId = null, funds = [] }) {
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState('all');
   const [now] = useState(() => Date.now());
   const [deletedIds, setDeletedIds] = useState([]);
   const router = useRouter();
+  const tabParam = useSearchParams()?.get('tab');
+  const [tab, setTab] = useState(() => tabOf(tabParam));
+  // The part shown stays in the address, so a refresh or a shared link opens it again
+  const chooseTab = (next) => {
+    setTab(next);
+    const url = new URL(window.location.href);
+    if (next === 'members') url.searchParams.delete('tab');
+    else url.searchParams.set('tab', next);
+    window.history.replaceState(window.history.state, '', url);
+  };
 
   // A copy kept from an earlier visit can miss a new request: fetch it again.
   const loadedAt = overview?.loadedAt;
@@ -575,9 +595,35 @@ export function AdminView({ overview, schedule = null, selfId = null }) {
     },
   ];
 
+  const fundsNeedingYou = funds.filter((row) => row.status === 'failed' || row.status === 'partial').length;
   return (
+    <SideRailLayout
+      label="Admin"
+      groups={[
+        {
+          items: TABS.map(([id, label, icon]) => ({
+            id,
+            label,
+            icon,
+            href: id === 'members' ? '/admin' : `/admin?tab=${id}`,
+            count: id === 'members' ? members.length : id === 'funds' && fundsNeedingYou > 0 ? fundsNeedingYou : undefined,
+            active: tab === id,
+            onSelect: () => chooseTab(id),
+          })),
+        },
+      ]}
+    >
     <div className={styles.page}>
       <PageHeader title="Admin" />
+      <PillSwitch
+        label="Admin part"
+        className={styles.tabSwitch}
+        value={tab}
+        options={TABS.map(([id, label]) => [id, label])}
+        onChange={chooseTab}
+      />
+      {tab === 'members' && (
+      <>
       <dl className={styles.stats}>
         {stats.map((stat) => (
           <StatTile key={stat.label} {...stat} />
@@ -652,7 +698,13 @@ export function AdminView({ overview, schedule = null, selfId = null }) {
         )}
       </Card>
 
-      {schedule && <AdminSchedule {...schedule} />}
+      </>
+      )}
+
+      {tab === 'funds' && <FundDetailsCard rows={funds} />}
+
+      {tab === 'schedule' && (schedule ? <AdminSchedule {...schedule} /> : <Card><p className={styles.muted}>Could not load the schedule.</p></Card>)}
     </div>
+    </SideRailLayout>
   );
 }

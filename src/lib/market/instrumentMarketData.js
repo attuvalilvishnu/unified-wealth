@@ -26,7 +26,7 @@ function barExtras(quote, i) {
 
 // Raised when what a symbol's market data holds changes (the 30-minute week, the 4 PM close),
 // so copies saved before are not served
-const MARKET_DATA_VERSION = 8;
+const MARKET_DATA_VERSION = 11;
 const MAX_SYMBOL_CACHE = 100;
 
 const UA = 'Mozilla/5.0';
@@ -283,6 +283,8 @@ export function parseYahooQuoteSummary(result, currencyFallback = 'USD') {
     dividendRate,
     exDividendDate,
     aumLabel,
+    // The raw figure too, to compare with the fund list's
+    totalAssets: rawTotalAssets,
     marketCapLabel,
     trailingPE,
     beta,
@@ -861,7 +863,9 @@ export async function fetchInstrumentMarketData(rawSymbol) {
       dividendYieldPct: checkedDividendYield(
         result.fundamentals.dividendYieldPct,
         result.dividends,
-        Number(resolvedQuote?.price)
+        Number(resolvedQuote?.price),
+        Date.now(),
+        catalogProfile?.dividendFrequency || null
       ),
     };
   }

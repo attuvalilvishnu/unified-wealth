@@ -72,6 +72,17 @@ it('replaces a yield far off the payments, as from a dividend in another currenc
   expect(checkedDividendYield(null, paid(['2024-01-01', 1]), 50, NOW)).toBeNull();
 });
 
+it('a new fund with one payment: its yield from the fund page frequency, never 0%', async () => {
+  const { checkedDividendYield } = await import('@/lib/market/dividendFrequency');
+  const once = [{ date: '2026-12-30', amount: 0.036 }];
+  // $0.036 a month at $9.70 is about 4.45%
+  expect(checkedDividendYield(0, once, 9.7, NOW, 'Monthly')).toBeCloseTo(4.45, 2);
+  // Without the frequency it cannot tell: no yield rather than 0%
+  expect(checkedDividendYield(0, once, 9.7, NOW)).toBeNull();
+  // No payments: Yahoo's 0% stays
+  expect(checkedDividendYield(0, [], 9.7, NOW)).toBe(0);
+});
+
 it('a one-off special payment does not lift the yield', async () => {
   const { checkedDividendYield } = await import('@/lib/market/dividendFrequency');
   // SSNLF's last year: $0.28 a quarter, and one $3.46 special in September.

@@ -45,10 +45,12 @@ const PER_YEAR = {
 /**
  * The yield (%) its regular payment makes in a year at this price: the usual (median) payment of
  * the last year times how often it pays, so a one-off special payment does not count. Null
- * without payments in the last year or a regular schedule.
+ * without payments in the last year or a regular schedule (`knownFrequency`, such as 'Monthly',
+ * stands in when there are too few payments to tell).
  */
-export function regularDividendYield(dividends, price, now = Date.now()) {
-  const often = PER_YEAR[dividendFrequency(dividends, now)];
+export function regularDividendYield(dividends, price, now = Date.now(), knownFrequency = null) {
+  // A new fund with one payment so far: how often it pays comes from its fund page instead
+  const often = PER_YEAR[dividendFrequency(dividends, now) ?? knownFrequency];
   const yearAgo = now - 365 * DAY_MS;
   const amounts = (Array.isArray(dividends) ? dividends : [])
     .filter((d) => {
@@ -63,16 +65,26 @@ export function regularDividendYield(dividends, price, now = Date.now()) {
   return Number((((usual * often) / price) * 100).toFixed(2));
 }
 
+function paidWithinYear(dividends, now) {
+  const yearAgo = now - 365 * DAY_MS;
+  return (Array.isArray(dividends) ? dividends : []).some((d) => {
+    const t = Date.parse(`${d?.date}T00:00:00Z`);
+    return Number.isFinite(t) && t > yearAgo && t <= now && Number(d.amount) > 0;
+  });
+}
+
 /**
  * The dividend yield (%) to show: Yahoo's figure, unless it is far off what the regular payments
  * make at today's price. Yahoo works some out from a dividend in another currency than the price
  * (a Korean share's won over its US dollar price, say), which can make 9,000%. Then, and when
  * Yahoo has none, the regular payments' own yield; null when neither can be trusted.
  */
-export function checkedDividendYield(yahooPct, dividends, price, now = Date.now()) {
-  const regular = regularDividendYield(dividends, price, now);
+export function checkedDividendYield(yahooPct, dividends, price, now = Date.now(), knownFrequency = null) {
+  const regular = regularDividendYield(dividends, price, now, knownFrequency);
   const yahoo = Number.isFinite(yahooPct) && yahooPct >= 0 ? yahooPct : null;
   if (yahoo === null) return regular;
+  // 0% for a fund that paid in the last year (a new fund, say) is not its yield
+  if (yahoo === 0 && paidWithinYear(dividends, now)) return regular;
   if (regular === null) return yahoo > 100 ? null : yahoo;
   const ratio = yahoo > regular ? yahoo / regular : regular / Math.max(yahoo, 1e-9);
   return ratio > 3 ? regular : yahoo;

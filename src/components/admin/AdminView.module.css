@@ -398,6 +398,140 @@
   font-size: 13px;
 }
 
+.fundList {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.fundRow {
+  display: grid;
+  grid-template-columns: minmax(150px, auto) 1fr auto;
+  gap: 4px var(--space-3);
+  align-items: center;
+  padding: 10px 0;
+  border-top: 1px solid var(--border-subtle);
+  font-size: 13px;
+}
+
+.fundRow:first-child {
+  border-top: 0;
+}
+
+.fundHead {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.fundBody {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.fundSymbol {
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+.fundStatus {
+  padding: 1px 8px;
+  border-radius: var(--radius-pill);
+  background: var(--bg-surface-elevated);
+  color: var(--text-secondary);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.fundStatus_good {
+  background: var(--accent-emerald-bg);
+  color: var(--accent-emerald-bright);
+}
+
+.fundStatus_warn {
+  background: var(--accent-amber-bg);
+  color: var(--accent-amber-text);
+}
+
+.fundStatus_bad {
+  background: var(--accent-red-bg);
+  color: var(--accent-red-text);
+}
+
+.fundMissing {
+  color: var(--text-secondary);
+}
+
+.fundMeta {
+  color: var(--text-muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.fundError {
+  margin: 0;
+  color: var(--accent-red-text);
+  font-size: 12px;
+}
+
+.fundNote {
+  margin: 0 0 var(--space-2);
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+
+.fundSummary {
+  margin: 0 0 var(--space-2);
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.fundActions {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.fundButtons {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.fundActions {
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.fundAdd {
+  width: 300px;
+  max-width: 100%;
+}
+
+@media (max-width: 600px) {
+  .fundActions {
+    width: 100%;
+  }
+
+  .fundAdd {
+    flex: 1 1 100%;
+    width: auto;
+  }
+}
+
+@media (max-width: 600px) {
+  .fundRow {
+    grid-template-columns: 1fr auto;
+  }
+
+  .fundBody {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+}
+
 .empty {
   margin: 0;
   padding: var(--space-6) 0;
@@ -461,6 +595,18 @@
   }
 
   .tags:empty {
+    display: none;
+  }
+}
+
+/* Members / Fund details / Schedule: on the side menu on a laptop (two classes: outweighs the
+   switch's own) */
+.page .tabSwitch {
+  align-self: flex-start;
+}
+
+@media (min-width: 1001px) {
+  .page .tabSwitch {
     display: none;
   }
 }
