@@ -541,6 +541,8 @@ async function fetchYahooIntraday(yahooSymbol, auth = null, retried = false, ran
       const freshAuth = await fetchYahooAuth(true);
       return fetchYahooIntraday(yahooSymbol, freshAuth, true, range, interval);
     }
+    // Turned away again: a minute's pause for the live prices
+    if (res.status === 429) pauseYahoo();
 
     if (!res.ok) return null;
     const payload = await res.json();
@@ -885,13 +887,34 @@ function resolveYahooSymbol(ticker) {
 }
 
 const batchQuoteCache = new Map();
-const BATCH_QUOTE_TTL_MS = 2 * 60 * 1000;
+// How old a kept price may be: 2 minutes for most pages; the live dashboard asks for 8 seconds,
+// just under its 10-second refresh, so each refresh gets a new price
+export const QUOTE_MAX_AGE_MS = 2 * 60 * 1000;
+export const LIVE_QUOTE_MAX_AGE_MS = 8 * 1000;
+// Kept for the pause below: the last known price, however old
+const LAST_KNOWN_MS = 24 * 60 * 60 * 1000;
+
+// When Yahoo turns a request away (too many), no one asks it again for a minute: every page gets
+// the last known prices meanwhile, so the app is not blocked for everyone
+const YAHOO_PAUSE_MS = 60 * 1000;
+let yahooPausedUntil = 0;
+function pauseYahoo() {
+  yahooPausedUntil = Date.now() + YAHOO_PAUSE_MS;
+}
+export function isYahooPaused(now = Date.now()) {
+  return now < yahooPausedUntil;
+}
+/** For tests: the pause lifted and the kept prices let go. */
+export function resetQuoteState() {
+  yahooPausedUntil = 0;
+  batchQuoteCache.clear();
+}
 
 /**
  * Fetches lightweight regular-market-hours (9:30 AM – 4:00 PM) day change quotes
  * for a list of ticker symbols in parallel.
  */
-export async function fetchLiveQuotesBatch(symbols = []) {
+export async function fetchLiveQuotesBatch(symbols = [], { maxAgeMs = QUOTE_MAX_AGE_MS } = {}) {
   const unique = Array.from(
     new Set(
       (symbols || [])
@@ -906,11 +929,13 @@ export async function fetchLiveQuotesBatch(symbols = []) {
   const quotes = {};
   const toFetch = [];
 
+  const paused = isYahooPaused(now);
   for (const sym of unique) {
     const cached = batchQuoteCache.get(sym);
-    if (cached && cached.expiresAt > now) {
+    const age = cached ? now - cached.fetchedAt : Infinity;
+    if (cached && (age < maxAgeMs || (paused && age < LAST_KNOWN_MS))) {
       quotes[sym] = cached.value;
-    } else {
+    } else if (!paused) {
       toFetch.push(sym);
     }
   }
@@ -968,6 +993,11 @@ export async function fetchLiveQuotesBatch(symbols = []) {
           ({ res, candidateMap } = await runBatchQuote(fresh));
         }
       }
+      // Turned away: a minute's pause, with the last known prices meanwhile
+      if (res.status === 429) {
+        pauseYahoo();
+        return withLastKnown(unique, quotes);
+      }
 
       if (res.ok) {
         const payload = await res.json();
@@ -999,7 +1029,7 @@ export async function fetchLiveQuotesBatch(symbols = []) {
             };
             quotes[origSym] = quoteObj;
             batchQuoteCache.set(origSym, {
-              expiresAt: Date.now() + BATCH_QUOTE_TTL_MS,
+              fetchedAt: Date.now(),
               value: quoteObj,
             });
           }
@@ -1013,6 +1043,8 @@ export async function fetchLiveQuotesBatch(symbols = []) {
   const remaining = toFetch.filter((sym) => !quotes[sym]);
 
   for (let i = 0; i < remaining.length; i += 6) {
+    // Turned away on the way: the rest wait for the pause to end
+    if (isYahooPaused()) return withLastKnown(unique, quotes);
     const chunk = remaining.slice(i, i + 6);
     await Promise.all(
       chunk.map(async (sym) => {
@@ -1042,7 +1074,7 @@ export async function fetchLiveQuotesBatch(symbols = []) {
           };
           quotes[sym] = quoteObj;
           batchQuoteCache.set(sym, {
-            expiresAt: Date.now() + BATCH_QUOTE_TTL_MS,
+            fetchedAt: Date.now(),
             value: quoteObj,
           });
         }
@@ -1051,6 +1083,17 @@ export async function fetchLiveQuotesBatch(symbols = []) {
   }
 
   return quotes;
+}
+
+/** The prices got, with the last known price of each of the rest (during a pause). */
+function withLastKnown(symbols, quotes) {
+  const now = Date.now();
+  const out = { ...quotes };
+  for (const sym of symbols) {
+    const cached = batchQuoteCache.get(sym);
+    if (!out[sym] && cached && now - cached.fetchedAt < LAST_KNOWN_MS) out[sym] = cached.value;
+  }
+  return out;
 }
 
 // Yahoo's sector names for a company, as the fund sector weights name them

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  loanHistory,
   loanPayoff,
   loanSchedule,
   loanTargetPlan,
@@ -294,6 +295,48 @@ describe('months with three paydays', () => {
       '2027-01-29',
       '2027-07-30',
       '2027-12-31',
+    ]);
+  });
+});
+
+describe('loanHistory', () => {
+  // Made-up loan: $10,000 at 6% a year, $500 a month from Feb 1, with $1,000 extra on Mar 15,
+  // saved after it: $10,000 → $9,550 (Feb) → $9,097.75 (Mar) → $8,097.75
+  const loan = {
+    balance: 8097.75,
+    asOf: '2026-03-15',
+    startDate: '2026-01-01',
+    interestRate: 6,
+    payment: 500,
+    paymentFrequency: 'monthly',
+    nextPaymentDate: '2026-02-01',
+    extraPayments: [{ amount: 1000, paidOn: '2026-03-15' }],
+  };
+
+  it('lists the payments so far, newest first, ending on what is owed today', () => {
+    const { rows, needsStart } = loanHistory(loan, '2026-04-10');
+    expect(needsStart).toBe(false);
+    expect(rows.map((r) => [r.date, r.kind])).toEqual([
+      ['2026-04-01', 'regular'],
+      ['2026-03-15', 'extra'],
+      ['2026-03-01', 'regular'],
+      ['2026-02-01', 'regular'],
+    ]);
+    // The latest row leaves what is owed today
+    expect(rows[0].balance).toBeCloseTo(loanToday(loan, '2026-04-10').balance, 2);
+    // Each regular payment: its interest and what it paid down make the payment
+    for (const r of rows) expect(r.interest + r.principal).toBeCloseTo(r.payment, 2);
+    // The extra payment is all off the loan
+    expect(rows[1]).toMatchObject({ payment: 1000, interest: 0, principal: 1000 });
+    // The first payment: a month's interest on the $10,000
+    expect(rows[3].interest).toBeCloseTo(50, 0);
+  });
+
+  it('lists only the recorded extra payments without a start day', () => {
+    const { rows, needsStart } = loanHistory({ ...loan, startDate: null }, '2026-04-10');
+    expect(needsStart).toBe(true);
+    expect(rows).toEqual([
+      { date: '2026-03-15', kind: 'extra', payment: 1000, interest: 0, principal: 1000, balance: null },
     ]);
   });
 });

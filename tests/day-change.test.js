@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { computeDayChange, marketDayName, quoteSymbolOf } from '@/lib/portfolio/dayChange';
-import { fetchLiveQuotesBatch } from '@/lib/market/instrumentMarketData';
+import { fetchLiveQuotesBatch, isYahooPaused, resetQuoteState } from '@/lib/market/instrumentMarketData';
 import { buildPortfolioSummary } from '@/lib/portfolio/calculator';
 
 const holding = (ticker, marketValueDisplay, extra = {}) => ({
@@ -94,7 +94,35 @@ describe('top holdings', () => {
 });
 
 describe('fetchLiveQuotesBatch', () => {
-  afterEach(() => vi.unstubAllGlobals());
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    resetQuoteState();
+  });
+
+  it('stops asking for a minute once turned away, and gives the last known prices meanwhile', async () => {
+    let refuse = false;
+    let asked = 0;
+    vi.stubGlobal('fetch', async (url) => {
+      const symbol = String(url).match(/\/chart\/([^?]+)/)?.[1];
+      if (!symbol) return new Response('', { status: 500 });
+      asked += 1;
+      if (refuse) return new Response('', { status: 429 });
+      return Response.json({
+        chart: { result: [{ meta: { regularMarketPrice: 11, chartPreviousClose: 10, currency: 'CAD', regularMarketTime: 1797627600 } }] },
+      });
+    });
+    // A price got, then Yahoo turns every request away
+    expect((await fetchLiveQuotesBatch(['QQZX.TO']))['QQZX.TO'].price).toBe(11);
+    refuse = true;
+    expect(await fetchLiveQuotesBatch(['QQZW.TO'], { maxAgeMs: 0 })).toEqual({});
+    expect(isYahooPaused()).toBe(true);
+    // During the pause: nothing asked, the last known price given
+    const before = asked;
+    const quotes = await fetchLiveQuotesBatch(['QQZX.TO', 'QQZW.TO'], { maxAgeMs: 0 });
+    expect(asked).toBe(before);
+    expect(quotes['QQZX.TO'].price).toBe(11);
+    expect(quotes['QQZW.TO']).toBeUndefined();
+  });
 
   it('returns the day change and market time of each ticker', async () => {
     const asked = [];

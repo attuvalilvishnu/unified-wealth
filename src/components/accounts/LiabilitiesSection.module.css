@@ -963,3 +963,32 @@
   opacity: 0.6;
   cursor: not-allowed;
 }
+
+/* History: an extra payment named under its date */
+.historyKind {
+  display: block;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+/* Record a payment: whether it is already in the balance */
+.checkField {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  font-size: 14px;
+  color: var(--text-primary);
+  cursor: pointer;
+}
+
+.checkField input {
+  width: 18px;
+  height: 18px;
+  margin-top: 2px;
+  flex: none;
+  accent-color: var(--accent-emerald, #22c55e);
+}
+
+.checkField .muted {
+  margin-top: 2px;
+}

@@ -24,6 +24,7 @@ import { useRefreshPages } from '@/lib/hooks/useRefreshPages';
 import {
   PAYMENT_FREQUENCIES,
   extraPaidSoFar,
+  loanHistory,
   loanPayoff,
   loanSchedule,
   loanTargetPlan,
@@ -126,7 +127,7 @@ function LoanPlan({ loan, money, typeNote, showAll, onClose, onSaveTarget, onRem
   const [extraPaycheque, setExtraPaycheque] = useState('');
   const [payday, setPayday] = useState('');
   const [target, setTarget] = useState(''); // the day to have it paid off by
-  const [view, setView] = useState('now'); // every payment: 'now' or 'target'
+  const [view, setView] = useState('now'); // every payment: 'history', 'now' or 'target'
   const [choice, setChoice] = useState('each'); // how to reach that day: 'each', 'yearly' or 'lump'
   const closePlan = useCallback(() => setPlanOpen(false), []);
   // The popup opens on the saved target, if there is one: its day and the way chosen to reach it
@@ -170,6 +171,10 @@ function LoanPlan({ loan, money, typeNote, showAll, onClose, onSaveTarget, onRem
     ? loanSchedule(loan, day, showTarget ? targetExtra(loan, day) || {} : {})
     : [];
   const shownEnd = shown.at(-1);
+  // The payments made so far, newest first
+  const history = showAll && view === 'history' ? loanHistory(loan, day) : null;
+  const historyRows = history?.rows || [];
+  const historySum = (key) => historyRows.reduce((sum, r) => sum + r[key], 0);
   const shownInterest = shown.reduce((sum, r) => sum + r.interest, 0);
   const shownExtra = shown.reduce((sum, r) => sum + r.extra, 0);
   const goal = target ? loanTargetPlan(loan, day, target) : null;
@@ -479,23 +484,47 @@ function LoanPlan({ loan, money, typeNote, showAll, onClose, onSaveTarget, onRem
       <PlanSheet
         open={showAll}
         onClose={onClose}
-        title={`Every payment · ${loan.name}`}
+        title={`Payments · ${loan.name}`}
         closeLabel="Close the payments"
         wide
+        actionBelow
         action={
-          loan.target ? (
-            <PillSwitch
-              label="Which payments"
-              value={view}
-              options={[
-                ['now', 'As it stands'],
-                ['target', 'With your target'],
-              ]}
-              onChange={setView}
-            />
-          ) : null
+          <PillSwitch
+            label="Which payments"
+            value={view === 'target' && !loan.target ? 'now' : view}
+            options={[
+              ['history', 'History'],
+              ['now', 'Upcoming'],
+              ...(loan.target ? [['target', 'Target']] : []),
+            ]}
+            onChange={setView}
+          />
         }
         live={
+          history ? (
+            <p className={`${styles.sheetLive} tabular-nums`}>
+              {historyRows.length === 0 ? (
+                'No payments yet.'
+              ) : (
+                <>
+                  {historyRows.length} {historyRows.length === 1 ? 'payment' : 'payments'} so far:{' '}
+                  <strong>{money(historySum('payment'))}</strong> paid
+                  {history.needsStart ? (
+                    ' extra'
+                  ) : (
+                    <>
+                      ,{' '}
+                      <strong className={styles.interestAmount}>{money(historySum('interest'))}</strong>{' '}
+                      interest and{' '}
+                      <strong className={styles.principalAmount}>{money(historySum('principal'))}</strong>{' '}
+                      off the loan
+                    </>
+                  )}
+                  .
+                </>
+              )}
+            </p>
+          ) : (
           <p className={`${styles.sheetLive} tabular-nums`}>
             Paid off <strong>{statementDate(shownEnd?.date || plan.paidOffOn)}</strong> after{' '}
             {shown.filter((r) => r.payment > 0).length} payments, with{' '}
@@ -507,13 +536,59 @@ function LoanPlan({ loan, money, typeNote, showAll, onClose, onSaveTarget, onRem
               : ''}
             .
           </p>
+          )
         }
       >
+        {history ? (
+          <div className={styles.sheetTable}>
+            <p className={styles.muted}>
+              {history.needsStart
+                ? 'Payments made so far: the extra ones you recorded. Add the loan’s start date to see the regular payments too.'
+                : 'Payments made so far: the regular ones on their due days since the loan started, and the extra ones you recorded. About: worked back from what is owed today, so the lender’s own figures may differ by a few cents.'}
+            </p>
+            {historyRows.length > 0 && (
+              <table className={`${styles.table} tabular-nums`}>
+                <thead>
+                  <tr>
+                    <th scope="col">Date</th>
+                    <th scope="col">Payment</th>
+                    <th scope="col">
+                      <span className={styles.interestInk}>Interest</span>
+                    </th>
+                    <th scope="col">
+                      <span className={styles.principalInk}>Pays down</span>
+                    </th>
+                    <th scope="col">Left to pay</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {historyRows.map((r, i) => (
+                    <tr
+                      key={`${r.date}-${r.kind}-${i}`}
+                      className={r.kind === 'extra' ? styles.extraRow : undefined}
+                    >
+                      <td>
+                        {statementDate(r.date)}
+                        {r.kind === 'extra' && <span className={styles.historyKind}>Extra</span>}
+                      </td>
+                      <td>{money(r.payment)}</td>
+                      <td className={styles.interestAmount}>
+                        {r.interest > 0 ? money(r.interest) : '—'}
+                      </td>
+                      <td className={styles.principalAmount}>{money(r.principal)}</td>
+                      <td>{r.balance === null ? '—' : money(r.balance)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+          </div>
+        ) : (
         <div className={styles.sheetTable}>
           <p className={styles.muted}>
             {showTarget
-              ? 'With your target: its extra on each payment, and its lump sums not yet recorded. '
-              : 'With the regular payments only. '}
+              ? 'Payments to come with your target: its extra on each payment, and its lump sums not yet recorded. '
+              : 'Payments to come, with the regular payments only. '}
             About: the lender’s own figures may differ by a few cents.
           </p>
           <table className={`${styles.table} tabular-nums`}>
@@ -550,6 +625,7 @@ function LoanPlan({ loan, money, typeNote, showAll, onClose, onSaveTarget, onRem
             </tbody>
           </table>
         </div>
+        )}
       </PlanSheet>
     </div>
   );
@@ -761,6 +837,17 @@ function TargetProgress({ loan, money, saving, onRemove, onRecord }) {
   );
 }
 
+/**
+ * Whether an extra payment is already in the loan's balance: as ticked, else when it was paid
+ * before the day the balance was updated (a statement or an update after it counts it). One paid
+ * on that day is taken as after it, as the update may have come first.
+ */
+function paidInBalance(loan, paying) {
+  if (!loan || !paying) return false;
+  if (typeof paying.inBalance === 'boolean') return paying.inBalance;
+  return Boolean(loan.asOf && (paying.paidOn || today()) < loan.asOf);
+}
+
 /** A payment besides the regular ones, in a side panel: what is owed before and after it. */
 function PaymentSheet({
   loan,
@@ -768,6 +855,8 @@ function PaymentSheet({
   onAmount,
   paidOn,
   onPaidOn,
+  inBalance,
+  onInBalance,
   onSave,
   onClose,
   saving,
@@ -777,6 +866,7 @@ function PaymentSheet({
 }) {
   const now = loan ? loanToday(loan) : null;
   const paid = amountOf(amount);
+  const balanceDay = loan?.asOf ? statementDate(loan.asOf) : null;
   return (
     <PlanSheet
       open={Boolean(loan)}
@@ -795,7 +885,7 @@ function PaymentSheet({
               onClick={() => onSave(loan)}
               disabled={saving || !(paid > 0)}
             >
-              {saving ? 'Saving…' : 'Take it off the balance'}
+              {saving ? 'Saving…' : inBalance ? 'Save for History' : 'Take it off the balance'}
             </Button>
           </div>
         )
@@ -809,8 +899,9 @@ function PaymentSheet({
             </p>
           )}
           <p className={styles.muted}>
-            A lump sum or any amount paid on top of the regular payments. It comes off today’s
-            balance; the regular payments are counted on their own.
+            A lump sum or any amount paid on top of the regular payments, listed in History. One
+            paid since your balance was updated comes off it; the regular payments are counted on
+            their own.
             {typeNote ? ` ${typeNote}` : ''}
           </p>
           <label className={styles.field}>
@@ -833,6 +924,22 @@ function PaymentSheet({
               disabled={saving}
             />
           </label>
+          <label className={styles.checkField}>
+            <input
+              type="checkbox"
+              checked={inBalance}
+              onChange={(e) => onInBalance(e.target.checked)}
+              disabled={saving}
+            />
+            <span>
+              Already in my balance
+              <span className={styles.muted}>
+                {inBalance
+                  ? `Kept for History only: the balance stays as it is${balanceDay ? ` (updated ${balanceDay})` : ''}.`
+                  : `Paid after the balance was last updated${balanceDay ? ` (${balanceDay})` : ''}: it comes off it.`}
+              </span>
+            </span>
+          </label>
           <dl className={`${styles.stats} tabular-nums`}>
             <div>
               <dt>Owed today</dt>
@@ -840,7 +947,7 @@ function PaymentSheet({
             </div>
             <div>
               <dt>Owed after it</dt>
-              <dd>{money(Math.max(0, now.balance - paid))}</dd>
+              <dd>{money(inBalance ? now.balance : Math.max(0, now.balance - paid))}</dd>
             </div>
           </dl>
         </div>
@@ -1042,13 +1149,15 @@ export function LiabilitiesSection({ fxRate = null }) {
     setError('');
     try {
       const now = loanToday(loan);
-      await send('PATCH', {
-        id: loan.id,
-        balance: Math.max(0, now.balance - amount),
-        asOf: today(),
-        // Kept, so a target's progress can count it in its year
-        extraPayments: [...(loan.extraPayments || []), { amount, paidOn }],
-      });
+      // Kept, so History lists it and a target's progress can count it in its year
+      const extraPayments = [...(loan.extraPayments || []), { amount, paidOn }];
+      await send(
+        'PATCH',
+        paidInBalance(loan, paying)
+          ? // Already in the balance as updated: only listed, the balance stays
+            { id: loan.id, extraPayments }
+          : { id: loan.id, balance: Math.max(0, now.balance - amount), asOf: today(), extraPayments },
+      );
       setPaying(null);
     } catch (err) {
       setError(err.message);
@@ -1546,7 +1655,9 @@ export function LiabilitiesSection({ fxRate = null }) {
         amount={paying?.amount || ''}
         onAmount={(amount) => setPaying((p) => ({ ...p, amount }))}
         paidOn={paying?.paidOn || today()}
-        onPaidOn={(paidOn) => setPaying((p) => ({ ...p, paidOn }))}
+        onPaidOn={(paidOn) => setPaying((p) => ({ ...p, paidOn, inBalance: null }))}
+        inBalance={paidInBalance((loans || []).find((l) => l.id === paying?.id), paying)}
+        onInBalance={(inBalance) => setPaying((p) => ({ ...p, inBalance }))}
         onSave={recordPayment}
         onClose={closePaying}
         saving={saving}

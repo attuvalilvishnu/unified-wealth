@@ -51,6 +51,63 @@ export function findDayChange(holding, quotes = {}) {
   return day && isSameInstrument && Number.isFinite(pct) && pct > -100 ? { pct, day } : null;
 }
 
+/** Whether any holding is crypto, whose price moves at any hour. */
+export function holdsCrypto(holdings = []) {
+  return holdings.some((h) => isCrypto(h) && Number(h.quantity) > 0);
+}
+
+/**
+ * The holdings at their live prices: each with a quote of the same instrument (its currency, and
+ * within 25% of the saved price) is valued at the quote; the rest stay as saved. The same list
+ * back when nothing changes, so what is worked out from it is not done again.
+ */
+export function withLivePrices(holdings = [], quotes = {}) {
+  let changed = false;
+  const next = holdings.map((holding) => {
+    const quote = quotes[quoteSymbolOf(holding)];
+    const price = Number(quote?.price);
+    const saved = Number(holding.currentPrice);
+    if (!(price > 0) || !(saved > 0) || price === saved) return holding;
+    if (quote.currency !== holding.currency || Math.abs(price / saved - 1) >= 0.25) return holding;
+    const value = Number(holding.marketValue);
+    changed = true;
+    return {
+      ...holding,
+      currentPrice: price,
+      // The saved value moved by the price, so a value a broker gave (with its own rounding) stays close
+      marketValue: Number.isFinite(value) && holding.marketValue !== null && holding.marketValue !== undefined
+        ? (value * price) / saved
+        : holding.marketValue,
+    };
+  });
+  return changed ? next : holdings;
+}
+
+/**
+ * What crypto did on a day the market day change leaves out (a weekend or a holiday, when only
+ * crypto trades): its change over its latest day, in the currency of `marketValueDisplay`. Null
+ * when no crypto is held, or its day is the market day already counted.
+ */
+export function cryptoDayChange({ holdings = [], quotes = {}, marketDay = null }) {
+  const priced = [];
+  for (const holding of holdings) {
+    const value = Number(holding.marketValueDisplay);
+    if (!(value > 0) || !isCrypto(holding)) continue;
+    const change = findDayChange(holding, quotes);
+    if (change) priced.push({ value, ...change });
+  }
+  const day = priced.map((p) => p.day).sort().at(-1);
+  if (!day || day === marketDay) return null;
+  let amount = 0;
+  let before = 0;
+  for (const p of priced.filter((x) => x.day === day)) {
+    const start = p.value / (1 + p.pct / 100);
+    amount += p.value - start;
+    before += start;
+  }
+  return before > 0 ? { amount, pct: (amount / before) * 100, day } : null;
+}
+
 /**
  * What the last market day did to the investments held now, in the currency of
  * `marketValueDisplay`. Null when prices are missing for a large part of them.

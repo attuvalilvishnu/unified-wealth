@@ -77,6 +77,28 @@ describe('Dashboard', () => {
     expect(hero).toHaveTextContent('$107,454.86 USD · 1 USD = 1.4320 CAD');
   });
 
+  it('values net worth at the live prices', async () => {
+    window.localStorage.clear();
+    const fetchMock = vi.fn(async (url) =>
+      String(url).startsWith('/api/instruments/quotes')
+        ? Response.json({
+            quotes: { 'XEQT.TO': { price: 35.25, currency: 'CAD', dayChangePct: 1, marketTime: new Date().toISOString() } },
+          })
+        : Response.json({})
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    try {
+      renderDashboard({ isSample: false });
+      const hero = screen.getByRole('region', { name: 'Net worth summary' });
+      // 740 XEQT up $1.00 each: $740 more
+      await waitFor(() => expect(hero).toHaveTextContent('$154,615.35'));
+      // One request for all the holdings
+      expect(fetchMock.mock.calls.filter(([url]) => String(url).startsWith('/api/instruments/quotes'))).toHaveLength(1);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('leaves out the all-time return under net worth when the total return is unavailable', () => {
     renderDashboard();
     expect(screen.getByText('Total return unavailable')).toBeInTheDocument();

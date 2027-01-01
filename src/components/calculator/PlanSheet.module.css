@@ -58,6 +58,28 @@
   gap: 12px;
 }
 
+/* With `actionBelow`: the title, the action and the close button; on a phone the action wraps to
+   a row of its own under the title */
+.headWrap {
+  flex-wrap: wrap;
+}
+
+.headWrap .title {
+  flex: 1;
+  min-width: 0;
+}
+
+.headWrap .close {
+  flex: none;
+}
+
+@media (max-width: 600px) {
+  .headWrap .actionSlot {
+    order: 3;
+    flex-basis: 100%;
+  }
+}
+
 .close {
   display: grid;
   place-items: center;

@@ -433,6 +433,83 @@ export function extraPaidSoFar(loan, today = new Date().toISOString().slice(0, 1
   };
 }
 
+/** The day `k` payment periods before `day`: the same day of the month, or the month's last day. */
+function dueBefore(day, frequency, k) {
+  const d = new Date(`${day}T00:00:00Z`);
+  if (frequency === 'monthly') {
+    const date = d.getUTCDate();
+    d.setUTCDate(1);
+    d.setUTCMonth(d.getUTCMonth() - k);
+    const last = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0)).getUTCDate();
+    d.setUTCDate(Math.min(date, last));
+  } else {
+    d.setUTCDate(d.getUTCDate() - k * (frequency === 'semimonthly' ? 15 : frequency === 'biweekly' ? 14 : 7));
+  }
+  return d.toISOString().slice(0, 10);
+}
+
+/**
+ * The payments made so far, newest first: the regular ones on their due days from the loan's
+ * start, and the extra ones recorded, each with its interest, what it took off the loan and what
+ * was left after it. Worked back from today's balance, so the latest row ends on what is owed
+ * now; about, as the lender counts interest by the day. Without a start day only the recorded
+ * extra payments are listed (`needsStart`).
+ */
+export function loanHistory(loan, today = new Date().toISOString().slice(0, 10)) {
+  const extras = (loan.extraPayments || [])
+    .filter((p) => Number(p.amount) > 0 && p.paidOn && String(p.paidOn) <= today)
+    .map((p) => ({ date: String(p.paidOn), kind: 'extra', amount: Number(p.amount) }));
+  const payment = Number(loan.payment) || 0;
+  const start = loan.startDate || null;
+  if (!start || !(payment > 0)) {
+    return {
+      needsStart: !start,
+      rows: extras
+        .sort((a, b) => b.date.localeCompare(a.date))
+        .map((e) => ({ date: e.date, kind: 'extra', payment: round2(e.amount), interest: 0, principal: round2(e.amount), balance: null })),
+    };
+  }
+  // The regular payments' due days after the start, up to today
+  const dues = [];
+  const frequency = loan.paymentFrequency;
+  if (loan.nextPaymentDate) {
+    for (let k = 1; k < 2000; k += 1) {
+      const d = dueBefore(loan.nextPaymentDate, frequency, k);
+      if (d <= start) break;
+      if (d <= today) dues.push(d);
+    }
+    for (let d = loan.nextPaymentDate, i = 0; i < 1000 && d <= today; i += 1) {
+      if (d > start) dues.push(d);
+      d = nextDue(d, frequency);
+    }
+  } else {
+    for (let d = nextDue(start, frequency), i = 0; i < 2000 && d <= today; i += 1) {
+      dues.push(d);
+      d = nextDue(d, frequency);
+    }
+  }
+  const events = [...dues.map((date) => ({ date, kind: 'regular', amount: payment })), ...extras];
+  // Newest first; on one day the extra is taken as paid after the regular payment
+  events.sort((a, b) => b.date.localeCompare(a.date) || (a.kind === 'extra' ? -1 : 1));
+  const rate = Number(loan.interestRate) > 0 ? Number(loan.interestRate) / 100 / perYearOf(frequency) : 0;
+  let after = loanToday(loan, today).balance;
+  const rows = [];
+  for (const e of events) {
+    const before = e.kind === 'extra' ? after + e.amount : (after + e.amount) / (1 + rate);
+    const interest = e.kind === 'extra' ? 0 : before * rate;
+    rows.push({
+      date: e.date,
+      kind: e.kind,
+      payment: round2(e.amount),
+      interest: round2(interest),
+      principal: round2(e.amount - interest),
+      balance: round2(after),
+    });
+    after = before;
+  }
+  return { needsStart: false, rows };
+}
+
 /**
  * What it takes to pay a loan off by a chosen day: the payments left until then, and either an
  * amount added to every payment (and what that comes to in a year) or one lump sum paid today,

@@ -23,6 +23,8 @@ export function PlanSheet({
   wide = false,
   // An extra class for the panel, e.g. to make it wider still
   panelClassName = '',
+  // On a phone, the action on a row of its own under the title (a wide switch)
+  actionBelow = false,
   children,
 }) {
   const [shown, setShown] = useState(open);
@@ -78,15 +80,25 @@ export function PlanSheet({
         aria-label={title}
         tabIndex={-1}
       >
-        <div className={styles.head}>
-          <h2 className={styles.title}>{title}</h2>
-          <div className={styles.headActions}>
-            {action}
+        {actionBelow ? (
+          <div className={`${styles.head} ${styles.headWrap}`}>
+            <h2 className={styles.title}>{title}</h2>
+            {action && <div className={styles.actionSlot}>{action}</div>}
             <button type="button" className={styles.close} onClick={onClose} aria-label={closeLabel}>
               <X size={18} />
             </button>
           </div>
-        </div>
+        ) : (
+          <div className={styles.head}>
+            <h2 className={styles.title}>{title}</h2>
+            <div className={styles.headActions}>
+              {action}
+              <button type="button" className={styles.close} onClick={onClose} aria-label={closeLabel}>
+                <X size={18} />
+              </button>
+            </div>
+          </div>
+        )}
         {live && <div className={styles.live}>{live}</div>}
         <div className={styles.body}>{children}</div>
         {footer && <div className={styles.foot}>{footer}</div>}

@@ -48,10 +48,13 @@ import {
 } from '@/lib/portfolio/calculator';
 import {
   computeDayChange,
+  cryptoDayChange,
   findDayChange,
+  holdsCrypto,
   isMarketToday,
   marketDayName,
   quoteSymbolOf,
+  withLivePrices,
 } from '@/lib/portfolio/dayChange';
 import {
   isGenericCard,
@@ -65,6 +68,7 @@ import {
 } from '@/lib/portfolio/dashboardLayout';
 import { GetStartedCard } from './GetStartedCard';
 import { isDividendTransaction } from '@/lib/portfolio/dividends';
+import { useLiveTick } from '@/lib/hooks/useLiveTick';
 import { useMarketRefresh } from '@/lib/hooks/useMarketRefresh';
 import { buildDividendAnalytics } from '@/lib/portfolio/dividends';
 import { computeEstimatedHoldingReturn } from '@/lib/portfolio/holdingReturns';
@@ -99,6 +103,15 @@ function statusTone(status) {
 }
 
 const NO_TRANSACTIONS = [];
+
+/** Whether two sets of quotes have the same prices and day changes. */
+function sameQuotes(a = {}, b = {}) {
+  const keys = Object.keys(b);
+  if (keys.length !== Object.keys(a).length) return false;
+  return keys.every(
+    (k) => a[k]?.price === b[k]?.price && a[k]?.dayChangePct === b[k]?.dayChangePct && a[k]?.marketTime === b[k]?.marketTime
+  );
+}
 
 export function DashboardClient({
   accounts = [],
@@ -156,20 +169,18 @@ export function DashboardClient({
   const transactionsLoading = transactionsProp === null;
   const transactions = transactionsProp ?? NO_TRANSACTIONS;
 
-  const summary = useMemo(
-    () =>
-      buildPortfolioSummary({
-        holdings,
-        accounts,
-        snapshots,
-        fxRate,
-        displayCurrency,
-      }),
-    [holdings, accounts, snapshots, fxRate, displayCurrency]
-  );
-
+  // Prices: one request for every holding, every 5 minutes. Live for the admin: every 10 seconds
+  // while the market is open (and at any hour with crypto held), once a minute after two
+  // failures. None while the page is hidden.
   const [quotes, setQuotes] = useState({ bySymbol: {} });
+  const [quoteFailures, setQuoteFailures] = useState(0);
   const quoteSymbols = [...new Set(holdings.map(quoteSymbolOf).filter(Boolean))].sort().join(',');
+  const livePrices = Boolean(user?.isAdmin);
+  const liveTick = useLiveTick({
+    crypto: holdsCrypto(holdings),
+    slow: quoteFailures >= 2,
+    enabled: livePrices,
+  });
   const marketRefresh = useMarketRefresh();
   useEffect(() => {
     if (isSample || !quoteSymbols) return undefined;
@@ -177,18 +188,44 @@ export function DashboardClient({
     fetch(`/api/instruments/quotes?symbols=${encodeURIComponent(quoteSymbols)}`)
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
-        if (active && data?.quotes) {
-          setQuotes({ bySymbol: data.quotes });
+        if (!active) return;
+        // No price came back: counted, so the page asks less often until prices load again
+        if (!data?.quotes || Object.keys(data.quotes).length === 0) {
+          setQuoteFailures((n) => n + 1);
+          return;
         }
+        setQuoteFailures(0);
+        // Drawn again only when a price or a day change moved
+        setQuotes((before) => (sameQuotes(before.bySymbol, data.quotes) ? before : { bySymbol: data.quotes }));
       })
-      .catch(() => {});
+      .catch(() => active && setQuoteFailures((n) => n + 1));
     return () => {
       active = false;
     };
-  }, [quoteSymbols, isSample, marketRefresh]);
+  }, [quoteSymbols, isSample, liveTick, marketRefresh]);
+  // Net worth, the investments and the all-time gain at those prices
+  const liveHoldings = useMemo(() => withLivePrices(holdings, quotes.bySymbol), [holdings, quotes]);
+
+  const summary = useMemo(
+    () =>
+      buildPortfolioSummary({
+        holdings: liveHoldings,
+        accounts,
+        snapshots,
+        fxRate,
+        displayCurrency,
+      }),
+    [liveHoldings, accounts, snapshots, fxRate, displayCurrency]
+  );
   const dayChange = useMemo(
     () => computeDayChange({ holdings: summary.holdings, quotes: quotes.bySymbol }),
     [summary.holdings, quotes]
+  );
+
+  // Crypto on a day the market was closed (a weekend or a holiday): shown on its own line
+  const cryptoChange = useMemo(
+    () => cryptoDayChange({ holdings: summary.holdings, quotes: quotes.bySymbol, marketDay: dayChange?.day }),
+    [summary.holdings, quotes, dayChange]
   );
 
   const dividendSummary = useMemo(
@@ -771,6 +808,15 @@ export function DashboardClient({
               {formatPercent(dayChange.pct, { signed: true, decimals: 2 })})
             </span>{' '}
             {isMarketToday(dayChange.day) ? 'today' : `on ${marketDayName(dayChange.day)}`}
+          </p>
+        )}
+        {netWorthOptions.dayChange && cryptoChange && !hideBalances && (
+          <p className={`${styles.dayChange} tabular-nums`}>
+            <span className={cryptoChange.amount >= 0 ? styles.positive : styles.negative}>
+              {formatSignedCurrency(cryptoChange.amount, displayCurrency)} (
+              {formatPercent(cryptoChange.pct, { signed: true, decimals: 2 })})
+            </span>{' '}
+            crypto {isMarketToday(cryptoChange.day) ? 'today' : `on ${marketDayName(cryptoChange.day)}`}
           </p>
         )}
         {netWorthOptions.allTimeReturn && investmentReturn.estimate && !hideBalances && (

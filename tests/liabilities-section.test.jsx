@@ -85,8 +85,32 @@ describe('LiabilitiesSection', () => {
     render(<LiabilitiesSection />);
     fireEvent.click(await screen.findByRole('button', { name: 'See every payment' }));
     const panel = await screen.findByRole('dialog');
-    expect(panel).toHaveTextContent('Every payment');
+    expect(panel).toHaveTextContent('Payments ·');
     expect(panel.querySelectorAll('tbody tr').length).toBeGreaterThan(10);
+  });
+
+  it('shows the payments made so far under History', async () => {
+    const started = {
+      ...loan,
+      startDate: '2026-01-15',
+      nextPaymentDate: '2026-02-01',
+      asOf: '2026-01-15',
+      extraPayments: [{ amount: 1000, paidOn: '2026-03-10' }],
+    };
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => ({ ok: true, json: async () => ({ liabilities: [started] }) })),
+    );
+    render(<LiabilitiesSection />);
+    fireEvent.click(await screen.findByRole('button', { name: 'See every payment' }));
+    const panel = await screen.findByRole('dialog');
+    fireEvent.click(screen.getByRole('button', { name: 'History' }));
+    expect(panel).toHaveTextContent(/payments so far: \$[\d,.]+ paid, \$[\d,.]+ interest and/);
+    const rows = panel.querySelectorAll('tbody tr');
+    expect(rows.length).toBeGreaterThan(3);
+    // Newest first; the extra payment is named
+    expect(rows[rows.length - 1]).toHaveTextContent('Feb 1, 2026');
+    expect(panel).toHaveTextContent('Mar 10, 2026Extra');
   });
 
   it('asks before deleting a loan', async () => {
@@ -122,6 +146,43 @@ describe('LiabilitiesSection', () => {
     fireEvent.change(screen.getByLabelText('Extra payment'), { target: { value: '$1,000' } });
     expect(panel).toHaveTextContent('Owed after it');
     expect(panel).toHaveTextContent('$14,000.00');
+  });
+
+  it('keeps an extra payment paid before the balance was updated for History only', async () => {
+    const fetchMock = vi.fn(async () => ({ ok: true, json: async () => ({ liabilities: [loan] }) }));
+    vi.stubGlobal('fetch', fetchMock);
+    render(<LiabilitiesSection />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Record a payment' }));
+    const panel = screen.getByRole('dialog', { name: /Record a payment/ });
+    fireEvent.change(screen.getByLabelText('Extra payment'), { target: { value: '1000' } });
+    // Paid before Dec 1, 2026, the day the balance is from: already in it
+    fireEvent.change(screen.getByLabelText('Paid on'), { target: { value: '2026-11-20' } });
+    expect(screen.getByRole('checkbox', { name: /Already in my balance/ })).toBeChecked();
+    expect(panel).not.toHaveTextContent('$14,000.00');
+    fireEvent.click(screen.getByRole('button', { name: 'Save for History' }));
+    await vi.waitFor(() => {
+      const patch = fetchMock.mock.calls.find(([, init]) => init?.method === 'PATCH');
+      expect(JSON.parse(patch[1].body)).toEqual({
+        id: 'l1',
+        extraPayments: [{ amount: 1000, paidOn: '2026-11-20' }],
+      });
+    });
+  });
+
+  it('takes an extra payment off the balance when unticked', async () => {
+    const fetchMock = vi.fn(async () => ({ ok: true, json: async () => ({ liabilities: [loan] }) }));
+    vi.stubGlobal('fetch', fetchMock);
+    render(<LiabilitiesSection />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Record a payment' }));
+    fireEvent.change(screen.getByLabelText('Extra payment'), { target: { value: '1000' } });
+    fireEvent.change(screen.getByLabelText('Paid on'), { target: { value: '2026-11-20' } });
+    fireEvent.click(screen.getByRole('checkbox', { name: /Already in my balance/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Take it off the balance' }));
+    await vi.waitFor(() => {
+      const patch = fetchMock.mock.calls.find(([, init]) => init?.method === 'PATCH');
+      expect(JSON.parse(patch[1].body)).toMatchObject({ id: 'l1', extraPayments: [{ amount: 1000, paidOn: '2026-11-20' }] });
+      expect(JSON.parse(patch[1].body).balance).toBeGreaterThan(0);
+    });
   });
 
   it('works the term end out again from the start date, over a saved one', async () => {
@@ -300,9 +361,9 @@ describe('LiabilitiesSection', () => {
     );
     render(<LiabilitiesSection />);
     fireEvent.click(await screen.findByRole('button', { name: 'See every payment' }));
-    const panel = await screen.findByRole('dialog', { name: /Every payment/ });
+    const panel = await screen.findByRole('dialog', { name: /Payments ·/ });
     const asItStands = panel.querySelectorAll('tbody tr').length;
-    fireEvent.click(screen.getByRole('button', { name: 'With your target' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Target' }));
     expect(panel.querySelectorAll('tbody tr').length).toBeLessThan(asItStands);
     expect(panel).toHaveTextContent('$3,000.00');
     expect(panel).toHaveTextContent(/sooner than as it stands/);
