@@ -597,6 +597,7 @@ export function DashboardClient({
         fxRate={fxRate}
         currency={displayCurrency}
         isSample={isSample}
+        liveQuotes={livePrices && !isSample ? quotes.bySymbol : null}
       />
       {hiddenNote && <p className={styles.hiddenNote}>{hiddenNote}</p>}
     </>

@@ -86,6 +86,8 @@ export function PortfolioValueChart({
   fxRate = null,
   currency = 'CAD',
   isSample = false,
+  // Live prices (symbol → quote), for a last 1D point at the time now; null without live prices
+  liveQuotes = null,
   // The period shown first, when there is enough history for it.
   defaultRange = null,
   // Which figures show under the change, and in what order: net deposits, market and dividends,
@@ -159,9 +161,16 @@ export function PortfolioValueChart({
   const intradayData = useMemo(
     () =>
       usesHoldings && pricesReady
-        ? intradayValuePoints({ holdings, intraday: priceIntraday, currency, usdToCad })
+        ? intradayValuePoints({
+            holdings,
+            intraday: priceIntraday,
+            currency,
+            usdToCad,
+            liveQuotes,
+            now: liveQuotes ? new Date() : null,
+          })
         : null,
-    [usesHoldings, pricesReady, holdings, priceIntraday, currency, usdToCad]
+    [usesHoldings, pricesReady, holdings, priceIntraday, currency, usdToCad, liveQuotes]
   );
 
   const recorded = useMemo(() => recordedPoints(snapshots, currency), [snapshots, currency]);
@@ -178,7 +187,7 @@ export function PortfolioValueChart({
         time: p.minutes * 60 * 1000,
         value: p.value,
         date: intradayData.day,
-        label: timeLabel(p.minutes),
+        label: p.live ? `${timeLabel(p.minutes)}, now` : timeLabel(p.minutes),
       }))
     : pointsWithin(recorded, activeRange?.days);
 

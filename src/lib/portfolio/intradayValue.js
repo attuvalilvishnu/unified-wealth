@@ -46,7 +46,16 @@ export function timeLabel(minutes) {
  * @param {Record<string, {points: {timestamp: string, close: number}[], previousClose: number|null}>} options.intraday
  * @returns {null | { day: string, points: {minutes: number, value: number}[] }}
  */
-export function intradayValuePoints({ holdings = [], intraday = {}, currency = 'CAD', usdToCad = null }) {
+export function intradayValuePoints({
+  holdings = [],
+  intraday = {},
+  currency = 'CAD',
+  usdToCad = null,
+  // Live prices (symbol → { price, currency }), for a last point at the time now while the market
+  // day is under way
+  liveQuotes = null,
+  now = null,
+}) {
   // The market day is the exchanges' last day: crypto trades every day, weekends included, so it
   // doesn't decide it (on a Saturday the chart shows Friday, not Saturday's crypto prices)
   const cryptoSymbols = new Set(
@@ -106,11 +115,41 @@ export function intradayValuePoints({ holdings = [], intraday = {}, currency = '
     }
     points.push({ minutes, value });
   }
+  // A live price moves the line past its last 5-minute price, up to the time now
+  const lastPrice = ({ bars, start }) => (bars.length > 0 ? bars[bars.length - 1].close : start);
+  const liveEnd = (entry) => {
+    const last = lastPrice(entry);
+    const quote = liveQuotes?.[quoteSymbolOf(entry.holding)];
+    const price = Number(quote?.price);
+    if (!(price > 0) || !(last > 0) || quote.currency !== entry.holding.currency) return last;
+    return Math.abs(price / last - 1) < 0.25 ? price : last;
+  };
+  let live = false;
+  if (liveQuotes && now) {
+    const moment = torontoMoment(now.toISOString());
+    const lastMinutes = points[points.length - 1]?.minutes ?? SESSION_OPEN;
+    if (moment.day === day && moment.minutes > lastMinutes && moment.minutes < SESSION_CLOSE) {
+      let value = 0;
+      for (const entry of priced) {
+        const shown = convertCurrency(
+          (Number(entry.holding.quantity) || 0) * liveEnd(entry),
+          entry.holding.currency || 'CAD',
+          currency,
+          usdToCad
+        );
+        if (shown === null) return null;
+        value += shown;
+      }
+      points.push({ minutes: moment.minutes, value, live: true });
+      live = true;
+    }
+  }
   // What moved it: each holding's change since yesterday's close, one row per stock
   const byKey = new Map();
-  for (const { holding, bars, start } of priced) {
+  for (const entry of priced) {
+    const { holding, start } = entry;
     if (!quoteSymbolOf(holding)) continue;
-    const end = bars.length > 0 ? bars[bars.length - 1].close : start;
+    const end = live ? liveEnd(entry) : lastPrice(entry);
     const gain = convertCurrency((Number(holding.quantity) || 0) * (end - start), holding.currency || 'CAD', currency, usdToCad);
     if (gain === null) continue;
     const key = formatSymbol(String(holding.ticker || '').toUpperCase());

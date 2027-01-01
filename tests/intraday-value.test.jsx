@@ -44,6 +44,27 @@ describe('the portfolio through the market day', () => {
     ]);
   });
 
+  it('adds a live point at the time now while the day is under way', () => {
+    const intraday = { 'AAA.TO': { previousClose: 10, points: INTRADAY['AAA.TO'].points.slice(0, 2) }, BBB: INTRADAY.BBB };
+    const result = intradayValuePoints({
+      holdings: HOLDINGS,
+      intraday,
+      currency: 'CAD',
+      usdToCad: 1.5,
+      // 11:00 AM Toronto; AAA at 11.5 live, BBB's quote in the wrong currency is left out
+      liveQuotes: { 'AAA.TO': { price: 11.5, currency: 'CAD' }, BBB: { price: 95, currency: 'CAD' } },
+      now: new Date('2026-12-23T16:00:00.000Z'),
+    });
+    expect(result.points.at(-1)).toEqual({ minutes: 660, value: 115 + 135 + 300, live: true });
+    expect(result.moves.total).toBeCloseTo(15 - 15);
+  });
+
+  it('adds no live point after the close or on another day', () => {
+    const base = { holdings: HOLDINGS, intraday: INTRADAY, currency: 'CAD', usdToCad: 1.5, liveQuotes: { 'AAA.TO': { price: 13, currency: 'CAD' } } };
+    expect(intradayValuePoints({ ...base, now: new Date('2026-12-23T21:30:00.000Z') }).points.some((p) => p.live)).toBe(false);
+    expect(intradayValuePoints({ ...base, now: new Date('2026-12-24T16:00:00.000Z') }).points.some((p) => p.live)).toBe(false);
+  });
+
   it('takes the exchanges’ last day, not a crypto price from the weekend', () => {
     const result = intradayValuePoints({
       holdings: [...HOLDINGS, { ticker: 'BTC', quantity: 1, currency: 'CAD', assetType: 'crypto', currentPrice: 100 }],
