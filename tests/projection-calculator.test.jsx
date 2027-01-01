@@ -54,6 +54,15 @@ describe('Portfolio Return Projection Calculator', () => {
     expect(perYear).toBeLessThan(monthlyNeededForGoal({ goal: 100000, years: 10, annualReturnPct: 7 }) * 12);
   });
 
+  it('turns the CAD account limits into USD when the amounts are in USD', () => {
+    const limit = getTfsaAnnualLimit(new Date().getFullYear());
+    // $20,000 USD a year with no room known: FHSA gets its $8,000 CAD, TFSA the TFSA limit in CAD
+    const split = allocateByAccount({ totals: [20000], fhsaPlan: 20000, usdToCad: 1.6 });
+    expect(split.FHSA[0]).toBeCloseTo(8000 / 1.6, 6);
+    expect(split.TFSA[0]).toBeCloseTo(limit / 1.6, 6);
+    expect(split.Other[0]).toBeCloseTo(20000 - 8000 / 1.6 - limit / 1.6, 6);
+  });
+
   it('splits each year’s money: FHSA until it is full, RRSP, the rest to TFSA, then a regular account', () => {
     const split = allocateByAccount({
       totals: Array(5).fill(30000),

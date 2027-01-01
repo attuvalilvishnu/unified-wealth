@@ -264,9 +264,9 @@ export function monthlyNeededForGoal({ goal = 0, years = 1, every = 'month', ...
 
 export const SPLIT_ACCOUNTS = ['TFSA', 'RRSP', 'FHSA', 'RESP', 'Other'];
 // The latest TFSA limit the CRA has announced (from the limits table)
-const TFSA_YEARLY_ROOM = getTfsaAnnualLimit(new Date().getFullYear());
-const FHSA_YEARLY_ROOM = 8000;
-const FHSA_CARRY_MAX = 8000;
+const TFSA_YEARLY_ROOM_CAD = getTfsaAnnualLimit(new Date().getFullYear());
+const FHSA_YEARLY_ROOM_CAD = 8000;
+const FHSA_CARRY_MAX_CAD = 8000;
 // RESP, from canada.ca: $50,000 lifetime per child; the basic CESG is 20% of what goes in, at
 // most $500 a year ($2,500 put in) and $7,200 in a lifetime
 // https://www.canada.ca/en/revenue-agency/services/tax/individuals/topics/registered-education-savings-plans-resps/canada-education-savings-programs-cesp/canada-education-savings-grant-cesg.html
@@ -291,11 +291,18 @@ export function allocateByAccount({
   respPlan = 0,
   room = {},
   withNextYear = false,
+  // CAD for one unit of the amounts: 1 in CAD, the exchange rate when they are in USD. The
+  // limits are the CRA's, in CAD, so they are turned into the amounts' currency
+  usdToCad = 1,
 } = {}) {
   const out = { TFSA: [], RRSP: [], FHSA: [], RESP: [], Other: [] };
   const amount = (value) => Math.max(0, Number(value) || 0);
-  let fhsaLifetimeLeft = room.fhsaLifetime == null ? 40000 : amount(room.fhsaLifetime);
-  let respLifetimeLeft = room.respLifetime == null ? RESP_LIFETIME : amount(room.respLifetime);
+  const scale = Number(usdToCad) > 0 ? Number(usdToCad) : 1;
+  const TFSA_YEARLY_ROOM = TFSA_YEARLY_ROOM_CAD / scale;
+  const FHSA_YEARLY_ROOM = FHSA_YEARLY_ROOM_CAD / scale;
+  const FHSA_CARRY_MAX = FHSA_CARRY_MAX_CAD / scale;
+  let fhsaLifetimeLeft = room.fhsaLifetime == null ? 40000 / scale : amount(room.fhsaLifetime);
+  let respLifetimeLeft = room.respLifetime == null ? RESP_LIFETIME / scale : amount(room.respLifetime);
   let fhsaCarry = 0;
   let tfsaCarry = 0;
   totals.forEach((rawTotal, index) => {
@@ -338,10 +345,12 @@ export function allocateByAccount({
  * left (`grantsLeft`, $7,200 less what was already paid) runs out. It also ends the year the
  * child turns 17, which this does not know.
  */
-export function respGrantsByYear(amounts = [], grantsLeft = RESP_GRANT.lifetimeMax) {
+export function respGrantsByYear(amounts = [], grantsLeft = RESP_GRANT.lifetimeMax, usdToCad = 1) {
+  // The grant's limits are in CAD: in the amounts' currency when they are in USD
+  const scale = Number(usdToCad) > 0 ? Number(usdToCad) : 1;
   let left = Math.max(0, Number(grantsLeft) || 0);
   return amounts.map((value) => {
-    const grant = Math.min(Math.max(0, Number(value) || 0) * RESP_GRANT.rate, RESP_GRANT.yearlyMax, left);
+    const grant = Math.min(Math.max(0, Number(value) || 0) * RESP_GRANT.rate, RESP_GRANT.yearlyMax / scale, left);
     left -= grant;
     return grant;
   });
@@ -367,12 +376,14 @@ export function buildSplitProjection({
   withNextYear = false,
   perAccount = {},
   maxYears = 20,
+  usdToCad = 1,
   ...assumptions
 } = {}) {
   const years = Math.max(1, Math.min(50, Math.round(Number(maxYears) || 20)));
   const totals = yearlyAmounts({ ...assumptions, years });
-  const amounts = allocateByAccount({ totals, fhsaPlan, rrspPlan, respPlan, room, withNextYear });
-  const grants = respGrantsByYear(amounts.RESP, room.respGrantsLeft ?? RESP_GRANT.lifetimeMax);
+  const amounts = allocateByAccount({ totals, fhsaPlan, rrspPlan, respPlan, room, withNextYear, usdToCad });
+  const scale = Number(usdToCad) > 0 ? Number(usdToCad) : 1;
+  const grants = respGrantsByYear(amounts.RESP, room.respGrantsLeft ?? RESP_GRANT.lifetimeMax / scale, usdToCad);
   const byAccount = {};
   for (const name of SPLIT_ACCOUNTS) {
     byAccount[name] = buildReturnProjection({

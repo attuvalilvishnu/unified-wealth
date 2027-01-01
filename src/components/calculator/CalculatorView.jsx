@@ -31,7 +31,7 @@ import {
 } from '@/lib/portfolio/projectionCalculator';
 import { formatCurrency, formatEstimate, HIDDEN_AMOUNT } from '@/utils/format';
 import { PlanSheet } from './PlanSheet';
-import { SAVED_PLAN_FIELDS, cleanCalculatorPlan } from '@/lib/portfolio/calculatorPlan';
+import { SAVED_PLAN_FIELDS, cleanCalculatorPlan, planInCurrency } from '@/lib/portfolio/calculatorPlan';
 import { historySpan } from '@/lib/portfolio/savedMixes';
 import { ProjectionChart } from './ProjectionChart';
 import styles from './CalculatorView.module.css';
@@ -331,13 +331,17 @@ export function CalculatorView({
     };
   }, [accounts, transactions, contributionEntries, fxRate, displayCurrency, roomOverrides]);
 
-  // What the user changed, kept per accounts shown and currency
+  // What the user changed, kept per accounts shown and currency (typed in the currency shown)
   const [changes, setChanges] = useState({});
   const key = `${scope}:${displayCurrency}`;
   const changed = changes[key] || {};
-  // Saved choices for these accounts; never today's value or dividend yield, which come from the portfolio
+  // Saved choices for these accounts; never today's value or dividend yield, which come from the portfolio.
+  // One plan for both currencies, saved in CAD (as the plans saved before were) and shown in USD on request
+  const planRate = displayCurrency === 'USD' ? Number(fxRate?.rate) || 1 : 1;
+  const savedKey = `${scope}:CAD`;
   const [saved, setSaved] = useState(savedPlans || {});
-  const savedPlan = saved[key] || null;
+  const savedPlanCad = saved[savedKey] || null;
+  const savedPlan = useMemo(() => planInCurrency(savedPlanCad, planRate), [savedPlanCad, planRate]);
   const [saveState, setSaveState] = useState('idle');
   // What each field would be without a change: the saved plan, or else the default
   const fallbacks = {};
@@ -366,14 +370,14 @@ export function CalculatorView({
       const res = await fetch('/api/profile', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ calculatorPlan: { key, plan } }),
+        body: JSON.stringify({ calculatorPlan: { key: savedKey, plan } }),
       });
       if (!res.ok) throw new Error('save failed');
       const { calculatorPlan } = await res.json();
       setSaved((prev) => {
         const next = { ...prev };
-        if (calculatorPlan) next[key] = calculatorPlan;
-        else delete next[key];
+        if (calculatorPlan) next[savedKey] = calculatorPlan;
+        else delete next[savedKey];
         return next;
       });
       // What was saved is no longer a change; today's value and yield stay as tried
@@ -394,7 +398,8 @@ export function CalculatorView({
       if (changedFields.includes(field)) chosen[field] = changed[field];
     });
     // An emptied goal box means no goal
-    const plan = { ...(savedPlan || {}), ...chosen };
+    // What was changed, into CAD; what was not stays as saved
+    const plan = { ...(savedPlanCad || {}), ...planInCurrency(chosen, planRate, { toCad: true }) };
     if (changedFields.includes('goal') && changed.goal === '') delete plan.goal;
     storePlan(cleanCalculatorPlan(plan), { closeAfter: true });
   };
@@ -439,12 +444,12 @@ export function CalculatorView({
   const split = canSplit && pick('splitByAccount', false);
   const fhsaYearly = pick(
     'fhsaYearly',
-    accountLive.FHSA.has && (room.fhsaLifetime == null || room.fhsaLifetime > 0) ? 8000 : 0
+    accountLive.FHSA.has && (room.fhsaLifetime == null || room.fhsaLifetime > 0) ? Math.round(8000 / planRate) : 0
   );
   const rrspYearly = pick('rrspYearly', accountLive.RRSP.has ? room.rrspContributed : 0);
   const respYearly = pick(
     'respYearly',
-    accountLive.RESP.has && (room.respLifetime == null || room.respLifetime > 0) ? RESP_GRANT_YEARLY : 0
+    accountLive.RESP.has && (room.respLifetime == null || room.respLifetime > 0) ? Math.round(RESP_GRANT_YEARLY / planRate) : 0
   );
   const planned = { FHSA: fhsaYearly, RRSP: rrspYearly, RESP: respYearly };
   const accountReturn = {
@@ -464,7 +469,7 @@ export function CalculatorView({
       set('splitByAccount', true);
       set(`${field}Pct`, mix.returnPct);
       set(`${field}Mix`, mix.id);
-      if (mix.account === 'RESP' && !(Number(respYearly) > 0)) set('respYearly', RESP_GRANT_YEARLY);
+      if (mix.account === 'RESP' && !(Number(respYearly) > 0)) set('respYearly', Math.round(RESP_GRANT_YEARLY / planRate));
     } else {
       setReturn(mix.returnPct, mix);
     }
@@ -540,6 +545,8 @@ export function CalculatorView({
       respPlan: Number(respYearly) || 0,
       room,
       withNextYear,
+      // The account limits are in CAD; the amounts here are in the currency shown
+      usdToCad: planRate,
     };
   };
   const project = (maxYears) =>
@@ -592,6 +599,7 @@ export function CalculatorView({
             respPlan: Number(respYearly) || 0,
             room,
             withNextYear,
+            usdToCad: planRate,
           })
         : null;
     const share = (name) => Math.round((firstYear ? firstYear[name][0] : 0) * toCad);
@@ -628,10 +636,10 @@ export function CalculatorView({
       room.fhsa === null
         ? null
         : Math.min(
-            room.fhsa + (withNextYear ? 8000 : 0),
+            room.fhsa + (withNextYear ? 8000 / planRate : 0),
             room.fhsaLifetime === null ? Infinity : room.fhsaLifetime
           ),
-    RRSP: room.rrsp === null ? null : room.rrsp + (withNextYear ? getRrspDollarLimit(nextYear) : 0),
+    RRSP: room.rrsp === null ? null : room.rrsp + (withNextYear ? getRrspDollarLimit(nextYear) / planRate : 0),
     RESP: room.respLifetime,
   };
   const overLimit = (name) =>
@@ -1229,7 +1237,7 @@ export function CalculatorView({
                     <button
                       type="button"
                       className={styles.suggest}
-                      onClick={() => set('respYearly', RESP_GRANT_YEARLY)}
+                      onClick={() => set('respYearly', Math.round(RESP_GRANT_YEARLY / planRate))}
                     >
                       Saving for a child? Add an RESP
                     </button>

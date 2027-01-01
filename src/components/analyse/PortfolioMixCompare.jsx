@@ -56,6 +56,7 @@ import {
 } from '@/lib/market/portfolioMix';
 import { PillSwitch } from '@/components/common/PillSwitch';
 import { formatCurrency, formatEstimate } from '@/utils/format';
+import { usePreferences } from '@/components/layout/PreferencesContext';
 import { MAX_SAVED_MIXES, newMixId } from '@/lib/portfolio/savedMixes';
 import styles from './PortfolioMixCompare.module.css';
 // The amount boxes look as they do on My plan
@@ -131,10 +132,18 @@ const pct = (v, decimals = 1, signed = false) =>
   v === null || v === undefined || !Number.isFinite(v)
     ? '—'
     : `${signed && v > 0 ? '+' : ''}${(v * 100).toFixed(decimals)}%`;
-const money = (v) => formatCurrency(v, 'CAD', { decimals: 0 });
-const signedMoney = (v) => (v > 0 ? `+${money(v)}` : money(v));
-// Rounded to read at a glance in the result cards: $53.5K, $1.1M
-const short = (v) => formatEstimate(v, 'CAD');
+// The comparison is in CAD. With the page in USD its amounts say so (`tag` ' CAD'), so they
+// aren't read as US dollars
+function moneyFormats(tag = '') {
+  const money = (v) => `${formatCurrency(v, 'CAD', { decimals: 0 })}${tag}`;
+  return {
+    money,
+    signedMoney: (v) => (v > 0 ? `+${money(v)}` : money(v)),
+    // Rounded to read at a glance in the result cards: $53.5K, $1.1M
+    short: (v) => `${formatEstimate(v, 'CAD')}${tag}`,
+  };
+}
+const CAD_FORMATS = moneyFormats();
 const monthLabel = (month) =>
   new Intl.DateTimeFormat('en-CA', {
     month: 'short',
@@ -343,7 +352,9 @@ function fromPlanNote({
   planYears,
   accountWord,
   hasPlan,
+  fmt = CAD_FORMATS,
 }) {
+  const { money } = fmt;
   const parts = [];
   if (fromPlan.start) parts.push(`the start is what your ${accountWord} holds today`);
   if (fromPlan.monthly)
@@ -399,7 +410,7 @@ function PastChart({
   lines,
   label,
   gain = false,
-  format = money,
+  format = CAD_FORMATS.money,
   pointLabels = null,
   axisTicks = null,
 }) {
@@ -580,7 +591,8 @@ function ChartViewSwitch({ value, onChange }) {
 }
 
 /** The typical amount for each mix at the end of each year ahead, from the replays. */
-function AheadChart({ outcome, names, colors, start, monthly, view }) {
+function AheadChart({ outcome, names, colors, start, monthly, view, fmt = CAD_FORMATS }) {
+  const { money, signedMoney } = fmt;
   const n = outcome.years + 1;
   const deposited = (y) => start + monthly * 12 * y;
   const every = outcome.years <= 10 ? 1 : 5;
@@ -613,7 +625,8 @@ function AheadChart({ outcome, names, colors, start, monthly, view }) {
   );
 }
 
-function OutcomeRanges({ outcome, names, colors }) {
+function OutcomeRanges({ outcome, names, colors, fmt = CAD_FORMATS }) {
+  const { money, short } = fmt;
   const lo = Math.min(outcome.deposited, ...outcome.mixes.map((m) => m.low));
   const hi = Math.max(...outcome.mixes.map((m) => m.high));
   const at = (v) => `${(((v - lo) / (hi - lo || 1)) * 100).toFixed(2)}%`;
@@ -691,7 +704,7 @@ const futureDividends = (r, k) =>
   r.dividendYears[k].years[r.dividendYears[k].years.length - 1].paid;
 const withUnknown = (text, { missing }) => `${text}${missing > 0 ? ' (part unknown)' : ''}`;
 /** The side-by-side table, in groups: [label, cell(result, k), indented] */
-const TABLE_GROUPS = (years) => [
+const TABLE_GROUPS = (years, { money, short, signedMoney } = CAD_FORMATS) => [
   {
     title: 'Returns',
     rows: [
@@ -770,6 +783,10 @@ function MixCompare({
   // Real money in and out each month, by kind of account ({ ALL, TFSA, … }: month → CAD)
   deposits = null,
 }) {
+  // The amounts are in CAD, named so when the page is in USD
+  const { displayCurrency } = usePreferences();
+  const fmt = useMemo(() => moneyFormats(displayCurrency === 'USD' ? ' CAD' : ''), [displayCurrency]);
+  const { money, signedMoney, short } = fmt;
   // What was last entered on this device, else your example to start from
   const [saved] = useState(readSavedMixes);
   const [mixes, setMixes] = useState(saved?.mixes || DEFAULT_MIXES);
@@ -2021,6 +2038,7 @@ function MixCompare({
                   start={result.startAmount}
                   monthly={result.monthlyAmount}
                   view={chartView}
+                  fmt={fmt}
                 />
                 <p className={styles.chartNote}>
                   The middle of 2,000 replays of the past months for each year: half ended higher
@@ -2031,7 +2049,7 @@ function MixCompare({
 
               <div className={styles.panel}>
                 <h3 className={styles.subTitle}>The range after {years} years</h3>
-                <OutcomeRanges outcome={result.outcome} names={names} colors={colors} />
+                <OutcomeRanges outcome={result.outcome} names={names} colors={colors} fmt={fmt} />
               </div>
 
               <div className={styles.panel}>
@@ -2312,7 +2330,7 @@ function MixCompare({
                         ))}
                       </tr>
                     </thead>
-                    {TABLE_GROUPS(years).map(({ title, rows }) => (
+                    {TABLE_GROUPS(years, fmt).map(({ title, rows }) => (
                       <tbody key={title}>
                         <tr className={styles.groupRow}>
                           <th scope="rowgroup" colSpan={names.length + 1}>
@@ -2496,6 +2514,7 @@ function MixCompare({
                   planYears,
                   accountWord,
                   hasPlan: Boolean(plan),
+                  fmt,
                 })}
                 {!allFromPlan && (
                   <button type="button" className={styles.linkBtn} onClick={backToPlan}>

@@ -30,6 +30,28 @@ export const SAVED_PLAN_FIELDS = [
 ];
 export const MAX_SAVED_PLANS = 40;
 
+// The amounts in a plan: saved in CAD, one plan for both currencies, and shown in USD when the
+// page is in USD
+export const PLAN_MONEY_FIELDS = ['monthly', 'yearly', 'goal', 'fhsaYearly', 'rrspYearly', 'respYearly'];
+
+/**
+ * A plan's amounts from CAD into the currency shown (`usdToCad`: CAD for one USD, or 1 in CAD),
+ * to whole dollars; an empty goal stays empty. `toCad` goes the other way, for saving.
+ */
+export function planInCurrency(plan, usdToCad, { toCad = false } = {}) {
+  if (!plan) return plan;
+  const rate = Number(usdToCad) > 0 ? Number(usdToCad) : 1;
+  if (rate === 1) return plan;
+  const next = { ...plan };
+  for (const field of PLAN_MONEY_FIELDS) {
+    const value = next[field];
+    if (value === undefined || value === null || value === '' || !Number.isFinite(Number(value))) continue;
+    const converted = toCad ? Number(value) * rate : Number(value) / rate;
+    next[field] = toCad ? Math.round(converted * 100) / 100 : Math.round(converted);
+  }
+  return next;
+}
+
 /** Keeps only fields that can be saved, with sensible values; null when nothing is left. */
 export function cleanCalculatorPlan(plan) {
   if (!plan || typeof plan !== 'object' || Array.isArray(plan)) return null;

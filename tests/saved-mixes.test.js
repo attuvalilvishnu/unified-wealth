@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { cleanSavedMix, historySpan, readSavedMixList, withSavedMix } from '@/lib/portfolio/savedMixes';
-import { cleanCalculatorPlan } from '@/lib/portfolio/calculatorPlan';
+import { cleanCalculatorPlan, planInCurrency } from '@/lib/portfolio/calculatorPlan';
 
 const mix = (id, name, extra = {}) => ({
   id,
@@ -49,5 +49,18 @@ describe('saved mixes', () => {
       returnPct: 9,
       returnMix: 'mix-1',
     });
+  });
+});
+
+describe('One plan for both currencies', () => {
+  it('shows the CAD plan in USD and saves a USD change back in CAD', () => {
+    const cad = { yearly: 33000, goal: 1000000, fhsaYearly: 8000, years: 10, returnPct: 7, addEvery: 'year' };
+    const usd = planInCurrency(cad, 1.4);
+    // Amounts convert, to whole dollars; years, returns and choices stay as they are
+    expect(usd).toEqual({ yearly: 23571, goal: 714286, fhsaYearly: 5714, years: 10, returnPct: 7, addEvery: 'year' });
+    expect(planInCurrency({ yearly: 10000, goal: '' }, 1.4, { toCad: true })).toEqual({ yearly: 14000, goal: '' });
+    // In CAD nothing changes
+    expect(planInCurrency(cad, 1)).toBe(cad);
+    expect(planInCurrency(null, 1.4)).toBeNull();
   });
 });
