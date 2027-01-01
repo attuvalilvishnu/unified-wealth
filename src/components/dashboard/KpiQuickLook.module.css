@@ -1,0 +1,62 @@
+/* The first line under the amount: the return, or what the amount is */
+.lead {
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+
+/* The notes under the amount, in full (they wrap) */
+.line {
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+/* To the full page, in the drawer's header */
+.openPage {
+  display: inline-flex;
+  align-items: center;
+  white-space: nowrap;
+  gap: 4px;
+  min-height: 32px;
+  padding: 6px 12px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-pill);
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.openPage:hover {
+  border-color: var(--border-default);
+  color: var(--text-primary);
+}
+
+.yearRow {
+  display: grid;
+  grid-template-columns: 48px minmax(0, 1fr) auto;
+  gap: 12px;
+}
+
+.bar {
+  height: 6px;
+  overflow: hidden;
+  border-radius: var(--radius-pill);
+  background-color: var(--bg-surface-subtle);
+}
+
+.barFill {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background-color: var(--accent-emerald-bright);
+}
+
+/* A phone: just the arrow, so the close button keeps its place in the header */
+@media (max-width: 640px) {
+  .openText {
+    display: none;
+  }
+
+  .openPage {
+    padding: 6px 9px;
+  }
+}

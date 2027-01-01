@@ -4,6 +4,7 @@ import { statementGrowthOf } from '@/lib/portfolio/planAccounts';
 import { useState } from 'react';
 import Link from 'next/link';
 import { ChevronRight } from 'lucide-react';
+import { Modal } from '@/components/common/Modal';
 import { DividendsHeading } from '@/components/dividends/DividendsHeading';
 import { usePreferences } from '@/components/layout/PreferencesContext';
 import {
@@ -20,6 +21,7 @@ import {
   formatSymbol,
   HIDDEN_AMOUNT,
 } from '@/utils/format';
+import { KpiQuickLook } from './KpiQuickLook';
 import styles from './KpiGrid.module.css';
 
 export const RETURN_UNAVAILABLE_REASONS = {
@@ -50,7 +52,10 @@ export function KpiGrid({
   show = ['investments', 'dividends', 'cash'],
 }) {
   const { hideBalances, brokerageLabel } = usePreferences();
-  const [dividendPeriod, setDividendPeriod] = useState('ALL');
+  // Opens on next year's expected dividends; all time or a year is a pick away
+  const [dividendPeriod, setDividendPeriod] = useState(EXPECTED_PERIOD);
+  // The figure opened in a quick look (a drawer), if any
+  const [lookAt, setLookAt] = useState(null);
   const { totals, displayCurrency, holdings = [] } = summary;
   const money = (value, currency = displayCurrency) =>
     hideBalances ? HIDDEN_AMOUNT : formatCurrency(value, currency);
@@ -123,6 +128,7 @@ export function KpiGrid({
           period={dividendPeriod}
           onChange={setDividendPeriod}
           linked
+          titleOnly
         />
       ),
       detail:
@@ -138,7 +144,7 @@ export function KpiGrid({
         ),
       note:
         dividendPeriod === 'ALL' || dividendPeriod === EXPECTED_PERIOD
-          ? `About ${money(dividends.totals.expectedNextYearMonthly)} a month`
+          ? `About ${money(dividends.totals.expectedNextYear / 12)} a month`
           : null,
     },
     {
@@ -153,6 +159,13 @@ export function KpiGrid({
 
   // In the order picked for the card.
   const shown = show.map((id) => stats.find((stat) => stat.id === id)).filter(Boolean);
+  const looking = stats.find((stat) => stat.id === lookAt) || null;
+  const periodLabel =
+    dividendPeriod === 'ALL'
+      ? 'All time'
+      : dividendPeriod === EXPECTED_PERIOD
+        ? `${dividends.nextYear} expected`
+        : `In ${dividendPeriod}`;
   return (
     <section
       className={styles.kpiGrid}
@@ -161,20 +174,22 @@ export function KpiGrid({
     >
       {shown.map((stat) => (
         <div key={stat.id} className={styles.stat}>
-          {stat.heading ? (
-            <div className={`${styles.statLink} tabular-nums`}>
-              {stat.heading}
-              <StatText stat={stat} money={money} />
-            </div>
-          ) : (
-            <Link href={stat.href} className={`${styles.statLink} tabular-nums`}>
-              <span className={styles.label}>
+          {/* The whole card opens a quick look; its title (and the period) sit above, as links */}
+          <button
+            type="button"
+            className={styles.peek}
+            onClick={() => setLookAt(stat.id)}
+            aria-label={`Quick look: ${stat.label || 'Dividends'}`}
+          />
+          <div className={`${styles.statLink} tabular-nums`}>
+            {stat.heading || (
+              <Link href={stat.href} className={styles.label}>
                 {stat.label}
                 <ChevronRight size={15} aria-hidden="true" />
-              </span>
-              <StatText stat={stat} money={money} />
-            </Link>
-          )}
+              </Link>
+            )}
+            <StatText stat={stat} money={money} />
+          </div>
           {stat.action && (
             <Link href={stat.action.href} className={styles.action}>
               {stat.action.label}
@@ -182,6 +197,27 @@ export function KpiGrid({
           )}
         </div>
       ))}
+      <Modal
+        open={Boolean(looking)}
+        onClose={() => setLookAt(null)}
+        title={looking ? looking.label || 'Dividends' : ''}
+        drawer
+      >
+        {looking && (
+          <KpiQuickLook
+            kind={looking.id}
+            summary={summary}
+            dividends={dividends}
+            periodDividends={periodDividends}
+            period={dividendPeriod}
+            periodLabel={periodLabel}
+            value={looking.value}
+            detail={looking.detail}
+            note={looking.note}
+            money={money}
+          />
+        )}
+      </Modal>
     </section>
   );
 }

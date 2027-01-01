@@ -166,3 +166,16 @@
     padding-bottom: env(safe-area-inset-bottom);
   }
 }
+
+/* A drawer's title gives way to its header actions (shortened with …), never the close button */
+.drawer .header > h3 {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.drawer .headerActions {
+  flex-shrink: 0;
+}

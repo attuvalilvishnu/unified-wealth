@@ -16,6 +16,8 @@ export function DividendsHeading({
   onChange,
   linked = false,
   withExpected = true,
+  // With `linked`: only the title opens the page, so the card around it can do something else
+  titleOnly = false,
 }) {
   const title = period === EXPECTED_PERIOD ? 'Dividends expected' : 'Dividends earned';
   // The chosen year stays listed after switching to a brokerage that paid nothing that year.
@@ -31,7 +33,10 @@ export function DividendsHeading({
   return (
     <div className={styles.heading}>
       {linked ? (
-        <Link href={dividendsHref(period)} className={styles.link}>
+        <Link
+          href={dividendsHref(period)}
+          className={`${styles.link} ${titleOnly ? styles.titleOnly : ''}`}
+        >
           {title}
           <ChevronRight size={16} className={styles.chevron} aria-hidden="true" />
         </Link>

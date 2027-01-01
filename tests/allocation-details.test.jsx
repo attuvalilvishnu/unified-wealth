@@ -72,3 +72,38 @@ describe('What a slice is made of', () => {
     expect(within(drawer).getByText('Cash · TFSA')).toBeInTheDocument();
   });
 });
+
+describe('One brokerage’s dividends in the quick look', () => {
+  it('splits paid and expected dividends by brokerage', async () => {
+    const { buildDividendAnalytics, EXPECTED_PERIOD } = await import('@/lib/portfolio/dividends');
+    const { brokerDividends } = await import('@/components/dashboard/KpiQuickLook');
+    // Made-up accounts and figures: the same fund held at two brokers, 3 shares to 1
+    const paid = (id, broker, amount, date) => ({
+      id, ticker: 'XEQT.TO', transactionType: 'DIVIDEND', totalAmount: amount, currency: 'CAD',
+      transactionDate: date, brokerageName: broker, accountName: 'TFSA', accountId: broker,
+    });
+    const analytics = buildDividendAnalytics({
+      transactions: [
+        paid('1', 'One', 30, '2026-03-30'),
+        paid('2', 'Two', 10, '2026-03-30'),
+        paid('3', 'One', 30, '2026-06-29'),
+        paid('4', 'Two', 10, '2026-06-29'),
+        paid('5', 'One', 25, '2025-12-29'),
+      ],
+      holdings: [
+        { ticker: 'XEQT.TO', quantity: 300, marketValue: 9000, currency: 'CAD', accountId: 'One', brokerageName: 'One', accountName: 'TFSA' },
+        { ticker: 'XEQT.TO', quantity: 100, marketValue: 3000, currency: 'CAD', accountId: 'Two', brokerageName: 'Two', accountName: 'TFSA' },
+      ],
+      fxRate: { rate: 1.4 },
+      displayCurrency: 'CAD',
+      referenceDate: '2026-12-14',
+    });
+    const two = brokerDividends(analytics, 'ALL', 'Two');
+    expect(two.total).toBe(20);
+    expect(two.years).toEqual([{ year: 2026, total: 20 }]);
+    expect(brokerDividends(analytics, '2025', 'One').total).toBe(25);
+    // Next year: a quarter of the expected dividend, by the shares held there
+    const expected = brokerDividends(analytics, EXPECTED_PERIOD, 'Two');
+    expect(expected.total).toBeCloseTo(analytics.totals.expectedNextYear / 4, 2);
+  });
+});

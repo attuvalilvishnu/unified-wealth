@@ -84,19 +84,52 @@ describe('Dashboard', () => {
     expect(hero).not.toHaveTextContent('all time');
   });
 
-  it('shows each metric once, linked to its page', () => {
+  it('shows each metric once, its title linked to its page', () => {
     renderDashboard();
     const metrics = screen.getByRole('region', { name: 'Portfolio metrics' });
     const tile = (name) => within(metrics).getByRole('link', { name });
-    expect(tile(/^Investments/)).toHaveTextContent('$144,779.32');
+    const card = (name) =>
+      within(metrics).getByRole('button', { name: `Quick look: ${name}` }).parentElement;
+    expect(card('Investments')).toHaveTextContent('$144,779.32');
     expect(tile(/^Investments/)).toHaveAttribute('href', '/portfolio');
-    expect(tile(/^Cash/)).toHaveTextContent('$9,096.03');
-    expect(tile(/^Cash/)).toHaveTextContent('$5,100.75 CAD · $2,790.00 USD');
+    expect(card('Cash')).toHaveTextContent('$9,096.03');
+    expect(card('Cash')).toHaveTextContent('$5,100.75 CAD · $2,790.00 USD');
     expect(tile(/^Cash/)).toHaveAttribute('href', '/accounts/cash');
-    expect(tile(/^Dividends earned/)).toHaveAttribute('href', '/dividends');
-    fireEvent.click(within(metrics).getByRole('button', { name: 'Dividend period' }));
-    fireEvent.click(screen.getByRole('option', { name: /expected/ }));
+    // Opens on next year's expected dividends
     expect(tile(/^Dividends expected/)).toHaveAttribute('href', '/dividends?period=expected');
+    fireEvent.click(within(metrics).getByRole('button', { name: 'Dividend period' }));
+    fireEvent.click(screen.getByRole('option', { name: 'All time' }));
+    expect(tile(/^Dividends earned/)).toHaveAttribute('href', '/dividends');
+  });
+
+  it('opens a quick look of a figure without leaving the page', () => {
+    renderDashboard();
+    const metrics = screen.getByRole('region', { name: 'Portfolio metrics' });
+    fireEvent.click(within(metrics).getByRole('button', { name: 'Quick look: Investments' }));
+    let drawer = screen.getByRole('dialog', { name: 'Investments' });
+    expect(within(drawer).getByRole('link', { name: /Open Portfolio/ })).toHaveAttribute(
+      'href',
+      '/portfolio'
+    );
+    expect(within(drawer).getByRole('region', { name: /^Top holdings/ })).toBeInTheDocument();
+    // One brokerage's holdings only
+    fireEvent.click(within(drawer).getByRole('button', { name: 'Broker' }));
+    fireEvent.click(screen.getByRole('option', { name: 'Questrade' }));
+    expect(drawer).toHaveTextContent('Invested at Questrade');
+    expect(drawer).not.toHaveTextContent('total return');
+    fireEvent.click(within(drawer).getByRole('button', { name: 'Close modal' }));
+
+    fireEvent.click(within(metrics).getByRole('button', { name: 'Quick look: Cash' }));
+    drawer = screen.getByRole('dialog', { name: 'Cash' });
+    expect(within(drawer).getByRole('region', { name: /^By account/ })).toBeInTheDocument();
+    fireEvent.click(within(drawer).getByRole('button', { name: 'Broker' }));
+    fireEvent.click(screen.getByRole('option', { name: 'Questrade' }));
+    expect(drawer).toHaveTextContent('Cash at Questrade');
+    fireEvent.click(within(drawer).getByRole('button', { name: 'Close modal' }));
+
+    fireEvent.click(within(metrics).getByRole('button', { name: 'Quick look: Dividends' }));
+    drawer = screen.getByRole('dialog', { name: 'Dividends' });
+    expect(within(drawer).getByRole('region', { name: 'By year' })).toBeInTheDocument();
   });
 
   it('links to the transfer review when money moved between brokerages is unmarked', () => {

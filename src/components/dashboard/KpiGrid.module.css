@@ -31,8 +31,42 @@
   color: inherit;
 }
 
-.statLink:hover .label {
+.label:hover {
   color: var(--text-primary);
+}
+
+/* The whole card, under its content: opens the quick look */
+.peek {
+  position: absolute;
+  inset: -8px;
+  z-index: 0;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
+  cursor: pointer;
+}
+
+.peek:hover {
+  background-color: var(--bg-surface-subtle);
+}
+
+.peek:focus-visible {
+  outline: 2px solid var(--border-strong);
+}
+
+/* The content lets clicks through to the card, except its links and the period picker */
+.statLink {
+  position: relative;
+  z-index: 1;
+  pointer-events: none;
+}
+
+.statLink a,
+.statLink button,
+.action {
+  position: relative;
+  z-index: 1;
+  pointer-events: auto;
 }
 
 .label {

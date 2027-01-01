@@ -24,6 +24,11 @@
   content: '';
 }
 
+/* Only the title is the link: no area over the card */
+.titleOnly::after {
+  content: none;
+}
+
 /* The press effect would shrink the area above to the title and lose the click. */
 a.link[href]:active {
   transform: none;

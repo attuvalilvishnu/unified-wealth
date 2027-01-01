@@ -136,9 +136,10 @@ describe('Responsive UI & financial component rendering', () => {
     );
 
     const metrics = screen.getByRole('region', { name: 'Portfolio metrics' });
-    expect(within(metrics).getByRole('link', { name: /^Investments/ })).toHaveTextContent(
-      '+$10.00 (+10.00%) total return'
-    );
+    // The card: its quick-look button sits beside the figures
+    const card = within(metrics).getByRole('button', { name: 'Quick look: Investments' })
+      .parentElement;
+    expect(card).toHaveTextContent('+$10.00 (+10.00%) total return');
     // Only the total return is shown, not a second percentage for current holdings.
     expect(metrics.textContent.match(/%/g)).toHaveLength(1);
     expect(screen.getByText('+ 10.00% all time')).toBeInTheDocument();
