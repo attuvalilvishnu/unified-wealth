@@ -1,7 +1,9 @@
 import { convertCurrency } from './calculator';
 import { getContributionYear } from './contributions';
 
-// CRA annual limits (CAD). Update yearly when CRA announces indexed amounts.
+// CRA annual limits (CAD), from canada.ca "MP, DB, RRSP, DPSP and TFSA limits" (checked
+// 2027-01-01, page dated 2026-12-01). Add each year's figure once the CRA announces it.
+// https://www.canada.ca/en/revenue-agency/services/tax/registered-plans-administrators/pspa/mp-rrsp-dpsp-tfsa-limits-ympe.html
 export const TFSA_ANNUAL_LIMITS = {
   2009: 5000,
   2010: 5000,
@@ -21,6 +23,7 @@ export const TFSA_ANNUAL_LIMITS = {
   2024: 7000,
   2025: 7000,
   2026: 7000,
+  2027: 7500,
 };
 
 export const RRSP_DOLLAR_LIMITS = {
@@ -31,6 +34,8 @@ export const RRSP_DOLLAR_LIMITS = {
   2024: 31560,
   2025: 32490,
   2026: 33810,
+  2027: 35390,
+  2028: 36390,
 };
 
 export const FHSA_ANNUAL_LIMIT = 8000;
@@ -51,6 +56,11 @@ function latestKnown(table, year) {
     .filter((y) => y <= yr)
     .sort((a, b) => b - a);
   return years.length > 0 ? table[years[0]] : null;
+}
+
+/** Whether the CRA has announced the TFSA limit for `year` (it is in the table). */
+export function isTfsaLimitAnnounced(year) {
+  return TFSA_ANNUAL_LIMITS[Number(year)] != null;
 }
 
 export function getTfsaAnnualLimit(year) {
@@ -172,6 +182,29 @@ function pickOverride(overrides, year, accountType) {
   return Number.isFinite(Number(val)) && val !== null && val !== '' ? Number(val) : null;
 }
 
+/**
+ * TFSA room left over into `year`, from the latest earlier year with a CRA figure: that room, less
+ * what went in, plus what came out (a withdrawal is room again the next year), and each year
+ * between gives its own limit the same way. Null when no earlier year has a CRA figure.
+ * `toCad` turns the contribution figures (in the display currency) back into CAD.
+ */
+function tfsaCarryForward(overrides, year, group, toCad) {
+  const known = Object.keys(overrides || {})
+    .map(Number)
+    .filter((y) => y < year && Number.isFinite(pickOverride(overrides, y, 'TFSA')))
+    .sort((a, b) => b - a);
+  if (known.length === 0) return null;
+  const fromYear = known[0];
+  let left = pickOverride(overrides, fromYear, 'TFSA');
+  for (let y = fromYear; y < year; y += 1) {
+    if (y > fromYear) left += getTfsaAnnualLimit(y);
+    const entry = group?.byYearMap?.[String(y)];
+    left -= toCad(Number(entry?.contributions || 0));
+    left += toCad(Number(entry?.withdrawals || 0));
+  }
+  return { fromYear, leftCad: Math.max(0, left) };
+}
+
 /** 'unknown' without a figure, then 'ok', 'low' (10% or less left), 'full' or 'over'. */
 export function getRoomStatus(room) {
   if (room?.limit == null) return 'unknown';
@@ -229,14 +262,26 @@ export function buildContributionRoom({
     const group = groupFor('TFSA');
     const contributed = contributedIn(group, year);
     const annual = getTfsaAnnualLimit(year);
-    const override = pickOverride(overrides, year, "TFSA");
+    const override = pickOverride(overrides, year, 'TFSA');
+    const carry = Number.isFinite(override) ? null : tfsaCarryForward(overrides, year, group, (amount) => convertCurrency(amount, currency, 'CAD', rate));
+    const money = (cad) => `$${Math.round(cad).toLocaleString('en-CA')}`;
+    // A year the CRA has not announced yet uses the last announced limit, and says so
+    const limitNote = isTfsaLimitAnnounced(year)
+      ? ''
+      : ` The CRA has not announced the ${year} limit yet, so this uses the latest one.`;
+    let note;
+    if (Number.isFinite(override)) note = 'Your CRA TFSA room for this year';
+    else if (carry)
+      note = `Estimate, not final: ${money(carry.leftCad)} left from ${carry.fromYear === year - 1 ? year - 1 : `${carry.fromYear} to ${year - 1}`} (your ${carry.fromYear} CRA room, less what went in, plus what came out) + the ${year} limit of ${money(annual)}. Final once you add your ${year} TFSA room from CRA My Account.${limitNote}`;
+    else
+      note = `Estimate, not final: the ${year} limit only, without unused room from earlier years. Add your CRA TFSA room (Paste CRA text) for the exact figure.${limitNote}`;
     result.push({
       accountType: 'TFSA',
       year,
-      ...roomFigures(override, annual, contributed),
-      note: Number.isFinite(override)
-        ? 'Your CRA TFSA room for this year'
-        : `Estimate: this year's limit only, without unused room from earlier years. Copy your ${year} TFSA room from CRA My Account into Paste CRA text for the exact figure.`,
+      ...roomFigures(override, (carry?.leftCad || 0) + annual, contributed),
+      annualLimit: toTarget(annual),
+      carriedForward: carry ? toTarget(carry.leftCad) : 0,
+      note,
     });
   }
 

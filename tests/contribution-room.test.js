@@ -28,7 +28,43 @@ describe('Contribution room', () => {
   it('knows 2026 CRA limits', () => {
     expect(getTfsaAnnualLimit(2026)).toBe(7000);
     expect(getRrspDollarLimit(2026)).toBe(33810);
-    expect(getTfsaAnnualLimit(2030)).toBe(7000);
+    expect(getTfsaAnnualLimit(2027)).toBe(7500);
+    expect(getRrspDollarLimit(2027)).toBe(35390);
+    expect(getRrspDollarLimit(2028)).toBe(36390);
+    // A year not announced yet uses the latest announced limit
+    expect(getTfsaAnnualLimit(2030)).toBe(7500);
+  });
+
+  it('carries the unused TFSA room from the last CRA figure into a new year, until its CRA figure is in', () => {
+    const contributions = buildRegisteredContributions({
+      accounts,
+      transactions: [
+        tx('t1', 'tfsa', 4000, '2026-03-01'),
+        { ...tx('w1', 'tfsa', 1000, '2026-09-01'), transactionType: 'WITHDRAWAL' },
+        tx('t2', 'tfsa', 500, '2027-01-01'),
+      ],
+    });
+    const tfsaOn = (today, overrides) =>
+      buildContributionRoom({ contributions, today: new Date(today), overrides }).find(
+        (r) => r.accountType === 'TFSA'
+      );
+
+    // 2026 CRA room 10,000, less 4,000 put in, plus 1,000 taken out = 7,000 left, + 7,500 for 2027
+    const room = tfsaOn('2027-01-01T17:00:00Z', { 2026: { TFSA: 10000 } });
+    expect(room).toMatchObject({ year: 2027, limit: 14500, carriedForward: 7000, annualLimit: 7500, contributed: 500, remaining: 14000, isEstimate: true });
+    expect(room.note).toMatch(/not final/);
+    expect(room.note).toMatch(/left from 2026/);
+
+    // Once the 2027 CRA figure is in, it is used as it is
+    expect(tfsaOn('2027-01-01T17:00:00Z', { 2026: { TFSA: 10000 }, 2027: { TFSA: 12000 } })).toMatchObject({ limit: 12000, isPersonal: true });
+
+    // Years later with no newer CRA figure: each year between adds its limit (2027: 7,500) and
+    // a year the CRA has not announced uses the latest limit, and says so
+    const later = tfsaOn('2028-06-01T12:00:00Z', { 2026: { TFSA: 10000 } });
+    expect(later.carriedForward).toBe(7000 + 7500 - 500);
+    expect(later.limit).toBe(14000 + 7500);
+    expect(later.note).toMatch(/left from 2026 to 2027/);
+    expect(later.note).toMatch(/not announced the 2028 limit/);
   });
 
   it('estimates TFSA and FHSA room, but not RRSP, until a CRA document states it', () => {

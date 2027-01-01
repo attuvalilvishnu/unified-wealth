@@ -12,6 +12,7 @@ import {
 import { computeYearlyReturnPct } from '@/lib/portfolio/calculator';
 import { CalculatorView } from '@/components/calculator/CalculatorView';
 import { PreferencesProvider } from '@/components/layout/PreferencesContext';
+import { getTfsaAnnualLimit } from '@/lib/portfolio/contributionLimits';
 
 describe('Portfolio Return Projection Calculator', () => {
   it('computes 5, 10, 20, 30, and 40-year compounded milestones accurately', () => {
@@ -60,17 +61,20 @@ describe('Portfolio Return Projection Calculator', () => {
       rrspPlan: 15000,
       room: { tfsa: 7000, rrsp: 10000, fhsa: 8000, fhsaLifetime: 16000 },
     });
-    // RRSP room this year is $10,000, so $5,000 more moves on; TFSA takes $7,000 a year
+    // RRSP room this year is $10,000, so $5,000 more moves on; TFSA takes this year's room, then
+    // the latest CRA limit a year, with what went unused in year 2 carried into year 3
+    const limit = getTfsaAnnualLimit(new Date().getFullYear());
+    const unused = limit - 7000;
     expect(split.RRSP).toEqual([10000, 15000, 15000, 15000, 15000]);
     // FHSA stops after the last $16,000 of its lifetime limit
     expect(split.FHSA).toEqual([8000, 8000, 0, 0, 0]);
-    expect(split.TFSA).toEqual([7000, 7000, 7000, 7000, 7000]);
-    expect(split.Other).toEqual([5000, 0, 8000, 8000, 8000]);
+    expect(split.TFSA).toEqual([7000, 7000, limit + unused, limit, limit]);
+    expect(split.Other).toEqual([5000, 0, 15000 - limit - unused, 15000 - limit, 15000 - limit]);
     split.TFSA.forEach((_, i) => {
       expect(split.TFSA[i] + split.RRSP[i] + split.FHSA[i] + split.Other[i]).toBe(30000);
     });
     // Unused TFSA room carries over to the next year
-    expect(allocateByAccount({ totals: [3000, 12000], room: { tfsa: 7000 } }).TFSA).toEqual([3000, 11000]);
+    expect(allocateByAccount({ totals: [3000, 12000], room: { tfsa: 7000 } }).TFSA).toEqual([3000, 4000 + getTfsaAnnualLimit(new Date().getFullYear())]);
   });
 
   it('gives the first 12 months next year’s new room when they reach mostly into next year', () => {

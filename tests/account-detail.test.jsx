@@ -1,3 +1,4 @@
+import { getTfsaAnnualLimit } from '@/lib/portfolio/contributionLimits';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -234,7 +235,9 @@ describe('Account detail page', () => {
     const value = (label) => within(card).getByText(label).parentElement;
     expect(value('Contributed this year')).toHaveTextContent('$1,000.00');
     expect(value('Total contributed so far')).toHaveTextContent('$1,000.00');
-    expect(value(/^Room remaining/)).toHaveTextContent('$3,500.00');
+    // This year's TFSA limit, less the 3,500 put in across both accounts
+    const left = getTfsaAnnualLimit(year) - 3500;
+    expect(value(/^Room remaining/)).toHaveTextContent(`$${left.toLocaleString('en-CA')}.00`);
     expect(within(card).getAllByRole('listitem').map((row) => row.textContent)).toEqual([
       `${year}$1,000.00`,
     ]);

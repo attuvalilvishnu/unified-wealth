@@ -1,3 +1,5 @@
+import { getTfsaAnnualLimit } from './contributionLimits';
+
 export const PROJECTION_MILESTONES = [5, 10, 20, 30, 40];
 
 /**
@@ -261,7 +263,8 @@ export function monthlyNeededForGoal({ goal = 0, years = 1, every = 'month', ...
 }
 
 export const SPLIT_ACCOUNTS = ['TFSA', 'RRSP', 'FHSA', 'RESP', 'Other'];
-const TFSA_YEARLY_ROOM = 7000;
+// The latest TFSA limit the CRA has announced (from the limits table)
+const TFSA_YEARLY_ROOM = getTfsaAnnualLimit(new Date().getFullYear());
 const FHSA_YEARLY_ROOM = 8000;
 const FHSA_CARRY_MAX = 8000;
 // RESP, from canada.ca: $50,000 lifetime per child; the basic CESG is 20% of what goes in, at
@@ -276,7 +279,7 @@ export const RESP_GRANT = { rate: 0.2, yearlyMax: 500, lifetimeMax: 7200 };
  * TFSA (up to its room), and anything over the limits to a regular account ("Other").
  * `room` is this year's room left: { tfsa, rrsp, fhsa, fhsaLifetime, respLifetime }; null means
  * not known.
- * After this year TFSA gets $7,000 a year plus what was not used, FHSA $8,000 a year plus up
+ * After this year TFSA gets the latest CRA limit a year plus what was not used, FHSA $8,000 a year plus up
  * to $8,000 not used, and RRSP is assumed to have room for the plan (it depends on income).
  * `withNextYear`: the first 12 months reach mostly into next year, so they also get next
  * year's new room (and RRSP is not held to this year's room alone).
