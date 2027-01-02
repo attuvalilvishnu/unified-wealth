@@ -25,6 +25,7 @@ import { SectorPieChart } from '@/components/charts/SectorPieChart';
 import { useFundProfiles } from '@/lib/market/useFundProfiles';
 import { computePortfolioSectorBreakdown } from '@/lib/portfolio/sectorBreakdown';
 import { profileFor } from '@/lib/market/profileFor';
+import { BAR_PALETTE } from '@/lib/market/barPalette';
 import { holdingLabel, shownTicker } from '@/lib/market/holdingLabel';
 import { WatchButton } from '@/components/watchlist/WatchButton';
 import { FullHoldingsList, HoldingsSearch } from './FullHoldingsList';
@@ -162,16 +163,6 @@ function downsampleHistory(points, maxPoints = 260) {
   return result;
 }
 
-const BAR_PALETTE = [
-  '#2dd4bf',
-  '#b197fc',
-  '#38bdf8',
-  '#4cd964',
-  '#fbbf24',
-  '#fb7185',
-  '#a5b4fc',
-  '#94a3b8',
-];
 
 function filterPriceHistory(history, rangeKey) {
   if (!Array.isArray(history) || history.length === 0) return [];

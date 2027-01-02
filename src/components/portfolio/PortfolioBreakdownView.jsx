@@ -30,6 +30,7 @@ import { EmptyState } from '@/components/common/EmptyState';
 import { FilterPillDropdown } from '@/components/common/FilterPillDropdown';
 import { InstrumentLogo } from '@/components/common/InstrumentLogo';
 import { Skeleton } from '@/components/common/Skeleton';
+import { QuickViewButton, SymbolQuickView } from '@/components/common/SymbolQuickView';
 import { LoadingSpinner } from '@/components/common/PageSkeleton';
 import { usePreferences } from '@/components/layout/PreferencesContext';
 import {
@@ -177,6 +178,8 @@ export function PortfolioBreakdownView({
     usePreferences();
   // Mutual funds (no live price) in the Holdings table: left out unless asked for, as set in Settings
   const [fundsShown, setFundsShown] = useState(Boolean(showMutualFunds));
+  // The holding whose quick view is open
+  const [quickView, setQuickView] = useState(null);
   // Picking holdings to compare
   const compare = useCompareSelect();
   // Laptops: CAD / USD at the end of the brokerage row, which stays in place
@@ -1404,127 +1407,137 @@ export function PortfolioBreakdownView({
                   item.securityName &&
                   item.securityName.trim().toUpperCase() !== item.symbol.toUpperCase();
 
+                const ticker = item.rawTicker || item.symbol;
                 return (
-                  <PositionLink
-                    key={item.symbol}
-                    ticker={item.rawTicker || item.symbol}
-                    className={styles.tableRow}
-                    {...pickProps(compare, item.rawTicker || item.symbol)}
-                  >
-                    {/* Col 1: Holdings */}
-                    <div className={styles.cellHolding}>
-                      <PickMark select={compare} ticker={item.rawTicker || item.symbol} />
-                      <InstrumentLogo
-                        symbol={item.rawTicker || item.symbol}
-                        assetType={item.assetType}
-                        securityName={item.securityName || item.symbol}
-                        size={44}
-                        className={styles.holdingAvatar}
-                      />
-                      <div className={styles.holdingMeta}>
-                        <span className={styles.holdingSymbol}>{item.symbol}</span>
-                        {showSecurityName && (
-                          <span className={styles.holdingName}>{item.securityName}</span>
+                  // The row opens the holding's page; the quick view's button sits at its end
+                  <div key={item.symbol} className={styles.rowWrap}>
+                    <PositionLink
+                      ticker={ticker}
+                      className={styles.tableRow}
+                      {...pickProps(compare, item.rawTicker || item.symbol)}
+                    >
+                      {/* Col 1: Holdings */}
+                      <div className={styles.cellHolding}>
+                        <PickMark select={compare} ticker={item.rawTicker || item.symbol} />
+                        <InstrumentLogo
+                          symbol={item.rawTicker || item.symbol}
+                          assetType={item.assetType}
+                          securityName={item.securityName || item.symbol}
+                          size={44}
+                          className={styles.holdingAvatar}
+                        />
+                        <div className={styles.holdingMeta}>
+                          <span className={styles.holdingSymbol}>{item.symbol}</span>
+                          {showSecurityName && (
+                            <span className={styles.holdingName}>{item.securityName}</span>
+                          )}
+                          {item.weightPct >= MIN_SHOWN_PCT && (
+                            <span className={`${styles.phoneMeta} tabular-nums`}>
+                              {item.weightPct.toFixed(1)}%
+                              <span className={styles.ofTotal}> of total</span>
+                            </span>
+                          )}
+                        </div>
+                      </div>
+
+                      {/* Col 2: % of portfolio */}
+                      <div data-col="weight" className={`${styles.cellMetric} ${styles.colRight} tabular-nums`}>
+                        <span className={styles.mobileColLabel}>Portfolio</span>
+                        <span className={styles.weightText}>{item.weightPct.toFixed(2)}%</span>
+                      </div>
+
+                      {/* Col 3: Position */}
+                      <div data-col="value" className={`${styles.cellStack} ${styles.colRight} tabular-nums`}>
+                        <span className={styles.holdingValue}>
+                          {hideBalances
+                            ? '$••••••'
+                            : formatCurrency(item.marketValueDisplay, displayCurrency)}
+                          {!hideBalances && <span className={styles.valueCurrency}> {displayCurrency}</span>}
+                        </span>
+                        <span className={styles.sharesBadge}>
+                          {formatQuantity(item.quantity)} shares
+                        </span>
+                      </div>
+
+                      {/* Col 4: Today's Return */}
+                      <div data-col="today" className={`${styles.cellStack} ${styles.colRight} tabular-nums`}>
+                        <span className={styles.mobileColLabel}>{marketDayText}</span>
+                        {hideBalances ? (
+                          <span className={styles.holdingPnlMuted}>••••</span>
+                        ) : quotesLoading ? (
+                          <Skeleton width={64} />
+                        ) : item.hasTodayPnl ? (
+                          <>
+                            <span
+                              className={`${styles.pnlPrimary} ${gainTone(item.todayGainDisplay)}`}
+                            >
+                              {formatSignedCurrency(item.todayGainDisplay, displayCurrency)}
+                            </span>
+                            {item.todayGainPct !== null && (
+                              <span
+                                className={`${styles.pnlSecondary} ${gainTone(item.todayGainDisplay)}`}
+                              >
+                                {formatPercent(item.todayGainPct, { signed: true, decimals: 2 })}
+                              </span>
+                            )}
+                            {item.todayOtherDay && (
+                              <span className={styles.holdingPnlMuted}>{item.todayOtherDay}</span>
+                            )}
+                          </>
+                        ) : (
+                          <span className={styles.holdingPnlMuted}>—</span>
                         )}
-                        {item.weightPct >= MIN_SHOWN_PCT && (
-                          <span className={`${styles.phoneMeta} tabular-nums`}>
-                            {item.weightPct.toFixed(1)}%
-                            <span className={styles.ofTotal}> of total</span>
+                      </div>
+
+                      {/* Col 5: All-Time Return */}
+                      <div data-col="allTime" className={`${styles.cellStack} ${styles.colRight} tabular-nums`}>
+                        <span className={styles.mobileColLabel}>All-time</span>
+                        {hideBalances ? (
+                          <span className={styles.holdingPnlMuted}>••••</span>
+                        ) : item.hasAllTimePnl ? (
+                          <>
+                            <span
+                              className={`${styles.pnlPrimary} ${gainTone(item.allTimeGainDisplay)}`}
+                            >
+                              {formatSignedCurrency(item.allTimeGainDisplay, displayCurrency)}
+                            </span>
+                            {item.allTimeGainPct !== null && (
+                              <span
+                                className={`${styles.pnlSecondary} ${gainTone(item.allTimeGainDisplay)}`}
+                              >
+                                {formatPercent(item.allTimeGainPct, { signed: true, decimals: 2 })}
+                              </span>
+                            )}
+                          </>
+                        ) : (
+                          <span className={styles.holdingPnlMuted}>—</span>
+                        )}
+                      </div>
+
+                      {/* Col 6: Dividends earned */}
+                      <div data-col="dividends" className={`${styles.cellStack} ${styles.colRight} tabular-nums`}>
+                        <span className={styles.mobileColLabel}>Dividends</span>
+                        {transactionsLoading ? (
+                          <Skeleton width={56} />
+                        ) : (
+                          <span
+                            className={
+                              item.dividendsEarned > 0 ? styles.holdingDividends : styles.holdingPnlMuted
+                            }
+                          >
+                            {maskOrFormat(item.dividendsEarned)}
                           </span>
                         )}
                       </div>
-                    </div>
-
-                    {/* Col 2: % of portfolio */}
-                    <div data-col="weight" className={`${styles.cellMetric} ${styles.colRight} tabular-nums`}>
-                      <span className={styles.mobileColLabel}>Portfolio</span>
-                      <span className={styles.weightText}>{item.weightPct.toFixed(2)}%</span>
-                    </div>
-
-                    {/* Col 3: Position */}
-                    <div data-col="value" className={`${styles.cellStack} ${styles.colRight} tabular-nums`}>
-                      <span className={styles.holdingValue}>
-                        {hideBalances
-                          ? '$••••••'
-                          : formatCurrency(item.marketValueDisplay, displayCurrency)}
-                        {!hideBalances && <span className={styles.valueCurrency}> {displayCurrency}</span>}
-                      </span>
-                      <span className={styles.sharesBadge}>
-                        {formatQuantity(item.quantity)} shares
-                      </span>
-                    </div>
-
-                    {/* Col 4: Today's Return */}
-                    <div data-col="today" className={`${styles.cellStack} ${styles.colRight} tabular-nums`}>
-                      <span className={styles.mobileColLabel}>{marketDayText}</span>
-                      {hideBalances ? (
-                        <span className={styles.holdingPnlMuted}>••••</span>
-                      ) : quotesLoading ? (
-                        <Skeleton width={64} />
-                      ) : item.hasTodayPnl ? (
-                        <>
-                          <span
-                            className={`${styles.pnlPrimary} ${gainTone(item.todayGainDisplay)}`}
-                          >
-                            {formatSignedCurrency(item.todayGainDisplay, displayCurrency)}
-                          </span>
-                          {item.todayGainPct !== null && (
-                            <span
-                              className={`${styles.pnlSecondary} ${gainTone(item.todayGainDisplay)}`}
-                            >
-                              {formatPercent(item.todayGainPct, { signed: true, decimals: 2 })}
-                            </span>
-                          )}
-                          {item.todayOtherDay && (
-                            <span className={styles.holdingPnlMuted}>{item.todayOtherDay}</span>
-                          )}
-                        </>
-                      ) : (
-                        <span className={styles.holdingPnlMuted}>—</span>
-                      )}
-                    </div>
-
-                    {/* Col 5: All-Time Return */}
-                    <div data-col="allTime" className={`${styles.cellStack} ${styles.colRight} tabular-nums`}>
-                      <span className={styles.mobileColLabel}>All-time</span>
-                      {hideBalances ? (
-                        <span className={styles.holdingPnlMuted}>••••</span>
-                      ) : item.hasAllTimePnl ? (
-                        <>
-                          <span
-                            className={`${styles.pnlPrimary} ${gainTone(item.allTimeGainDisplay)}`}
-                          >
-                            {formatSignedCurrency(item.allTimeGainDisplay, displayCurrency)}
-                          </span>
-                          {item.allTimeGainPct !== null && (
-                            <span
-                              className={`${styles.pnlSecondary} ${gainTone(item.allTimeGainDisplay)}`}
-                            >
-                              {formatPercent(item.allTimeGainPct, { signed: true, decimals: 2 })}
-                            </span>
-                          )}
-                        </>
-                      ) : (
-                        <span className={styles.holdingPnlMuted}>—</span>
-                      )}
-                    </div>
-
-                    {/* Col 6: Dividends earned */}
-                    <div data-col="dividends" className={`${styles.cellStack} ${styles.colRight} tabular-nums`}>
-                      <span className={styles.mobileColLabel}>Dividends</span>
-                      {transactionsLoading ? (
-                        <Skeleton width={56} />
-                      ) : (
-                        <span
-                          className={
-                            item.dividendsEarned > 0 ? styles.holdingDividends : styles.holdingPnlMuted
-                          }
-                        >
-                          {maskOrFormat(item.dividendsEarned)}
-                        </span>
-                      )}
-                    </div>
-                  </PositionLink>
+                    </PositionLink>
+                    {positionHref(ticker) && (
+                      <QuickViewButton
+                        symbol={ticker}
+                        className={styles.rowQuickView}
+                        onOpen={() => setQuickView(item)}
+                      />
+                    )}
+                  </div>
                 );
               })}
             </div>
@@ -1535,6 +1548,36 @@ export function PortfolioBreakdownView({
         </p>
       </section>
       <CompareBar select={compare} />
+      <SymbolQuickView
+        open={Boolean(quickView)}
+        symbol={quickView ? quickView.rawTicker || quickView.symbol : null}
+        href={quickView ? positionHref(quickView.rawTicker || quickView.symbol) : null}
+        onClose={() => setQuickView(null)}
+        position={
+          quickView && [
+            [
+              'Value',
+              hideBalances
+                ? '$••••••'
+                : `${formatCurrency(quickView.marketValueDisplay, displayCurrency)} ${displayCurrency}`,
+            ],
+            ['Shares', formatQuantity(quickView.quantity)],
+            ['Of your portfolio', `${quickView.weightPct.toFixed(2)}%`],
+            [
+              'All-time return',
+              hideBalances
+                ? '••••'
+                : quickView.hasAllTimePnl
+                  ? `${formatSignedCurrency(quickView.allTimeGainDisplay, displayCurrency)}${
+                      quickView.allTimeGainPct !== null
+                        ? ` (${formatPercent(quickView.allTimeGainPct, { signed: true, decimals: 2 })})`
+                        : ''
+                    }`
+                  : null,
+            ],
+          ]
+        }
+      />
     </div>
   );
 }

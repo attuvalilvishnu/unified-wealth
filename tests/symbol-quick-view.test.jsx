@@ -1,0 +1,96 @@
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { lookThroughStocks, quickViewOf, SymbolQuickView } from '@/components/common/SymbolQuickView';
+
+vi.mock('next/link', () => ({
+  default: ({ href, children, ...props }) => (
+    <a href={href} {...props}>
+      {children}
+    </a>
+  ),
+}));
+
+// Made-up funds and stocks only
+const history = Array.from({ length: 300 }, (_, i) => ({
+  date: new Date(Date.UTC(2026, 0, 1 + i)).toISOString().slice(0, 10),
+  close: 10 + i / 100,
+}));
+
+describe('quickViewOf', () => {
+  it('uses the reader value first, and the management fee when there is no MER', () => {
+    const item = quickViewOf('ZZQA.TO', {
+      quote: { price: 10, currency: 'CAD', instrumentType: 'ETF' },
+      fundamentals: { dividendYieldPct: 1.1, aumLabel: '$9M' },
+      fundDetails: {
+        status: 'ok',
+        data: {
+          autoFields: ['dividendYieldPct', 'managementFeePct', 'dividendFrequency'],
+          dividendYieldPct: 2.5,
+          managementFeePct: 0.2,
+          dividendFrequency: 'Monthly',
+        },
+      },
+    });
+    expect(item.dividendYieldPct).toBe(2.5);
+    expect(item.merPct).toBeNull();
+    expect(item.managementFeePct).toBe(0.2);
+    expect(item.paidHowOften).toBe('Monthly');
+    expect(item.aumLabel).toBe('$9M');
+  });
+});
+
+describe('lookThroughStocks', () => {
+  it('weights each fund inside by its share, biggest first', () => {
+    const funds = [
+      { symbol: 'AAA', weightPct: 60 },
+      { symbol: 'BBB', weightPct: 40 },
+    ];
+    const profiles = {
+      AAA: { topHoldings: [{ symbol: 'XYZ', name: 'Xyz Co', weightPct: 10 }] },
+      BBB: {
+        topHoldings: [
+          { symbol: 'XYZ', name: 'Xyz Co', weightPct: 5 },
+          { symbol: 'QRS', name: 'Qrs Co', weightPct: 20 },
+        ],
+      },
+    };
+    expect(lookThroughStocks(funds, profiles)).toEqual([
+      { symbol: 'XYZ', name: 'Xyz Co', weightPct: 8 },
+      { symbol: 'QRS', name: 'Qrs Co', weightPct: 8 },
+    ]);
+  });
+});
+
+describe('SymbolQuickView', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it('shows the facts that are known, the payout, and opens a holding inside', async () => {
+    const answers = {
+      ZZQB: {
+        quote: { price: 20, currency: 'USD', instrumentType: 'ETF', dayChangePct: 0.5 },
+        history,
+        fundamentals: {
+          merPct: 0.15,
+          dividendYieldPct: 0.33,
+          topHoldings: [{ symbol: 'XYZ', name: 'Xyz Co', weightPct: 9 }],
+        },
+        dividends: [],
+      },
+      XYZ: { quote: { price: 5, currency: 'USD' }, history, fundamentals: { marketCapLabel: '$1B' } },
+    };
+    vi.spyOn(global, 'fetch').mockImplementation(async (url) => {
+      const symbol = decodeURIComponent(String(url).split('/api/instruments/')[1].split('?')[0]);
+      return { ok: true, json: async () => answers[symbol] || {} };
+    });
+    render(<SymbolQuickView open symbol="ZZQB" href="/positions/ZZQB" onClose={() => {}} />);
+    expect(await screen.findByText('0.15%')).toBeInTheDocument();
+    expect(screen.getByText('0.33%')).toBeInTheDocument();
+    // Nothing known: no row with a dash
+    expect(screen.queryByText('Fund size')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /XYZ.*Open its quick view/ }));
+    await waitFor(() => expect(screen.getByText('$1B')).toBeInTheDocument());
+    expect(screen.getByRole('link', { name: /Open full page/ })).toHaveAttribute('href', '/positions/XYZ');
+    fireEvent.click(screen.getByRole('button', { name: /Back to ZZQB/ }));
+    expect(await screen.findByText('0.15%')).toBeInTheDocument();
+  });
+});

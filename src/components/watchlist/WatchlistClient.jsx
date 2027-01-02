@@ -17,6 +17,7 @@ import { FilterPillDropdown } from '@/components/common/FilterPillDropdown';
 import { InstrumentLogo } from '@/components/common/InstrumentLogo';
 import { PageHeader } from '@/components/common/PageHeader';
 import { PillSwitch } from '@/components/common/PillSwitch';
+import { QuickViewButton, SymbolQuickView } from '@/components/common/SymbolQuickView';
 import {
   PriceAlertButton,
   PriceAlertTags,
@@ -117,6 +118,8 @@ export function WatchlistClient({ holdings, fxRate = null }) {
   // The one whose alert window is open stays on the Alerts list, even without an alert left
   const [alertsOpenFor, setAlertsOpenFor] = useState(null);
   const [status, setStatus] = useState(null);
+  // The row whose quick view is open
+  const [quickView, setQuickView] = useState(null);
   const [groupBy, pickGroup] = useStoredChoice(GROUP_KEY, GROUPS);
   // Picking from the list to compare
   const compare = useCompareSelect();
@@ -143,6 +146,7 @@ export function WatchlistClient({ holdings, fxRate = null }) {
   );
   const groups = groupRows(shown, groupBy);
 
+  const closeQuickView = () => setQuickView(null);
   const showError = (text) => setStatus(text ? { text, isError: true } : null);
 
   const add = async (item) => {
@@ -332,6 +336,10 @@ export function WatchlistClient({ holdings, fxRate = null }) {
                               />
                             )}
                             <RemoveAllAlertsButton symbol={row.symbol} onError={showError} />
+                            <QuickViewButton
+                              symbol={row.holding?.ticker || row.symbol}
+                              onOpen={() => setQuickView(row)}
+                            />
                           </span>
                           <span className={styles.name}>{row.name}</span>
                           {row.profile?.type === 'ETF' && row.profile.category && (
@@ -391,6 +399,12 @@ export function WatchlistClient({ holdings, fxRate = null }) {
         </Card>
       )}
       <CompareBar select={compare} />
+      <SymbolQuickView
+        open={Boolean(quickView)}
+        symbol={quickView ? quickView.holding?.ticker || quickView.symbol : null}
+        href={quickView?.href}
+        onClose={closeQuickView}
+      />
     </div>
   );
 }

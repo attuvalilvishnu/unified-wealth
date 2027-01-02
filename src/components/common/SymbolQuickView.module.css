@@ -1,0 +1,310 @@
+/* The shell (panel, header, cards, footer) is the Compare panel's: only what differs is here */
+
+/* Narrower than Compare: one security, two columns */
+.sheet {
+  width: min(1040px, 96vw);
+}
+
+.body {
+  display: grid;
+  gap: var(--space-4);
+}
+
+/* Side by side from a tablet up: the chart, then the figures */
+@media (min-width: 720px) {
+  .sheet .body {
+    grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+    align-items: start;
+  }
+}
+
+/* Over Compare's own 900px rule, made for its handle between the columns */
+@media (min-width: 900px) {
+  .sheet .body {
+    grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+    column-gap: var(--space-4);
+  }
+}
+
+.side {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+.who {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.whoText {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.name {
+  overflow: hidden;
+  color: var(--text-muted);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.priceLine {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+  margin-bottom: var(--space-2);
+}
+
+.price {
+  color: var(--text-primary);
+  font-size: 26px;
+  font-weight: 600;
+}
+
+.price small {
+  color: var(--text-muted);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.day {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.chartHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 12px;
+  margin-bottom: var(--space-2);
+}
+
+.ranges {
+  margin-top: 0;
+}
+
+.yearRange {
+  margin-top: var(--space-3);
+}
+
+.label {
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.rangeBar {
+  position: relative;
+  height: 4px;
+  margin: 8px 0 6px;
+  border-radius: var(--radius-pill);
+  background-color: var(--bg-surface-subtle);
+}
+
+.rangeDot {
+  position: absolute;
+  top: 50%;
+  width: 10px;
+  height: 10px;
+  border: 2px solid var(--bg-surface);
+  border-radius: 50%;
+  background-color: var(--text-primary);
+  transform: translate(-50%, -50%);
+}
+
+.rangeEnds {
+  display: flex;
+  justify-content: space-between;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.facts {
+  display: grid;
+  margin: var(--space-2) 0 0;
+}
+
+.fact {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 9px 0;
+  border-bottom: 1px solid var(--border-subtle);
+  font-size: 13px;
+}
+
+.fact:last-child {
+  border-bottom: none;
+  padding-bottom: 0;
+}
+
+.fact dt {
+  color: var(--text-muted);
+}
+
+.fact dd {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  margin: 0;
+  color: var(--text-primary);
+  font-weight: 500;
+  text-align: right;
+}
+
+.factNote {
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 400;
+}
+
+.loadingList {
+  display: grid;
+  gap: 10px;
+  margin-top: var(--space-3);
+}
+
+.subTitle {
+  margin-top: var(--space-4);
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+
+/* What's inside: the full page's rows and tabs, smaller */
+.insideHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+}
+
+.insideNote {
+  margin: 8px 0 0;
+}
+
+.insideRows {
+  display: flex;
+  flex-direction: column;
+  margin-top: 4px;
+}
+
+.insideRow {
+  gap: 10px;
+  min-height: 52px;
+  padding: 8px 0;
+}
+
+/* One that opens its own quick view: the whole row is the button */
+.insideButton {
+  width: 100%;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.insideButton:hover .insidePct,
+.insideButton:focus-visible .insidePct {
+  color: var(--text-primary);
+}
+
+.insideButton:hover {
+  background-color: var(--bg-surface-hover);
+}
+
+.insideButton:focus-visible {
+  outline: 2px solid var(--focus-ring, var(--cta-bg));
+  outline-offset: -2px;
+}
+
+.insideTag {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.insideTrack {
+  width: 72px;
+}
+
+.insidePct {
+  width: 52px;
+  font-size: 13px;
+}
+
+.noLogo {
+  flex: 0 0 28px;
+  width: 28px;
+  height: 28px;
+}
+
+.noChevron {
+  width: 14px;
+}
+
+.allocCols {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.allocCols .subTitle {
+  margin: 12px 0 10px;
+}
+
+.more {
+  margin: 8px 0 0;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.about {
+  display: -webkit-box;
+  margin: var(--space-2) 0 0;
+  overflow: hidden;
+  color: var(--text-secondary);
+  font-size: 13px;
+  line-height: 1.5;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 6;
+}
+
+/* The row's button: the bell's look, just the icon */
+.openBtn {
+  padding: 0;
+  width: 26px;
+}
+
+@media (max-width: 640px) {
+  .side {
+    gap: var(--space-3);
+  }
+
+  .price {
+    font-size: 22px;
+  }
+
+
+}
+
+/* Up to a laptop the column is narrow: the name and the weight keep the room, the bar and the
+   sector go (the full page has them) */
+@media (max-width: 1100px) {
+  .insideTrack,
+  .insideTag {
+    display: none;
+  }
+}

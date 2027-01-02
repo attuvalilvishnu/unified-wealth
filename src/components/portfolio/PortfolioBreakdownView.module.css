@@ -603,6 +603,27 @@
   border-color: var(--border-default);
 }
 
+/* A row and its quick view's button, which sits over the row's right edge */
+.rowWrap {
+  position: relative;
+}
+
+/* Room for the button, in the rows and in the headings above them */
+.rowWrap .tableRow {
+  padding-right: 52px;
+}
+
+.tableHeader {
+  padding-right: 53px;
+}
+
+.rowQuickView {
+  position: absolute;
+  top: 50%;
+  right: 14px;
+  transform: translateY(-50%);
+}
+
 a.tableRow:hover .holdingSymbol {
   color: #2dd4bf;
 }
@@ -772,6 +793,18 @@ a.tableRow:hover .holdingSymbol {
     gap: 10px;
     padding: 14px 16px;
   }
+
+  .rowWrap .tableRow {
+    padding-right: 46px;
+  }
+
+  .tableHeader {
+    padding-right: 47px;
+  }
+
+  .rowQuickView {
+    right: 12px;
+  }
 }
 
 /* Six columns do not fit: the four of Top holdings on the Dashboard, in a single card. */
@@ -798,6 +831,7 @@ a.tableRow:hover .holdingSymbol {
   /* Every row shares the columns above, so they line up whatever the amounts. */
   .tableHeader,
   .tableBody,
+  .rowWrap,
   .tableRow,
   .table[data-only] .tableHeader,
   .table[data-only] .tableRow {
@@ -827,8 +861,21 @@ a.tableRow:hover .holdingSymbol {
     background: transparent;
   }
 
-  .tableRow + .tableRow {
+  .tableRow + .tableRow,
+  .rowWrap + .rowWrap {
     border-top: 1px solid var(--border-subtle);
+  }
+
+  .rowWrap .tableRow {
+    padding-right: 44px;
+  }
+
+  .tableHeader {
+    padding-right: 45px;
+  }
+
+  .rowQuickView {
+    right: 10px;
   }
 
   .table [data-col] {
