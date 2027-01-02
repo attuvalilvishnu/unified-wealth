@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import styles from './ComparePreview.module.css';
 
 // At least this tall; beside the details it fills the card to their height
@@ -58,8 +58,11 @@ export function CompareChart({
   hover = null,
   onHover,
   description,
+  // One line only: the ground under it lightly shaded in its colour (the quick view's chart)
+  area = false,
 }) {
   const [boxRef, { width, height }] = useSize();
+  const shadeId = `shade-${useId().replace(/:/g, '')}`;
   const { dates, series } = comparison;
   const chartHeight = Math.max(MIN_HEIGHT, height);
   const valueOf = (p) => (mode === 'growth' ? p.growth10k : p.pctReturn);
@@ -171,6 +174,23 @@ export function CompareChart({
             stroke="var(--border-strong)"
             strokeDasharray="4 4"
           />
+          {area && chart.lines.length === 1 && chart.lines[0].points.length > 1 && (
+            <>
+              <defs>
+                <linearGradient id={shadeId} x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" style={{ stopColor: colors[chart.lines[0].symbol], stopOpacity: 0.22 }} />
+                  <stop offset="100%" style={{ stopColor: colors[chart.lines[0].symbol], stopOpacity: 0 }} />
+                </linearGradient>
+              </defs>
+              <path
+                d={`${chart.lines[0].points
+                  .map((p, i) => `${i ? 'L' : 'M'} ${p.x.toFixed(1)} ${p.y.toFixed(1)}`)
+                  .join(' ')} L ${chart.lines[0].points.at(-1).x.toFixed(1)} ${(chartHeight - PAD.bottom).toFixed(1)} L ${chart.lines[0].points[0].x.toFixed(1)} ${(chartHeight - PAD.bottom).toFixed(1)} Z`}
+                fill={`url(#${shadeId})`}
+                stroke="none"
+              />
+            </>
+          )}
           {chart.lines.map((line) => (
             <path
               key={line.symbol}

@@ -1,6 +1,7 @@
 'use client';
 
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import { usePageScrollLock } from '@/lib/hooks/usePageScrollLock';
 import { createPortal } from 'react-dom';
 import { useRouter } from 'next/navigation';
 import { X } from 'lucide-react';
@@ -40,6 +41,9 @@ export function useSettingsPopup() {
     if (window.history.state?.uwSettings) window.history.back();
   }, []);
 
+  // The page under it stays still; only the window scrolls
+  usePageScrollLock(isOpen);
+
   useEffect(() => {
     if (!isOpen) return undefined;
     const origin = openedFrom.current;
@@ -50,13 +54,10 @@ export function useSettingsPopup() {
     const onBack = () => setSection(null);
     window.addEventListener('keydown', onKey);
     window.addEventListener('popstate', onBack);
-    const { overflow } = document.body.style;
-    document.body.style.overflow = 'hidden';
     dialogRef.current?.focus();
     return () => {
       window.removeEventListener('keydown', onKey);
       window.removeEventListener('popstate', onBack);
-      document.body.style.overflow = overflow;
       if (origin?.isConnected) origin.focus();
     };
   }, [isOpen, close]);

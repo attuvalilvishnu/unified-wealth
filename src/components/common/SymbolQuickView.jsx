@@ -2,13 +2,15 @@
 
 import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { usePageScrollLock } from '@/lib/hooks/usePageScrollLock';
 import Link from 'next/link';
-import { ArrowRight, ChevronLeft, ChevronRight, Eye, X } from 'lucide-react';
+import { ArrowRight, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Eye, GitCompareArrows, X } from 'lucide-react';
 import { InstrumentLogo } from '@/components/common/InstrumentLogo';
 import { Skeleton } from '@/components/common/Skeleton';
 import { CompareChart } from '@/components/common/CompareChart';
-import { periodsFor, previewOf } from '@/components/common/ComparePreview';
+import { ComparePreview, periodsFor, previewOf } from '@/components/common/ComparePreview';
 import { buildAlignedComparisonSeries } from '@/lib/market/analyseMetrics';
+import { canCompare } from '@/lib/market/compareLink';
 import { getInstrumentCatalogProfile } from '@/lib/market/etfCatalog';
 import { profileFor } from '@/lib/market/profileFor';
 import { dividendFrequency } from '@/lib/market/dividendFrequency';
@@ -254,8 +256,20 @@ function Fact({ label, children, note }) {
  * A look at one security without leaving the list: its chart and price on one side, its main
  * figures and what it holds on the other, in a panel from the right (from the bottom on a phone).
  * `position` is the caller's own line on what is held, already masked when balances are hidden.
+ * `previous` and `next` step to the rows around it without closing.
  */
-export function SymbolQuickView({ open, symbol: rootSymbol, href: rootHref, onClose, position: rootPosition = null }) {
+export function SymbolQuickView({
+  open,
+  symbol: rootSymbol,
+  href: rootHref,
+  onClose,
+  position: rootPosition = null,
+  // The rows above and below in the list it was opened from: { symbol, open } or null
+  previous = null,
+  next = null,
+  // The page's compare picks (useCompareSelect): Add to compare puts this one among them
+  compareSelect = null,
+}) {
   // A fund inside, opened from the list, shows here in its place; Back goes up again. The trail
   // belongs to the row it was opened from, so another row starts at its own.
   const [trail, setTrail] = useState({ root: null, symbols: [] });
@@ -287,17 +301,38 @@ export function SymbolQuickView({ open, symbol: rootSymbol, href: rootHref, onCl
   const [hover, setHover] = useState(null);
   // The What's inside tab; the first one it has unless another was picked
   const [tab, setTab] = useState('stocks');
+  // The compare picks side by side, opened from here; closing it comes back to this panel
+  const [comparing, setComparing] = useState(false);
+
+  // While it is open the page under it stops scrolling; only the panel scrolls
+  usePageScrollLock(open);
 
   useEffect(() => {
     if (!open) return undefined;
     const onKey = (event) => {
-      if (event.key === 'Escape') onClose();
+      if (event.key === 'Escape' && !comparing) onClose();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [open, onClose]);
+  }, [open, onClose, comparing]);
 
   if (!open || !symbol || typeof document === 'undefined') return null;
+
+  if (comparing && compareSelect?.picked.length >= 2) {
+    return (
+      <ComparePreview
+        open
+        symbols={compareSelect.picked}
+        onClose={() => setComparing(false)}
+        initialPeriod={period}
+        onRemove={(ticker) => {
+          // Down to one: back to this panel, and adding again doesn't jump straight into Compare
+          if (compareSelect.picked.length <= 2) setComparing(false);
+          compareSelect.toggle(ticker);
+        }}
+      />
+    );
+  }
 
   const periods = periodsFor([item]);
   const shown = periods.some((r) => r.value === period)
@@ -367,7 +402,7 @@ export function SymbolQuickView({ open, symbol: rootSymbol, href: rootHref, onCl
         aria-modal="true"
         aria-label={`${formatSymbol(symbol)} quick view`}
       >
-        <div className={compare.header}>
+        <div className={`${compare.header} ${styles.header}`}>
           <div className={styles.who}>
             {!atRoot && (
               <button
@@ -391,9 +426,46 @@ export function SymbolQuickView({ open, symbol: rootSymbol, href: rootHref, onCl
               {item.name && <span className={styles.name}>{item.name}</span>}
             </div>
           </div>
-          <button type="button" className={compare.close} onClick={onClose} aria-label="Close">
-            <X size={16} />
-          </button>
+          {/* A phone scrolls the chart away: the price stays here in sight */}
+          {!loading && item.price !== null && (
+            <div className={`${styles.headPrice} tabular-nums`}>
+              <strong>{money(item.price)}</strong>
+              {item.dayChangePct !== null && (
+                <span className={item.dayChangePct < 0 ? compare.down : compare.up}>
+                  {formatPercent(item.dayChangePct, { signed: true, decimals: 2 })}
+                </span>
+              )}
+            </div>
+          )}
+          <div className={styles.headButtons}>
+            {atRoot && (previous || next) && (
+              <>
+                <button
+                  type="button"
+                  className={compare.close}
+                  onClick={() => previous?.open()}
+                  disabled={!previous}
+                  aria-label={previous ? `Previous: ${formatSymbol(previous.symbol)}` : 'No previous one'}
+                  title={previous ? `Previous: ${formatSymbol(previous.symbol)}` : undefined}
+                >
+                  <ChevronUp size={16} />
+                </button>
+                <button
+                  type="button"
+                  className={compare.close}
+                  onClick={() => next?.open()}
+                  disabled={!next}
+                  aria-label={next ? `Next: ${formatSymbol(next.symbol)}` : 'No next one'}
+                  title={next ? `Next: ${formatSymbol(next.symbol)}` : undefined}
+                >
+                  <ChevronDown size={16} />
+                </button>
+              </>
+            )}
+            <button type="button" className={compare.close} onClick={onClose} aria-label="Close">
+              <X size={16} />
+            </button>
+          </div>
         </div>
 
         <div className={`${compare.body} ${styles.body}`}>
@@ -417,10 +489,14 @@ export function SymbolQuickView({ open, symbol: rootSymbol, href: rootHref, onCl
               )}
             </div>
             <div className={styles.chartHead}>
-              <p className={analyse.note}>
+              <p className={`${analyse.note} ${styles.pointLine} tabular-nums`}>
                 {point
                   ? `${hover !== null ? stampOf(comparison.dates[hover], comparison.isIntraday) : shown} · `
                   : ''}
+                {/* Pointed at: that day's price too */}
+                {point && hover !== null && known(point.close) && (
+                  <strong className={styles.hoverPrice}>{money(point.close)} · </strong>
+                )}
                 {point && (
                   <span className={point.pctReturn < 0 ? compare.down : compare.up}>
                     {formatPercent(point.pctReturn, { signed: true, decimals: 2 })}
@@ -454,6 +530,7 @@ export function SymbolQuickView({ open, symbol: rootSymbol, href: rootHref, onCl
                 intraday={Boolean(comparison.isIntraday)}
                 hover={hover}
                 onHover={setHover}
+                area
                 description={`${item.displaySymbol} return over ${shown}`}
               />
             ) : (
@@ -635,8 +712,53 @@ export function SymbolQuickView({ open, symbol: rootSymbol, href: rootHref, onCl
         </div>
 
         {href && (
-          <div className={compare.footer}>
-            <Link href={href} className={compare.details} onClick={onClose}>
+          <div className={`${compare.footer} ${styles.footer}`}>
+            {compareSelect && canCompare(symbol) && (() => {
+              const added = compareSelect.isPicked(symbol);
+              const full = !added && compareSelect.full;
+              return (
+                <button
+                  type="button"
+                  className={`${styles.footBtn} ${added ? styles.footOn : ''}`}
+                  aria-pressed={added}
+                  disabled={full}
+                  title={
+                    full
+                      ? 'Five are picked already, the most compared at once'
+                      : added
+                        ? 'Take it out of the compare picks'
+                        : 'Add it to the compare picks; Compare at the bottom of the list shows them side by side'
+                  }
+                  onClick={() => {
+                    if (!compareSelect.selecting) compareSelect.start();
+                    compareSelect.toggle(symbol);
+                  }}
+                >
+                  {added ? <Check size={16} aria-hidden="true" /> : <GitCompareArrows size={16} aria-hidden="true" />}
+                  {added
+                    ? `Added to compare (${compareSelect.picked.length})`
+                    : full
+                      ? 'Compare is full'
+                      : 'Add to compare'}
+                </button>
+              );
+            })()}
+            {/* Two or more picked: side by side right here */}
+            {compareSelect?.picked.length >= 2 && (
+              <button
+                type="button"
+                className={`${styles.footBtn} ${styles.footMain}`}
+                onClick={() => setComparing(true)}
+              >
+                Compare {compareSelect.picked.length}
+                <ArrowRight size={16} aria-hidden="true" />
+              </button>
+            )}
+            <Link
+              href={href}
+              className={`${styles.footBtn} ${compareSelect?.picked.length >= 2 ? '' : styles.footMain}`}
+              onClick={onClose}
+            >
               Open full page
               <ArrowRight size={16} aria-hidden="true" />
             </Link>

@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { usePageScrollLock } from '@/lib/hooks/usePageScrollLock';
 import Link from 'next/link';
 import { ArrowRight, Eye, EyeOff, X } from 'lucide-react';
 import { InstrumentLogo } from '@/components/common/InstrumentLogo';
@@ -246,9 +247,12 @@ function useSplit() {
 /**
  * The picked securities side by side, with their year on a chart, in a panel from the right
  * (from the bottom on a phone), and a way on to the full comparison on Plan → Securities.
+ * `onRemove(symbol)`, when given, puts a ✕ on each figure that takes it out of the picks.
  */
-export function ComparePreview({ open, symbols, onClose, initialPeriod = '1Y' }) {
+export function ComparePreview({ open, symbols, onClose, initialPeriod = '1Y', onRemove = null }) {
   const entries = useInstruments(symbols, open);
+  // The page under it stays still; only the panel scrolls
+  usePageScrollLock(open);
   const allItems = entries.map(({ symbol, data }) => ({
     ...previewOf(symbol, data),
     loading: data === null || data === undefined,
@@ -441,6 +445,22 @@ export function ComparePreview({ open, symbols, onClose, initialPeriod = '1Y' })
                         <span className={styles.tileEye} aria-hidden="true">
                           {off ? <EyeOff size={14} /> : <Eye size={14} />}
                         </span>
+                      )}
+                      {/* Out of the picks altogether (the eye only hides it from the chart) */}
+                      {onRemove && (
+                        <button
+                          type="button"
+                          className={styles.tileRemove}
+                          aria-label={`Remove ${item.displaySymbol} from compare`}
+                          title="Remove from compare"
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            onRemove(item.symbol);
+                          }}
+                          onKeyDown={(event) => event.stopPropagation()}
+                        >
+                          <X size={14} />
+                        </button>
                       )}
                     </div>
                     {off ? (

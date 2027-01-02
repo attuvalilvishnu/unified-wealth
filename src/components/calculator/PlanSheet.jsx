@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import { usePageScrollLock } from '@/lib/hooks/usePageScrollLock';
 import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 import styles from './PlanSheet.module.css';
@@ -46,6 +47,9 @@ export function PlanSheet({
     return () => window.clearTimeout(timer);
   }, [closing]);
 
+  // The page stops scrolling underneath; its scrollbar strip stays, so nothing jumps
+  usePageScrollLock(open);
+
   useEffect(() => {
     if (!open) return undefined;
     const opener = document.activeElement;
@@ -53,16 +57,9 @@ export function PlanSheet({
       if (event.key === 'Escape') onClose();
     };
     window.addEventListener('keydown', handleKey);
-    // The page stops scrolling underneath; its scrollbar strip stays, so nothing jumps.
-    const page = document.documentElement.style;
-    const { overflow, scrollbarGutter } = page;
-    page.overflow = 'hidden';
-    page.scrollbarGutter = 'stable';
     panelRef.current?.focus({ preventScroll: true });
     return () => {
       window.removeEventListener('keydown', handleKey);
-      page.overflow = overflow;
-      page.scrollbarGutter = scrollbarGutter;
       if (opener instanceof HTMLElement) opener.focus({ preventScroll: true });
     };
   }, [open, onClose]);

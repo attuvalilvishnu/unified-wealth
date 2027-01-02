@@ -145,6 +145,11 @@ export function WatchlistClient({ holdings, fxRate = null }) {
       (owned === 'all' || (owned === 'owned') === Boolean(row.holding))
   );
   const groups = groupRows(shown, groupBy);
+  // The quick view steps through the list in the order it shows
+  const inOrder = groups.flatMap((group) => group.rows);
+  const quickAt = quickView ? inOrder.findIndex((row) => row.symbol === quickView.symbol) : -1;
+  const quickStep = (row) =>
+    row ? { symbol: row.holding?.ticker || row.symbol, open: () => setQuickView(row) } : null;
 
   const closeQuickView = () => setQuickView(null);
   const showError = (text) => setStatus(text ? { text, isError: true } : null);
@@ -401,9 +406,12 @@ export function WatchlistClient({ holdings, fxRate = null }) {
       <CompareBar select={compare} />
       <SymbolQuickView
         open={Boolean(quickView)}
+        compareSelect={compare}
         symbol={quickView ? quickView.holding?.ticker || quickView.symbol : null}
         href={quickView?.href}
         onClose={closeQuickView}
+        previous={quickAt > 0 ? quickStep(inOrder[quickAt - 1]) : null}
+        next={quickAt >= 0 ? quickStep(inOrder[quickAt + 1]) : null}
       />
     </div>
   );

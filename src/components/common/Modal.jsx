@@ -1,6 +1,7 @@
 'use client';
 
 import { createContext, useContext, useEffect, useState } from 'react';
+import { usePageScrollLock } from '@/lib/hooks/usePageScrollLock';
 import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 import styles from './Modal.module.css';
@@ -46,6 +47,8 @@ export function Modal({
   children,
 }) {
   const [headerSlot, setHeaderSlot] = useState(null);
+  // The page under it stays still; only the window scrolls
+  usePageScrollLock(open);
 
   useEffect(() => {
     if (!open) return undefined;

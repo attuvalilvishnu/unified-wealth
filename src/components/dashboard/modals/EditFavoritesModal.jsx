@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { GripVertical, ListChecks, ListX } from 'lucide-react';
 import { createPortal } from 'react-dom';
+import { usePageScrollLock } from '@/lib/hooks/usePageScrollLock';
 import {
   cleanAccountLabel,
   formatAccountBrokerLabel,
@@ -31,6 +32,8 @@ export function EditFavoritesModal({ isOpen, onClose, accounts, favoriteAccountI
   const [draggedId, setDraggedId] = useState(null);
   const [saveError, setSaveError] = useState('');
   const [saving, setSaving] = useState(false);
+
+  usePageScrollLock(isOpen);
 
   if (!isOpen || typeof document === 'undefined') return null;
 

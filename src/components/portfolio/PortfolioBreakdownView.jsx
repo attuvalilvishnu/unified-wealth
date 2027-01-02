@@ -796,6 +796,13 @@ export function PortfolioBreakdownView({
     );
   };
 
+  // The quick view steps through the holdings as the table lists them (those with a market price)
+  const quickList = visibleHoldings.filter((h) => positionHref(h.rawTicker || h.symbol));
+  const quickAt = quickView ? quickList.findIndex((h) => h.symbol === quickView.symbol) : -1;
+  const quickStep = (at) =>
+    quickAt >= 0 && quickList[at]
+      ? { symbol: quickList[at].rawTicker || quickList[at].symbol, open: () => setQuickView(quickList[at]) }
+      : null;
   return (
     <div className={styles.page}>
       <PageHeader title="Portfolio" isSample={isSample}>
@@ -1550,9 +1557,12 @@ export function PortfolioBreakdownView({
       <CompareBar select={compare} />
       <SymbolQuickView
         open={Boolean(quickView)}
+        compareSelect={compare}
         symbol={quickView ? quickView.rawTicker || quickView.symbol : null}
         href={quickView ? positionHref(quickView.rawTicker || quickView.symbol) : null}
         onClose={() => setQuickView(null)}
+        previous={quickStep(quickAt - 1)}
+        next={quickStep(quickAt + 1)}
         position={
           quickView && [
             [

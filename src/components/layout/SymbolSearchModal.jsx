@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { usePageScrollLock } from '@/lib/hooks/usePageScrollLock';
 import { useRouter } from 'next/navigation';
 import { ArrowRight, Loader2, Search, X } from 'lucide-react';
 import { Badge } from '@/components/common/Badge';
@@ -51,6 +52,9 @@ export function SymbolSearchModal({ open, onClose, onSelect, inline = false }) {
       };
     }
   }, [open, loaded]);
+
+  // Over the page (not in place in another window): the page under it stays still
+  usePageScrollLock(open && !inline);
 
   const handleClose = () => {
     setQuery('');

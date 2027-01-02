@@ -13,6 +13,7 @@ import {
   wasRecentlyUnlocked,
 } from '@/lib/auth/biometric';
 import { usePreferences } from '@/components/layout/PreferencesContext';
+import { usePageScrollLock } from '@/lib/hooks/usePageScrollLock';
 import { BIOMETRIC_LOCK_EVENT, clearStoredActivity } from './IdleLogoutGuard';
 
 const PROMPT_KEY = 'uw_prompt_biometric';
@@ -45,6 +46,8 @@ export function BiometricLockGuard() {
   const [error, setError] = useState('');
   // Touch ID / Face ID did not work here (cancelled, or the passkey is gone from the device)
   const [failed, setFailed] = useState(false);
+  // The lock screen and the Touch ID offer cover the page: it stays still under them
+  usePageScrollLock(locked || showOptIn);
 
   useEffect(() => {
     if (typeof window === 'undefined') return undefined;

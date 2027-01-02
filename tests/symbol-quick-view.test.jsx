@@ -1,6 +1,7 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { lookThroughStocks, quickViewOf, SymbolQuickView } from '@/components/common/SymbolQuickView';
+import { useCompareSelect } from '@/components/common/CompareSelect';
 
 vi.mock('next/link', () => ({
   default: ({ href, children, ...props }) => (
@@ -92,5 +93,54 @@ describe('SymbolQuickView', () => {
     expect(screen.getByRole('link', { name: /Open full page/ })).toHaveAttribute('href', '/positions/XYZ');
     fireEvent.click(screen.getByRole('button', { name: /Back to ZZQB/ }));
     expect(await screen.findByText('0.15%')).toBeInTheDocument();
+  });
+});
+
+describe('SymbolQuickView compare and list steps', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  const fund = { quote: { price: 20, currency: 'USD', instrumentType: 'ETF' }, history, fundamentals: { merPct: 0.1 } };
+  const mockFetch = () =>
+    vi.spyOn(global, 'fetch').mockImplementation(async () => ({ ok: true, json: async () => fund }));
+
+  it('adds to the page picks, compares two right there, and a ✕ takes one out', async () => {
+    mockFetch();
+    const { result } = renderHook(() => useCompareSelect());
+    act(() => {
+      result.current.start();
+      result.current.toggle('ZZQC');
+    });
+    const view = render(
+      <SymbolQuickView open symbol="ZZQD" href="/positions/ZZQD" onClose={() => {}} compareSelect={result.current} />
+    );
+    await screen.findByText('0.10%');
+    fireEvent.click(screen.getByRole('button', { name: /Add to compare/ }));
+    expect(result.current.picked).toEqual(['ZZQC', 'ZZQD']);
+    view.rerender(
+      <SymbolQuickView open symbol="ZZQD" href="/positions/ZZQD" onClose={() => {}} compareSelect={result.current} />
+    );
+    expect(screen.getByRole('button', { name: /Added to compare \(2\)/ })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /^Compare 2/ }));
+    expect(await screen.findByRole('dialog', { name: 'Compare' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Remove ZZQC from compare/ }));
+    expect(result.current.picked).toEqual(['ZZQD']);
+  });
+
+  it('steps to the row above and below', async () => {
+    mockFetch();
+    const onPrev = vi.fn();
+    render(
+      <SymbolQuickView
+        open
+        symbol="ZZQD"
+        href="/positions/ZZQD"
+        onClose={() => {}}
+        previous={{ symbol: 'ZZQC', open: onPrev }}
+        next={null}
+      />
+    );
+    fireEvent.click(await screen.findByRole('button', { name: 'Previous: ZZQC' }));
+    expect(onPrev).toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'No next one' })).toBeDisabled();
   });
 });

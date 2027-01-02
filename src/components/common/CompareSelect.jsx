@@ -130,6 +130,7 @@ export function CompareBar({ select, period }) {
         symbols={select.picked}
         initialPeriod={period}
         onClose={() => setOpen(false)}
+        onRemove={select.toggle}
       />
     </div>,
     document.body,

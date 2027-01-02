@@ -482,3 +482,29 @@
 .toggleTile:hover .tileEye {
   color: var(--text-primary);
 }
+
+/* The ✕ that takes one out of the picks: at the row's end, after the eye when there is one */
+.tileRemove {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  margin-left: auto;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.tileEye + .tileRemove {
+  margin-left: 4px;
+}
+
+.tileRemove:hover,
+.tileRemove:focus-visible {
+  background-color: var(--bg-surface-hover);
+  color: var(--accent-red-text);
+}
