@@ -1,0 +1,32 @@
+/* The year's low and high, and where the price sits. Each page says where it shows. */
+.range {
+  display: grid;
+  grid-template-columns: auto minmax(48px, 1fr) auto;
+  align-items: center;
+  gap: 2px 8px;
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
+.track {
+  position: relative;
+  height: 4px;
+  border-radius: 2px;
+  background-color: var(--border-default);
+}
+
+.dot {
+  position: absolute;
+  top: 50%;
+  width: 10px;
+  height: 10px;
+  border: 2px solid var(--bg-surface);
+  border-radius: 50%;
+  background-color: var(--text-primary);
+  transform: translate(-50%, -50%);
+}
+
+.caption {
+  grid-column: 1 / -1;
+  text-align: center;
+}

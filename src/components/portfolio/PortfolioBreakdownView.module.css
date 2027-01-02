@@ -531,6 +531,7 @@
     minmax(84px, 0.8fr)
     minmax(140px, 1.2fr)
     minmax(104px, 1fr)
+    var(--range-col)
     minmax(112px, 1fr)
     minmax(104px, 0.9fr);
   gap: 16px;
@@ -571,7 +572,52 @@
     minmax(84px, 0.8fr)
     minmax(140px, 1.2fr)
     minmax(112px, 1fr)
+    var(--range-col)
     minmax(104px, 0.9fr);
+}
+
+/* The 52-week range: by the table's own width (the side rail narrows it too). In full where
+   there is room; else only its bar, the low and high in its label. */
+.table {
+  container: holdings / inline-size;
+}
+
+.tableHeader,
+.tableRow {
+  --range-col: minmax(170px, 1.3fr);
+}
+
+.table [data-col='range'] [data-part='short'] {
+  display: none;
+}
+
+/* Room after Today, whose amounts end at its right edge; the heading centred over the bar */
+.table [data-col='range'] {
+  padding-left: 20px;
+  text-align: center;
+}
+
+@container holdings (max-width: 1100px) {
+  .tableHeader,
+  .tableRow {
+    --range-col: minmax(48px, 0.55fr);
+  }
+
+  .table [data-col='range'] [data-part='end'] {
+    display: none;
+  }
+
+  .table [data-col='range'] [data-part='short'] {
+    display: inline;
+  }
+
+  .table [data-col='range'] {
+    padding-left: 8px;
+  }
+
+  .table [data-col='range'] > [role='img'] {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 .tableBody {
@@ -587,6 +633,7 @@
     minmax(84px, 0.8fr)
     minmax(140px, 1.2fr)
     minmax(104px, 1fr)
+    var(--range-col)
     minmax(112px, 1fr)
     minmax(104px, 0.9fr);
   gap: 16px;
@@ -766,14 +813,60 @@ a.tableRow:hover .holdingSymbol {
   padding: 20px;
 }
 
+/* A narrower table (a small laptop, beside the side rail): the tablet's tighter columns, so the
+   range's bar fits and nothing runs off the end. Phones set their own below. */
+@container holdings (max-width: 1100px) {
+  .tableHeader,
+  .tableRow {
+    grid-template-columns:
+      minmax(130px, 1.8fr)
+      minmax(66px, 0.7fr)
+      minmax(126px, 1.2fr)
+      minmax(92px, 1fr)
+      var(--range-col)
+      minmax(92px, 1fr)
+      minmax(84px, 0.9fr);
+    gap: 10px;
+  }
+
+  .tableRow {
+    padding: 14px 16px;
+  }
+
+  .rowWrap .tableRow {
+    padding-right: 46px;
+  }
+
+  .tableHeader {
+    padding-left: 17px;
+    padding-right: 47px;
+  }
+
+  .rowQuickView {
+    right: 12px;
+  }
+
+  .table[data-only] .tableHeader,
+  .table[data-only] .tableRow {
+    grid-template-columns:
+      minmax(130px, 1.8fr)
+      minmax(66px, 0.7fr)
+      minmax(126px, 1.2fr)
+      minmax(92px, 1fr)
+      var(--range-col)
+      minmax(84px, 0.9fr);
+  }
+}
+
 @media (min-width: 801px) and (max-width: 920px) {
   .table[data-only] .tableHeader,
   .table[data-only] .tableRow {
     grid-template-columns:
-      minmax(150px, 1.8fr)
+      minmax(130px, 1.8fr)
       minmax(66px, 0.7fr)
       minmax(126px, 1.2fr)
       minmax(92px, 1fr)
+      var(--range-col)
       minmax(84px, 0.9fr);
   }
 }
@@ -786,10 +879,11 @@ a.tableRow:hover .holdingSymbol {
   .tableHeader,
   .tableRow {
     grid-template-columns:
-      minmax(150px, 1.8fr)
+      minmax(130px, 1.8fr)
       minmax(66px, 0.7fr)
       minmax(126px, 1.2fr)
       minmax(92px, 1fr)
+      var(--range-col)
       minmax(92px, 1fr)
       minmax(84px, 0.9fr);
     gap: 10px;
@@ -915,6 +1009,7 @@ a.tableRow:hover .holdingSymbol {
   .sharesBadge,
   .valueCurrency,
   .table [data-col='weight'],
+  .table [data-col='range'],
   .table[data-phone-column='today'] [data-col='dividends'],
   .table[data-phone-column='dividends'] [data-col='today'] {
     display: none;

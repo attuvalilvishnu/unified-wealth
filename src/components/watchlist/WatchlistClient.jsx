@@ -35,6 +35,7 @@ import { PageHeader } from '@/components/common/PageHeader';
 import { PillSwitch } from '@/components/common/PillSwitch';
 import { SideRailLayout } from '@/components/common/SideRail';
 import { QuickViewButton, SymbolQuickView } from '@/components/common/SymbolQuickView';
+import { WeekRange } from '@/components/common/WeekRange';
 import {
   PriceAlertButton,
   PriceAlertTags,
@@ -134,34 +135,6 @@ export function groupRows(rows, by, myList = null) {
 }
 
 /** The investments with a star, held or not, with their price alerts. */
-/**
- * Where the price sits between the year's low and high, on tablets and laptops. Empty (still
- * taking its place, so the rows line up) when the low and high are not known.
- */
-function WeekRange({ row, displayCurrency, usdToCad }) {
-  const { low52: low, high52: high, price } = row;
-  if (!(low > 0 && high > low && price > 0)) return <div className={styles.range} aria-hidden="true" />;
-  const at = Math.min(100, Math.max(0, ((price - low) / (high - low)) * 100));
-  const shown = (amount) => {
-    const v = inView(amount, row.currency, displayCurrency, usdToCad);
-    return formatCurrency(v.amount, v.currency);
-  };
-  return (
-    <div
-      className={`${styles.range} tabular-nums`}
-      role="img"
-      aria-label={`52-week range ${shown(low)} to ${shown(high)}: the price is ${Math.round(at)}% of the way up`}
-    >
-      <span className={styles.rangeEnd}>{shown(low)}</span>
-      <span className={styles.rangeTrack}>
-        <span className={styles.rangeDot} style={{ left: `${at}%` }} />
-      </span>
-      <span className={styles.rangeEnd}>{shown(high)}</span>
-      <span className={styles.rangeCaption}>52-week range</span>
-    </div>
-  );
-}
-
 export function WatchlistClient({ holdings, fxRate = null }) {
   const { watchlist, setWatched, displayCurrency, myList, setMyList } = usePreferences();
   const usdToCad = fxRate?.rate;
@@ -658,7 +631,15 @@ export function WatchlistClient({ holdings, fxRate = null }) {
                           )}
                         </span>
                       </div>
-                      <WeekRange row={row} displayCurrency={displayCurrency} usdToCad={usdToCad} />
+                      <WeekRange
+                        low={row.low52}
+                        high={row.high52}
+                        price={row.price}
+                        currency={row.currency}
+                        displayCurrency={displayCurrency}
+                        usdToCad={usdToCad}
+                        className={styles.range}
+                      />
                       <div className={`${styles.price} tabular-nums`}>
                         <span className={styles.now}>
                           {(() => {

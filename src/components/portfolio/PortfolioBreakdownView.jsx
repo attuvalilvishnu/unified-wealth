@@ -35,6 +35,7 @@ import { FilterPillDropdown } from '@/components/common/FilterPillDropdown';
 import { InstrumentLogo } from '@/components/common/InstrumentLogo';
 import { Skeleton } from '@/components/common/Skeleton';
 import { QuickViewButton, SymbolQuickView } from '@/components/common/SymbolQuickView';
+import { WeekRange } from '@/components/common/WeekRange';
 import { LoadingSpinner } from '@/components/common/PageSkeleton';
 import { usePreferences } from '@/components/layout/PreferencesContext';
 import {
@@ -198,6 +199,12 @@ const SORTS = {
   pct: { column: 'allTime', value: (h) => h.allTimeGainPct },
   gain: { column: 'allTime', value: (h) => h.allTimeGainDisplay },
   dividends: { column: 'dividends', value: (h) => h.dividendsEarned },
+  // How far up its 52-week range the price is, 0 at the low and 100 at the high
+  range: {
+    column: 'range',
+    value: (h) =>
+      h.range52 ? ((h.range52.price - h.range52.low) / (h.range52.high - h.range52.low)) * 100 : null,
+  },
   symbol: { column: 'symbol', value: (h) => h.symbol },
 };
 const firstDirection = (by) => (by === 'symbol' ? 'asc' : 'desc');
@@ -492,6 +499,8 @@ export function PortfolioBreakdownView({
         assetMix: h.assetMix || null,
         focusLabel: planFundOf(h)?.name || null,
         brokerages: new Set(),
+        // The year's low and high from the live quote, with its price: null until one is in
+        range52: null,
       };
 
       const mvDisp = Number(h.marketValueDisplay || 0);
@@ -501,6 +510,15 @@ export function PortfolioBreakdownView({
 
       // One whose market was closed that day shows its own last market day's change, named
       const change = findDayChange(h, liveQuotes);
+      const quote = liveQuotes[quoteSymbolOf(h)];
+      if (!prev.range52 && quote && quote.currency === h.currency) {
+        const low = Number(quote.fiftyTwoWeekLow);
+        const high = Number(quote.fiftyTwoWeekHigh);
+        const price = Number(quote.price);
+        if (low > 0 && high > low && price > 0) {
+          prev.range52 = { low, high, price, currency: quote.currency };
+        }
+      }
       if (change && mvDisp > 0 && (!prev.dayOf || prev.dayOf === change.day)) {
         const prevMv = mvDisp / (1 + change.pct / 100);
         prev.dayGainDisplay += mvDisp - prevMv;
@@ -1446,6 +1464,7 @@ export function PortfolioBreakdownView({
               { value: 'pct', label: 'All-time return (%)' },
               { value: 'gain', label: 'All-time return ($)' },
               { value: 'dividends', label: 'Dividends earned' },
+              { value: 'range', label: '52-week range (near high)' },
               { value: 'symbol', label: 'Symbol (A–Z)' },
             ]}
             onChange={chooseSort}
@@ -1494,6 +1513,16 @@ export function PortfolioBreakdownView({
                   'today_pct',
                   isMarketToday ? dayReturnLabel : marketDayText,
                   marketDayText
+                )}
+              </span>
+              <span data-col="range">
+                {sortHeading(
+                  'range',
+                  <>
+                    <span data-part="end">52-week range</span>
+                    <span data-part="short" title="52-week range">52 wk</span>
+                  </>,
+                  '52 wk'
                 )}
               </span>
               <span className={styles.colRight} data-col="allTime">
@@ -1592,7 +1621,20 @@ export function PortfolioBreakdownView({
                         )}
                       </div>
 
-                      {/* Col 5: All-Time Return */}
+                      {/* Col 5: 52-week range, from the live quote */}
+                      <div data-col="range">
+                        <WeekRange
+                          low={item.range52?.low}
+                          high={item.range52?.high}
+                          price={item.range52?.price}
+                          currency={item.range52?.currency}
+                          displayCurrency={displayCurrency}
+                          usdToCad={fxRate?.rate}
+                          caption={false}
+                        />
+                      </div>
+
+                      {/* Col 6: All-Time Return */}
                       <div data-col="allTime" className={`${styles.cellStack} ${styles.colRight} tabular-nums`}>
                         <span className={styles.mobileColLabel}>All-time</span>
                         {hideBalances ? (
@@ -1617,7 +1659,7 @@ export function PortfolioBreakdownView({
                         )}
                       </div>
 
-                      {/* Col 6: Dividends earned */}
+                      {/* Col 7: Dividends earned */}
                       <div data-col="dividends" className={`${styles.cellStack} ${styles.colRight} tabular-nums`}>
                         <span className={styles.mobileColLabel}>Dividends</span>
                         {transactionsLoading ? (
