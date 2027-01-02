@@ -12,6 +12,7 @@ vi.mock('next/navigation', () => ({
 import { PreferencesProvider, usePreferences } from '@/components/layout/PreferencesContext';
 import { HoldingDetailClient } from '@/components/holdings/HoldingDetailClient';
 import { PortfolioBreakdownView } from '@/components/portfolio/PortfolioBreakdownView';
+import { resetPortfolioView, showPortfolioView } from './helpers/portfolioView';
 import { getInstrumentCatalogProfile } from '@/lib/market/etfCatalog';
 import {
   clearInstrumentMarketCache,
@@ -667,6 +668,7 @@ describe('Holding Detail & ETF Catalog', () => {
   });
 
   it('links PortfolioBreakdownView donut chart pills and holding rows to /positions/[symbol]', () => {
+    resetPortfolioView();
     render(
       <PreferencesProvider initialCurrency="CAD" initialTheme="dark">
         <PortfolioBreakdownView
@@ -680,7 +682,11 @@ describe('Holding Detail & ETF Catalog', () => {
       </PreferencesProvider>
     );
 
-    const xeqtLinks = screen.getAllByRole('link', { name: /XEQT/i });
+    // The chart's pill under Overview, the row under Holdings
+    const chartLinks = screen.getAllByRole('link', { name: /XEQT/i });
+    showPortfolioView('Holdings');
+    const xeqtLinks = [...chartLinks, ...screen.getAllByRole('link', { name: /XEQT/i })];
+    expect(chartLinks.length).toBeGreaterThanOrEqual(1);
     expect(xeqtLinks.length).toBeGreaterThanOrEqual(2);
     for (const link of xeqtLinks) {
       expect(link).toHaveAttribute('href', '/positions/XEQT.TO');

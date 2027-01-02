@@ -7,6 +7,7 @@ vi.mock('next/navigation', () => ({
   useSearchParams: () => new URLSearchParams(),
 }));
 
+import { resetPortfolioView, showPortfolioView } from './helpers/portfolioView';
 import { PreferencesProvider } from '@/components/layout/PreferencesContext';
 import { PortfolioBreakdownView } from '@/components/portfolio/PortfolioBreakdownView';
 import { compareHref, parseCompare, parseMode, parsePeriod } from '@/lib/market/compareLink';
@@ -78,6 +79,7 @@ const holding = (ticker, assetType, value) => ({
 describe('Portfolio Holdings table', () => {
   const open = () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: false }));
+    resetPortfolioView();
     render(
       <PreferencesProvider initialCurrency="CAD" initialTheme="dark">
         <PortfolioBreakdownView
@@ -93,6 +95,7 @@ describe('Portfolio Holdings table', () => {
         />
       </PreferencesProvider>,
     );
+    showPortfolioView('Holdings');
     return screen.getByRole('region', { name: 'Consolidated holdings' });
   };
 

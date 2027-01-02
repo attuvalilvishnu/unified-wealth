@@ -7,6 +7,7 @@ vi.mock('next/navigation', () => ({
   useSearchParams: () => new URLSearchParams(),
 }));
 
+import { resetPortfolioView, showPortfolioView } from './helpers/portfolioView';
 import { PreferencesProvider } from '@/components/layout/PreferencesContext';
 import { PortfolioBreakdownView } from '@/components/portfolio/PortfolioBreakdownView';
 import { computeInvestmentReturn, fillTransferAmounts } from '@/lib/portfolio/calculator';
@@ -51,6 +52,7 @@ const props = {
 describe('Portfolio page returns', () => {
   const open = (overrides = {}) => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: false }));
+    resetPortfolioView();
     const { container } = render(
       <PreferencesProvider initialCurrency="CAD" initialTheme="dark">
         <PortfolioBreakdownView {...props} {...overrides} />
@@ -81,11 +83,17 @@ describe('Portfolio page returns', () => {
     ];
     open({ transactions });
     const card = () => screen.getByRole('region', { name: 'Dividends' });
-    const row = () => screen.getByRole('link', { name: /^ABC.*shares/ });
+    // The list is under Holdings, the card under Overview
+    const row = () => {
+      showPortfolioView('Holdings');
+      const text = screen.getByRole('link', { name: /^ABC.*shares/ }).textContent;
+      showPortfolioView('Overview');
+      return text;
+    };
     expect(within(card()).getByRole('link')).toHaveAttribute('href', '/dividends');
     expect(card()).toHaveTextContent('$47.00');
     expect(card()).toHaveTextContent('Includes $5.00 from investments you no longer hold');
-    expect(row()).toHaveTextContent('Dividends$42.00');
+    expect(row()).toContain('Dividends$42.00');
     // The same breakdown by investment as on the Dividends page.
     const payers = () => within(card()).getAllByRole('listitem').map((e) => e.textContent);
     expect(payers()).toEqual(['ABC$42.00', 'SOLD$5.00']);
@@ -93,7 +101,7 @@ describe('Portfolio page returns', () => {
     expect(card()).toHaveTextContent('$12.00');
     expect(card()).not.toHaveTextContent('no longer hold');
     expect(payers()).toEqual(['ABC$12.00']);
-    expect(row()).toHaveTextContent('Dividends$12.00');
+    expect(row()).toContain('Dividends$12.00');
     expect(screen.queryByText('Edit Portfolio')).not.toBeInTheDocument();
   });
 
@@ -107,6 +115,7 @@ describe('Portfolio page returns', () => {
       holdings: [extra('UP.TO', 100, 5), extra('MID.TO', 5000, 8), extra('NOQ.TO', 300, 10)],
       initialLiveQuotes: { 'UP.TO': quote(1), 'MID.TO': quote(3) },
     });
+    showPortfolioView('Holdings');
     const order = () =>
       screen.getAllByRole('link', { name: /shares/ }).map((row) => row.textContent.match(/UP|MID|NOQ/)[0]);
     expect(order()).toEqual(['MID', 'NOQ', 'UP']);
@@ -140,6 +149,7 @@ describe('Portfolio page returns', () => {
     });
     const cards = open({ holdings: [named('VFV.TO', 'Vanguard S&P 500'), named('SHOP.TO', 'Shopify Inc.')] });
     const totals = cards();
+    showPortfolioView('Holdings');
     const rows = () =>
       screen.queryAllByRole('link', { name: /shares/ }).map((e) => e.textContent.match(/VFV|SHOP/)[0]);
     const type = (value) =>
@@ -149,7 +159,9 @@ describe('Portfolio page returns', () => {
     type('shopify');
     expect(rows()).toEqual(['SHOP']);
     // Searching the list leaves the totals alone.
+    showPortfolioView('Overview');
     expect(cards()).toEqual(totals);
+    showPortfolioView('Holdings');
     type('zzz');
     expect(rows()).toEqual([]);
     expect(screen.getByText('Nothing here matches “zzz”.')).toBeInTheDocument();
@@ -224,8 +236,15 @@ describe('Portfolio page returns', () => {
     const before = cards();
     const group = () => screen.getByRole('group', { name: 'Show on the chart and list' });
     const pick = (name) => fireEvent.click(within(group()).getByRole('button', { name }));
-    const list = () =>
-      screen.getAllByRole('link', { name: /shares/ }).map((e) => e.textContent.match(/VFV|VOO|AAPL|BTC/)[0]);
+    // The list is under Holdings: read there, then back to the chart
+    const list = () => {
+      showPortfolioView('Holdings');
+      const shown = screen
+        .getAllByRole('link', { name: /shares/ })
+        .map((e) => e.textContent.match(/VFV|VOO|AAPL|BTC/)[0]);
+      showPortfolioView('Overview');
+      return shown;
+    };
     const ring = () =>
       screen.getAllByRole('link', { name: /view details/ }).map((e) => e.getAttribute('aria-label').split(' —')[0]);
 
@@ -272,9 +291,11 @@ describe('Portfolio page returns', () => {
     expect(screen.queryByText(/(^|[^\d])0\.0%/)).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: /VOO 0\.0%/ })).not.toBeInTheDocument();
     // It is still in the list.
+    showPortfolioView('Holdings');
     expect(screen.getAllByRole('link', { name: /shares/ })).toHaveLength(3);
+    showPortfolioView('Overview');
 
-    fireEvent.click(within(group).getByRole('button', { name: 'Others' }));
+    fireEvent.click(within(screen.getByRole('group', { name: 'Show on the chart and list' })).getByRole('button', { name: 'Others' }));
     expect(document.querySelector('[class*=centerTotal]').textContent).toContain('6.95');
     expect(document.querySelector('[class*=centerSubLabel]').textContent).toBe('Others');
   });

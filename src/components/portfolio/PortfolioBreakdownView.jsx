@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import Link from 'next/link';
 import { PositionLink, positionHref } from '@/components/common/PositionLink';
 import {
@@ -18,10 +18,14 @@ import {
   Check,
   ChevronDown,
   ChevronRight,
+  PieChart,
+  Rows3,
   Search,
 } from 'lucide-react';
 import { CurrencySwitch } from '@/components/common/CurrencySwitch';
 import { PageHeader } from '@/components/common/PageHeader';
+import { PillSwitch } from '@/components/common/PillSwitch';
+import { SideRailLayout } from '@/components/common/SideRail';
 import { Badge } from '@/components/common/Badge';
 import { BrokerageTabs } from '@/components/common/BrokerageTabs';
 import { useCompactViewport } from '@/lib/hooks/useCompactViewport';
@@ -95,6 +99,48 @@ const gainTone = (value) => {
   if (value === null || value === undefined || Math.abs(value) < 0.005) return styles.kpiSubMuted;
   return value > 0 ? styles.gainGreen : styles.gainRed;
 };
+
+// The page's two views: Overview (the chart, dividends and tax) and Holdings (the list). Kept in
+// the browser for the next visit; #holdings (the Dashboard's "View all") opens Holdings.
+const PAGE_VIEW_KEY = 'uw_portfolio_view_v1';
+const PAGE_VIEWS = [
+  ['overview', 'Overview'],
+  ['holdings', 'Holdings'],
+];
+const pageViewListeners = new Set();
+function subscribePageView(listener) {
+  pageViewListeners.add(listener);
+  window.addEventListener('storage', listener);
+  window.addEventListener('hashchange', listener);
+  return () => {
+    pageViewListeners.delete(listener);
+    window.removeEventListener('storage', listener);
+    window.removeEventListener('hashchange', listener);
+  };
+}
+function readPageView() {
+  if (window.location.hash === '#holdings') return 'holdings';
+  try {
+    return window.localStorage.getItem(PAGE_VIEW_KEY) === 'holdings' ? 'holdings' : 'overview';
+  } catch {
+    return 'overview';
+  }
+}
+function usePageView() {
+  const view = useSyncExternalStore(subscribePageView, readPageView, () => 'overview');
+  const pick = (next) => {
+    try {
+      window.localStorage.setItem(PAGE_VIEW_KEY, next);
+    } catch {
+      // Private mode: the hash still holds it for this visit
+    }
+    const { pathname, search } = window.location;
+    window.history.replaceState(window.history.state, '', `${pathname}${search}${next === 'holdings' ? '#holdings' : ''}`);
+    pageViewListeners.forEach((listener) => listener());
+    window.scrollTo({ top: 0, behavior: 'instant' });
+  };
+  return [view, pick];
+}
 
 function getSymbolAvatarStyle(symbol) {
   const s = String(symbol || '').toUpperCase();
@@ -689,6 +735,7 @@ export function PortfolioBreakdownView({
   );
 
   const [taxExpanded, setTaxExpanded] = useState(false);
+  const [pageView, pickPageView] = usePageView();
 
   // "View all" on the Dashboard links to #holdings, which is not on the page yet while it loads.
   const holdingsRef = useRef(null);
@@ -705,9 +752,6 @@ export function PortfolioBreakdownView({
     holdingsTop.current = null;
     if (moved) window.scrollBy({ top: moved, behavior: 'instant' });
   }, [selectedBrokerage]);
-  useEffect(() => {
-    if (window.location.hash === '#holdings') holdingsRef.current?.scrollIntoView?.();
-  }, []);
 
   const maskOrFormat = (val, curr = displayCurrency, opts = {}) => {
     if (hideBalances) return '$••••••';
@@ -803,7 +847,24 @@ export function PortfolioBreakdownView({
     quickAt >= 0 && quickList[at]
       ? { symbol: quickList[at].rawTicker || quickList[at].symbol, open: () => setQuickView(quickList[at]) }
       : null;
+  const pageViewCounts = { holdings: typeHoldings.length };
   return (
+    <SideRailLayout
+      label="Portfolio views"
+      groups={[
+        {
+          items: PAGE_VIEWS.map(([value, label]) => ({
+            id: value,
+            label,
+            icon: value === 'holdings' ? Rows3 : PieChart,
+            href: value === 'holdings' ? '/portfolio#holdings' : '/portfolio',
+            count: pageViewCounts[value],
+            active: pageView === value,
+            onSelect: () => pickPageView(value),
+          })),
+        },
+      ]}
+    >
     <div className={styles.page}>
       <PageHeader title="Portfolio" isSample={isSample}>
         {!currencyInRow && <CurrencySwitch value={displayCurrency} onChange={setDisplayCurrency} />}
@@ -877,6 +938,19 @@ export function PortfolioBreakdownView({
         onChange={changeBrokerage}
         end={currencyInRow ? <CurrencySwitch value={displayCurrency} onChange={setDisplayCurrency} /> : null}
       />
+
+      {/* Narrower than a laptop there is no side menu: the two views as tabs */}
+      <div className={styles.pageViewTabs}>
+        <PillSwitch
+          label="Portfolio view"
+          value={pageView}
+          options={PAGE_VIEWS.map(([value, label]) => [value, label, pageViewCounts[value]])}
+          onChange={pickPageView}
+        />
+      </div>
+
+      {pageView === 'overview' && (
+      <>
 
       {/* Bento Summary Grid: Donut Card Left, Return and Dividend KPIs Right */}
       <section className={styles.bentoGrid} aria-label="Portfolio overview">
@@ -1315,7 +1389,11 @@ export function PortfolioBreakdownView({
         </section>
       )}
 
+      </>
+      )}
+
       {/* Holdings Table */}
+      {pageView === 'holdings' && (
       <section
         id="holdings"
         ref={holdingsRef}
@@ -1327,6 +1405,24 @@ export function PortfolioBreakdownView({
             {typeKey === 'all' ? 'Holdings' : `Holdings · ${typeFilter.label}`}
           </h2>
 
+          {/* The chart's type choice, here too: one choice for both views */}
+          {typeFilters.length > 0 && (
+            <div className={styles.holdingsTypes} role="group" aria-label="Show in the list">
+              {typeFilters.map(({ key, label }) => (
+                <button
+                  key={key}
+                  type="button"
+                  aria-pressed={typeKey === key}
+                  onClick={() => {
+                    setTypeChoice(key);
+                    openRing('investment');
+                  }}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          )}
           <div className={styles.searchWrap}>
             <Search size={15} className={styles.searchIcon} aria-hidden="true" />
             <input
@@ -1554,6 +1650,7 @@ export function PortfolioBreakdownView({
           All-time return here covers the shares you hold now, without dividends or past sales.
         </p>
       </section>
+      )}
       <CompareBar select={compare} />
       <SymbolQuickView
         open={Boolean(quickView)}
@@ -1589,5 +1686,6 @@ export function PortfolioBreakdownView({
         }
       />
     </div>
+    </SideRailLayout>
   );
 }

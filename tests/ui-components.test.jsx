@@ -19,6 +19,7 @@ import { AccountsView } from '@/components/accounts/AccountsView';
 import { TransactionsView } from '@/components/transactions/TransactionsView';
 import { SettingsView } from '@/components/settings/SettingsView';
 import { PortfolioBreakdownView } from '@/components/portfolio/PortfolioBreakdownView';
+import { resetPortfolioView, showPortfolioView } from './helpers/portfolioView';
 import {
   SAMPLE_ACCOUNTS,
   SAMPLE_CONNECTIONS,
@@ -719,6 +720,7 @@ describe('Responsive UI & financial component rendering', () => {
   });
 
   it('renders PortfolioBreakdownView with brokerage tabs, account-type dropdown, Bento KPIs, and holdings table', () => {
+    resetPortfolioView();
     render(
       <PreferencesProvider initialCurrency="CAD" initialTheme="dark">
         <PortfolioBreakdownView
@@ -743,7 +745,10 @@ describe('Responsive UI & financial component rendering', () => {
     fireEvent.click(screen.getByRole('option', { name: '1M Return' }));
     expect(periodBtn).toHaveTextContent('1M Return');
 
-    expect(screen.getAllByText('All-time return')).toHaveLength(2);
+    // The card under Overview, the list's heading under Holdings
+    expect(screen.getAllByText('All-time return')).toHaveLength(1);
+    showPortfolioView('Holdings');
+    expect(screen.getAllByText('All-time return')).toHaveLength(1);
     expect(screen.getByText('% of portfolio')).toBeInTheDocument();
     expect(screen.getByText('Position')).toBeInTheDocument();
     expect(screen.getAllByText("Today's return").length).toBeGreaterThanOrEqual(1);

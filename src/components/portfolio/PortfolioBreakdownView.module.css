@@ -1025,3 +1025,56 @@ a.tableRow:hover .holdingSymbol {
 .newMoneyLink:hover {
   text-decoration: underline;
 }
+
+/* Overview and Holdings as tabs where there is no side menu */
+.pageViewTabs {
+  display: flex;
+  min-width: 0;
+  max-width: 100%;
+}
+
+@media (max-width: 719px) {
+  .pageViewTabs {
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .pageViewTabs::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+@media (min-width: 1001px) {
+  .pageViewTabs {
+    display: none;
+  }
+}
+
+/* The chart's type choice, beside the list's title */
+.holdingsTypes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.holdingsTypes button {
+  padding: 5px 13px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-pill);
+  color: var(--text-secondary);
+  background: transparent;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.holdingsTypes button:hover {
+  border-color: var(--border-default);
+  color: var(--text-primary);
+}
+
+.holdingsTypes button[aria-pressed='true'] {
+  border-color: transparent;
+  color: var(--cta-fg);
+  background: var(--cta-bg);
+}
