@@ -2,7 +2,7 @@
 
 import { useState, useSyncExternalStore } from 'react';
 import Link from 'next/link';
-import { Briefcase, Search, Star } from 'lucide-react';
+import { Briefcase, GripVertical, ListCheck, ListPlus, Search, Star, X } from 'lucide-react';
 import { Card } from '@/components/common/Card';
 import {
   CompareBar,
@@ -26,14 +26,17 @@ import {
 import { usePreferences } from '@/components/layout/PreferencesContext';
 import { SymbolSearchModal } from '@/components/layout/SymbolSearchModal';
 import { quoteSymbolOf } from '@/lib/portfolio/dayChange';
-import { nearestAlertPct } from '@/lib/portfolio/watchlist';
+import { mergedOrder, myListRows, nearestAlertPct } from '@/lib/portfolio/watchlist';
+import { useDragOrder } from '@/lib/hooks/useDragOrder';
 import { formatCurrency, formatPercent, formatSymbol, inView } from '@/utils/format';
 import { RemoveFromWatchlist } from './RemoveFromWatchlist';
 import { loadQuotes, useWatchlistRows } from './useWatchlistRows';
 import styles from './WatchlistClient.module.css';
 
 const GROUP_KEY = 'uw_watchlist_group_v1';
+// My list first: the member's own list, in their order
 const GROUPS = [
+  ['custom', 'My list'],
   ['none', 'Newest'],
   ['alert', 'Closest to alert'],
   ['sector', 'Sector'],
@@ -83,11 +86,12 @@ function useStoredChoice(key, choices) {
 }
 
 /**
- * The rows in groups. By sector, stocks and ETFs together, each group keeping the rows' order (the
+ * The rows in groups. My list: only those put on it, in the member's order. By sector, stocks and ETFs together, each group keeping the rows' order (the
  * last added first), the groups in the order of their newest row; not known yet, or not known at
  * all: 'Other', last. Closest to alert: one list, the nearest alert first, those without last.
  */
-export function groupRows(rows, by) {
+export function groupRows(rows, by, myList = null) {
+  if (by === 'custom') return [{ name: null, rows: myListRows(rows, myList) }];
   if (by === 'none') return [{ name: null, rows }];
   if (by === 'alert') {
     const away = (row) => (row.alertPct == null ? Infinity : row.alertPct);
@@ -110,7 +114,7 @@ export function groupRows(rows, by) {
 
 /** The investments with a star, held or not, with their price alerts. */
 export function WatchlistClient({ holdings, fxRate = null }) {
-  const { watchlist, setWatched, displayCurrency } = usePreferences();
+  const { watchlist, setWatched, displayCurrency, myList, setMyList } = usePreferences();
   const usdToCad = fxRate?.rate;
   const [isSearching, setIsSearching] = useState(false);
   // Finds one already on the list, by its symbol or name
@@ -144,7 +148,9 @@ export function WatchlistClient({ holdings, fxRate = null }) {
       (kind === 'all' || row.profile?.type === kind) &&
       (owned === 'all' || (owned === 'owned') === Boolean(row.holding))
   );
-  const groups = groupRows(shown, groupBy);
+  const groups = groupRows(shown, groupBy, myList);
+  const onMyListTab = groupBy === 'custom';
+  const onMyList = (symbol) => myList.order.includes(symbol);
   // The quick view steps through the list in the order it shows
   const inOrder = groups.flatMap((group) => group.rows);
   const quickAt = quickView ? inOrder.findIndex((row) => row.symbol === quickView.symbol) : -1;
@@ -153,11 +159,29 @@ export function WatchlistClient({ holdings, fxRate = null }) {
 
   const closeQuickView = () => setQuickView(null);
   const showError = (text) => setStatus(text ? { text, isError: true } : null);
+  // My list: saved at once; put back, with a note, when it is not saved
+  const saveMyList = (order) =>
+    setMyList({ order }).catch(() => showError('Could not save My list. Try again.'));
+  const addToMyList = (symbol) => {
+    saveMyList([symbol, ...myList.order.filter((s) => s !== symbol)]);
+    setStatus({ text: `${formatSymbol(symbol)} added to My list.` });
+  };
+  const takeOffMyList = (symbol) => {
+    saveMyList(myList.order.filter((s) => s !== symbol));
+    setStatus({ text: `${formatSymbol(symbol)} taken off My list. It stays on your watchlist.` });
+  };
+  // Dragged into a new order (My list): a filter may hide some, which keep their places
+  const shownOrder = onMyListTab ? groups[0].rows.map((row) => row.symbol) : [];
+  const { draggedIndex, rowProps, handleProps } = useDragOrder(shownOrder, (next) =>
+    saveMyList(mergedOrder(myList.order, shownOrder, next))
+  );
 
   const add = async (item) => {
     const symbol = quoteSymbolOf(item) || item.ticker.toUpperCase();
     if (watchlist.includes(symbol)) {
-      setStatus({ text: `${formatSymbol(symbol)} is already on your list.` });
+      // On My list's tab, one already watched goes onto My list
+      if (onMyListTab && !onMyList(symbol)) addToMyList(symbol);
+      else setStatus({ text: `${formatSymbol(symbol)} is already on ${onMyListTab ? 'My list' : 'your list'}.` });
       return;
     }
     setStatus({ text: `Adding ${formatSymbol(symbol)}…` });
@@ -169,7 +193,9 @@ export function WatchlistClient({ holdings, fxRate = null }) {
         );
       }
       await setWatched(symbol, true);
-      setStatus({ text: `${formatSymbol(symbol)} added.` });
+      // From My list's tab: watched, and on My list at the top
+      if (onMyListTab) addToMyList(symbol);
+      else setStatus({ text: `${formatSymbol(symbol)} added.` });
     } catch (err) {
       setStatus({ text: err?.message || 'Could not save your watchlist.', isError: true });
     }
@@ -201,7 +227,7 @@ export function WatchlistClient({ holdings, fxRate = null }) {
               }}
             >
               <Search size={16} aria-hidden="true" />
-              Add a stock or ETF
+              {groupBy === 'custom' && rows.length > 0 ? 'Add to My list' : 'Add a stock or ETF'}
             </button>
           )}
           {status && !isSearching && (
@@ -271,16 +297,18 @@ export function WatchlistClient({ holdings, fxRate = null }) {
               <CompareButton select={compare} />
             </span>
           </div>
-          {shown.length === 0 && (
+          {inOrder.length === 0 && (
             <p className={styles.status}>
-              {view === 'alerts' && alertCount === 0
+              {onMyListTab && myList.order.length === 0
+                ? 'Nothing on My list yet. Use Add to My list above, or the list button on a row under Newest, then drag to set the order.'
+                : view === 'alerts' && alertCount === 0
                 ? 'No price alerts yet. Tap the bell on a stock to set one.'
                 : needle
                   ? `Nothing on your list matches “${query.trim()}”.`
                   : 'Nothing on your list matches these filters.'}
             </p>
           )}
-          {shown.length > 0 &&
+          {inOrder.length > 0 &&
             groups.map((group) => (
               <section
                 key={group.name || 'all'}
@@ -296,10 +324,36 @@ export function WatchlistClient({ holdings, fxRate = null }) {
                   className={styles.list}
                   aria-label={group.name ? `Watchlist: ${group.name}` : 'Watchlist'}
                 >
-                  {group.rows.map((row) => (
-                    <li key={row.symbol} className={styles.row}>
+                  {group.rows.map((row, index) => {
+                    const drag = onMyListTab ? rowProps(index) : null;
+                    return (
+                    <li
+                      key={row.symbol}
+                      className={`${styles.row} ${draggedIndex === index && onMyListTab ? styles.rowDragged : ''}`}
+                      {...(drag && {
+                        style: drag.style,
+                        // Only by the handle: the rest of the row still opens the page
+                        onPointerDown: (event) => {
+                          if (event.target.closest('[data-drag-handle]')) drag.onPointerDown(event);
+                        },
+                        onPointerMove: drag.onPointerMove,
+                        onPointerUp: drag.onPointerUp,
+                        onPointerCancel: drag.onPointerCancel,
+                      })}
+                    >
                       {/* The symbol's link covers the whole of this, all but the bells beside it */}
                       <div className={styles.identity}>
+                        {onMyListTab && (
+                          <button
+                            type="button"
+                            className={styles.dragHandle}
+                            aria-label={`Move ${formatSymbol(row.symbol)}: drag, or use the up and down arrow keys`}
+                            title="Drag to reorder"
+                            {...handleProps(index)}
+                          >
+                            <GripVertical size={16} aria-hidden="true" />
+                          </button>
+                        )}
                         <PickMark select={compare} ticker={row.holding?.ticker || row.symbol} />
                         <span className={styles.logo}>
                           <InstrumentLogo
@@ -375,7 +429,42 @@ export function WatchlistClient({ holdings, fxRate = null }) {
                         )}
                       </div>
                       <div className={styles.buttons}>
-                        <RemoveFromWatchlist symbol={row.symbol} onError={showError} />
+                        {onMyListTab ? (
+                          // Off My list only: it stays on the watchlist's other tabs
+                          <button
+                            type="button"
+                            className={styles.listBtn}
+                            aria-label={`Take ${formatSymbol(row.symbol)} off My list`}
+                            title="Take off My list (stays on your watchlist)"
+                            onClick={() => takeOffMyList(row.symbol)}
+                          >
+                            <X size={15} aria-hidden="true" />
+                          </button>
+                        ) : (
+                          <>
+                            <button
+                              type="button"
+                              className={`${styles.listBtn} ${onMyList(row.symbol) ? styles.listBtnOn : ''}`}
+                              aria-pressed={onMyList(row.symbol)}
+                              aria-label={
+                                onMyList(row.symbol)
+                                  ? `${formatSymbol(row.symbol)} is on My list: take it off`
+                                  : `Add ${formatSymbol(row.symbol)} to My list`
+                              }
+                              title={onMyList(row.symbol) ? 'On My list (tap to take off)' : 'Add to My list'}
+                              onClick={() =>
+                                onMyList(row.symbol) ? takeOffMyList(row.symbol) : addToMyList(row.symbol)
+                              }
+                            >
+                              {onMyList(row.symbol) ? (
+                                <ListCheck size={15} aria-hidden="true" />
+                              ) : (
+                                <ListPlus size={15} aria-hidden="true" />
+                              )}
+                            </button>
+                            <RemoveFromWatchlist symbol={row.symbol} onError={showError} />
+                          </>
+                        )}
                       </div>
                       {row.alerts.length > 0 && (
                         <div className={styles.alerts}>
@@ -397,7 +486,8 @@ export function WatchlistClient({ holdings, fxRate = null }) {
                         </div>
                       )}
                     </li>
-                  ))}
+                    );
+                  })}
                 </ul>
               </section>
             ))}

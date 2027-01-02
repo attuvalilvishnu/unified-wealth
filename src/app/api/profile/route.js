@@ -9,7 +9,7 @@ import { normalizeTargetMix } from '@/lib/portfolio/targetMix';
 import { readDashboards } from '@/lib/portfolio/dashboardLayout';
 import { readRecurringStatus } from '@/lib/portfolio/recurringPurchases';
 import { readPriceAlerts } from '@/lib/portfolio/priceAlerts';
-import { MAX_WATCHED, readWatchlist } from '@/lib/portfolio/watchlist';
+import { MAX_WATCHED, normalizeMyList, readWatchlist } from '@/lib/portfolio/watchlist';
 import { getAuthenticatedContext } from '@/lib/supabase/server';
 import { readUserSetting, saveUserSetting } from '@/lib/supabase/userSettings';
 import { isPlanKey, withCalculatorPlan } from '@/lib/portfolio/calculatorPlan';
@@ -195,6 +195,16 @@ export async function PATCH(request) {
       return NextResponse.json({ error: 'Failed to save your watchlist' }, { status: 500 });
     }
     return NextResponse.json({ watchlist, priceAlerts });
+  }
+
+  // My list on the Watchlist: the symbols the member put on it, in their order
+  if (body.myList !== undefined) {
+    const myList = normalizeMyList(body.myList);
+    const { error } = await saveMovedSettings({ client: ctx.supabase, user: ctx.user }, { watchlist_custom: myList });
+    if (error) {
+      return NextResponse.json({ error: 'Failed to save your list' }, { status: 500 });
+    }
+    return NextResponse.json({ myList });
   }
 
   // Also kept with the login: the member's own names for their brokerages, all at once.

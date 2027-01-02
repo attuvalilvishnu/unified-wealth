@@ -342,3 +342,56 @@
   padding: 8px 4px 10px;
   background: var(--bg-canvas);
 }
+
+/* My list: the handle a row is dragged by, above the link's reach */
+.dragHandle {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 36px;
+  margin-left: -6px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: none;
+  color: var(--text-muted);
+  cursor: grab;
+  touch-action: none;
+}
+
+.dragHandle:hover,
+.dragHandle:focus-visible {
+  color: var(--text-primary);
+  background-color: var(--bg-surface-hover);
+}
+
+/* The row being dragged: lifted over the others */
+.rowDragged {
+  position: relative;
+  z-index: 2;
+  border-radius: var(--radius-md);
+  background-color: var(--bg-surface-elevated);
+  box-shadow: var(--shadow-popover);
+  cursor: grabbing;
+}
+
+/* On My list, or add to it: the look of the remove button beside it */
+.listBtn {
+  composes: star from './WatchButton.module.css';
+  cursor: pointer;
+}
+
+.listBtn:hover {
+  color: var(--text-primary);
+}
+
+.listBtnOn,
+.listBtnOn:hover {
+  border-color: var(--accent-emerald-border);
+  background-color: var(--accent-emerald-bg);
+  color: var(--accent-emerald-bright);
+}

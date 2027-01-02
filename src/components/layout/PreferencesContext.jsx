@@ -40,6 +40,8 @@ const PreferencesContext = createContext({
   removePriceAlerts: async () => {},
   watchlist: [],
   setWatched: async () => {},
+  myList: { order: [] },
+  setMyList: async () => {},
   dashboardLayout: DEFAULT_LAYOUT,
   dashboards: { layouts: [], fallback: 'default' },
   dashboardChoice: 'default',
@@ -108,6 +110,8 @@ export function PreferencesProvider({
   );
   const [priceAlerts, setPriceAlertsState] = useState(initialUser?.priceAlerts || []);
   const [watchlist, setWatchlistState] = useState(initialUser?.watchlist || []);
+  // My list on the Watchlist: the symbols put on it, in the member's order
+  const [myList, setMyListState] = useState(initialUser?.myList || { order: [] });
   // The user's layouts, kept with the login; which one this device shows, kept on the device.
   const [dashboards, setDashboardsState] = useState(() => readDashboards(initialUser?.dashboard));
   const [deviceChoice, setDeviceChoice] = useState(initialUser?.dashboardChoice || null);
@@ -317,6 +321,22 @@ export function PreferencesProvider({
     setPriceAlertsState(data.priceAlerts);
   };
 
+  /**
+   * Saves My list ({ order }). Shown at once; put back as it was if it is not saved, and throws.
+   */
+  const setMyList = async (next) => {
+    const before = myList;
+    setMyListState(next);
+    if (!initialUser?.id) return;
+    try {
+      const data = await sendJson('/api/profile', 'PATCH', { myList: next });
+      setMyListState(data.myList);
+    } catch (err) {
+      setMyListState(before);
+      throw err;
+    }
+  };
+
   /** Picks the layout this device shows: 'default' or a layout's id. Kept on the device. */
   const chooseDashboardLayout = (choice) => {
     setDeviceChoice(choice);
@@ -515,6 +535,8 @@ export function PreferencesProvider({
         removePriceAlerts,
         watchlist,
         setWatched,
+        myList,
+        setMyList,
         dashboardLayout,
         dashboards,
         dashboardChoice,

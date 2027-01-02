@@ -16,7 +16,7 @@ import { normalizeTargetMix } from '@/lib/portfolio/targetMix';
 import { readRecurringStatus } from '@/lib/portfolio/recurringPurchases';
 import { normalizeBrokerageLabels } from '@/lib/portfolio/brokerageLabels';
 import { readHiddenBrokerages } from '@/lib/portfolio/hiddenBrokerages';
-import { readWatchlist } from '@/lib/portfolio/watchlist';
+import { readMyList, readWatchlist } from '@/lib/portfolio/watchlist';
 import { isAdmin } from '@/lib/admin/access';
 import { hasLivePrices, liveStatusOf } from '@/lib/admin/liveAccess';
 import { deletionRequestOf } from '@/lib/account/deleteAccount';
@@ -59,6 +59,7 @@ async function PortalSessionShell({ children }) {
         // The layout this device shows, so the Dashboard is drawn with it right away.
         dashboardChoice: (await cookies()).get(LAYOUT_COOKIE)?.value || null,
         watchlist: readWatchlist(ctx.user),
+        myList: readMyList(ctx.user),
         targetMix: normalizeTargetMix(ctx.user.user_metadata?.target_mix) || [],
         recurringStatus: readRecurringStatus(ctx.user.user_metadata?.recurring_status),
         brokerageLabels: normalizeBrokerageLabels(ctx.user.user_metadata?.brokerage_labels),

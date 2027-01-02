@@ -30,7 +30,10 @@ export function useDragOrder(order, setOrder) {
       return;
     }
     const row = event.currentTarget;
-    const scroller = row.parentElement.parentElement;
+    // The list's box when it scrolls itself, else the page (a list on a page, like the Watchlist)
+    const box = row.parentElement.parentElement;
+    const scroller =
+      box.scrollHeight > box.clientHeight ? box : document.scrollingElement || document.documentElement;
     const boxes = [...row.parentElement.children].map((item) => item.getBoundingClientRect());
     start.current = {
       y: event.clientY,
@@ -45,7 +48,8 @@ export function useDragOrder(order, setOrder) {
   const onPointerMove = (event) => {
     if (!drag || !start.current) return;
     const { y, scroller, scrollTop, middles } = start.current;
-    const view = scroller.getBoundingClientRect();
+    const page = scroller === document.scrollingElement || scroller === document.documentElement;
+    const view = page ? { top: 0, bottom: window.innerHeight } : scroller.getBoundingClientRect();
     if (event.clientY < view.top + EDGE) scroller.scrollTop -= SCROLL_STEP;
     else if (event.clientY > view.bottom - EDGE) scroller.scrollTop += SCROLL_STEP;
 

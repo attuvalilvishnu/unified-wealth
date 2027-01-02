@@ -87,6 +87,7 @@ export const MOVED_SETTINGS = [
   'swing_paper',
   'target_mix',
   'watchlist',
+  'watchlist_custom',
   'wealthsimple_plan',
 ];
 const MOVED = new Set(MOVED_SETTINGS);

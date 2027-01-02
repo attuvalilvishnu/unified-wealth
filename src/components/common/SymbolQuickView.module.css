@@ -283,17 +283,6 @@
   font-size: 12px;
 }
 
-.about {
-  display: -webkit-box;
-  margin: var(--space-2) 0 0;
-  overflow: hidden;
-  color: var(--text-secondary);
-  font-size: 13px;
-  line-height: 1.5;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 6;
-}
-
 /* The row's button: the bell's look, just the icon */
 .openBtn {
   padding: 0;
@@ -346,6 +335,24 @@
 .headButtons button:disabled {
   opacity: 0.35;
   cursor: default;
+}
+
+/* The row above and below, named: a pill with the symbol beside the arrow */
+.headButtons .stepBtn {
+  width: auto;
+  min-width: 36px;
+  gap: 4px;
+  padding: 0 12px 0 8px;
+  border-radius: var(--radius-pill);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.stepName {
+  max-width: 96px;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .hoverPrice {
@@ -487,9 +494,17 @@
     gap: 4px;
   }
 
-  .headButtons button {
+  .headButtons button,
+  .headButtons .stepBtn {
     width: 32px;
+    min-width: 32px;
     height: 32px;
+    padding: 0;
+  }
+
+  /* No room on a phone: the arrows alone */
+  .stepName {
+    display: none;
   }
 
   /* Three buttons: two rows when they do not fit */

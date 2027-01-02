@@ -1,4 +1,4 @@
-import { act, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { lookThroughStocks, quickViewOf, SymbolQuickView } from '@/components/common/SymbolQuickView';
 import { useCompareSelect } from '@/components/common/CompareSelect';
@@ -142,5 +142,70 @@ describe('SymbolQuickView compare and list steps', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Previous: ZZQC' }));
     expect(onPrev).toHaveBeenCalled();
     expect(screen.getByRole('button', { name: 'No next one' })).toBeDisabled();
+  });
+});
+
+describe('SymbolQuickView for a stock', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it('lists the ETFs that hold it in place of a description, and names the rows around it', async () => {
+    vi.spyOn(global, 'fetch').mockImplementation(async (url) => {
+      if (String(url).includes('/held-by')) {
+        return {
+          ok: true,
+          json: async () => ({
+            checked: 40,
+            funds: [
+              { fund: 'ZZF1', name: 'Made-up Tech Fund', weightPct: 12 },
+              { fund: 'ZZF2.TO', name: 'Made-up Canada Fund', weightPct: 3 },
+            ],
+          }),
+        };
+      }
+      return {
+        ok: true,
+        json: async () => ({
+          quote: { price: 10, currency: 'USD', instrumentType: 'EQUITY' },
+          history,
+          fundamentals: { marketCapLabel: '$2B', description: 'A long description.' },
+        }),
+      };
+    });
+    render(
+      <SymbolQuickView
+        open
+        symbol="ZZST"
+        href="/positions/ZZST"
+        onClose={() => {}}
+        previous={{ symbol: 'ZZUP', open: () => {} }}
+        next={{ symbol: 'ZZDN', open: () => {} }}
+      />
+    );
+    expect(await screen.findByText('ETFs that hold ZZST (2)')).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Canada 1' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /ZZF1.*Open its quick view/ })).toBeInTheDocument();
+    expect(screen.queryByText('A long description.')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Previous: ZZUP' })).toHaveTextContent('ZZUP');
+    expect(screen.getByRole('button', { name: 'Next: ZZDN' })).toHaveTextContent('ZZDN');
+  });
+});
+
+describe('Compare opened from the quick view', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it('Back returns to the quick view; ✕ closes both', async () => {
+    const fund = { quote: { price: 20, currency: 'USD', instrumentType: 'ETF' }, history, fundamentals: { merPct: 0.1 } };
+    vi.spyOn(global, 'fetch').mockImplementation(async () => ({ ok: true, json: async () => fund }));
+    const picks = { selecting: true, picked: ['ZZQC', 'ZZQD'], isPicked: () => true, full: false, start: () => {}, toggle: () => {} };
+    const onClose = vi.fn();
+    render(<SymbolQuickView open symbol="ZZQD" href="/positions/ZZQD" onClose={onClose} compareSelect={picks} />);
+    fireEvent.click(await screen.findByRole('button', { name: /^Compare 2/ }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Back' }));
+    expect(await screen.findByRole('dialog', { name: 'ZZQD quick view' })).toBeInTheDocument();
+    expect(onClose).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: /^Compare 2/ }));
+    const compareDialog = await screen.findByRole('dialog', { name: 'Compare' });
+    fireEvent.click(within(compareDialog).getByRole('button', { name: 'Close' }));
+    expect(onClose).toHaveBeenCalled();
   });
 });

@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { usePageScrollLock } from '@/lib/hooks/usePageScrollLock';
 import Link from 'next/link';
-import { ArrowRight, Eye, EyeOff, X } from 'lucide-react';
+import { ArrowRight, ChevronLeft, Eye, EyeOff, X } from 'lucide-react';
 import { InstrumentLogo } from '@/components/common/InstrumentLogo';
 import { Skeleton } from '@/components/common/Skeleton';
 import { CompareChart } from '@/components/common/CompareChart';
@@ -248,8 +248,10 @@ function useSplit() {
  * The picked securities side by side, with their year on a chart, in a panel from the right
  * (from the bottom on a phone), and a way on to the full comparison on Plan → Securities.
  * `onRemove(symbol)`, when given, puts a ✕ on each figure that takes it out of the picks.
+ * `onBack`, when given, puts a Back button before the title (to the window it was opened from);
+ * ✕ then closes both.
  */
-export function ComparePreview({ open, symbols, onClose, initialPeriod = '1Y', onRemove = null }) {
+export function ComparePreview({ open, symbols, onClose, initialPeriod = '1Y', onRemove = null, onBack = null }) {
   const entries = useInstruments(symbols, open);
   // The page under it stays still; only the panel scrolls
   usePageScrollLock(open);
@@ -358,6 +360,11 @@ export function ComparePreview({ open, symbols, onClose, initialPeriod = '1Y', o
     >
       <div className={styles.sheet} role="dialog" aria-modal="true" aria-label="Compare">
         <div className={styles.header}>
+          {onBack && (
+            <button type="button" className={styles.close} onClick={onBack} aria-label="Back" title="Back">
+              <ChevronLeft size={16} />
+            </button>
+          )}
           <h3 className={styles.title}>Compare</h3>
           {/* In the bar at the top, always in sight: it sets the figures, the chart and the details */}
           {periods.length > 1 && (

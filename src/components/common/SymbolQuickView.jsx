@@ -95,7 +95,6 @@ export function quickViewOf(symbol, data) {
     issuer: base.issuer || live.issuer || null,
     sector: live.sector || null,
     industry: live.industry || null,
-    description: pick('description', live.description),
     low52: known(quote.fiftyTwoWeekLow) ? Number(quote.fiftyTwoWeekLow) : null,
     high52: known(quote.fiftyTwoWeekHigh) ? Number(quote.fiftyTwoWeekHigh) : null,
     funds: inner.filter((h) => h?.symbol && Number(h.weightPct) > 0),
@@ -182,12 +181,13 @@ export function lookThroughStocks(funds, profiles) {
  * One holding as on the full page's What's inside: its rank, logo, ticker (or name, for a number
  * code), sector, a bar for its weight and the weight. A real ticker opens its own quick view here.
  */
-function InsideRow({ row, rank, isFund, onOpen }) {
+function InsideRow({ row, rank, isFund, onOpen, max = null }) {
   const ticker = shownTicker(row);
   const label = holdingLabel(row);
   const weight = Number(row.weightPct) || 0;
   // Stocks are a few % each: their bars are drawn 4 times longer, as on the full page
-  const width = Math.min(100, Math.max(4, weight * (isFund ? 1 : 4)));
+  // Against the list's biggest when given (the ETFs that hold a stock), as on the full page
+  const width = Math.min(100, Math.max(4, max ? (weight / max) * 100 : weight * (isFund ? 1 : 4)));
   const Row = ticker ? 'button' : 'div';
   return (
     <Row
@@ -235,6 +235,99 @@ function InsideRow({ row, rank, isFund, onOpen }) {
         )}
       </div>
     </Row>
+  );
+}
+
+// Where an ETF is listed, for the All / US / Canada tabs (as on the full page)
+const isCanadianListing = (fund) => /\.(TO|NE|V)$/i.test(fund);
+const LISTINGS = [
+  ['all', 'All'],
+  ['us', 'US'],
+  ['canada', 'Canada'],
+];
+
+/**
+ * A stock's "ETFs that hold it", smaller: the same list as its full page (the same address, so
+ * the browser's kept copy serves both), the top 5 by the stock's share of each. An ETF opens its
+ * own quick view here.
+ */
+function HeldByList({ symbol, onOpen }) {
+  const [state, setState] = useState({ symbol: null, data: null });
+  const [listing, setListing] = useState('all');
+  useEffect(() => {
+    let cancelled = false;
+    fetch(`/api/instruments/${encodeURIComponent(symbol)}/held-by?v=3`)
+      .then((res) => (res.ok ? res.json() : null))
+      .catch(() => null)
+      .then((data) => {
+        if (!cancelled) setState({ symbol, data });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [symbol]);
+  const loading = state.symbol !== symbol;
+  const all = (!loading && state.data?.funds) || [];
+  const counts = { all: all.length, canada: all.filter((r) => isCanadianListing(r.fund)).length };
+  counts.us = counts.all - counts.canada;
+  const funds =
+    listing === 'all' ? all : all.filter((r) => isCanadianListing(r.fund) === (listing === 'canada'));
+  const shownSymbol = formatSymbol(symbol);
+  return (
+    <section className={compare.detailsCard} aria-label={`ETFs that hold ${shownSymbol}`}>
+      <div className={styles.insideHead}>
+        <h4 className={compare.chartTitle}>
+          ETFs that hold {shownSymbol}
+          {all.length > 0 && ` (${all.length})`}
+        </h4>
+        {all.length > 0 && counts.us > 0 && counts.canada > 0 && (
+          <div className={detail.segmentGroup} role="tablist" aria-label="Where the ETFs are listed">
+            {LISTINGS.map(([key, label]) => (
+              <button
+                key={key}
+                type="button"
+                role="tab"
+                aria-selected={listing === key}
+                className={`${detail.segmentBtn} ${listing === key ? detail.segmentBtnActive : ''}`}
+                onClick={() => setListing(key)}
+              >
+                {label} {counts[key]}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+      {loading ? (
+        <p className={`${detail.note} ${styles.insideNote}`} role="status">
+          Looking through major ETFs… the first look each day can take up to a minute.
+        </p>
+      ) : !state.data ? (
+        <p className={`${detail.note} ${styles.insideNote}`}>The ETFs that hold it could not be read just now.</p>
+      ) : all.length === 0 ? (
+        <p className={`${detail.note} ${styles.insideNote}`}>
+          None of the {state.data.checked} major ETFs checked hold {shownSymbol}.
+        </p>
+      ) : (
+        <>
+          <p className={`${detail.note} ${styles.insideNote}`}>Its share of each ETF, biggest first.</p>
+          <div className={styles.insideRows}>
+            {funds.slice(0, INSIDE_SHOWN).map((r, i) => (
+              <InsideRow
+                key={r.fund}
+                row={{ symbol: r.fund, name: r.name, weightPct: r.weightPct }}
+                rank={i + 1}
+                isFund
+                max={funds[0]?.weightPct || 1}
+                onOpen={onOpen}
+              />
+            ))}
+          </div>
+          {funds.length > INSIDE_SHOWN && (
+            <p className={styles.more}>and {funds.length - INSIDE_SHOWN} more on the full page</p>
+          )}
+        </>
+      )}
+    </section>
   );
 }
 
@@ -323,7 +416,12 @@ export function SymbolQuickView({
       <ComparePreview
         open
         symbols={compareSelect.picked}
-        onClose={() => setComparing(false)}
+        // Back to this panel; ✕ closes both
+        onBack={() => setComparing(false)}
+        onClose={() => {
+          setComparing(false);
+          onClose();
+        }}
         initialPeriod={period}
         onRemove={(ticker) => {
           // Down to one: back to this panel, and adding again doesn't jump straight into Compare
@@ -438,27 +536,29 @@ export function SymbolQuickView({
             </div>
           )}
           <div className={styles.headButtons}>
-            {atRoot && (previous || next) && (
+            {(previous || next) && (
               <>
                 <button
                   type="button"
-                  className={compare.close}
+                  className={`${compare.close} ${styles.stepBtn}`}
                   onClick={() => previous?.open()}
                   disabled={!previous}
                   aria-label={previous ? `Previous: ${formatSymbol(previous.symbol)}` : 'No previous one'}
                   title={previous ? `Previous: ${formatSymbol(previous.symbol)}` : undefined}
                 >
                   <ChevronUp size={16} />
+                  {previous && <span className={styles.stepName}>{formatSymbol(previous.symbol)}</span>}
                 </button>
                 <button
                   type="button"
-                  className={compare.close}
+                  className={`${compare.close} ${styles.stepBtn}`}
                   onClick={() => next?.open()}
                   disabled={!next}
                   aria-label={next ? `Next: ${formatSymbol(next.symbol)}` : 'No next one'}
                   title={next ? `Next: ${formatSymbol(next.symbol)}` : undefined}
                 >
                   <ChevronDown size={16} />
+                  {next && <span className={styles.stepName}>{formatSymbol(next.symbol)}</span>}
                 </button>
               </>
             )}
@@ -702,11 +802,9 @@ export function SymbolQuickView({
               </section>
             )}
 
-            {!loading && !item.isFund && item.description && (
-              <section className={compare.detailsCard} aria-label="About">
-                <h4 className={compare.chartTitle}>About</h4>
-                <p className={styles.about}>{item.description}</p>
-              </section>
+            {/* A stock: the ETFs that hold it, in place of a description */}
+            {!loading && !item.isFund && item.assetType !== 'Crypto' && (
+              <HeldByList key={symbol} symbol={symbol} onOpen={openInside} />
             )}
           </div>
         </div>

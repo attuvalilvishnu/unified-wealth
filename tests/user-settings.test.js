@@ -140,6 +140,7 @@ describe('choices moved out of the login', () => {
     const later = {
       swing_paper: 'supabase/migrations/0028_swing_paper.sql',
       show_mutual_funds: 'supabase/migrations/0033_show_mutual_funds_setting.sql',
+      watchlist_custom: 'supabase/migrations/0035_watchlist_custom_setting.sql',
     };
     for (const key of MOVED_SETTINGS) {
       if (later[key]) expect(fs.readFileSync(later[key], 'utf8')).toContain(`'${key}'`);

@@ -18,6 +18,8 @@ const quote = (price, dayChangePct, currency, name) => ({
 
 let save;
 beforeEach(() => {
+  // These open on Newest; My list (the first tab) has its own tests below
+  window.localStorage.setItem('uw_watchlist_group_v1', 'none');
   save = vi.fn();
   push.mockClear();
   const quotes = {
@@ -210,7 +212,7 @@ it('keeps the alert window open under Alerts when its last alert is removed', as
 });
 
 it('shows only ETFs or stocks, and groups stocks and ETFs by sector, the last added first', async () => {
-  window.localStorage.removeItem('uw_watchlist_group_v1');
+  window.localStorage.setItem('uw_watchlist_group_v1', 'none');
   window.localStorage.removeItem('uw_watchlist_kind_v1');
   show({ watchlist: ['MSFT', 'XEQT.TO', 'AAPL'], priceAlerts: [] });
   expect(await screen.findByText('Apple Inc.')).toBeInTheDocument();
@@ -247,18 +249,18 @@ it('shows only ETFs or stocks, and groups stocks and ETFs by sector, the last ad
 });
 
 it('puts the one closest to an alert first, those without alerts last', async () => {
-  window.localStorage.removeItem('uw_watchlist_group_v1');
+  window.localStorage.setItem('uw_watchlist_group_v1', 'none');
   window.localStorage.removeItem('uw_watchlist_view_v1');
   // XEQT at $40 is 5% from $38; MSFT at $400 is 1% from $396
   show({ watchlist: ['MSFT', 'AAPL', 'XEQT.TO'], priceAlerts: [below, { ...below, id: 'c', symbol: 'MSFT', currency: 'USD', price: 396 }] });
   expect(await screen.findByText('Apple Inc.')).toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'Closest to alert' }));
   await waitFor(() => expect(symbols()).toEqual(['MSFT', 'XEQT.TO', 'AAPL']));
-  window.localStorage.removeItem('uw_watchlist_group_v1');
+  window.localStorage.setItem('uw_watchlist_group_v1', 'none');
 });
 
 it('finds one on the list by its symbol or name', async () => {
-  window.localStorage.removeItem('uw_watchlist_group_v1');
+  window.localStorage.setItem('uw_watchlist_group_v1', 'none');
   window.localStorage.removeItem('uw_watchlist_kind_v1');
   window.localStorage.removeItem('uw_watchlist_owned_v1');
   window.localStorage.removeItem('uw_watchlist_view_v1');
@@ -276,7 +278,7 @@ it('finds one on the list by its symbol or name', async () => {
 });
 
 it('says which are in your portfolio, and shows only those or only the others', async () => {
-  window.localStorage.removeItem('uw_watchlist_group_v1');
+  window.localStorage.setItem('uw_watchlist_group_v1', 'none');
   window.localStorage.removeItem('uw_watchlist_kind_v1');
   window.localStorage.removeItem('uw_watchlist_owned_v1');
   show({ watchlist: ['AAPL', 'XEQT.TO'], priceAlerts: [] });
@@ -302,7 +304,7 @@ it('says which are in your portfolio, and shows only those or only the others', 
 });
 
 it('points out a fund that does the same job for less', async () => {
-  window.localStorage.removeItem('uw_watchlist_group_v1');
+  window.localStorage.setItem('uw_watchlist_group_v1', 'none');
   window.localStorage.removeItem('uw_watchlist_kind_v1');
   window.localStorage.removeItem('uw_watchlist_owned_v1');
   show({ watchlist: ['AAPL', 'QQQ'], priceAlerts: [] });
@@ -335,7 +337,7 @@ it('picks from the list to compare', async () => {
 });
 
 it('shows only the stocks that have price alerts when Alerts is ticked', async () => {
-  window.localStorage.removeItem('uw_watchlist_group_v1');
+  window.localStorage.setItem('uw_watchlist_group_v1', 'none');
   window.localStorage.removeItem('uw_watchlist_kind_v1');
   window.localStorage.removeItem('uw_watchlist_owned_v1');
   window.localStorage.removeItem('uw_watchlist_view_v1');
@@ -371,4 +373,24 @@ it('shows CAD prices in US dollars with the page in USD, and keeps a typed alert
   fireEvent.click(dialog.getByRole('button', { name: 'Add' }));
   await waitFor(() => expect(save).toHaveBeenCalled());
   expect(save.mock.calls[0]).toEqual(['/api/price-alerts', 'POST', { symbol: 'XEQT.TO', currency: 'CAD', alerts: [{ price: 37.5 }] }]);
+});
+
+it('My list: adds from a row, keeps its own order, and takes one off without unwatching it', async () => {
+  save.mockImplementation((url, method, body) => body);
+  show({ watchlist: ['MSFT', 'AAPL', 'XEQT.TO'], myList: { order: ['MSFT'] } });
+  expect(await screen.findByText('Apple Inc.')).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Add AAPL to My list' }));
+  await waitFor(() => expect(save).toHaveBeenCalledWith('/api/profile', 'PATCH', { myList: { order: ['AAPL', 'MSFT'] } }));
+  fireEvent.click(screen.getByRole('button', { name: 'My list' }));
+  await waitFor(() => expect(symbols()).toEqual(['AAPL', 'MSFT']));
+  // Down one by the handle's arrow key
+  fireEvent.keyDown(screen.getByRole('button', { name: /Move AAPL/ }), { key: 'ArrowDown' });
+  await waitFor(() => expect(symbols()).toEqual(['MSFT', 'AAPL']));
+  expect(save).toHaveBeenLastCalledWith('/api/profile', 'PATCH', { myList: { order: ['MSFT', 'AAPL'] } });
+  fireEvent.click(screen.getByRole('button', { name: 'Take MSFT off My list' }));
+  await waitFor(() => expect(symbols()).toEqual(['AAPL']));
+  // Still watched: under Newest
+  fireEvent.click(screen.getByRole('button', { name: 'Newest' }));
+  expect(symbols()).toEqual(['XEQT.TO', 'AAPL', 'MSFT']);
+  window.localStorage.setItem('uw_watchlist_group_v1', 'none');
 });
