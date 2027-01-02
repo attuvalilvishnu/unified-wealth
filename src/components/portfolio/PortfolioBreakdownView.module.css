@@ -621,7 +621,9 @@
   position: absolute;
   top: 50%;
   right: 14px;
-  transform: translateY(-50%);
+  /* translate, not transform: the pressed look (a transform) would drop it and the button would
+     jump from under the pointer, losing the click */
+  translate: 0 -50%;
 }
 
 a.tableRow:hover .holdingSymbol {

@@ -49,7 +49,8 @@
   place-items: center;
   width: 26px;
   height: 26px;
-  transform: translateY(-50%);
+  /* translate, not transform: the pressed look would drop it and move the button away */
+  translate: 0 -50%;
   border: 0;
   border-radius: var(--radius-sm, 6px);
   background: transparent;
