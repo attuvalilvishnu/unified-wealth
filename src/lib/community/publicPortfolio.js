@@ -1,7 +1,7 @@
 import { buildPortfolioSummary, computeInvestmentReturn } from '@/lib/portfolio/calculator';
 import { computeDayChange, findDayChange, quoteSymbolOf } from '@/lib/portfolio/dayChange';
 import { computePortfolioSectorBreakdown } from '@/lib/portfolio/sectorBreakdown';
-import { getInstrumentCatalogProfile } from '@/lib/market/etfCatalog';
+import { profileFor } from '@/lib/market/profileFor';
 import { formatSymbol } from '@/utils/format';
 
 // Below this share of holdings with a known yield, the portfolio's yield would be a guess.
@@ -11,15 +11,15 @@ function toCents(value) {
   return Number.isFinite(value) ? Number(value.toFixed(2)) : null;
 }
 
-/** Today's yield when there is a price of the same instrument, else the saved figure. */
-function dividendYieldOf(holding, quotes) {
+/** Today's yield when there is a price of the same instrument, else Yahoo's from its profile. */
+function dividendYieldOf(holding, quotes, fundProfiles) {
   if (['crypto', 'cash'].includes(String(holding.assetType || '').toLowerCase())) return 0;
   const quote = quotes[quoteSymbolOf(holding)];
   if (Number.isFinite(quote?.dividendYieldPct) && quote.currency === holding.currency) {
     return quote.dividendYieldPct;
   }
-  const saved = getInstrumentCatalogProfile(formatSymbol(holding.ticker))?.dividendYieldPct;
-  return Number.isFinite(saved) ? saved : null;
+  const live = profileFor(fundProfiles, holding.ticker)?.dividendYieldPct;
+  return Number.isFinite(live) ? live : null;
 }
 
 /**
@@ -34,6 +34,8 @@ export function buildPercentageOnlyPortfolio({
   quotes = {},
   fxRate = null,
   includeTotals = false,
+  // Each holding's sectors from live sources (getFundProfiles)
+  fundProfiles = {},
 }) {
   const summary = buildPortfolioSummary({
     holdings,
@@ -57,7 +59,7 @@ export function buildPercentageOnlyPortfolio({
     const val = Math.max(0, Number(h.marketValueDisplay || 0));
     if (val <= 0) continue;
     const key = formatSymbol(h.ticker);
-    const divYieldPct = dividendYieldOf(h, quotes);
+    const divYieldPct = dividendYieldOf(h, quotes, fundProfiles);
     if (divYieldPct !== null) {
       weightedYieldSum += val * divYieldPct;
       knownYieldValue += val;
@@ -137,7 +139,7 @@ export function buildPercentageOnlyPortfolio({
       }))
       .filter((item) => item.pct > 0);
 
-  const sectorRows = computePortfolioSectorBreakdown(summary.holdings).map((item) => ({
+  const sectorRows = computePortfolioSectorBreakdown(summary.holdings, fundProfiles).map((item) => ({
     label: item.label,
     pct:
       totalHoldingsValue > 0

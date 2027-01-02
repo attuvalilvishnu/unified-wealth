@@ -408,8 +408,8 @@
 
 .fundRow {
   display: grid;
-  /* One width for every row, so the details line up (the longest label fits) */
-  grid-template-columns: 270px minmax(0, 1fr) auto;
+  /* One width for every row, so the details line up (a symbol with both tags fits) */
+  grid-template-columns: 200px minmax(0, 1fr) auto;
   gap: 4px var(--space-3);
   align-items: center;
   padding: 10px 0;
@@ -609,5 +609,69 @@
 @media (min-width: 1001px) {
   .page .tabSwitch {
     display: none;
+  }
+}
+
+/* The admin's form for a fund's manual values, under its row */
+.fundEdit {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  margin-top: var(--space-2);
+  padding: var(--space-3);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-md, 12px);
+  background-color: var(--bg-surface-elevated);
+}
+
+.fundEditNote {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.fundEditGrid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-3);
+}
+
+.fundEditField {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.fundEditField input,
+.fundEditField textarea {
+  width: 100%;
+  padding: 8px 12px;
+  border: 1px solid var(--border-default);
+  border-radius: 10px;
+  outline: none;
+  background-color: var(--bg-surface);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 13px;
+  resize: vertical;
+}
+
+.fundEditField input:focus,
+.fundEditField textarea:focus {
+  border-color: var(--border-strong);
+}
+
+.fundEditButtons {
+  display: flex;
+  gap: var(--space-2);
+}
+
+@media (max-width: 600px) {
+  .fundEditGrid {
+    grid-template-columns: 1fr;
   }
 }

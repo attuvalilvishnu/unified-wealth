@@ -8,7 +8,6 @@ import {
   buildSectorComparison,
   computeHoldingsOverlap,
 } from '@/lib/market/analyseMetrics';
-import { getInstrumentCatalogProfile } from '@/lib/market/etfCatalog';
 import {
   SAMPLE_ACCOUNTS,
   SAMPLE_FX_RATE,
@@ -17,6 +16,32 @@ import {
 
 describe('Stock & ETF Analyse', () => {
   const originalFetch = global.fetch;
+  // Made-up lists, as the live sources give them
+  const XEQT_TOP = [
+    { symbol: 'NVDA', name: 'NVIDIA Corp', weightPct: 3.1 },
+    { symbol: 'AAPL', name: 'Apple Inc', weightPct: 2.8 },
+    { symbol: 'MSFT', name: 'Microsoft Corp', weightPct: 2.5 },
+    { symbol: 'AMZN', name: 'Amazon.com Inc', weightPct: 1.6 },
+    { symbol: 'RY.TO', name: 'Royal Bank of Canada', weightPct: 2.3 },
+  ];
+  const VOO_TOP = [
+    { symbol: 'NVDA', name: 'NVIDIA Corp', weightPct: 7.4 },
+    { symbol: 'AAPL', name: 'Apple Inc', weightPct: 6.9 },
+    { symbol: 'MSFT', name: 'Microsoft Corp', weightPct: 6.2 },
+    { symbol: 'AMZN', name: 'Amazon.com Inc', weightPct: 3.9 },
+  ];
+  const XEQT_SECTORS = [
+    { name: 'Information Technology', weightPct: 23.4 },
+    { name: 'Financials', weightPct: 20.1 },
+    { name: 'Industrials', weightPct: 12.0 },
+    { name: 'Consumer Discretionary', weightPct: 9.5 },
+  ];
+  const VOO_SECTORS = [
+    { name: 'Information Technology', weightPct: 31.8 },
+    { name: 'Financials', weightPct: 13.2 },
+    { name: 'Health Care', weightPct: 9.9 },
+    { name: 'Consumer Discretionary', weightPct: 10.4 },
+  ];
 
   beforeEach(() => {
     global.fetch = vi.fn(async (url) => {
@@ -46,6 +71,8 @@ describe('Stock & ETF Analyse', () => {
               dividendYieldPct: 1.92,
               aumLabel: '$7.2B CAD',
               trailingPE: 21.4,
+              topHoldings: XEQT_TOP,
+              sectorAllocation: XEQT_SECTORS,
             },
           }),
         };
@@ -99,6 +126,8 @@ describe('Stock & ETF Analyse', () => {
             dividendYieldPct: 1.26,
             aumLabel: '$590B USD',
             trailingPE: 26.4,
+            topHoldings: VOO_TOP,
+            sectorAllocation: VOO_SECTORS,
           },
         }),
       };
@@ -155,8 +184,8 @@ describe('Stock & ETF Analyse', () => {
   });
 
   it('detects underlying holdings overlap and side-by-side sector comparison across ETFs', () => {
-    const xeqt = getInstrumentCatalogProfile('XEQT.TO');
-    const voo = getInstrumentCatalogProfile('VOO');
+    const xeqt = { symbol: 'XEQT.TO', topHoldings: XEQT_TOP, sectorAllocation: XEQT_SECTORS };
+    const voo = { symbol: 'VOO', topHoldings: VOO_TOP, sectorAllocation: VOO_SECTORS };
 
     const { etfCount, overlaps } = computeHoldingsOverlap([xeqt, voo]);
     expect(etfCount).toBe(2);

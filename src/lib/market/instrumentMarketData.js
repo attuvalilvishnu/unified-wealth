@@ -293,6 +293,8 @@ export function parseYahooQuoteSummary(result, currencyFallback = 'USD') {
     sector,
     industry,
     headquarters,
+    // The company's country (a single-stock fund takes it as its own)
+    country: assetProfile.country || null,
     description,
     topHoldings,
     sectorAllocation,
@@ -858,15 +860,19 @@ export async function fetchInstrumentMarketData(rawSymbol) {
   };
   // Yahoo's yield checked against the payments themselves (it can mix up currencies).
   if (result.fundamentals && (result.fundamentals.dividendYieldPct != null || result.dividends.length > 0)) {
+    const published = result.fundamentals.dividendYieldPct;
+    const checked = checkedDividendYield(
+      published,
+      result.dividends,
+      Number(resolvedQuote?.price),
+      Date.now(),
+      catalogProfile?.dividendFrequency || null
+    );
     result.fundamentals = {
       ...result.fundamentals,
-      dividendYieldPct: checkedDividendYield(
-        result.fundamentals.dividendYieldPct,
-        result.dividends,
-        Number(resolvedQuote?.price),
-        Date.now(),
-        catalogProfile?.dividendFrequency || null
-      ),
+      dividendYieldPct: checked,
+      // Worked out from the payments in place of Yahoo's figure: an estimate
+      dividendYieldEstimated: checked != null && checked !== published,
     };
   }
 
@@ -1127,9 +1133,10 @@ const profileCache = new Map();
 
 /**
  * What each security is, to sort a list by: { type: 'ETF' | 'Stock' | 'Crypto' | null,
- * category, sector } by symbol. A fund's category is the one its data names ('Global Equity');
- * its sector, the one with over 40% of it, else 'Broad market' (none for one without sector
- * weights, such as a bond fund). Kept for a day.
+ * category, sector, merPct, dividendYieldPct, sectorAllocation, topHoldings } by symbol, from
+ * Yahoo. A fund's category is the one its data names ('Global Equity'); its sector, the one with
+ * over 40% of it, else 'Broad market' (none for one without sector weights, such as a bond fund).
+ * Kept for a day.
  */
 export async function fetchInstrumentProfiles(symbols = []) {
   const unique = [...new Set(symbols.map((s) => String(s || '').trim().toUpperCase()))]
@@ -1158,7 +1165,7 @@ export async function fetchInstrumentProfiles(symbols = []) {
           TYPE_OF_QUOTE[String(summary?.quoteType || '').toUpperCase()] ||
           (catalog?.assetType === 'Equity' ? 'Stock' : catalog?.assetType) ||
           null;
-        const top = (summary?.sectorAllocation || catalog?.sectorAllocation || [])[0];
+        const top = (summary?.sectorAllocation || [])[0];
         const sector =
           type === 'Stock'
             ? STOCK_SECTOR_LABELS[summary?.sector] || summary?.sector || null
@@ -1169,9 +1176,12 @@ export async function fetchInstrumentProfiles(symbols = []) {
               : null;
         const value = {
           type,
-          category: (type === 'ETF' && (summary?.category || catalog?.category)) || null,
+          category: (type === 'ETF' && summary?.category) || null,
           sector,
-          merPct: summary?.merPct ?? catalog?.merPct ?? null,
+          merPct: summary?.merPct ?? null,
+          dividendYieldPct: summary?.dividendYieldPct ?? null,
+          sectorAllocation: Array.isArray(summary?.sectorAllocation) ? summary.sectorAllocation : [],
+          topHoldings: Array.isArray(summary?.topHoldings) ? summary.topHoldings : [],
         };
         out[sym] = value;
         // A failed lookup is tried again next time

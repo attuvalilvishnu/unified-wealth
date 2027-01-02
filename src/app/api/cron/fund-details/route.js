@@ -3,6 +3,9 @@ import { noticeFundProblem } from '@/lib/admin/fundNotices';
 import { refreshAll } from '@/lib/market/fundDetails';
 import { createAdminClient } from '@/lib/supabase/admin';
 
+// Every fund read one after another; a US fund's first SEC read fetches its prospectus
+export const maxDuration = 300;
+
 /**
  * Called on the 1st and 15th of each month (the Supabase schedule 'fund-details'): reads every
  * fund in fund_details with its company's reader, and tells the admin in one notice of the funds

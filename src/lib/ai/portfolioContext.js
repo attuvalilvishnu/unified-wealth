@@ -23,7 +23,7 @@ function formatMoney(amount, currency = 'CAD') {
  * Builds a compact, accurate snapshot of the authenticated user's live portfolio
  * so both LLM providers and the built-in query fallback answer with real numbers.
  */
-export function buildAiPortfolioContext(data, { displayCurrency = 'CAD', craRoomOverrides = {} } = {}) {
+export function buildAiPortfolioContext(data, { displayCurrency = 'CAD', craRoomOverrides = {}, fundProfiles = {} } = {}) {
   const currency = displayCurrency === 'USD' ? 'USD' : 'CAD';
   const fxRate = data?.fxRate || null;
   const accounts = data?.accounts || [];
@@ -63,7 +63,8 @@ export function buildAiPortfolioContext(data, { displayCurrency = 'CAD', craRoom
   });
 
   const recurring = detectRecurringPurchases(transactions);
-  const sectors = computePortfolioSectorBreakdown(summary.holdings || holdings);
+  // `fundProfiles`: each holding's sectors from live sources (getFundProfiles)
+  const sectors = computePortfolioSectorBreakdown(summary.holdings || holdings, fundProfiles);
 
   const accountDetails = accounts.map((acct) => ({
     id: acct.id,

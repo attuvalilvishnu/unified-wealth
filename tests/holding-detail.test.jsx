@@ -64,22 +64,17 @@ describe('Holding Detail & ETF Catalog', () => {
     vi.restoreAllMocks();
   });
 
-  it('returns XEQT.TO catalog metadata with MER, underlying ETFs, look-through stocks, sectors, and regions', () => {
+  it('keeps only what identifies XEQT.TO in the catalog: its facts come from live sources', () => {
     const xeqtDotTo = getInstrumentCatalogProfile('XEQT.TO');
     const xeqtBare = getInstrumentCatalogProfile('XEQT');
 
     expect(xeqtDotTo).not.toBeNull();
     expect(xeqtBare?.symbol).toBe('XEQT.TO');
-    expect(xeqtDotTo.merPct).toBe(0.2);
-    expect(xeqtDotTo.dividendFrequency).toBe('Quarterly');
-    expect(xeqtDotTo.underlyingEtfs.map((e) => e.symbol)).toEqual(
-      expect.arrayContaining(['ITOT', 'XIC.TO', 'XEF', 'XEC'])
-    );
-    expect(xeqtDotTo.topHoldings.map((h) => h.symbol)).toEqual(
-      expect.arrayContaining(['NVDA', 'AAPL', 'MSFT', 'RY.TO'])
-    );
-    expect(xeqtDotTo.sectorAllocation.length).toBeGreaterThan(3);
-    expect(xeqtDotTo.geographicAllocation.length).toBeGreaterThan(2);
+    expect(xeqtDotTo.name).toBeTruthy();
+    // No hand-typed facts: fees, payout, holdings and mixes come from the readers and Yahoo
+    for (const key of ['merPct', 'dividendFrequency', 'underlyingEtfs', 'topHoldings', 'sectorAllocation', 'geographicAllocation']) {
+      expect(xeqtDotTo[key] ?? null).toBeNull();
+    }
   });
 
   it('provides catalog coverage across major user ETFs, equities, and crypto', () => {
@@ -469,6 +464,52 @@ describe('Holding Detail & ETF Catalog', () => {
       },
       ...SAMPLE_TRANSACTIONS,
     ];
+    // The page's data as the app serves it: Yahoo's figures, and the fund details its reader
+    // read from the fund company (made-up values)
+    const base = await global.fetch().then((r) => r.json());
+    const stocks = [
+      ['NVDA', 'NVIDIA Corp.', 'Information Technology', 4.1],
+      ['AAPL', 'Apple Inc.', 'Information Technology', 3.6],
+      ['MSFT', 'Microsoft Corp.', 'Information Technology', 3.2],
+      ['RY.TO', 'Royal Bank of Canada', 'Financials', 2.9],
+      ['TD.TO', 'Toronto-Dominion Bank', 'Financials', 2.1],
+    ].map(([symbol, name, sector, weightPct]) => ({ symbol, name, sector, weightPct }));
+    global.fetch = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        ...base,
+        fundamentals: { merPct: 0.2, dividendYieldPct: 1.92 },
+        hasFullList: true,
+        fundDetails: {
+          status: 'ok',
+          sourceLabel: 'iShares holdings file',
+          sourceDate: '2026-12-31',
+          data: {
+            issuer: 'BlackRock Canada',
+            underlyingEtfs: [
+              { symbol: 'ITOT', name: 'iShares Core S&P Total U.S. Stock Market ETF', region: 'United States', weightPct: 45 },
+              { symbol: 'XIC.TO', name: 'iShares Core S&P/TSX Capped Composite Index ETF', region: 'Canada', weightPct: 25 },
+              { symbol: 'XEF', name: 'iShares Core MSCI EAFE IMI Index ETF', region: 'International', weightPct: 24 },
+              { symbol: 'XEC', name: 'iShares Core MSCI Emerging Markets IMI Index ETF', region: 'Emerging Markets', weightPct: 6 },
+            ],
+            topHoldings: stocks,
+            sectorAllocation: [
+              { name: 'Information Technology', weightPct: 30 },
+              { name: 'Financials', weightPct: 25 },
+              { name: 'Industrials', weightPct: 12 },
+              { name: 'Other', weightPct: 33 },
+            ],
+            geographicAllocation: [
+              { name: 'United States', weightPct: 45 },
+              { name: 'Canada', weightPct: 25 },
+              { name: 'Japan', weightPct: 6 },
+              { name: 'Other', weightPct: 24 },
+            ],
+            autoFields: ['underlyingEtfs', 'topHoldings', 'sectorAllocation', 'geographicAllocation'],
+          },
+        },
+      }),
+    });
 
     render(
       <PreferencesProvider initialCurrency="CAD" initialTheme="dark">
@@ -484,7 +525,8 @@ describe('Holding Detail & ETF Catalog', () => {
     );
 
     expect(screen.getByRole('heading', { name: 'XEQT' })).toBeInTheDocument();
-    // What the symbol is comes first, then what the user owns
+    // What the symbol is comes first, then what the user owns (once its details have loaded)
+    await screen.findByText('0.20%');
     expect(screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toEqual([
       'About XEQT',
       'What’s inside',
@@ -499,7 +541,8 @@ describe('Holding Detail & ETF Catalog', () => {
     expect(screen.getByText('1.92%')).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: 'Sectors & regions' })).toBeInTheDocument();
 
-    expect(screen.getByText('Approximate saved figures, not live data.')).toBeInTheDocument();
+    // Where the lists were read, and when
+    expect(screen.getByText('From iShares holdings file, Dec 31, 2026.')).toBeInTheDocument();
 
     // Underlying stocks shown initially; toggling Underlying ETFs shows ITOT / XEC
     // A fund shows all its latest top holdings (the top 10) at once

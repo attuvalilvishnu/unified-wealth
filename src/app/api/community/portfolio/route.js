@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { buildPercentageOnlyPortfolio } from '@/lib/community/publicPortfolio';
+import { getFundProfiles } from '@/lib/market/fundProfiles';
 import { fetchLiveQuotesBatch } from '@/lib/market/instrumentMarketData';
 import { quoteSymbolOf } from '@/lib/portfolio/dayChange';
 import { loadPortalPortfolioData } from '@/lib/portfolio/repository';
@@ -100,9 +101,10 @@ export async function GET(request) {
       }),
       sharesTotals(admin, targetUserId).catch(() => false),
     ]);
-    const quotes = await fetchLiveQuotesBatch([
-      ...new Set(holdings.map(quoteSymbolOf).filter(Boolean)),
-    ]).catch(() => ({}));
+    const [quotes, fundProfiles] = await Promise.all([
+      fetchLiveQuotesBatch([...new Set(holdings.map(quoteSymbolOf).filter(Boolean))]).catch(() => ({})),
+      getFundProfiles(holdings.map((h) => h.ticker)).catch(() => ({})),
+    ]);
     const portfolio = buildPercentageOnlyPortfolio({
       holdings,
       accounts,
@@ -110,6 +112,7 @@ export async function GET(request) {
       quotes,
       fxRate,
       includeTotals,
+      fundProfiles,
     });
 
     return NextResponse.json({

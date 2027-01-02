@@ -29,7 +29,17 @@ import {
 } from '@/lib/sample/portfolioSample';
 
 describe('Responsive UI & financial component rendering', () => {
-  it('renders DashboardClient with CAD/USD toggle, total-return KPI, and charts', () => {
+  it('renders DashboardClient with CAD/USD toggle, total-return KPI, and charts', async () => {
+    // Each holding's sectors come from live sources (made up here): every symbol asked for is a
+    // technology holding
+    const originalFetch = global.fetch;
+    global.fetch = vi.fn(async (url) => {
+      const symbols = new URL(String(url), 'http://local').searchParams.get('symbols') || '';
+      const profiles = Object.fromEntries(
+        symbols.split(',').filter(Boolean).map((s) => [s, { type: 'ETF', sectorAllocation: [{ name: 'Information Technology', weightPct: 100 }] }])
+      );
+      return { ok: true, json: async () => ({ profiles }) };
+    });
     const dashboardSnapshots = [
       { ...SAMPLE_SNAPSHOTS[0], snapshotDate: '2024-01-01' },
       ...SAMPLE_SNAPSHOTS,
@@ -77,7 +87,8 @@ describe('Responsive UI & financial component rendering', () => {
     const sectorOpt = screen.getByRole('option', { name: 'By sector' });
     expect(sectorOpt).toBeInTheDocument();
     fireEvent.click(sectorOpt);
-    expect(screen.getByText('Information Technology')).toBeInTheDocument();
+    expect(await screen.findByText('Information Technology')).toBeInTheDocument();
+    global.fetch = originalFetch;
   });
 
   it('uses the same transaction-based return for portfolio, account, and holding dashboard metrics', () => {

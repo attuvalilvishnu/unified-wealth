@@ -2,7 +2,8 @@
 
 import { InstrumentLogo } from '@/components/common/InstrumentLogo';
 import { PositionLink } from '@/components/common/PositionLink';
-import { getInstrumentCatalogProfile } from '@/lib/market/etfCatalog';
+import { profileFor } from '@/lib/market/profileFor';
+import { useFundProfiles } from '@/lib/market/useFundProfiles';
 import { formatPercent, formatSymbol } from '@/utils/format';
 import styles from './AllocationSliceDetails.module.css';
 
@@ -25,16 +26,17 @@ const OTHER_GROUPS = [
 ];
 
 /**
- * The stocks inside the funds of a slice, from each fund's published top holdings: your money in
- * each stock through those funds, added up across them. Only the top holdings are published, so
- * this is the biggest stocks, not all of them.
+ * The stocks inside the funds of a slice, from each fund's published top holdings (`profiles`, by
+ * symbol, from live sources: see fundProfiles): your money in each stock through those funds,
+ * added up across them. Only the top holdings are published, so this is the biggest stocks, not
+ * all of them.
  */
-export function underlyingStocks(parts = []) {
+export function underlyingStocks(parts = [], profiles = {}) {
   const stocks = new Map();
   let funds = 0;
   for (const part of parts) {
     if (part.kind !== 'holding' || !part.ticker) continue;
-    const top = getInstrumentCatalogProfile(part.ticker)?.topHoldings;
+    const top = profileFor(profiles, part.ticker)?.topHoldings;
     if (!Array.isArray(top) || top.length === 0) continue;
     funds += 1;
     for (const stock of top) {
@@ -115,7 +117,9 @@ function Group({ title, note, children }) {
 export function AllocationSliceDetails({ slice, total, format, withUnderlying = false }) {
   const parts = slice.parts || [];
   const isOther = slice.label === 'Other' && parts.some((p) => p.why);
-  const { funds, stocks } = withUnderlying ? underlyingStocks(parts) : { funds: 0, stocks: [] };
+  // Each fund's top holdings, live (loaded only when this slice lists the stocks inside)
+  const profiles = useFundProfiles(withUnderlying ? parts.map((p) => p.ticker) : []);
+  const { funds, stocks } = withUnderlying ? underlyingStocks(parts, profiles) : { funds: 0, stocks: [] };
   const share = total > 0 ? (slice.value / total) * 100 : 0;
   // A row's share of this slice, as the holdings rows show it
   const sliceShare = (value) =>

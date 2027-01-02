@@ -2,10 +2,12 @@
  * A fund's full list of holdings, from the fund company's own published data, for "Show all" on
  * a holding's page (the market data feed gives only the top 10). Read on the server, on request.
  *
- * Sources, all published for anyone to read:
+ * Sources:
  * - iShares Canada: the fund's holdings file (for a fund of funds it also lists every stock under
  *   the funds it holds, weighted as part of it).
- * - Vanguard (Canada and US funds): the holdings behind vanguard.ca's fund pages.
+ * - Vanguard Canada: its pages show only the top 10, so the full list comes from the data behind
+ *   vanguard.ca's fund pages (not a published service: if it stops, the top 10 stay). US Vanguard
+ *   funds come from the SEC like any other US fund.
  * - Any other US fund (Schwab, Invesco, iShares US...): its latest holdings report to the SEC
  *   (form N-PORT), which every US fund files. Quarterly, out about two months after its date.
  *   The SEC asks automated readers to give a contact address, so this one needs
@@ -40,7 +42,7 @@ const ISHARES_CA = {
 // State Street SPDR funds: a daily holdings file each (SPY and DIA file no SEC holdings report)
 const SPDR = new Set(['SPY', 'DIA', 'MDY', 'XLK', 'XLF', 'XLV', 'XLE', 'XLY', 'XLC', 'XLI', 'XLP']);
 
-// Vanguard funds: their fund number (the same data serves Canadian and US funds)
+// Vanguard funds: their fund number on vanguard.ca (the fund page reader uses it)
 const VANGUARD = {
   // Canada
   VFV: '9563',
@@ -76,6 +78,9 @@ const VANGUARD = {
   VEA: '0936',
   VIGI: '4415',
 };
+
+/** Vanguard's fund numbers by ticker (the Vanguard Canada fund page reader finds a page by one). */
+export const VANGUARD_FUNDS = VANGUARD;
 
 // Canadian-listed Vanguard funds that hold Canadian stocks directly (their tickers are TSX ones)
 const VANGUARD_CANADIAN_STOCKS = new Set(['VDY', 'VCN', 'VCE', 'VRE']);
@@ -165,7 +170,7 @@ export function exchangeLink(ticker, exchange) {
 // Read results, kept a day: these lists change slowly and some files are large
 const cache = new Map();
 // Raised when how a list is read changes, so the server's saved copies are read again
-const READ_VERSION = 3;
+const READ_VERSION = 4;
 
 async function cached(name, load) {
   const key = `${READ_VERSION}:${name}`;
@@ -191,7 +196,8 @@ const isCanadian = (symbol) => /\.(TO|NE|V|CN)$|:CA$/i.test(String(symbol || '')
 export function fullHoldingsSource(symbol) {
   const bare = bareTicker(symbol);
   if (ISHARES_CA[bare]) return 'ishares-ca';
-  if (VANGUARD[bare]) return 'vanguard';
+  // Vanguard Canada: its full lists from the data behind vanguard.ca (US Vanguard funds: the SEC)
+  if (isCanadianVanguard(bare) && (isCanadian(symbol) || !/\./.test(String(symbol)))) return 'vanguard-ca';
   if (SPDR.has(bare) && !isCanadian(symbol)) return 'ssga';
   if (!isCanadian(symbol) && process.env.SEC_CONTACT_EMAIL) return 'sec';
   return null;
@@ -350,7 +356,9 @@ async function readSsga(bare) {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Vanguard
+// Vanguard Canada (full lists only)
+
+const isCanadianVanguard = (bare) => Boolean(VANGUARD[bare]?.startsWith('9'));
 
 async function vanguardList(portId, market = null) {
   const query = `query { borHoldings(portIds: ["${portId}"]) { portId holdings(limit: 1500) { totalHoldings items { issuerName ticker marketValuePercentage vicsL1Name } } } }`;
@@ -394,51 +402,49 @@ async function vanguardList(portId, market = null) {
 }
 
 /**
- * One Vanguard fund's holdings, as a share of the fund. Vanguard gives at most 1,500 holdings,
- * so a bigger US fund is read from its SEC report instead, when there is one. A holding that is
- * itself a Vanguard fund (VEQT holds VUN, VCN, VIU and VEE; VUN holds VTI) is read through, two
- * funds deep, its holdings weighted by its share.
+ * One Vanguard Canada fund's full holdings, as a share of the fund, from the data behind
+ * vanguard.ca's fund pages (the pages themselves show only the top 10). A holding that is itself
+ * a fund is read through, two funds deep, its holdings weighted by its share: a Vanguard Canada
+ * fund from the same data (VEQT holds VUN, VCN, VIU and VEE), a US fund from its SEC report (VUN
+ * holds VTI). US Vanguard funds are never read from here: the SEC covers them.
  */
-async function vanguardFund(bare, depth = 0) {
-  const canadian = VANGUARD[bare].startsWith('9');
-  const market = !canadian ? 'US' : VANGUARD_CANADIAN_STOCKS.has(bare) ? 'CA' : null;
-  let list = await vanguardList(VANGUARD[bare], market);
+async function vanguardCanadaFund(bare, depth = 0) {
+  const market = VANGUARD_CANADIAN_STOCKS.has(bare) ? 'CA' : null;
+  const list = await vanguardList(VANGUARD[bare], market);
   if (!list || list.rows.length === 0) return null;
-  let partial = list.capped ? { listed: list.rows.length, total: list.total } : null;
-  // The date of this fund's SEC report, when it is read in place of Vanguard's list
-  let secAsOf = null;
-  if (partial && !canadian && process.env.SEC_CONTACT_EMAIL) {
-    const sec = await readSec(bare).catch(() => null);
-    if (sec?.holdings.length) {
-      list = { total: sec.holdings.length, rows: sec.holdings };
-      partial = null;
-      secAsOf = sec.asOf || null;
-    }
-  }
+  const partial = list.capped ? [{ fund: bare, listed: list.rows.length, total: list.total }] : [];
   const direct = [...list.rows].sort((a, b) => b.weightPct - a.weightPct);
-  const inner =
-    depth < 2
-      ? direct.filter((row) => row.weightPct > 0.5 && VANGUARD[bareTicker(row.symbol)])
-      : [];
-  if (inner.length === 0)
-    return {
-      holdings: direct,
-      funds: null,
-      partial: partial ? [{ fund: bare, ...partial }] : [],
-      secAsOf,
-    };
+  const innerOf = (row) => {
+    const inner = bareTicker(row.symbol);
+    if (isCanadianVanguard(inner)) return 'vanguard';
+    if (VANGUARD[inner] && process.env.SEC_CONTACT_EMAIL) return 'sec';
+    return null;
+  };
+  const inner = depth < 2 ? direct.filter((row) => row.weightPct > 0.5 && innerOf(row)) : [];
+  if (inner.length === 0) return { holdings: direct, funds: null, partial, secAsOf: null };
 
   const holdings = direct.filter((row) => !inner.includes(row));
-  const partials = [];
+  const partials = [...partial];
+  let secAsOf = null;
   for (const fund of inner) {
-    const read = await vanguardFund(bareTicker(fund.symbol), depth + 1);
+    const innerBare = bareTicker(fund.symbol);
+    let read = null;
+    if (innerOf(fund) === 'vanguard') {
+      read = await vanguardCanadaFund(innerBare, depth + 1).catch(() => null);
+    } else {
+      const sec = await readSec(innerBare).catch(() => null);
+      if (sec?.holdings.length) {
+        read = { holdings: sec.holdings, partial: [] };
+        secAsOf = sec.asOf || secAsOf;
+      }
+    }
     if (!read) {
       holdings.push(fund);
       continue;
     }
     partials.push(...read.partial);
-    for (const row of read.holdings)
-      holdings.push({ ...row, weightPct: (row.weightPct * fund.weightPct) / 100 });
+    secAsOf = read.secAsOf || secAsOf;
+    for (const row of read.holdings) holdings.push({ ...row, weightPct: (row.weightPct * fund.weightPct) / 100 });
   }
   // The same stock reached through two funds: one line
   const merged = new Map();
@@ -448,22 +454,16 @@ async function vanguardFund(bare, depth = 0) {
     if (prev) prev.weightPct += row.weightPct;
     else merged.set(key, { ...row });
   }
-  return {
-    holdings: [...merged.values()].sort((a, b) => b.weightPct - a.weightPct),
-    funds: direct,
-    partial: partials,
-    secAsOf,
-  };
+  return { holdings: [...merged.values()].sort((a, b) => b.weightPct - a.weightPct), funds: direct, partial: partials, secAsOf };
 }
 
-async function readVanguard(bare) {
-  const read = await vanguardFund(bare);
+async function readVanguardCanada(bare) {
+  const read = await vanguardCanadaFund(bare);
   if (!read || read.holdings.length === 0) return null;
   return {
-    // Too many holdings for Vanguard's list: read from the SEC report, which is dated
-    source: read.secAsOf ? 'SEC filing (N-PORT)' : 'Vanguard',
+    source: read.secAsOf ? 'Vanguard, and the SEC filing (N-PORT) of the US fund it holds' : 'Vanguard',
     sourceUrl: 'https://www.vanguard.ca/en/product',
-    asOf: read.secAsOf || null,
+    asOf: null,
     holdings: read.holdings,
     funds: read.funds,
     // Funds only their biggest holdings could be read for
@@ -474,13 +474,13 @@ async function readVanguard(bare) {
 // ---------------------------------------------------------------------------------------------
 // SEC (US funds)
 
-const secHeaders = () => ({
+export const secHeaders = () => ({
   'User-Agent': `UnifiedWealth ${process.env.SEC_CONTACT_EMAIL}`,
   'Accept-Encoding': 'gzip, deflate',
 });
 
-/** Every US fund's ticker with its SEC series: { TICKER: { cik, series } }. */
-async function secFundIndex() {
+/** Every US fund's ticker with its SEC series and share class: { TICKER: { cik, series, cls } }. */
+export async function secFundIndex() {
   return cached('sec-index', async () => {
     const res = await fetch('https://www.sec.gov/files/company_tickers_mf.json', {
       headers: secHeaders(),
@@ -492,7 +492,7 @@ async function secFundIndex() {
     return Object.fromEntries(
       data.data.map((row) => [
         String(row[at('symbol')]).toUpperCase(),
-        { cik: row[at('cik')], series: row[at('seriesId')] },
+        { cik: row[at('cik')], series: row[at('seriesId')], cls: row[at('classId')] },
       ]),
     );
   });
@@ -530,7 +530,7 @@ export function parseNport(xml) {
   return { asOf, holdings };
 }
 
-async function readSec(bare) {
+export async function readSec(bare) {
   const index = await secFundIndex();
   const fund = index?.[bare];
   if (!fund) return null;
@@ -726,11 +726,11 @@ export async function fetchFullHoldings(symbol, { preferSec = false } = {}) {
       const result =
         kind === 'ishares-ca'
           ? await readIsharesCa(bare)
-          : kind === 'vanguard'
-            ? await readVanguard(bare)
+          : kind === 'vanguard-ca'
+            ? await readVanguardCanada(bare)
             : kind === 'ssga'
-              ? ((await readSsga(bare)) ?? (await readSec(bare)))
-              : await readSec(bare);
+            ? ((await readSsga(bare)) ?? (await readSec(bare)))
+            : await readSec(bare);
       if (!result) return null;
       return { ...result, holdings: await withSectors(result.holdings) };
     } catch {

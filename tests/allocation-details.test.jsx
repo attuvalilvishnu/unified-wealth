@@ -17,6 +17,19 @@ const holdings = [
   { ticker: 'FUND123', quantity: 10, marketValue: 1000, currency: 'CAD', assetType: 'Mutual Fund', securityName: 'A made-up fund', brokerageName: 'Broker', accountId: 'a1' },
 ];
 
+// Made-up live profiles (sectors and top holdings come from live sources, passed in)
+const PROFILES = {
+  'XEQT.TO': {
+    type: 'ETF',
+    sectorAllocation: [
+      { name: 'Information Technology', weightPct: 60 },
+      { name: 'Financials', weightPct: 32.4 },
+      { name: 'Other Sectors', weightPct: 7.6 },
+    ],
+    topHoldings: [{ symbol: 'NVDA', name: 'NVIDIA Corp', weightPct: 2.95 }],
+  },
+};
+
 describe('What a slice is made of', () => {
   it('lists the holdings (added up by symbol) and cash by account in each slice', () => {
     const summary = buildPortfolioSummary({ holdings, accounts, displayCurrency: 'CAD' });
@@ -29,7 +42,8 @@ describe('What a slice is made of', () => {
 
   it('merges a fund’s own "Other Sectors" into Other, and says why each part is there', () => {
     const rows = computePortfolioSectorBreakdown(
-      holdings.map((h) => ({ ...h, marketValueDisplay: h.marketValue }))
+      holdings.map((h) => ({ ...h, marketValueDisplay: h.marketValue })),
+      PROFILES
     );
     expect(rows.find((r) => r.label === 'Other Sectors')).toBeUndefined();
     const other = rows.find((r) => r.label === 'Other');
@@ -40,9 +54,10 @@ describe('What a slice is made of', () => {
   });
 
   it('adds up the stocks inside the funds from their top holdings', () => {
-    const { funds, stocks } = underlyingStocks([
-      { kind: 'holding', label: 'XEQT', ticker: 'XEQT.TO', value: 10000 },
-    ]);
+    const { funds, stocks } = underlyingStocks(
+      [{ kind: 'holding', label: 'XEQT', ticker: 'XEQT.TO', value: 10000 }],
+      PROFILES
+    );
     expect(funds).toBe(1);
     const nvda = stocks.find((s) => s.symbol === 'NVDA');
     expect(nvda.value).toBeCloseTo(295, 2);

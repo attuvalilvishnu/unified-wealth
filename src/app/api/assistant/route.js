@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { getAuthenticatedContext } from '@/lib/supabase/server';
 import { loadPortalPortfolioData } from '@/lib/portfolio/repository';
 import { buildAiPortfolioContext } from '@/lib/ai/portfolioContext';
+import { getFundProfiles } from '@/lib/market/fundProfiles';
 import { countAiQuestion } from '@/lib/admin/aiUsage';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { getConfiguredAiProvider, runPortfolioAssistant } from '@/lib/ai/agent';
@@ -64,9 +65,11 @@ export async function POST(request) {
 
   try {
     const data = await loadPortalPortfolioData(ctx);
+    const fundProfiles = await getFundProfiles((data.holdings || []).map((h) => h.ticker)).catch(() => ({}));
     const context = buildAiPortfolioContext(data, {
       displayCurrency,
       craRoomOverrides: ctx.profile?.cra_room_overrides || {},
+      fundProfiles,
     });
     const result = await runPortfolioAssistant({
       messages: sanitizedMessages,

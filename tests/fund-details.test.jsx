@@ -6,6 +6,10 @@ vi.mock('@/lib/supabase/server', () => ({ getAuthenticatedContext: vi.fn(), crea
 vi.mock('@/lib/supabase/admin', () => ({ createAdminClient: vi.fn() }));
 vi.mock('@/lib/push/sendPush', () => ({ sendPushToUser: vi.fn().mockResolvedValue(undefined) }));
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }));
+// The market data feed: no fund here holds just one other fund unless a test says so
+vi.mock('@/lib/market/instrumentMarketData', () => ({
+  fetchInstrumentMarketData: vi.fn().mockResolvedValue({ fundamentals: { topHoldings: [] } }),
+}));
 
 import { getAuthenticatedContext } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
@@ -14,11 +18,15 @@ import { missingDetails } from '@/lib/market/missingDetails';
 import { addFund, failedCheck, issuerKeyOf, mergeValues, missingOf, needsAdmin, refreshAll, refreshFund } from '@/lib/market/fundDetails';
 import { readEvolveHoldings } from '@/lib/market/fundReaders/evolve';
 import { findISharesPage, readISharesHoldings, readISharesPage } from '@/lib/market/fundReaders/ishares';
+import { readProspectusFees } from '@/lib/market/fundReaders/sec';
+import { readBmoFactSheet } from '@/lib/market/fundReaders/bmo';
+import { newestFacts, readGlobalXFacts } from '@/lib/market/fundReaders/globalx';
+import { readFollow } from '@/lib/market/fundReaders/follow';
 import { POST as report } from '@/app/api/fund-details/route';
 import { DELETE as adminDelete, POST as adminAction } from '@/app/api/admin/fund-details/route';
 import { POST as runJob } from '@/app/api/cron/fund-details/route';
 import { MissingDetails } from '@/components/holdings/MissingDetails';
-import { FundDetailsCard, heldValues, statusOf } from '@/components/admin/FundDetailsCard';
+import { FundDetailsCard, heldValues, sourceOf, statusOf, tagsOf, valueSources } from '@/components/admin/FundDetailsCard';
 
 // Made-up people, funds and files
 const ADMIN = { id: 'a1', email: 'boss@example.com', app_metadata: {} };
@@ -27,6 +35,8 @@ const signedIn = (user) => getAuthenticatedContext.mockResolvedValue({ configure
 const NOW = new Date('2027-01-01T12:00:00Z');
 const PAID = [{ date: '2026-12-30', amount: 0.036 }];
 const FILLED = { merPct: 0.2, geographicAllocation: [{ name: 'Canada', weightPct: 100 }] };
+// The same values, all from the fund's reader
+const READ = { ...FILLED, autoFields: ['merPct', 'geographicAllocation'] };
 
 /** An in-memory fund_details table, behind the calls the module makes. */
 function fakeAdmin(rows = []) {
@@ -91,8 +101,13 @@ describe('the fund company readers', () => {
       <div><span>Management Fee</span> <span>0.17%</span></div>
       <div><span>Management Expense Ratio (MER)</span> <span>as of Jun 30, 2026</span> <span>0.19%</span></div>
       <div><span>Distribution Frequency</span> <span>Quarterly</span></div>
-      <a href="/ca/products/1/fund/1.ajax?fileType=csv&amp;fileName=XAAA_holdings">x</a>`;
+      <a href="/ca/products/1/fund/1.ajax?fileType=csv&amp;fileName=XAAA_holdings">x</a>
+      <h3 class="carousel-header">INVESTMENT OBJECTIVE</h3>
+      <div class="fund_objective fund-narratives">
+      The Fund seeks made-up growth &amp; income.
+      </div>`;
     const page = readISharesPage(html);
+    expect(page.description).toBe('The Fund seeks made-up growth & income.');
     expect(page.managementFeePct).toBe(0.17);
     expect(page.merPct).toBe(0.19);
     expect(page.dividendFrequency).toBe('Quarterly');
@@ -151,18 +166,113 @@ describe('the fund company readers', () => {
     expect(out.weightSum).toBe(100);
   });
 
+  it("SEC: a share class's fees from the prospectus's tagged fee table, however contexts are named", () => {
+    const context = (id, cls) =>
+      `<xbrli:context xmlns="" id="${id}"><xbrli:entity><xbrli:segment><xbrldi:explicitMember dimension="oef:ClassAxis">x:${cls}Member</xbrldi:explicitMember></xbrli:segment></xbrli:entity></xbrli:context>`;
+    const fee = (name, id, value) => `<ix:nonFraction unitRef="pure" contextRef="${id}" name="oef:${name}" scale="-2">${value}</ix:nonFraction>`;
+    const html = [
+      context('c2', 'C000000001'),
+      context('c9', 'C000000002'),
+      fee('ExpensesOverAssets', 'c2', '0.35'),
+      fee('ExpensesOverAssets', 'c9', '0.15'),
+      fee('ManagementFeesOverAssets', 'c9', '0.15'),
+    ].join('');
+    expect(readProspectusFees(html, 'C000000002')).toEqual({ merPct: 0.15, managementFeePct: 0.15 });
+    expect(readProspectusFees(html, 'C000000003')).toBeNull();
+  });
+
+  it('BMO: fees, payout, countries, sectors and holdings from the fact sheet', () => {
+    const text = [
+      'ZBBB BMO Made Up Banks ETF DATA AS OF NOV 30, 2026',
+      'Maximum Annual Management Fee 0.25%',
+      'Management Expense Ratio1 0.28%',
+      'Distribution frequency Monthly',
+      'Number of Securities 2',
+      'Sector Allocation',
+      'Sector Allocation pie chart',
+      'Financials 100.00%',
+      'Geographic Allocation',
+      'Geographic allocation pie chart',
+      'Canada 100.00%',
+      'Top Holdings',
+      'As of Nov 30, 2026',
+      'Made Up Bank 50.10%',
+      'Other Made Up Bank 50.01%',
+      'Cash -0.11%',
+      'The portfolio holdings are subject to change',
+      'Portfolio Strategy',
+      'The made-up ETF tracks the Made Up Index , net of',
+      'expenses.',
+      'Benchmark Info',
+      'The Made Up Index holds banks.',
+    ].join('\n');
+    const sheet = readBmoFactSheet(text, 'ZBBB.TO');
+    expect(sheet.values.description).toBe('The made-up ETF tracks the Made Up Index, net of expenses.');
+    expect(sheet.asOf).toBe('2026-11-30');
+    expect(sheet.values).toMatchObject({ managementFeePct: 0.25, merPct: 0.28, dividendFrequency: 'Monthly', holdingsCountLabel: '2' });
+    expect(sheet.values.geographicAllocation).toEqual([{ name: 'Canada', weightPct: 100 }]);
+    expect(sheet.values.topHoldings.map((row) => row.name)).toEqual(['Made Up Bank', 'Other Made Up Bank']);
+    expect(() => readBmoFactSheet(text, 'ZCCC.TO')).toThrow(/isn't this fund's/);
+  });
+
+  it('Global X: the newest ETF Facts, and its MER, payout and holdings', () => {
+    const list = [
+      { date: '2026-07-15T09:00:00', source_url: 'https://www.globalx.ca/wp-content/uploads/2026/07/GAAA-ETF_Fact_Sheet-EN.pdf' },
+      { date: '2026-08-19T09:00:00', source_url: 'https://www.globalx.ca/wp-content/uploads/2026/08/GAAA-ETF_Fact_Sheet-EN.pdf' },
+      { date: '2026-09-01T09:00:00', source_url: 'https://www.globalx.ca/wp-content/uploads/2026/09/GAAA.L-ETF_Fact_Sheet-EN.pdf' },
+    ];
+    expect(newestFacts(list, 'GAAA.TO')).toContain('/2026/08/GAAA-ETF');
+    const text = [
+      'Management expense ratio (MER): 0.11%',
+      'Distributions: Monthly',
+      'Ticker symbol: GAAA',
+      'Top 10 investments (June 30, 2026)',
+      '1. Made Up Bank Cash Account 60.0%',
+      '2. Other Bank Cash Account 40.1%',
+      '3. Cash 0.0%',
+      'Total percentage of top 3 investments 100.1%',
+      'Total number of investments: 2',
+      'What does the ETF invest in?',
+      'The ETF seeks made-up income from bank',
+      'deposit accounts.',
+      "The charts below give you a snapshot of the ETF's investments.",
+    ].join('\n');
+    const facts = readGlobalXFacts(text, 'GAAA.TO');
+    expect(facts.values.description).toBe('The ETF seeks made-up income from bank deposit accounts.');
+    expect(facts.asOf).toBe('2026-06-30');
+    expect(facts.allListed).toBe(true);
+    expect(facts.values).toMatchObject({ merPct: 0.11, dividendFrequency: 'Monthly', holdingsCountLabel: '2' });
+    expect(facts.values.topHoldings).toHaveLength(2);
+  });
+
+  it('Follow: a fund holding one fund takes its countries; a stock or a hand-entered fund is not followed', async () => {
+    const market = vi.fn().mockResolvedValue({ fundamentals: { topHoldings: [{ symbol: 'VAAA', name: 'Made Up ETF', weightPct: 100 }] } });
+    const inner = { symbol: 'VAAA', status: 'ok', issuer: 'sec', data: { ...FILLED, holdingsCountLabel: '500' }, source_label: 'SEC filings', source_date: '2026-09-30' };
+    const read = await readFollow({ symbol: 'VFFF.TO' }, { market, getRow: async () => inner });
+    expect(read.values.geographicAllocation).toEqual(FILLED.geographicAllocation);
+    expect(read.values.holdingsCountLabel).toBe('500 (via VAAA)');
+    expect(read.sourceLabel).toBe('Follows VAAA, from SEC filings');
+    expect(await readFollow({ symbol: 'VFFF.TO' }, { market, getRow: async () => null })).toBeNull();
+    await expect(readFollow({ symbol: 'VFFF.TO' }, { market, getRow: async () => ({ ...inner, status: 'no_reader' }) })).rejects.toThrow(/isn't read automatically/);
+    const spread = vi.fn().mockResolvedValue({ fundamentals: { topHoldings: [{ symbol: 'A', weightPct: 40 }] } });
+    expect(await readFollow({ symbol: 'VFFF.TO' }, { market: spread, getRow: async () => inner })).toBeNull();
+  });
+
   it('a file in another layout is refused, not guessed', () => {
     expect(() => readEvolveHoldings('A,B\n1,2')).toThrow(/expected layout/);
   });
 });
 
 describe('the fund details table', () => {
-  it('picks a reader for iShares (Canada and US) and Evolve (Canada)', () => {
+  it('picks a reader: iShares (Canada and US), Evolve, BMO, Global X and Vanguard (Canada), else the SEC for a US fund', () => {
     expect(issuerKeyOf('iShares', 'XAAA.TO')).toBe('ishares');
     expect(issuerKeyOf('BlackRock iShares', 'IAAA')).toBe('ishares');
-    expect(issuerKeyOf('Evolve Funds Group', 'EAAA')).toBeNull();
+    expect(issuerKeyOf('Evolve Funds Group', 'EAAA')).toBe('sec');
     expect(issuerKeyOf('Evolve Funds Group', 'EAAA.TO')).toBe('evolve');
-    expect(issuerKeyOf('Vanguard', 'VAAA.TO')).toBeNull();
+    expect(issuerKeyOf('Vanguard', 'VAAA.TO')).toBe('vanguard');
+    expect(issuerKeyOf('Purpose Investments', 'PAAA.TO')).toBeNull();
+    // Any other US fund: its SEC filings (US Vanguard funds too)
+    expect(issuerKeyOf('Vanguard', 'VAAA')).toBe('sec');
   });
 
   it('refuses a read that does not add up, or odd fees', () => {
@@ -185,16 +295,46 @@ describe('the fund details table', () => {
     const admin = fakeAdmin();
     const row = await addFund(admin, 'XAAA.TO', { issuerName: 'iShares', now: NOW, readers: { ishares: reader(FILLED) } });
     expect(row).toMatchObject({ status: 'ok', issuer: 'ishares', updated_by: 'job', source_date: '2026-12-31' });
+    expect(row.data.autoFields).toEqual(['merPct', 'geographicAllocation']);
 
     const broken = vi.fn().mockRejectedValue(new Error('Site said 500'));
     const next = await refreshFund(admin, admin.table.get('XAAA.TO'), { now: NOW, readers: { ishares: broken } });
     expect(next).toMatchObject({ status: 'failed', last_error: 'Site said 500', data: FILLED });
   });
 
+  it('a fund no company reader covers follows the one fund it holds', async () => {
+    const admin = fakeAdmin([
+      { symbol: 'VAAA', issuer: 'sec', status: 'ok', data: READ, source_label: 'SEC filings', source_date: '2026-09-30' },
+      { symbol: 'VFFF.TO', data: { issuer: 'Vanguard Canada', merPct: 0.09 }, status: 'no_reader' },
+    ]);
+    const follow = (row, ctx) =>
+      readFollow(row, { ...ctx, market: async () => ({ fundamentals: { topHoldings: [{ symbol: 'VAAA', weightPct: 100 }] } }) });
+    const next = await refreshFund(admin, admin.table.get('VFFF.TO'), { now: NOW, readers: { follow } });
+    expect(next).toMatchObject({ status: 'ok', issuer: 'follow', source_date: '2026-09-30' });
+    expect(next.data.merPct).toBe(0.09);
+    expect(next.data.geographicAllocation).toEqual(FILLED.geographicAllocation);
+  });
+
+  it("a hand-entered value Yahoo gives is dropped, so the page shows Yahoo's; a reader's stays", async () => {
+    const admin = fakeAdmin([{ symbol: 'VAAA.TO', data: { ...FILLED, managementFeePct: 0.2, description: 'old', yahooFields: ['aumLabel'] }, status: 'no_reader' }]);
+    const market = async () => ({ fundamentals: { merPct: 0.22, description: 'Live words', topHoldings: [] }, dividends: [] });
+    const next = await refreshFund(admin, admin.table.get('VAAA.TO'), { now: NOW, readers: {}, market });
+    expect(next.data.merPct).toBeUndefined();
+    expect(next.data.description).toBeUndefined();
+    expect(next.data.managementFeePct).toBe(0.2);
+    // Nothing about Yahoo is kept (its values are live on the fund page); a fee from it is not missing
+    expect(next.data).not.toHaveProperty('yahooFields');
+    expect(next.missing).toEqual([]);
+    expect(valueSources(next)).toEqual({ auto: [], typed: ['Management fee', 'Countries'] });
+    const read = await refreshFund(admin, { symbol: 'XAAA.TO', issuer: 'ishares', data: {}, status: 'failed' }, { now: NOW, readers: { ishares: reader(FILLED) }, market });
+    expect(read.data.merPct).toBe(0.2);
+  });
+
   it('a fund no reader covers is saved for the admin', async () => {
     const admin = fakeAdmin();
-    const row = await addFund(admin, 'VAAA.TO', { issuerName: 'Vanguard', now: NOW });
+    const row = await addFund(admin, 'PAAA.TO', { issuerName: 'Purpose Investments', now: NOW });
     expect(row.status).toBe('no_reader');
+    expect(row.data.issuer).toBe('Purpose Investments');
     expect(needsAdmin(row)).toBe(true);
     expect(needsAdmin({ ...row, data: FILLED })).toBe(false);
   });
@@ -241,7 +381,7 @@ describe('the routes', () => {
     const admin = fakeAdmin();
     createAdminClient.mockReturnValue(admin);
     signedIn(MEMBER);
-    const res = await post(report, { symbol: 'vaaa.to', issuer: 'Vanguard', asked: true });
+    const res = await post(report, { symbol: 'vaaa.to', issuer: 'Purpose Investments', asked: true });
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ status: 'no_reader', asked: true });
     expect(admin.table.get('VAAA.TO').asked_by).toEqual(['m1']);
@@ -262,7 +402,7 @@ describe('the routes', () => {
     signedIn(MEMBER);
     expect((await post(adminAction, { all: true })).status).toBe(404);
     signedIn(ADMIN);
-    const res = await post(adminAction, { symbol: 'VBBB.TO', issuer: 'Vanguard' });
+    const res = await post(adminAction, { symbol: 'VBBB.TO', issuer: 'Purpose Investments' });
     expect((await res.json()).rows.map((row) => row.symbol)).toEqual(['VAAA.TO', 'VBBB.TO']);
   });
 
@@ -318,16 +458,16 @@ describe('on screen', () => {
   });
 
   it('the Admin card lists every fund, and Refresh reads one again', async () => {
-    expect(statusOf({ status: 'no_reader', data: FILLED }).label).toBe('Typed in, not updated');
-    expect(heldValues(FILLED)).toEqual(['Fees', 'Countries']);
+    expect(statusOf({ status: 'no_reader', data: FILLED }).label).toBe('Manual, not updated');
+    expect(heldValues(FILLED)).toEqual(['MER', 'Countries']);
     const rows = [
-      { symbol: 'XAAA.TO', status: 'ok', data: FILLED, source_label: 'Made-up file', source_date: '2026-12-31', checked_at: '2027-01-01T07:00:00Z' },
+      { symbol: 'XAAA.TO', status: 'ok', data: READ, source_label: 'Made-up file', source_date: '2026-12-31', checked_at: '2027-01-01T07:00:00Z' },
       { symbol: 'XBBB.TO', status: 'failed', data: {}, missing: ['Fees'], last_error: 'Site said 500' },
     ];
-    const fetchMock = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ rows: [rows[0], { ...rows[1], status: 'ok', data: FILLED, last_error: null }] }) });
+    const fetchMock = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ rows: [rows[0], { ...rows[1], status: 'ok', data: READ, last_error: null }] }) });
     vi.stubGlobal('fetch', fetchMock);
     render(<FundDetailsCard rows={rows} />);
-    expect(screen.getByText('1 auto-updated · 1 failed')).toBeInTheDocument();
+    expect(screen.getByText('2 funds · 2 auto-read · 0 manual · 1 failed')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'XAAA' })).toHaveAttribute('href', '/positions/XAAA.TO');
     expect(screen.getByText('Site said 500')).toBeInTheDocument();
 
@@ -339,7 +479,7 @@ describe('on screen', () => {
 
   it('the Admin card finds a fund by symbol, and deletes one after a second tap', async () => {
     const rows = [
-      { symbol: 'XAAA.TO', status: 'ok', data: FILLED },
+      { symbol: 'XAAA.TO', status: 'ok', data: READ },
       { symbol: 'VBBB', status: 'no_reader', data: FILLED },
     ];
     const fetchMock = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ rows: [rows[0]] }) });
@@ -359,7 +499,7 @@ describe('on screen', () => {
     const fetchMock = vi.fn(async (url) =>
       String(url).startsWith('/api/instruments/search')
         ? { ok: true, json: async () => ({ results: [{ symbol: 'XNEW.TO', name: 'iShares Made Up ETF', exchange: 'TOR' }] }) }
-        : { ok: true, json: async () => ({ rows: [{ symbol: 'XNEW.TO', status: 'ok', data: FILLED }] }) }
+        : { ok: true, json: async () => ({ rows: [{ symbol: 'XNEW.TO', status: 'ok', data: READ }] }) }
     );
     vi.stubGlobal('fetch', fetchMock);
     render(<FundDetailsCard rows={[]} />);
@@ -378,12 +518,12 @@ describe('on screen', () => {
     expect(screen.queryByRole('option', { name: /XNEW/ })).toBeNull();
   });
 
-  it('the Admin card shows all, auto-read or manual funds; manual ones have no Refresh', () => {
+  it('the Admin card shows all, auto-read or manual funds; the Manual tab never has Refresh', () => {
     vi.stubGlobal('fetch', vi.fn());
     render(
       <FundDetailsCard
         rows={[
-          { symbol: 'XAAA.TO', status: 'ok', data: FILLED },
+          { symbol: 'XAAA.TO', status: 'ok', data: { ...FILLED, autoFields: ['merPct', 'geographicAllocation'] } },
           { symbol: 'VBBB', status: 'no_reader', data: FILLED },
         ]}
       />
@@ -394,9 +534,44 @@ describe('on screen', () => {
     expect(screen.queryByRole('link', { name: 'XAAA' })).toBeNull();
     expect(screen.getByRole('link', { name: 'VBBB' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Refresh all' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Refresh/ })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Auto-read' }));
     expect(screen.getByRole('button', { name: 'Refresh all' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'XAAA' })).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'VBBB' })).toBeNull();
+  });
+
+  it('a fund read partly automatically is both auto-read and manual, and says which values are which', () => {
+    vi.stubGlobal('fetch', vi.fn());
+    const row = { symbol: 'GAAA.TO', status: 'ok', data: { ...FILLED, dividendFrequency: 'Monthly', autoFields: ['merPct', 'dividendFrequency'] } };
+    expect(valueSources(row)).toEqual({ auto: ['MER', 'Payout'], typed: ['Countries'] });
+    expect(tagsOf(row).map((tag) => tag.label)).toEqual(['Auto', 'Manual']);
+    expect(tagsOf({ ...row, data: { ...row.data, autoFields: ['merPct', 'dividendFrequency', 'geographicAllocation'] } }).map((tag) => tag.label)).toEqual(['Auto']);
+    render(<FundDetailsCard rows={[{ ...row, source_label: 'Made-up file' }]} />);
+    // All: both tags, and every value
+    expect(screen.getByText('Auto', { selector: 'li span' })).toBeInTheDocument();
+    expect(screen.getByText('Manual', { selector: 'li span' })).toBeInTheDocument();
+    expect(screen.getByText('Auto: MER, Payout')).toBeInTheDocument();
+    expect(screen.getByText('Manual: Countries')).toBeInTheDocument();
+    expect(screen.getByText('1 fund · 1 auto-read · 1 manual (1 both)')).toBeInTheDocument();
+    // Auto-read: no tags, only what is fetched, and Refresh
+    fireEvent.click(screen.getByRole('button', { name: 'Auto-read' }));
+    expect(screen.getByRole('link', { name: 'GAAA' })).toBeInTheDocument();
+    expect(screen.queryByText('Manual', { selector: 'li span' })).toBeNull();
+    expect(screen.getByText('Auto: MER, Payout')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Refresh GAAA' })).toBeInTheDocument();
+    // Manual: no tags, only what is typed in, no Refresh
+    fireEvent.click(screen.getByRole('button', { name: 'Manual' }));
+    expect(screen.getByRole('link', { name: 'GAAA' })).toBeInTheDocument();
+    expect(screen.queryByText('Auto', { selector: 'li span' })).toBeNull();
+    expect(screen.getByText('Manual: Countries')).toBeInTheDocument();
+    expect(screen.queryByText(/Made-up file/)).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Refresh GAAA' })).toBeNull();
+
+    // A fund no reader covers: its old note shows in no tab
+    const typedRow = { symbol: 'VDDD', status: 'no_reader', source_label: 'Typed in earlier', data: FILLED };
+    for (const tab of ['all', 'auto', 'manual']) expect(sourceOf(typedRow, tab)).toBeNull();
+    expect(sourceOf({ ...row, source_label: 'Made-up file' }, 'auto')).toBe('Made-up file');
+    expect(sourceOf({ ...row, source_label: 'Made-up file' }, 'manual')).toBeNull();
   });
 });

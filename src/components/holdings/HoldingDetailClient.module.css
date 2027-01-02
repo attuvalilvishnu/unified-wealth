@@ -493,6 +493,11 @@ a.row[href]:active,
   gap: 16px;
 }
 
+/* Only sectors or only regions: that one card takes the full width */
+.allocGrid.allocGridSingle {
+  grid-template-columns: 1fr;
+}
+
 .allocList {
   display: flex;
   flex-direction: column;

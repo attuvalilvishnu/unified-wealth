@@ -1,8 +1,8 @@
-import { getInstrumentCatalogProfile } from '@/lib/market/etfCatalog';
+import { profileFor } from '@/lib/market/profileFor';
 import { formatSymbol } from '@/utils/format';
 
 function fallbackSectorBucket(holding, profile) {
-  const assetRaw = String(holding?.assetType || profile?.assetType || '').toLowerCase();
+  const assetRaw = String(holding?.assetType || profile?.type || '').toLowerCase();
   if (assetRaw === 'crypto') return 'Crypto';
   if (assetRaw === 'bond' || assetRaw === 'bonds' || assetRaw === 'fixed income') {
     return 'Fixed Income';
@@ -37,8 +37,9 @@ const OTHER = 'Other';
 const sectorName = (name) => (/^other sectors?$/i.test(String(name).trim()) ? OTHER : name);
 
 /**
- * Computes look-through sector exposure across a list of portfolio holdings
- * using each security's marketValueDisplay and curated/ETF sector allocations.
+ * Computes look-through sector exposure across a list of portfolio holdings using each
+ * security's marketValueDisplay and its sectors from live sources (`profiles`, by symbol, see
+ * fundProfiles: a fund's sector mix; a stock's one sector). Without them, a holding is Other.
  *
  * Each row also lists what it is made of (`parts`: each holding's share of that sector, biggest
  * first). "Other" says why each part is there (`why`: 'sector' for a fund's own other sectors,
@@ -46,9 +47,10 @@ const sectorName = (name) => (/^other sectors?$/i.test(String(name).trim()) ? OT
  * no sector data) and lists the smaller sectors folded into it (`folded`).
  *
  * @param {Array} holdings
+ * @param {Object} [profiles] by symbol, from useFundProfiles or getFundProfiles
  * @returns {Array<{ label: string, value: number, parts: Array, folded?: Array }>}
  */
-export function computePortfolioSectorBreakdown(holdings = []) {
+export function computePortfolioSectorBreakdown(holdings = [], profiles = {}) {
   if (!Array.isArray(holdings) || holdings.length === 0) return [];
 
   const totals = new Map();
@@ -77,10 +79,13 @@ export function computePortfolioSectorBreakdown(holdings = []) {
     if (!Number.isFinite(mv) || mv <= 0) continue;
 
     const ticker = String(h?.ticker || '').trim();
-    const profile = ticker ? getInstrumentCatalogProfile(ticker) : null;
-    const sectors = Array.isArray(profile?.sectorAllocation)
+    const profile = ticker ? profileFor(profiles, ticker) : null;
+    const listed = Array.isArray(profile?.sectorAllocation)
       ? profile.sectorAllocation.filter((s) => Number(s?.weightPct) > 0)
       : [];
+    // A stock is all in its one sector
+    const sectors =
+      listed.length > 0 ? listed : profile?.type === 'Stock' && profile.sector ? [{ name: profile.sector, weightPct: 100 }] : [];
 
     if (sectors.length > 0) {
       const weightSum = sectors.reduce((sum, s) => sum + Number(s.weightPct || 0), 0);

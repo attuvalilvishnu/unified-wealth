@@ -1,5 +1,5 @@
 import { convertCurrency } from '@/lib/portfolio/calculator';
-import { getInstrumentCatalogProfile } from '@/lib/market/etfCatalog';
+import { profileFor } from '@/lib/market/profileFor';
 import { formatSymbol } from '@/utils/format';
 
 const WITHHOLDING_RATE = 0.15; // 15% US-Canada treaty withholding rate
@@ -29,6 +29,8 @@ export function analyzeTaxLocation({
   holdings = [],
   fxRate = null,
   displayCurrency = 'CAD',
+  // Each holding's dividend yield from live sources (Yahoo), by symbol: see fundProfiles
+  profiles = {},
 }) {
   const usdToCad = Number(fxRate?.rate) > 0 ? Number(fxRate.rate) : 1.432;
   const target = displayCurrency === 'USD' ? 'USD' : 'CAD';
@@ -53,7 +55,7 @@ export function analyzeTaxLocation({
 
     const mvDisplay = convertCurrency(mvNative, 'USD', target, usdToCad) ?? 0;
     const bucket = classifyAccountBucket(h);
-    const divProfile = getInstrumentCatalogProfile(h.ticker);
+    const divProfile = profileFor(profiles, h.ticker);
     const annualYield = Number(divProfile?.dividendYieldPct || 0) / 100;
     const estAnnualDiv = mvDisplay * annualYield;
     const estTaxDrag = estAnnualDiv * WITHHOLDING_RATE;

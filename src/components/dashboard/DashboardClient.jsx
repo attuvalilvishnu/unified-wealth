@@ -74,6 +74,7 @@ import { buildDividendAnalytics } from '@/lib/portfolio/dividends';
 import { computeEstimatedHoldingReturn } from '@/lib/portfolio/holdingReturns';
 import { documentedGain, planFundOf, statementRate } from '@/lib/portfolio/planAccounts';
 import { computePortfolioSectorBreakdown } from '@/lib/portfolio/sectorBreakdown';
+import { useFundProfiles } from '@/lib/market/useFundProfiles';
 import {
   formatCurrency,
   formatPercent,
@@ -464,9 +465,11 @@ export function DashboardClient({
       .slice(0, 8);
   }, [accounts, holdings, transactions, favoriteAccounts, fxRate, displayCurrency, dashboardLayout]);
 
+  // Each holding's sectors from live sources (the fund companies' files, else Yahoo)
+  const fundProfiles = useFundProfiles((summary.holdings || []).map((h) => h.ticker));
   const sectorAllocation = useMemo(
-    () => computePortfolioSectorBreakdown(summary.holdings),
-    [summary.holdings]
+    () => computePortfolioSectorBreakdown(summary.holdings, fundProfiles),
+    [summary.holdings, fundProfiles]
   );
 
   const accountsWithCash = accounts.filter((a) => Number(a.cashBalance || 0) > 0).length;
@@ -508,7 +511,7 @@ export function DashboardClient({
         byAssetClass={own.allocations.byAssetClass}
         byBrokerage={own.allocations.byBrokerage}
         byCurrency={own.allocations.byCurrency}
-        bySector={account ? computePortfolioSectorBreakdown(own.holdings) : sectorAllocation}
+        bySector={account ? computePortfolioSectorBreakdown(own.holdings, fundProfiles) : sectorAllocation}
         currency={displayCurrency}
       />
     );

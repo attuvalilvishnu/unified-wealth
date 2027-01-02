@@ -91,6 +91,7 @@ import {
   toggleExcludedTransferId,
 } from '@/lib/portfolio/contributions';
 import { computePortfolioSectorBreakdown } from '@/lib/portfolio/sectorBreakdown';
+import { useFundProfiles } from '@/lib/market/useFundProfiles';
 import {
   detectRecurringPurchases,
   estimateNextRecurringDate,
@@ -750,9 +751,11 @@ export function AccountDetailClient({
     [stockRecurringGroups]
   );
 
+  // Each holding's sectors from live sources (the fund companies' files, else Yahoo)
+  const fundProfiles = useFundProfiles((summary.holdings || []).map((h) => h.ticker));
   const sectorAllocation = useMemo(
-    () => computePortfolioSectorBreakdown(summary.holdings),
-    [summary.holdings]
+    () => computePortfolioSectorBreakdown(summary.holdings, fundProfiles),
+    [summary.holdings, fundProfiles]
   );
 
   // Account total value: for a specific account, prefer account.totalBalance if holdings+cash is 0

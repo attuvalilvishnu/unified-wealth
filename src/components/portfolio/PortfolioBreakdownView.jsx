@@ -56,6 +56,7 @@ import { buildFocusBreakdown } from '@/lib/portfolio/focus';
 import { isMutualFund, planFundOf, statementGrowthOf } from '@/lib/portfolio/planAccounts';
 import { computePeriodReturn, handAddedBrokerages } from '@/lib/portfolio/valuePoints';
 import { analyzeTaxLocation } from '@/lib/portfolio/taxLocation';
+import { useFundProfiles } from '@/lib/market/useFundProfiles';
 import {
   formatCurrency,
   formatPercent,
@@ -671,14 +672,17 @@ export function PortfolioBreakdownView({
     };
   }, [consolidatedHoldings, cashTotal, typeKey]);
 
+  // Each US holding's dividend yield, live from Yahoo
+  const fundProfiles = useFundProfiles((summary.holdings || []).map((h) => h.ticker));
   const taxAnalysis = useMemo(
     () =>
       analyzeTaxLocation({
         holdings: summary.holdings,
         fxRate,
         displayCurrency,
+        profiles: fundProfiles,
       }),
-    [summary.holdings, fxRate, displayCurrency]
+    [summary.holdings, fxRate, displayCurrency, fundProfiles]
   );
 
   const [taxExpanded, setTaxExpanded] = useState(false);

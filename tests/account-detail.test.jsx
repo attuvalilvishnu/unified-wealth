@@ -348,6 +348,7 @@ describe('Account detail page', () => {
   });
 
   it('comes back to Statements & documents, reloaded, when an upload opened from it closes', async () => {
+    const originalFetch = global.fetch;
     global.fetch = vi.fn(async () => ({
       ok: true,
       json: async () => ({ latest: [], statements: [], documents: [] }),
@@ -383,7 +384,8 @@ describe('Account detail page', () => {
       expect(documents()).toBeInTheDocument();
     }
     await waitFor(() => expect(global.fetch).toHaveBeenCalledTimes(3));
-    delete global.fetch;
+    // Put the real one back: later pages load fund profiles with it
+    global.fetch = originalFetch;
   });
 
   it.each(['TFSA', 'acct-qt-tfsa'])('puts contributions above the holdings on %s', (accountId) => {

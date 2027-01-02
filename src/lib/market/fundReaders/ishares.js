@@ -1,4 +1,4 @@
-import { fetchText, isoDateOf, mixBy, numberOf, parseCsv, tidyName } from './shared';
+import { fetchText, isoDateOf, mixBy, numberOf, parseCsv, tidyName, tidyParagraph } from './shared';
 
 /**
  * iShares: the fund's page (fees, distribution frequency, number of holdings, inception) and its
@@ -53,6 +53,8 @@ export function readISharesPage(html, baseUrl = SITE) {
     underlyingHoldingsCount: underlying ? numberOf(underlying[1]) : null,
     inceptionDate: isoDateOf(inception),
     holdingsFile: csv ? new URL(csv, baseUrl).toString() : null,
+    // The "Investment objective" paragraph (Canadian pages)
+    description: tidyParagraph(/<div class="fund_objective[^"]*">([\s\S]*?)<\/div>/.exec(html)?.[1]),
   };
 }
 
@@ -140,6 +142,7 @@ export async function readIShares(row, { fetchTextImpl = fetchText } = {}) {
     topHoldings: holdings.topHoldings,
     geographicAllocation: holdings.countryAllocation,
     sectorAllocation: holdings.sectorAllocation,
+    description: page.description,
   };
   return {
     values,

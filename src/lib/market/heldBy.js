@@ -135,7 +135,8 @@ async function readAll() {
       const fund = queue.shift();
       const list = fund.topOnly
         ? await readTopTen(fund.symbol)
-        : await fetchFullHoldings(fund.symbol).catch(() => null);
+        : // No full list published (Vanguard Canada, say): its top 10
+          ((await fetchFullHoldings(fund.symbol).catch(() => null)) ?? (await readTopTen(fund.symbol)));
       out.push({ fund, list });
     }
   };

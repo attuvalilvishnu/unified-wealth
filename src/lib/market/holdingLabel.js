@@ -1,10 +1,11 @@
 /**
  * What to call a fund's holding in a list. Asian markets list stocks by number (000660 is SK
- * Hynix in Seoul, 2330 is TSMC), which says nothing to a reader: those show by name instead.
+ * Hynix in Seoul, 2330 is TSMC, 2603.TW with its market), which says nothing to a reader: those
+ * show by name instead.
  */
 export function shownTicker(row) {
   const ticker = String(row?.symbol || '').trim();
-  if (!ticker || /^\d+$/.test(ticker)) return null;
+  if (!ticker || /^\d+(\.[A-Z]{1,4})?$/i.test(ticker)) return null;
   return ticker;
 }
 

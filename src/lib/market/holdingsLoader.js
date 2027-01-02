@@ -3,7 +3,7 @@
 const loads = new Map();
 
 // Raised when what the list holds changes (links, sectors), so a browser's saved copy is not used
-export const HOLDINGS_VERSION = 3;
+export const HOLDINGS_VERSION = 5;
 
 export const holdingsUrl = (symbol) =>
   `/api/instruments/${encodeURIComponent(symbol)}/holdings?v=${HOLDINGS_VERSION}`;

@@ -8,7 +8,12 @@ vi.mock('@/lib/snaptrade/client', () => ({
   createSnapTradeClient: vi.fn(),
 }));
 const refresh = vi.fn();
-vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh }), notFound: vi.fn() }));
+vi.mock('next/navigation', () => ({
+  useRouter: () => ({ refresh, replace: vi.fn(), push: vi.fn() }),
+  useSearchParams: () => new URLSearchParams(),
+  usePathname: () => '/admin',
+  notFound: vi.fn(),
+}));
 
 import { DELETE as adminDelete } from '@/app/api/admin/members/[id]/route';
 import { POST as requestDeletion, DELETE as cancelDeletion } from '@/app/api/account/deletion-request/route';

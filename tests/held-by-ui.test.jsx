@@ -26,7 +26,7 @@ describe('ETFs that hold a stock', () => {
     expect(screen.getByRole('status')).toHaveTextContent(/Looking through major ETFs/);
     const table = await screen.findByRole('table');
     expect(screen.getByRole('heading', { name: 'ETFs that hold NVDA (12)' })).toBeInTheDocument();
-    expect(String(global.fetch.mock.calls[0][0])).toBe('/api/instruments/NVDA/held-by');
+    expect(String(global.fetch.mock.calls[0][0])).toBe('/api/instruments/NVDA/held-by?v=3');
     const rows = within(table).getAllByRole('row').slice(1);
     expect(rows).toHaveLength(10);
     expect(rows[0]).toHaveTextContent('VFVFund 020.00%Sep 30, 2026Vanguard');

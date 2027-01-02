@@ -24,6 +24,32 @@ export async function fetchText(url, { fetchImpl = fetch } = {}) {
   }
 }
 
+/** A file's bytes (a PDF). Throws a plain message naming what failed. */
+export async function fetchBytes(url, { fetchImpl = fetch } = {}) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
+  try {
+    const res = await fetchImpl(url, {
+      headers: { 'User-Agent': 'Mozilla/5.0 (compatible; UnifiedWealth fund reader)', Accept: '*/*' },
+      signal: controller.signal,
+    });
+    if (!res.ok) throw new Error(`The fund company's site answered ${res.status}.`);
+    return new Uint8Array(await res.arrayBuffer());
+  } catch (err) {
+    if (err.name === 'AbortError') throw new Error("The fund company's site did not answer in time.");
+    throw err;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** A PDF's text, its pages one after another. */
+export async function pdfText(bytes) {
+  const { extractText, getDocumentProxy } = await import('unpdf');
+  const { text } = await extractText(await getDocumentProxy(bytes), { mergePages: true });
+  return text;
+}
+
 /** CSV text → rows of cells (quotes and commas inside quotes handled). */
 export function parseCsv(text) {
   const rows = [];
@@ -99,4 +125,17 @@ export function isoDateOf(text) {
   const m = /([A-Z][a-z]{2})[a-z]*\.? (\d{1,2}), (\d{4})/.exec(String(text || ''));
   if (!m || !MONTHS[m[1]]) return null;
   return `${m[3]}-${String(MONTHS[m[1]]).padStart(2, '0')}-${m[2].padStart(2, '0')}`;
+}
+
+/** A paragraph read from a page or PDF, on one line: "Index , net" → "Index, net". Null when empty. */
+export function tidyParagraph(text) {
+  const line = String(text || '')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/&amp;/g, '&')
+    .replace(/&nbsp;/g, ' ')
+    .replace(/&#39;|&rsquo;/g, "'")
+    .replace(/\s+/g, ' ')
+    .replace(/ ([,.;:])/g, '$1')
+    .trim();
+  return line || null;
 }

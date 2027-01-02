@@ -22,6 +22,10 @@ import { CheaperTwinNote, CheapestTwinNote } from '@/components/common/CheaperTw
 import { EmptyState } from '@/components/common/EmptyState';
 import { InstrumentLogo } from '@/components/common/InstrumentLogo';
 import { SectorPieChart } from '@/components/charts/SectorPieChart';
+import { useFundProfiles } from '@/lib/market/useFundProfiles';
+import { computePortfolioSectorBreakdown } from '@/lib/portfolio/sectorBreakdown';
+import { profileFor } from '@/lib/market/profileFor';
+import { holdingLabel, shownTicker } from '@/lib/market/holdingLabel';
 import { WatchButton } from '@/components/watchlist/WatchButton';
 import { FullHoldingsList, HoldingsSearch } from './FullHoldingsList';
 import { GroupStocks } from './GroupStocks';
@@ -257,7 +261,7 @@ export function HoldingDetailClient({
     const controller = new AbortController();
 
     // `v` changes with what the data holds, so the browser's saved copy is not used
-    fetch(`/api/instruments/${encodeURIComponent(lookupTicker)}?v=9&d=${detailsVersion}`, {
+    fetch(`/api/instruments/${encodeURIComponent(lookupTicker)}?v=13&d=${detailsVersion}`, {
       signal: controller.signal,
     })
       .then((res) => (res.ok ? res.json() : null))
@@ -286,7 +290,9 @@ export function HoldingDetailClient({
     const row = liveData?.fundDetails;
     if (!row) return catalogProfile;
     const date = row.sourceDate ? formatShortDate(row.sourceDate) : 'date unknown';
-    return { ...(catalogProfile || {}), ...row.data, source: `${row.sourceLabel || 'Fund details'}, ${date}` };
+    // The values the fund company's reader filled: these win over Yahoo's
+    const readKeys = row.status === 'no_reader' ? [] : row.data?.autoFields || [];
+    return { ...(catalogProfile || {}), ...row.data, readKeys, source: `${row.sourceLabel || 'Fund details'}, ${date}` };
   }, [catalogProfile, liveData]);
   const liveHistory = useMemo(
     () => (Array.isArray(liveData?.history) ? liveData.history : []),
@@ -362,12 +368,23 @@ export function HoldingDetailClient({
     [liveData]
   );
 
+  // The funds a fund of funds holds: their sectors and top holdings, to look through to
+  const innerFundSymbols = useMemo(
+    () => (Array.isArray(referenceProfile?.underlyingEtfs) ? referenceProfile.underlyingEtfs.map((e) => e?.symbol).filter(Boolean) : []),
+    [referenceProfile]
+  );
+  const innerProfiles = useFundProfiles(innerFundSymbols);
+
   // Merge static catalog metadata with live Yahoo Finance quoteSummary fundamentals
   const effectiveProfile = useMemo(() => {
     const base = referenceProfile || {};
     const live = liveFundamentals || {};
     // A fund checked against its issuer's page: those figures win over Yahoo's
     const checked = Boolean(base.source);
+    // A value the fund company's reader gave is used first; Yahoo only fills what it didn't give
+    const read = new Set(base.readKeys || []);
+    const filled = (value) => value !== null && value !== undefined && !(Array.isArray(value) && value.length === 0);
+    const fromReader = (key) => read.has(key) && filled(base[key]);
 
     let mergedUnderlyingEtfs = base.underlyingEtfs || null;
     let mergedTopHoldings = base.topHoldings || null;
@@ -396,24 +413,85 @@ export function HoldingDetailClient({
       }
     }
 
-    const mergedSectors =
-      Array.isArray(live.sectorAllocation) && live.sectorAllocation.length > 0
+    // The reader's own lists, where it gave them
+    // Biggest first (a fund company's file can list them in its own order, A to Z, say)
+    const byWeight = (list) => [...list].sort((a, b) => (Number(b.weightPct) || 0) - (Number(a.weightPct) || 0));
+    if (fromReader('underlyingEtfs')) mergedUnderlyingEtfs = byWeight(base.underlyingEtfs);
+    if (fromReader('topHoldings')) mergedTopHoldings = byWeight(base.topHoldings);
+
+    let mergedSectors = fromReader('sectorAllocation')
+      ? base.sectorAllocation
+      : Array.isArray(live.sectorAllocation) && live.sectorAllocation.length > 0
         ? live.sectorAllocation
         : base.sectorAllocation || null;
+
+    // A fund of funds with no sectors or stocks of its own listed: looked through to the funds it
+    // holds, each weighted by its share. An estimate (each fund's top 10 only, for the stocks)
+    const innerFunds = (Array.isArray(mergedUnderlyingEtfs) ? mergedUnderlyingEtfs : []).filter(
+      (e) => e?.symbol && Number(e.weightPct) > 0
+    );
+    const innerOf = (e) => profileFor(innerProfiles, e.symbol);
+    let sectorsEstimated = false;
+    let stocksEstimated = false;
+    if (innerFunds.length > 0 && !(Array.isArray(mergedSectors) && mergedSectors.length > 0)) {
+      // Only when every fund inside has its sector mix, so no part is guessed
+      if (innerFunds.every((e) => innerOf(e)?.sectorAllocation?.length > 0)) {
+        const rows = computePortfolioSectorBreakdown(
+          innerFunds.map((e) => ({ ticker: e.symbol, securityName: e.name, marketValueDisplay: Number(e.weightPct) })),
+          innerProfiles
+        );
+        const total = rows.reduce((sum, r) => sum + r.value, 0);
+        if (total > 0) {
+          mergedSectors = rows.map((r) => ({ name: r.label, weightPct: Number(((r.value / total) * 100).toFixed(1)) }));
+          sectorsEstimated = true;
+        }
+      }
+    }
+    const innerBares = new Set(innerFunds.map((e) => formatSymbol(e.symbol)));
+    const topIsFunds =
+      Array.isArray(mergedTopHoldings) &&
+      mergedTopHoldings.length > 0 &&
+      mergedTopHoldings.every((h) => h?.symbol && innerBares.has(formatSymbol(h.symbol)));
+    if (innerFunds.length > 0 && topIsFunds) {
+      const stocks = new Map();
+      for (const fund of innerFunds) {
+        for (const h of innerOf(fund)?.topHoldings || []) {
+          const key = h?.symbol ? formatSymbol(h.symbol) : h?.name;
+          if (!key || !(Number(h.weightPct) > 0)) continue;
+          const part = (Number(h.weightPct) * Number(fund.weightPct)) / 100;
+          const prev = stocks.get(key);
+          stocks.set(key, prev ? { ...prev, weightPct: prev.weightPct + part } : { ...h, weightPct: part });
+        }
+      }
+      if (stocks.size > 0) {
+        mergedTopHoldings = [...stocks.values()]
+          .sort((a, b) => b.weightPct - a.weightPct)
+          .slice(0, 10)
+          .map((h) => ({ ...h, weightPct: Number(h.weightPct.toFixed(2)) }));
+        stocksEstimated = true;
+      }
+    }
 
     return {
       ...base,
       name: live.name || base.name || null,
       exchange: live.exchange || base.exchange || null,
       currency: live.currency || base.currency || null,
-      merPct: live.merPct !== null && live.merPct !== undefined ? live.merPct : (base.merPct ?? null),
-      dividendYieldPct:
-        live.dividendYieldPct !== null && live.dividendYieldPct !== undefined
+      merPct: fromReader('merPct')
+        ? base.merPct
+        : live.merPct !== null && live.merPct !== undefined
+          ? live.merPct
+          : (base.merPct ?? null),
+      // The yield was worked out from the payments, not published: shown as an estimate
+      dividendYieldEstimated: !fromReader('dividendYieldPct') && live.dividendYieldPct != null && Boolean(live.dividendYieldEstimated),
+      dividendYieldPct: fromReader('dividendYieldPct')
+        ? base.dividendYieldPct
+        : live.dividendYieldPct !== null && live.dividendYieldPct !== undefined
           ? live.dividendYieldPct
           : (base.dividendYieldPct ?? null),
       dividendRate: live.dividendRate ?? null,
       exDividendDate: live.exDividendDate || null,
-      aumLabel: (checked ? base.aumLabel || live.aumLabel : live.aumLabel || base.aumLabel) || null,
+      aumLabel: (checked || fromReader('aumLabel') ? base.aumLabel || live.aumLabel : live.aumLabel || base.aumLabel) || null,
       marketCapLabel: live.marketCapLabel || base.marketCapLabel || null,
       trailingPE: live.trailingPE ?? null,
       beta: live.beta ?? null,
@@ -426,15 +504,20 @@ export function HoldingDetailClient({
       underlyingEtfs: mergedUnderlyingEtfs,
       topHoldings: mergedTopHoldings,
       sectorAllocation: mergedSectors,
+      // Looked through to the funds inside: estimates
+      sectorsEstimated,
+      stocksEstimated,
+      // "Top stocks" would only repeat the funds listed under ETFs
+      topIsOnlyFunds: topIsFunds && !stocksEstimated,
       geographicAllocation: base.geographicAllocation || null,
       // Lists that still come from the app's own catalog rather than the live feed.
       referenceLists: {
-        stocks: mergedTopHoldings === (base.topHoldings || null),
-        etfs: mergedUnderlyingEtfs === (base.underlyingEtfs || null),
-        sectors: mergedSectors === (base.sectorAllocation || null),
+        stocks: !stocksEstimated && (fromReader('topHoldings') || mergedTopHoldings === (base.topHoldings || null)),
+        etfs: fromReader('underlyingEtfs') || mergedUnderlyingEtfs === (base.underlyingEtfs || null),
+        sectors: !sectorsEstimated && mergedSectors === (base.sectorAllocation || null),
       },
     };
-  }, [referenceProfile, liveFundamentals]);
+  }, [referenceProfile, liveFundamentals, innerProfiles]);
 
   const nativeCurrency = (
     catalogProfile?.currency ||
@@ -650,7 +733,10 @@ export function HoldingDetailClient({
   const effectiveDividendYieldPct = effectiveProfile?.dividendYieldPct ?? null;
   // How often it pays: from its recent payments, else the fund catalog's word for it.
   const paidHowOften = useMemo(
-    () => dividendFrequency(liveData?.dividends) ?? effectiveProfile?.dividendFrequency ?? null,
+    () =>
+      // The fund company's own payout first, when its reader gave one; else from the payments
+      (effectiveProfile?.readKeys?.includes('dividendFrequency') && effectiveProfile?.dividendFrequency) ||
+      (dividendFrequency(liveData?.dividends) ?? effectiveProfile?.dividendFrequency ?? null),
     [liveData, effectiveProfile]
   );
   const estimatedAnnualIncomeDisplay = useMemo(() => {
@@ -1186,7 +1272,7 @@ export function HoldingDetailClient({
     };
   }, [chartData, activeHoverPoint]);
 
-  const hasUnderlyingStocks = Boolean(effectiveProfile?.topHoldings?.length);
+  const hasUnderlyingStocks = Boolean(effectiveProfile?.topHoldings?.length) && !effectiveProfile?.topIsOnlyFunds;
   const hasUnderlyingEtfs = Boolean(effectiveProfile?.underlyingEtfs?.length);
   const hasSectors = Boolean(effectiveProfile?.sectorAllocation?.length);
   const hasGeography = Boolean(effectiveProfile?.geographicAllocation?.length);
@@ -1194,7 +1280,8 @@ export function HoldingDetailClient({
     ...(hasUnderlyingStocks ? [{ key: 'stocks', label: 'Top stocks' }] : []),
     ...(hasUnderlyingEtfs ? [{ key: 'etfs', label: 'ETFs' }] : []),
     ...(hasSectors || hasGeography
-      ? [{ key: 'allocation', label: 'Sectors & regions' }]
+      ? // The tab names only what the fund's data has
+        [{ key: 'allocation', label: hasSectors && hasGeography ? 'Sectors & regions' : hasSectors ? 'Sectors' : 'Regions' }]
       : []),
   ];
   const activeUnderlyingView =
@@ -1263,7 +1350,16 @@ export function HoldingDetailClient({
   const topCount =
     activeUnderlyingView === 'stocks' && assetType === 'ETF' ? insideRows.length : INSIDE_PREVIEW;
   const fullTopRows = insideRows.slice(0, topCount);
-  const searchesFullList = activeUnderlyingView === 'stocks' && assetType === 'ETF';
+  // The rows shown are all the fund holds: its holdings count says so, or they already come to
+  // about all of the fund (YNVD: NVIDIA at 120%), or no fuller list can be read for it. Then there
+  // is no "Show more" and no search of a full list
+  const shownWeight = insideRows.reduce((sum, row) => sum + (Number(row.weightPct) || 0), 0);
+  const listsEverything =
+    insideRows.length > 0 &&
+    (Number(String(effectiveProfile?.holdingsCountLabel || '').replace(/,/g, '')) === insideRows.length ||
+      shownWeight >= 99.5 ||
+      liveData?.hasFullList === false);
+  const searchesFullList = activeUnderlyingView === 'stocks' && assetType === 'ETF' && !listsEverything;
   const activeActivityTab = activityTab || (symbolDividends.length > 0 ? 'dividends' : 'trades');
   const activityItems = activeActivityTab === 'dividends' ? symbolDividends : symbolTrades;
   const referenceLists = effectiveProfile.referenceLists;
@@ -1280,12 +1376,17 @@ export function HoldingDetailClient({
       <>
         <div className={styles.underlyingLeft}>
           <span className={`${styles.rankNum} tabular-nums`}>{rank}</span>
-          <InstrumentLogo
-            symbol={logoSymbol}
-            assetType={activeUnderlyingView === 'etfs' ? 'ETF' : 'Equity'}
-            securityName={name}
-            size={34}
-          />
+          {logoSymbol ? (
+            <InstrumentLogo
+              symbol={logoSymbol}
+              assetType={activeUnderlyingView === 'etfs' ? 'ETF' : 'Equity'}
+              securityName={name}
+              size={34}
+            />
+          ) : (
+            // A holding with no ticker (a bank account): the same space, no made-up logo
+            <span style={{ width: 34, height: 34, flex: '0 0 34px' }} aria-hidden="true" />
+          )}
           <div className={styles.underlyingMeta}>
             <div className={styles.underlyingSymbolRow}>
               <span className={styles.underlyingSymbol}>{title}</span>
@@ -1981,11 +2082,9 @@ export function HoldingDetailClient({
                 : referenceProfile.source
               : liveData?.fundamentalsLive
               ? 'Live Yahoo Finance'
-              : catalogProfile && liveData?.liveAvailable
-                ? 'Live Quote + Reference profile'
-                : catalogProfile
-                  ? 'Reference profile'
-                  : 'Synced brokerage data'}
+              : liveData?.liveAvailable
+                ? 'Live Yahoo prices'
+                : 'Synced brokerage data'}
           </span>
         }
       >
@@ -2018,9 +2117,12 @@ export function HoldingDetailClient({
             <span className={styles.metricLabel}>Dividend yield</span>
             <span className={`${styles.metricValue} tabular-nums`}>
               {effectiveDividendYieldPct !== null && effectiveDividendYieldPct !== undefined
-                ? `${effectiveDividendYieldPct.toFixed(2)}%`
+                ? `${effectiveProfile?.dividendYieldEstimated ? '~' : ''}${effectiveDividendYieldPct.toFixed(2)}%`
                 : '—'}
             </span>
+            {effectiveProfile?.dividendYieldEstimated && effectiveDividendYieldPct != null && (
+              <span className={styles.metricNote}>Estimate, from its latest payments</span>
+            )}
             <span className={styles.metricNote}>
               {paidHowOften || effectiveProfile?.exDividendDate
                 ? [
@@ -2052,7 +2154,7 @@ export function HoldingDetailClient({
                 assetType === 'ETF'
                   ? effectiveProfile?.aumLabel || '—'
                   : assetType === 'Crypto'
-                    ? effectiveProfile?.maxSupply || effectiveProfile?.marketCapLabel || 'Dynamic'
+                    ? effectiveProfile?.maxSupply || effectiveProfile?.marketCapLabel || '—'
                     : effectiveProfile?.marketCapLabel || exchangeLabel,
                 displayCurrency,
                 fxRate?.rate
@@ -2089,7 +2191,7 @@ export function HoldingDetailClient({
             </span>
             <span className={styles.metricNote}>
               {assetType === 'ETF'
-                ? effectiveProfile?.category || 'ETF Portfolio'
+                ? effectiveProfile?.category || '—'
                 : effectiveProfile?.industry || effectiveProfile?.benchmark || exchangeLabel}
             </span>
           </div>
@@ -2172,11 +2274,21 @@ export function HoldingDetailClient({
               </div>
             )}
           </div>
-          {showsReferenceList && (
+          {/* Lists from the fund_details table: where they were read, and when */}
+          {/* Looked through to the funds inside: said to be an estimate */}
+          {((activeUnderlyingView === 'stocks' && effectiveProfile.stocksEstimated) ||
+            (activeUnderlyingView === 'allocation' && effectiveProfile.sectorsEstimated)) && (
+            <p className={styles.note}>
+              {activeUnderlyingView === 'stocks'
+                ? 'Estimate: the top 10 holdings of each fund inside, weighted by its share.'
+                : 'Sectors are an estimate: each fund inside, weighted by its share.'}
+            </p>
+          )}
+          {showsReferenceList && referenceProfile?.source && (
             <p className={styles.note}>
               {activeUnderlyingView === 'allocation' && !referenceLists.sectors
-                ? 'Regions are approximate saved figures, not live data.'
-                : 'Approximate saved figures, not live data.'}
+                ? `Regions from ${referenceProfile.source}.`
+                : `From ${referenceProfile.source}.`}
             </p>
           )}
 
@@ -2187,14 +2299,16 @@ export function HoldingDetailClient({
             )}
             {!(searchesFullList && insideQuery.trim() && !fullUnavailable) && (insideQuery.trim() && searchesFullList ? insideRows.filter((row) => `${row.symbol} ${row.name}`.toLowerCase().includes(insideQuery.trim().toLowerCase())) : showAllInside ? insideRows : insideRows.slice(0, topCount)).map((row, idx) =>
               renderInsideRow({
-                key: `${activeUnderlyingView}-${row.symbol}`,
+                key: `${activeUnderlyingView}-${row.symbol || row.name}`,
                 rank: idx + 1,
-                logoSymbol: row.symbol,
-                title: formatSymbol(row.symbol),
+                // A number-only code (2603.TW, 00939) says nothing: the name in bold instead, as in
+                // the full list. A holding with no ticker (a bank account) has no page to open
+                logoSymbol: shownTicker(row) ? row.symbol : row.symbol ? row.name : null,
+                title: shownTicker(row) ? formatSymbol(row.symbol) : holdingLabel(row).title,
                 tag: row.sector || row.region,
-                name: row.name,
+                name: shownTicker(row) ? holdingLabel(row).name || row.name : null,
                 weightPct: row.weightPct,
-                href: `/positions/${encodeURIComponent(row.symbol)}`,
+                href: row.symbol && (shownTicker(row) || /\.[A-Z]{1,4}$/i.test(row.symbol)) ? `/positions/${encodeURIComponent(row.symbol)}` : null,
               })
             )}
             {!(activeUnderlyingView === 'stocks' && assetType === 'ETF' && !showAllInside) && !(fullListOpen && activeUnderlyingView === 'stocks') && insideRows.length > INSIDE_PREVIEW && (
@@ -2207,7 +2321,7 @@ export function HoldingDetailClient({
                 {showAllInside ? 'Show less' : `Show all (${insideRows.length})`}
               </button>
             )}
-            {activeUnderlyingView === 'stocks' && assetType === 'ETF' && (
+            {activeUnderlyingView === 'stocks' && assetType === 'ETF' && !listsEverything && (
               <FullHoldingsList
                 symbol={targetUpper}
                 topRows={fullTopRows}
@@ -2224,7 +2338,7 @@ export function HoldingDetailClient({
           )}
 
           {activeUnderlyingView === 'allocation' && (
-            <div className={styles.allocGrid}>
+            <div className={`${styles.allocGrid} ${hasSectors && hasGeography ? '' : styles.allocGridSingle}`.trim()}>
               {hasSectors && (
                 <Card title="Sectors">
                   <SectorPieChart

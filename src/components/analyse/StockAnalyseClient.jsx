@@ -386,11 +386,20 @@ export function StockAnalyseClient({
     return picks.map(({ ticker: rawSym, slot }) => {
       const upper = rawSym.toUpperCase();
       const bare = formatSymbol(upper);
-      const catalog = getInstrumentCatalogProfile(upper) || {};
       const entry = marketBySymbol[upper];
       const liveData = entry?.data || null;
       const liveQuote = liveData?.quote || null;
       const liveFund = liveData?.fundamentals || null;
+      // The fund details table's values (read from the fund company) over the catalog's identity;
+      // a value the fund company's reader gave is used before Yahoo's, as on the fund page
+      const details = liveData?.fundDetails || null;
+      const catalog = { ...(getInstrumentCatalogProfile(upper) || {}), ...(details?.data || {}) };
+      const readKeys = details && details.status !== 'no_reader' ? details.data?.autoFields || [] : [];
+      const fromReader = (key) =>
+        readKeys.includes(key) &&
+        catalog[key] !== null &&
+        catalog[key] !== undefined &&
+        !(Array.isArray(catalog[key]) && catalog[key].length === 0);
       const userPos = positionByTicker.get(upper) || positionByTicker.get(bare) || null;
       const isLoading = !entry;
 
@@ -415,18 +424,22 @@ export function StockAnalyseClient({
           ? liveQuote.price
           : (userPos?.currentPrice ?? null);
 
-      const merPct =
-        liveFund?.merPct !== null && liveFund?.merPct !== undefined
+      const merPct = fromReader('merPct')
+        ? catalog.merPct
+        : liveFund?.merPct !== null && liveFund?.merPct !== undefined
           ? liveFund.merPct
           : (catalog.merPct ?? null);
 
-      const dividendYieldPct =
-        liveFund?.dividendYieldPct !== null && liveFund?.dividendYieldPct !== undefined
+      const dividendYieldPct = fromReader('dividendYieldPct')
+        ? catalog.dividendYieldPct
+        : liveFund?.dividendYieldPct !== null && liveFund?.dividendYieldPct !== undefined
           ? liveFund.dividendYieldPct
           : (catalog.dividendYieldPct ?? null);
 
       let topHoldings = catalog.topHoldings || null;
-      if (Array.isArray(liveFund?.topHoldings) && liveFund.topHoldings.length > 0) {
+      if (fromReader('topHoldings')) {
+        // The fund company's own list stands
+      } else if (Array.isArray(liveFund?.topHoldings) && liveFund.topHoldings.length > 0) {
         if (Array.isArray(catalog.underlyingEtfs) && catalog.underlyingEtfs.length > 0) {
           const etfBares = new Set(catalog.underlyingEtfs.map((e) => formatSymbol(e.symbol)));
           const matchesFundOfFunds =
@@ -440,8 +453,9 @@ export function StockAnalyseClient({
         }
       }
 
-      const sectorAllocation =
-        Array.isArray(liveFund?.sectorAllocation) && liveFund.sectorAllocation.length > 0
+      const sectorAllocation = fromReader('sectorAllocation')
+        ? catalog.sectorAllocation
+        : Array.isArray(liveFund?.sectorAllocation) && liveFund.sectorAllocation.length > 0
           ? liveFund.sectorAllocation
           : catalog.sectorAllocation || null;
 

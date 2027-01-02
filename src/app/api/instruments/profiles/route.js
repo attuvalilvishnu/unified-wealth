@@ -1,9 +1,12 @@
 import { unstable_rethrow } from 'next/navigation';
 import { NextResponse } from 'next/server';
 import { getAuthenticatedContext } from '@/lib/supabase/server';
-import { fetchInstrumentProfiles } from '@/lib/market/instrumentMarketData';
+import { getFundProfiles } from '@/lib/market/fundProfiles';
 
-/** What each security is, to group a list by: `?symbols=A,B` → { profiles: { A: {...} } }. */
+/**
+ * What each security is, to group a list by, and its sector mix, top holdings and yield (live
+ * sources only, see fundProfiles): `?symbols=A,B` → { profiles: { A: {...} } }.
+ */
 export async function GET(request) {
   try {
     const { user } = await getAuthenticatedContext();
@@ -13,7 +16,7 @@ export async function GET(request) {
       .map((s) => s.trim())
       .filter(Boolean);
     if (!symbols.length) return NextResponse.json({ profiles: {} });
-    const profiles = await fetchInstrumentProfiles(symbols);
+    const profiles = await getFundProfiles(symbols);
     return NextResponse.json(
       { profiles },
       { headers: { 'Cache-Control': 'private, max-age=3600' } }

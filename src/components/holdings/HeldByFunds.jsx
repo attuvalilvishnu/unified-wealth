@@ -44,7 +44,7 @@ export default function HeldByFunds({ symbol, displaySymbol }) {
     if (!symbol) return undefined;
     let cancelled = false;
     const controller = new AbortController();
-    fetch(`/api/instruments/${encodeURIComponent(symbol)}/held-by`, { signal: controller.signal })
+    fetch(`/api/instruments/${encodeURIComponent(symbol)}/held-by?v=3`, { signal: controller.signal })
       .then((res) => (res.ok ? res.json() : null))
       .catch(() => null)
       .then((data) => {
