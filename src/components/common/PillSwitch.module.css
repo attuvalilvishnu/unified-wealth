@@ -21,6 +21,13 @@
   transition: background-color 0.15s ease, color 0.15s ease;
 }
 
+/* How many, beside an option's name */
+.count {
+  margin-left: 6px;
+  opacity: 0.65;
+  font-weight: 500;
+}
+
 .active {
   color: var(--cta-fg);
   background-color: var(--cta-bg);

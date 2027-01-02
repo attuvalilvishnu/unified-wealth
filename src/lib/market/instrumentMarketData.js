@@ -1036,6 +1036,9 @@ export async function fetchLiveQuotesBatch(symbols = [], { maxAgeMs = QUOTE_MAX_
               // Already a percentage here, unlike in quoteSummary. Over 100% is Yahoo mixing up
               // currencies (a dividend in won over a US dollar price), so it is left out.
               dividendYieldPct: rawNum(r?.dividendYield) <= 100 ? rawNum(r?.dividendYield) : null,
+              // The year's low and high, for the Watchlist's 52-week bar
+              fiftyTwoWeekLow: Number(r?.fiftyTwoWeekLow) > 0 ? Number(r.fiftyTwoWeekLow) : null,
+              fiftyTwoWeekHigh: Number(r?.fiftyTwoWeekHigh) > 0 ? Number(r.fiftyTwoWeekHigh) : null,
             };
             quotes[origSym] = quoteObj;
             batchQuoteCache.set(origSym, {

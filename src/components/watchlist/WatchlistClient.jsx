@@ -2,7 +2,23 @@
 
 import { useState, useSyncExternalStore } from 'react';
 import Link from 'next/link';
-import { Briefcase, GripVertical, ListCheck, ListPlus, Search, Star, X } from 'lucide-react';
+import {
+  BellRing,
+  Briefcase,
+  Clock,
+  ArrowRight,
+  GitCompareArrows,
+  GripVertical,
+  ListCheck,
+  ListOrdered,
+  ListPlus,
+  Plus,
+  Search,
+  Shapes,
+  Star,
+  X,
+} from 'lucide-react';
+import { Button } from '@/components/common/Button';
 import { Card } from '@/components/common/Card';
 import {
   CompareBar,
@@ -17,6 +33,7 @@ import { FilterPillDropdown } from '@/components/common/FilterPillDropdown';
 import { InstrumentLogo } from '@/components/common/InstrumentLogo';
 import { PageHeader } from '@/components/common/PageHeader';
 import { PillSwitch } from '@/components/common/PillSwitch';
+import { SideRailLayout } from '@/components/common/SideRail';
 import { QuickViewButton, SymbolQuickView } from '@/components/common/SymbolQuickView';
 import {
   PriceAlertButton,
@@ -24,10 +41,12 @@ import {
   RemoveAllAlertsButton,
 } from '@/components/holdings/PriceAlertButton';
 import { usePreferences } from '@/components/layout/PreferencesContext';
-import { SymbolSearchModal } from '@/components/layout/SymbolSearchModal';
 import { quoteSymbolOf } from '@/lib/portfolio/dayChange';
 import { mergedOrder, myListRows, nearestAlertPct } from '@/lib/portfolio/watchlist';
+import { useCompactViewport } from '@/lib/hooks/useCompactViewport';
 import { useDragOrder } from '@/lib/hooks/useDragOrder';
+import { canCompare } from '@/lib/market/compareLink';
+import { useSymbolSearch } from '@/lib/market/useSymbolSearch';
 import { formatCurrency, formatPercent, formatSymbol, inView } from '@/utils/format';
 import { RemoveFromWatchlist } from './RemoveFromWatchlist';
 import { loadQuotes, useWatchlistRows } from './useWatchlistRows';
@@ -41,6 +60,8 @@ const GROUPS = [
   ['alert', 'Closest to alert'],
   ['sector', 'Sector'],
 ];
+// Each tab's icon in the side menu (laptops)
+const GROUP_ICONS = { custom: ListOrdered, none: Clock, alert: BellRing, sector: Shapes };
 const KIND_KEY = 'uw_watchlist_kind_v1';
 // Which to show, whatever the grouping
 const KINDS = [
@@ -113,20 +134,56 @@ export function groupRows(rows, by, myList = null) {
 }
 
 /** The investments with a star, held or not, with their price alerts. */
+/**
+ * Where the price sits between the year's low and high, on tablets and laptops. Empty (still
+ * taking its place, so the rows line up) when the low and high are not known.
+ */
+function WeekRange({ row, displayCurrency, usdToCad }) {
+  const { low52: low, high52: high, price } = row;
+  if (!(low > 0 && high > low && price > 0)) return <div className={styles.range} aria-hidden="true" />;
+  const at = Math.min(100, Math.max(0, ((price - low) / (high - low)) * 100));
+  const shown = (amount) => {
+    const v = inView(amount, row.currency, displayCurrency, usdToCad);
+    return formatCurrency(v.amount, v.currency);
+  };
+  return (
+    <div
+      className={`${styles.range} tabular-nums`}
+      role="img"
+      aria-label={`52-week range ${shown(low)} to ${shown(high)}: the price is ${Math.round(at)}% of the way up`}
+    >
+      <span className={styles.rangeEnd}>{shown(low)}</span>
+      <span className={styles.rangeTrack}>
+        <span className={styles.rangeDot} style={{ left: `${at}%` }} />
+      </span>
+      <span className={styles.rangeEnd}>{shown(high)}</span>
+      <span className={styles.rangeCaption}>52-week range</span>
+    </div>
+  );
+}
+
 export function WatchlistClient({ holdings, fxRate = null }) {
   const { watchlist, setWatched, displayCurrency, myList, setMyList } = usePreferences();
   const usdToCad = fxRate?.rate;
-  const [isSearching, setIsSearching] = useState(false);
-  // Finds one already on the list, by its symbol or name
+  // The one search box: finds one already on the list, by its symbol or name, and offers
+  // the stocks and funds it finds that are not on it yet
   const [query, setQuery] = useState('');
   // The one whose alert window is open stays on the Alerts list, even without an alert left
   const [alertsOpenFor, setAlertsOpenFor] = useState(null);
   const [status, setStatus] = useState(null);
   // The row whose quick view is open
   const [quickView, setQuickView] = useState(null);
+  // Docked: the symbol the panel shows (a fund opened inside it too), and its side by side
+  const [panelSymbol, setPanelSymbol] = useState(null);
+  const [panelComparing, setPanelComparing] = useState(false);
+  // A wide laptop: the quick view sits beside the list, not over it
+  const wide = !useCompactViewport(1279);
+  const docked = wide && Boolean(quickView);
   const [groupBy, pickGroup] = useStoredChoice(GROUP_KEY, GROUPS);
   // Picking from the list to compare
   const compare = useCompareSelect();
+  // The one in the panel can be added to the compare from the strip
+  const panelAddable = Boolean(panelSymbol) && canCompare(panelSymbol) && !compare.isPicked(panelSymbol);
   const [kind, pickKind] = useStoredChoice(KIND_KEY, KINDS);
   const [owned, pickOwned] = useStoredChoice(OWNED_KEY, OWNED);
   const [view, pickView] = useStoredChoice(VIEW_KEY, VIEWS);
@@ -149,7 +206,47 @@ export function WatchlistClient({ holdings, fxRate = null }) {
       (owned === 'all' || (owned === 'owned') === Boolean(row.holding))
   );
   const groups = groupRows(shown, groupBy, myList);
+  // Found by the app's stock search and not on the watchlist yet, to add
+  const { typed, searched, searching, results: found } = useSymbolSearch(query);
+  const watched = new Set(watchlist.map((symbol) => formatSymbol(symbol).toUpperCase()));
+  const isWatched = (symbol) => watched.has(formatSymbol(symbol).toUpperCase());
+  const typedSymbol = typed.toUpperCase().replace(/\s+/g, '');
+  const toAdd = !typed
+    ? []
+    : found === null
+      ? // The search could not be reached: the symbol as typed
+        /^[A-Z0-9.-]{1,12}$/.test(typedSymbol) && !isWatched(typedSymbol)
+        ? [{ ticker: typedSymbol }]
+        : []
+      : found
+          .filter((result) => !isWatched(result.symbol))
+          .slice(0, 5)
+          .map((result) => ({ ticker: result.symbol, name: result.name, exchange: result.exchange }));
+  // Alerts, type and portfolio, in one Filter menu
+  const filterCount = [view !== 'all', kind !== 'all', owned !== 'all'].filter(Boolean).length;
+  const filterOptions = [
+    { heading: 'Alerts' },
+    { value: 'view:all', label: 'All', selected: view === 'all' },
+    { value: 'view:alerts', label: 'With price alerts', count: alertCount, selected: view === 'alerts' },
+    { heading: 'Type' },
+    ...KINDS.map(([value, label]) => ({ value: `kind:${value}`, label, selected: kind === value })),
+    { heading: 'Portfolio' },
+    ...OWNED.map(([value, label]) => ({ value: `owned:${value}`, label, selected: owned === value })),
+  ];
+  const pickFilter = (choice) => {
+    const [which, value] = choice.split(':');
+    if (which === 'view') pickView(value);
+    else if (which === 'kind') pickKind(value);
+    else pickOwned(value);
+  };
   const onMyListTab = groupBy === 'custom';
+  // How many each tab shows: those on My list, all, those with an alert; Sector has none
+  const tabCounts = {
+    custom: myListRows(shown, myList).length,
+    none: shown.length,
+    alert: shown.filter((row) => row.alerts?.length > 0).length,
+  };
+  const groupTabs = GROUPS.map(([value, label]) => [value, label, tabCounts[value]]);
   const onMyList = (symbol) => myList.order.includes(symbol);
   // The quick view steps through the list in the order it shows
   const inOrder = groups.flatMap((group) => group.rows);
@@ -200,37 +297,116 @@ export function WatchlistClient({ holdings, fxRate = null }) {
       setStatus({ text: err?.message || 'Could not save your watchlist.', isError: true });
     }
   };
+  const addFromSearch = (item) => {
+    setQuery('');
+    add(item);
+  };
+
+  // Under the list while searching: what can be added
+  const addSection = typed ? (
+    <section className={styles.addSection} aria-label="Add from search">
+      <h2 className={styles.addTitle}>{onMyListTab ? 'Add to My list' : 'Add to your watchlist'}</h2>
+      {toAdd.map((item) => (
+        <button
+          key={item.ticker}
+          type="button"
+          className={styles.addRow}
+          aria-label={`Add ${formatSymbol(item.ticker)}`}
+          onClick={() => addFromSearch(item)}
+        >
+          <InstrumentLogo symbol={item.ticker} securityName={item.name} size={28} />
+          <span className={styles.names}>
+            <span className={styles.addSymbol}>{formatSymbol(item.ticker)}</span>
+            <span className={styles.name}>{item.name || 'Use this symbol'}</span>
+          </span>
+          {item.exchange && <span className={styles.addExchange}>{item.exchange}</span>}
+          <span className={styles.addGo}>
+            <Plus size={14} aria-hidden="true" />
+            Add
+          </span>
+        </button>
+      ))}
+      {searching && toAdd.length === 0 && (
+        <p className={styles.status} role="status">Searching stocks and funds…</p>
+      )}
+      {searched && toAdd.length === 0 && (
+        <p className={styles.status} role="status">
+          {found === null
+            ? 'The stock search is not reachable right now. Type the full symbol to add it.'
+            : `No other stock or fund found for “${typed}”.`}
+        </p>
+      )}
+    </section>
+  ) : null;
 
   return (
-    <div className={styles.page}>
-      <PageHeader
-        title="Watchlist"
-        subtitle="Stocks and ETFs you follow, with their price alerts"
-      />
+    // Laptops: the tabs on the app's side menu; narrower screens keep them over the list
+    <SideRailLayout
+      label="Watchlist views"
+      groups={[
+        {
+          items: groupTabs.map(([value, label, count]) => ({
+            id: value,
+            label,
+            icon: GROUP_ICONS[value],
+            href: '/watchlist',
+            count,
+            active: groupBy === value,
+            onSelect: () => pickGroup(value),
+          })),
+        },
+      ]}
+    >
+    {/* A wide laptop with a quick view open: the page in two columns, the panel on the right
+        from the top, so it has the window's full height */}
+    <div className={`${styles.page} ${docked ? styles.split : ''}`}>
+      <div className={styles.main}>
+      {/* With the quick view docked, the title and the search step aside for the list; the
+          search stays while something is typed in it */}
+      {!docked && (
+        <PageHeader
+          title="Watchlist"
+          subtitle="Stocks and ETFs you follow, with their price alerts"
+        />
+      )}
 
-      {/* The search and the filters stay in sight while the list scrolls */}
-      <div className={styles.toolbar}>
+      {/* The search stays in sight while the list scrolls */}
+      <div className={`${styles.toolbar} ${docked && !query && !status?.isError ? styles.toolbarHidden : ''}`}>
         <div>
-          <SymbolSearchModal
-            inline
-            open={isSearching}
-            onClose={() => setIsSearching(false)}
-            onSelect={add}
-          />
-          {!isSearching && (
-            <button
-              type="button"
-              className={styles.search}
-              onClick={() => {
+          <form
+            role="search"
+            hidden={docked && !query}
+            className={styles.search}
+            onSubmit={(event) => {
+              event.preventDefault();
+              // Enter: nothing on the list matches, so the first one found is added
+              if (inOrder.length === 0 && toAdd.length > 0) addFromSearch(toAdd[0]);
+            }}
+          >
+            <Search size={16} aria-hidden="true" />
+            <input
+              type="search"
+              className={styles.searchInput}
+              aria-label="Search your list, or add a stock or ETF"
+              placeholder="Search your list, or add a stock or ETF"
+              value={query}
+              onChange={(event) => {
                 setStatus(null);
-                setIsSearching(true);
+                setQuery(event.target.value);
               }}
-            >
-              <Search size={16} aria-hidden="true" />
-              {groupBy === 'custom' && rows.length > 0 ? 'Add to My list' : 'Add a stock or ETF'}
-            </button>
-          )}
-          {status && !isSearching && (
+            />
+            {query && (
+              <button
+                type="button"
+                className={styles.searchClear}
+                aria-label="Clear search"
+                onClick={() => setQuery('')}
+              >
+                <X size={15} aria-hidden="true" />
+              </button>
+            )}
+          </form>
+          {status && (!docked || status.isError) && (
             <p
               className={`${styles.status} ${status.isError ? styles.error : ''}`}
               role={status.isError ? 'alert' : 'status'}
@@ -239,68 +415,103 @@ export function WatchlistClient({ holdings, fxRate = null }) {
             </p>
           )}
         </div>
-
-        {rows.length > 0 && (
-          <div className={styles.kindRow}>
-            <label className={styles.alertsOnly}>
-              <input
-                type="checkbox"
-                checked={view === 'alerts'}
-                onChange={(e) => pickView(e.target.checked ? 'alerts' : 'all')}
-              />
-              Alerts ({alertCount})
-            </label>
-            <FilterPillDropdown
-              prefix="Show:"
-              ariaLabel="Show"
-              value={kind}
-              options={KINDS.map(([value, label]) => ({ value, label }))}
-              onChange={pickKind}
-              isActive={kind !== 'all'}
-            />
-            <FilterPillDropdown
-              prefix="Portfolio:"
-              ariaLabel="Portfolio"
-              value={owned}
-              options={OWNED.map(([value, label]) => ({ value, label }))}
-              onChange={pickOwned}
-              isActive={owned !== 'all'}
-            />
-          </div>
-        )}
       </div>
 
+      <div className={styles.listSide}>
       {rows.length === 0 ? (
         <Card>
           <EmptyState
             icon={<Star size={20} aria-hidden="true" />}
             title="Nothing here yet"
-            description="Add a stock or ETF above, or tap the star beside any position."
+            description="Search for a stock or ETF above to add it, or tap the star beside any position."
           />
+          {addSection}
         </Card>
       ) : (
         <Card>
           <div className={styles.groupSwitch}>
-            <PillSwitch label="Group by" value={groupBy} options={GROUPS} onChange={pickGroup} />
-            <div className={styles.findWrap}>
-              <Search size={15} className={styles.findIcon} aria-hidden="true" />
-              <input
-                type="search"
-                aria-label="Search your watchlist"
-                placeholder="Search your watchlist"
-                className={styles.findInput}
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-              />
+            {/* On a phone the tabs scroll sideways, in place of running off the edge */}
+            <div className={styles.tabsScroll}>
+              <PillSwitch label="Group by" value={groupBy} options={groupTabs} onChange={pickGroup} />
             </div>
             <span className={styles.compareAt}>
-              <CompareButton select={compare} />
+              <FilterPillDropdown
+                label={filterCount > 0 ? `Filter · ${filterCount}` : 'Filter'}
+                ariaLabel="Filter"
+                keepOpen
+                value={null}
+                options={filterOptions}
+                onChange={pickFilter}
+                isActive={filterCount > 0}
+              />
+              {/* Docked, the one in the panel is added here (a fund opened inside it too), and
+                  the strip below lists and clears the picks */}
+              {!docked && <CompareButton select={compare} />}
+              {docked && panelAddable && (
+                <Button
+                  size="sm"
+                  pill
+                  disabled={compare.full}
+                  aria-label={`Add ${formatSymbol(panelSymbol)} to compare`}
+                  title={compare.full ? 'Five are picked already, the most compared at once' : undefined}
+                  onClick={() => {
+                    if (!compare.selecting) compare.start();
+                    compare.toggle(panelSymbol);
+                  }}
+                >
+                  <GitCompareArrows size={14} aria-hidden="true" />
+                  Add {formatSymbol(panelSymbol)}
+                </Button>
+              )}
+              {/* Docked, two or more picked: side by side, beside Filter */}
+              {docked && compare.picked.length >= 2 && (
+                <button type="button" className={styles.pickGo} onClick={() => setPanelComparing(true)}>
+                  Compare {compare.picked.length}
+                  <ArrowRight size={14} aria-hidden="true" />
+                </button>
+              )}
             </span>
           </div>
+          {/* Docked, the picks in one place, those opened from inside the panel too: a tap shows
+              one beside, ✕ takes it out */}
+          {docked && compare.picked.length > 0 && (
+            <div className={styles.pickStrip} role="group" aria-label="In the compare">
+              <span className={styles.pickStripLabel}>Comparing</span>
+              {compare.picked.map((ticker) => {
+                const row = rows.find((r) => (r.holding?.ticker || r.symbol) === ticker);
+                const shown = quickView && (quickView.holding?.ticker || quickView.symbol) === ticker;
+                return (
+                  <span key={ticker} className={`${styles.pickChip} ${shown ? styles.pickChipOn : ''}`}>
+                    <button
+                      type="button"
+                      className={styles.pickChipName}
+                      aria-label={`Show ${formatSymbol(ticker)} beside`}
+                      onClick={() =>
+                        setQuickView(row || { symbol: ticker, href: `/positions/${encodeURIComponent(ticker)}` })
+                      }
+                    >
+                      {formatSymbol(ticker)}
+                    </button>
+                    <button
+                      type="button"
+                      className={styles.pickChipOff}
+                      aria-label={`Take ${formatSymbol(ticker)} out of the compare`}
+                      onClick={() => compare.toggle(ticker)}
+                    >
+                      <X size={12} aria-hidden="true" />
+                    </button>
+                  </span>
+                );
+              })}
+              <button type="button" className={styles.pickClear} onClick={compare.stop}>
+                Clear
+              </button>
+            </div>
+          )}
           {inOrder.length === 0 && (
             <p className={styles.status}>
               {onMyListTab && myList.order.length === 0
-                ? 'Nothing on My list yet. Use Add to My list above, or the list button on a row under Newest, then drag to set the order.'
+                ? 'Nothing on My list yet. Search above to add one, or use the list button on a row under Newest, then drag to set the order.'
                 : view === 'alerts' && alertCount === 0
                 ? 'No price alerts yet. Tap the bell on a stock to set one.'
                 : needle
@@ -329,7 +540,16 @@ export function WatchlistClient({ holdings, fxRate = null }) {
                     return (
                     <li
                       key={row.symbol}
-                      className={`${styles.row} ${draggedIndex === index && onMyListTab ? styles.rowDragged : ''}`}
+                      className={`${styles.row} ${draggedIndex === index && onMyListTab ? styles.rowDragged : ''} ${docked && quickView?.symbol === row.symbol ? styles.rowActive : ''} ${docked ? styles.rowOpens : ''}`}
+                      // Docked: a click anywhere on the row (not on its buttons) shows it beside
+                      onClick={
+                        docked
+                          ? (event) => {
+                              if (event.target.closest('button, a, input, [role="dialog"]')) return;
+                              setQuickView(row);
+                            }
+                          : undefined
+                      }
                       {...(drag && {
                         style: drag.style,
                         // Only by the handle: the rest of the row still opens the page
@@ -354,7 +574,14 @@ export function WatchlistClient({ holdings, fxRate = null }) {
                             <GripVertical size={16} aria-hidden="true" />
                           </button>
                         )}
-                        <PickMark select={compare} ticker={row.holding?.ticker || row.symbol} />
+                        {/* Its place on My list, whatever is hidden by a filter */}
+                        {onMyListTab && (
+                          <span className={`${styles.rank} tabular-nums`} aria-label={`Number ${myList.order.indexOf(row.symbol) + 1} on My list`}>
+                            {myList.order.indexOf(row.symbol) + 1}
+                          </span>
+                        )}
+                        {/* Docked: picks are made with Add to compare in the panel, so no circles here */}
+                        {!docked && <PickMark select={compare} ticker={row.holding?.ticker || row.symbol} />}
                         <span className={styles.logo}>
                           <InstrumentLogo
                             symbol={row.holding?.ticker || row.symbol}
@@ -380,10 +607,32 @@ export function WatchlistClient({ holdings, fxRate = null }) {
                             <Link
                               href={row.href}
                               className={`${styles.symbol} ${styles.rowLink}`}
-                              {...pickProps(compare, row.holding?.ticker || row.symbol)}
+                              // With the quick view docked, a row shows in it in place of opening
+                              // its page (picks to compare are made from the panel then)
+                              {...(docked && {
+                                'data-stays': '',
+                                onClick: (event) => {
+                                  event.preventDefault();
+                                  setQuickView(row);
+                                },
+                                'aria-current': quickView?.symbol === row.symbol ? 'true' : undefined,
+                              })}
+                              {...(!docked && pickProps(compare, row.holding?.ticker || row.symbol))}
                             >
                               {formatSymbol(row.symbol)}
                             </Link>
+                            {/* Docked there are no pick circles: this marks the ones in the compare, and takes one out */}
+                            {docked && compare.isPicked(row.holding?.ticker || row.symbol) && (
+                              <button
+                                type="button"
+                                className={styles.comparedMark}
+                                aria-label={`${formatSymbol(row.symbol)} is in the compare: take it out`}
+                                title="In the compare (tap to take it out)"
+                                onClick={() => compare.toggle(row.holding?.ticker || row.symbol)}
+                              >
+                                <GitCompareArrows size={12} aria-hidden="true" />
+                              </button>
+                            )}
                             {row.price && (
                               <PriceAlertButton
                                 inline
@@ -395,10 +644,13 @@ export function WatchlistClient({ holdings, fxRate = null }) {
                               />
                             )}
                             <RemoveAllAlertsButton symbol={row.symbol} onError={showError} />
-                            <QuickViewButton
-                              symbol={row.holding?.ticker || row.symbol}
-                              onOpen={() => setQuickView(row)}
-                            />
+                            {/* Docked, the row itself opens it: no eye */}
+                            {!docked && (
+                              <QuickViewButton
+                                symbol={row.holding?.ticker || row.symbol}
+                                onOpen={() => setQuickView(row)}
+                              />
+                            )}
                           </span>
                           <span className={styles.name}>{row.name}</span>
                           {row.profile?.type === 'ETF' && row.profile.category && (
@@ -406,6 +658,7 @@ export function WatchlistClient({ holdings, fxRate = null }) {
                           )}
                         </span>
                       </div>
+                      <WeekRange row={row} displayCurrency={displayCurrency} usdToCad={usdToCad} />
                       <div className={`${styles.price} tabular-nums`}>
                         <span className={styles.now}>
                           {(() => {
@@ -491,18 +744,27 @@ export function WatchlistClient({ holdings, fxRate = null }) {
                 </ul>
               </section>
             ))}
+          {addSection}
         </Card>
       )}
-      <CompareBar select={compare} />
+      </div>
+      </div>
       <SymbolQuickView
+        docked={docked}
         open={Boolean(quickView)}
         compareSelect={compare}
+        comparing={docked ? panelComparing : undefined}
+        onComparingChange={docked ? setPanelComparing : undefined}
+        onShowing={setPanelSymbol}
         symbol={quickView ? quickView.holding?.ticker || quickView.symbol : null}
         href={quickView?.href}
         onClose={closeQuickView}
         previous={quickAt > 0 ? quickStep(inOrder[quickAt - 1]) : null}
         next={quickAt >= 0 ? quickStep(inOrder[quickAt + 1]) : null}
       />
+      {/* While the panel is open, its header holds Compare; the bottom bar would cover it */}
+      {!docked && <CompareBar select={compare} />}
     </div>
+    </SideRailLayout>
   );
 }

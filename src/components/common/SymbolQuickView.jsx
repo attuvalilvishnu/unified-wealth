@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { useCompactViewport } from '@/lib/hooks/useCompactViewport';
 import { usePageScrollLock } from '@/lib/hooks/usePageScrollLock';
 import Link from 'next/link';
 import { ArrowRight, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Eye, GitCompareArrows, X } from 'lucide-react';
@@ -335,7 +336,11 @@ function HeldByList({ symbol, onOpen }) {
 function Fact({ label, children, note }) {
   if (children === null || children === undefined || children === '') return null;
   return (
-    <div className={styles.fact}>
+    // The whole of it on hover, where a small tile cuts it short
+    <div
+      className={styles.fact}
+      title={[children, note].filter((part) => typeof part === 'string').join(' · ') || undefined}
+    >
       <dt>{label}</dt>
       <dd className="tabular-nums">
         {children}
@@ -362,6 +367,14 @@ export function SymbolQuickView({
   next = null,
   // The page's compare picks (useCompareSelect): Add to compare puts this one among them
   compareSelect = null,
+  // Beside the list on a wide laptop, in place of over the page: the page still scrolls, and
+  // another row's quick view shows here in its place
+  docked = false,
+  // Docked, the page keeps compare beside the list: it opens the picks side by side through
+  // these, and hears which symbol shows here (a fund opened inside too)
+  comparing: comparingProp,
+  onComparingChange,
+  onShowing,
 }) {
   // A fund inside, opened from the list, shows here in its place; Back goes up again. The trail
   // belongs to the row it was opened from, so another row starts at its own.
@@ -395,10 +408,19 @@ export function SymbolQuickView({
   // The What's inside tab; the first one it has unless another was picked
   const [tab, setTab] = useState('stocks');
   // The compare picks side by side, opened from here; closing it comes back to this panel
-  const [comparing, setComparing] = useState(false);
+  const [ownComparing, setOwnComparing] = useState(false);
+  const comparing = comparingProp ?? ownComparing;
+  const setComparing = onComparingChange ?? setOwnComparing;
+  // Compare and the full page: in the header from a tablet up, at the bottom on a phone (in
+  // reach of a thumb, and its header is full)
+  const phone = useCompactViewport(719);
 
   // While it is open the page under it stops scrolling; only the panel scrolls
-  usePageScrollLock(open);
+  usePageScrollLock(open && !docked);
+
+  useEffect(() => {
+    onShowing?.(open ? symbol : null);
+  }, [open, symbol, onShowing]);
 
   useEffect(() => {
     if (!open) return undefined;
@@ -487,19 +509,78 @@ export function SymbolQuickView({
       ? Math.min(100, Math.max(0, ((item.price - item.low52) / (item.high52 - item.low52)) * 100))
       : null;
 
-  return createPortal(
-    <div
-      className={compare.backdrop}
-      onClick={(event) => {
-        if (event.target === event.currentTarget) onClose();
-      }}
-    >
-      <div
-        className={`${compare.sheet} ${styles.sheet}`}
-        role="dialog"
-        aria-modal="true"
-        aria-label={`${formatSymbol(symbol)} quick view`}
-      >
+  // Add to compare, Compare (two or more picked) and the full page; `compact`: shorter words, for
+  // the header
+  const actions = (compact) => (
+    <>
+            {compareSelect && !docked && canCompare(symbol) && (() => {
+              const added = compareSelect.isPicked(symbol);
+              const full = !added && compareSelect.full;
+              return (
+                <button
+                  type="button"
+                  className={`${styles.footBtn} ${added ? styles.footOn : ''}`}
+                  aria-pressed={added}
+                  aria-label={
+                    added
+                      ? `Added to compare (${compareSelect.picked.length})`
+                      : full
+                        ? 'Compare is full'
+                        : 'Add to compare'
+                  }
+                  disabled={full}
+                  title={
+                    full
+                      ? 'Five are picked already, the most compared at once'
+                      : added
+                        ? 'Take it out of the compare picks'
+                        : 'Add it to the compare picks; Compare at the bottom of the list shows them side by side'
+                  }
+                  onClick={() => {
+                    if (!compareSelect.selecting) compareSelect.start();
+                    compareSelect.toggle(symbol);
+                  }}
+                >
+                  {added ? <Check size={16} aria-hidden="true" /> : <GitCompareArrows size={16} aria-hidden="true" />}
+                  {added
+                    ? compact
+                      ? `Added (${compareSelect.picked.length})`
+                      : `Added to compare (${compareSelect.picked.length})`
+                    : full
+                      ? compact
+                        ? 'Full'
+                        : 'Compare is full'
+                      : compact
+                        ? 'Compare'
+                        : 'Add to compare'}
+                </button>
+              );
+            })()}
+            {/* Two or more picked: side by side right here */}
+            {compareSelect?.picked.length >= 2 && !docked && (
+              <button
+                type="button"
+                className={`${styles.footBtn} ${styles.footMain}`}
+                onClick={() => setComparing(true)}
+              >
+                Compare {compareSelect.picked.length}
+                <ArrowRight size={16} aria-hidden="true" />
+              </button>
+            )}
+            <Link
+              href={href}
+              className={`${styles.footBtn} ${compareSelect?.picked.length >= 2 && !docked ? '' : styles.footMain}`}
+              onClick={onClose}
+              aria-label="Open full page"
+            >
+              {compact ? 'Full page' : 'Open full page'}
+              <ArrowRight size={16} aria-hidden="true" />
+            </Link>
+    </>
+  );
+
+  const content = (
+      <>
         <div className={`${compare.header} ${styles.header}`}>
           <div className={styles.who}>
             {!atRoot && (
@@ -536,6 +617,7 @@ export function SymbolQuickView({
             </div>
           )}
           <div className={styles.headButtons}>
+            {href && !phone && <div className={styles.headActions}>{actions(true)}</div>}
             {(previous || next) && (
               <>
                 <button
@@ -653,14 +735,14 @@ export function SymbolQuickView({
           </section>
 
           <div className={styles.side}>
+            {/* The main figures: small tiles in one row, no heading */}
             {(loading || hasFacts) && (
-            <section className={compare.detailsCard} aria-label="Key facts">
-              <h4 className={compare.chartTitle}>Key facts</h4>
+            <section className={styles.factStrip} aria-label="Key facts">
               {loading ? (
-                <div className={styles.loadingList}>
-                  <Skeleton width="100%" />
-                  <Skeleton width="80%" />
-                  <Skeleton width="90%" />
+                <div className={styles.facts}>
+                  {[0, 1, 2, 3].map((n) => (
+                    <Skeleton key={n} width="100%" height="52px" />
+                  ))}
                 </div>
               ) : (
                 <dl className={styles.facts}>
@@ -698,8 +780,9 @@ export function SymbolQuickView({
                           ? `${item.yieldEstimated ? '~' : ''}${item.dividendYieldPct.toFixed(2)}%`
                           : 'None'}
                       </Fact>
-                      <Fact label="Sector">
-                        {item.sector ? `${item.sector}${item.industry ? ` · ${item.industry}` : ''}` : null}
+                      {/* The industry under it, small, so the tile stays short */}
+                      <Fact label="Sector" note={item.sector ? item.industry : null}>
+                        {item.sector}
                       </Fact>
                     </>
                   )}
@@ -809,59 +892,31 @@ export function SymbolQuickView({
           </div>
         </div>
 
-        {href && (
-          <div className={`${compare.footer} ${styles.footer}`}>
-            {compareSelect && canCompare(symbol) && (() => {
-              const added = compareSelect.isPicked(symbol);
-              const full = !added && compareSelect.full;
-              return (
-                <button
-                  type="button"
-                  className={`${styles.footBtn} ${added ? styles.footOn : ''}`}
-                  aria-pressed={added}
-                  disabled={full}
-                  title={
-                    full
-                      ? 'Five are picked already, the most compared at once'
-                      : added
-                        ? 'Take it out of the compare picks'
-                        : 'Add it to the compare picks; Compare at the bottom of the list shows them side by side'
-                  }
-                  onClick={() => {
-                    if (!compareSelect.selecting) compareSelect.start();
-                    compareSelect.toggle(symbol);
-                  }}
-                >
-                  {added ? <Check size={16} aria-hidden="true" /> : <GitCompareArrows size={16} aria-hidden="true" />}
-                  {added
-                    ? `Added to compare (${compareSelect.picked.length})`
-                    : full
-                      ? 'Compare is full'
-                      : 'Add to compare'}
-                </button>
-              );
-            })()}
-            {/* Two or more picked: side by side right here */}
-            {compareSelect?.picked.length >= 2 && (
-              <button
-                type="button"
-                className={`${styles.footBtn} ${styles.footMain}`}
-                onClick={() => setComparing(true)}
-              >
-                Compare {compareSelect.picked.length}
-                <ArrowRight size={16} aria-hidden="true" />
-              </button>
-            )}
-            <Link
-              href={href}
-              className={`${styles.footBtn} ${compareSelect?.picked.length >= 2 ? '' : styles.footMain}`}
-              onClick={onClose}
-            >
-              Open full page
-              <ArrowRight size={16} aria-hidden="true" />
-            </Link>
-          </div>
-        )}
+        {href && phone && <div className={`${compare.footer} ${styles.footer}`}>{actions(false)}</div>}
+      </>
+  );
+
+  if (docked) {
+    return (
+      <aside className={styles.dock} aria-label={`${formatSymbol(symbol)} quick view`}>
+        {content}
+      </aside>
+    );
+  }
+  return createPortal(
+    <div
+      className={compare.backdrop}
+      onClick={(event) => {
+        if (event.target === event.currentTarget) onClose();
+      }}
+    >
+      <div
+        className={`${compare.sheet} ${styles.sheet}`}
+        role="dialog"
+        aria-modal="true"
+        aria-label={`${formatSymbol(symbol)} quick view`}
+      >
+        {content}
       </div>
     </div>,
     document.body,

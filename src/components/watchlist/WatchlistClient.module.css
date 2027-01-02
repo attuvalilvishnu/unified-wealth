@@ -4,20 +4,179 @@
   gap: 16px;
 }
 
-/* Looks like a field, and turns into the search. */
+/* The one search: the list, and stocks and funds to add */
 .search {
   display: flex;
   align-items: center;
   gap: 8px;
   width: 100%;
   min-height: 44px;
-  padding: 0 12px;
+  margin: 0;
+  padding: 0 6px 0 12px;
   border: 1px solid var(--border-default);
   border-radius: var(--radius-md);
   background-color: var(--bg-surface);
-  color: var(--text-secondary);
+  color: var(--text-muted);
+}
+
+.search:focus-within {
+  border-color: var(--border-strong, var(--text-muted));
+}
+
+/* 16px, so a phone does not zoom in on it */
+.searchInput {
+  flex: 1;
+  min-width: 0;
+  height: 42px;
+  padding: 0;
+  border: 0;
+  outline: none;
+  background: none;
+  color: var(--text-primary);
   font-size: 16px;
+}
+
+.searchInput::placeholder {
+  color: var(--text-secondary);
+}
+
+.searchInput::-webkit-search-cancel-button {
+  display: none;
+}
+
+.searchClear {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: none;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.searchClear:hover {
+  color: var(--text-primary);
+  background-color: var(--bg-surface-hover);
+}
+
+/* Under the list while searching: stocks and funds to add */
+.addSection {
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.addTitle {
+  margin: 0 0 4px;
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.addRow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px;
+  margin: 0 -8px;
+  width: calc(100% + 16px);
+  border: 0;
+  border-radius: var(--radius-md);
+  background: none;
+  color: var(--text-primary);
   text-align: left;
+  cursor: pointer;
+}
+
+.addRow:hover,
+.addRow:focus-visible {
+  background-color: var(--bg-surface-hover);
+}
+
+.addSymbol {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.addExchange {
+  flex-shrink: 0;
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
+.addGo {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 4px;
+  height: 30px;
+  padding: 0 12px;
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-pill);
+  color: var(--text-primary);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.addRow:hover .addGo {
+  border-color: var(--accent-emerald-border);
+  color: var(--accent-emerald-bright);
+}
+
+/* The year's low and high, and where the price sits: tablets and laptops only */
+.range {
+  display: none;
+}
+
+/* By the list's own width, so it also hides when the list is narrowed by the quick view beside it */
+@container watchlist (min-width: 680px) {
+  /* .list: over the row's own columns, further down */
+  .list .row {
+    grid-template-columns: minmax(0, 1fr) 200px auto auto;
+  }
+
+  /* The same width on each row, so the 52-week bars line up */
+  .list .price {
+    min-width: 120px;
+  }
+
+  .range {
+    display: grid;
+    grid-template-columns: auto minmax(48px, 1fr) auto;
+    align-items: center;
+    gap: 2px 8px;
+    color: var(--text-muted);
+    font-size: 11px;
+  }
+}
+
+.rangeTrack {
+  position: relative;
+  height: 4px;
+  border-radius: 2px;
+  background-color: var(--border-default);
+}
+
+.rangeDot {
+  position: absolute;
+  top: 50%;
+  width: 10px;
+  height: 10px;
+  border: 2px solid var(--bg-surface);
+  border-radius: 50%;
+  background-color: var(--text-primary);
+  transform: translate(-50%, -50%);
+}
+
+.rangeCaption {
+  grid-column: 1 / -1;
+  text-align: center;
 }
 
 .status {
@@ -169,60 +328,12 @@
   }
 }
 
-/* Only those with price alerts: a small tick beside the filters */
-.alertsOnly {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 36px;
-  color: var(--text-primary);
-  font-size: 13px;
-  font-weight: 600;
-  white-space: nowrap;
-  cursor: pointer;
-}
-
-.alertsOnly input {
-  width: 16px;
-  height: 16px;
-  margin: 0;
-  accent-color: var(--accent-emerald-bright);
-}
-
 .groupSwitch {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
   margin-bottom: 12px;
-}
-
-/* A search within the list, the same as the one on Holdings */
-.findWrap {
-  position: relative;
-  flex: 1 1 200px;
-  max-width: 320px;
-  min-width: 0;
-}
-
-.findIcon {
-  position: absolute;
-  top: 50%;
-  left: 13px;
-  color: var(--text-muted);
-  transform: translateY(-50%);
-  pointer-events: none;
-}
-
-.findInput {
-  width: 100%;
-  min-height: 36px;
-  padding: 0 12px 0 36px;
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-pill);
-  color: var(--text-primary);
-  background: var(--bg-surface);
-  font-size: 13px;
 }
 
 /* An ETF's category, small and grey under its name */
@@ -235,16 +346,10 @@
   white-space: nowrap;
 }
 
-/* On a phone the search shares the next line with Compare */
-@media (max-width: 640px) {
-  .findWrap {
-    flex: 1 1 160px;
-    max-width: none;
-  }
-}
-
 /* Compare, at the far end of the row */
 .compareAt {
+  display: inline-flex;
+  gap: 8px;
   margin-left: auto;
 }
 
@@ -293,14 +398,6 @@
   font-variant-numeric: tabular-nums;
 }
 
-.kindRow {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: 8px;
-}
-
 .symbol {
   display: flex;
   align-items: center;
@@ -329,7 +426,6 @@
   background: var(--accent-emerald-bright);
   color: var(--bg-canvas);
 }
-
 
 .toolbar {
   position: sticky;
@@ -394,4 +490,209 @@
   border-color: var(--accent-emerald-border);
   background-color: var(--accent-emerald-bg);
   color: var(--accent-emerald-bright);
+}
+
+/* The name takes the room, so Add sits at the far end */
+.addRow .names {
+  flex: 1;
+  min-width: 0;
+}
+
+/* My list: its place, beside the handle */
+.rank {
+  flex-shrink: 0;
+  min-width: 16px;
+  margin-left: -4px;
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 600;
+  text-align: center;
+}
+
+.tabsScroll {
+  min-width: 0;
+  max-width: 100%;
+}
+
+/* A phone: the tabs scroll sideways, without a bar */
+@media (max-width: 719px) {
+  .tabsScroll {
+    flex: 1 1 100%;
+    overflow-x: auto;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .tabsScroll::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+/* The list's box, measured for the 52-week bar */
+.listSide {
+  min-width: 0;
+  container: watchlist / inline-size;
+}
+
+/* The title, the search and the list: one column, or the left one beside the quick view */
+.main {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+
+/* A wide laptop with a quick view open: the page on the left, the panel on the right */
+.split {
+  display: grid;
+  /* The panel wide enough for its chart and figures side by side; the list keeps the rest */
+  grid-template-columns: minmax(400px, 0.8fr) minmax(0, 1.2fr);
+  gap: 16px;
+  align-items: start;
+}
+
+/* The row shown in the panel beside the list */
+.rowActive {
+  position: relative;
+  isolation: isolate;
+}
+
+.rowActive::before {
+  position: absolute;
+  inset: 4px -12px;
+  z-index: -1;
+  border-radius: var(--radius-md);
+  background-color: var(--bg-surface-hover);
+  content: '';
+}
+
+.rowActive:first-child::before {
+  top: -8px;
+}
+
+/* Laptops have the tabs on the side menu (two classes: over the phone's own rule) */
+@media (min-width: 1001px) {
+  .groupSwitch .tabsScroll {
+    display: none;
+  }
+}
+
+/* The quick view docked beside the list, nothing typed and nothing to say: no search bar */
+.toolbarHidden {
+  display: none;
+}
+
+.search[hidden] {
+  display: none;
+}
+
+/* Docked quick view: the whole row opens in it */
+.rowOpens {
+  cursor: pointer;
+}
+
+/* The last row has no space under it: the highlight reaches past its bottom edge */
+.rowActive:last-child::before {
+  bottom: -8px;
+}
+
+/* Beside the symbol, docked: it is among the compare picks */
+.comparedMark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  flex: none;
+  border: 1px solid var(--accent-emerald-border);
+  border-radius: 999px;
+  background-color: var(--accent-emerald-bg);
+  color: var(--accent-emerald-bright);
+  cursor: pointer;
+}
+
+/* Docked: the compare picks, under Filter and Compare */
+.pickStrip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: 4px 0 12px;
+}
+
+.pickStripLabel {
+  margin-right: 2px;
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+
+.pickChip {
+  display: inline-flex;
+  align-items: center;
+  height: 28px;
+  border: 1px solid var(--accent-emerald-border);
+  border-radius: 999px;
+  background-color: var(--accent-emerald-bg);
+  color: var(--accent-emerald-bright);
+}
+
+.pickChipOn {
+  box-shadow: 0 0 0 1px var(--accent-emerald-bright);
+}
+
+.pickChipName,
+.pickChipOff {
+  display: inline-flex;
+  align-items: center;
+  height: 100%;
+  border: 0;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+}
+
+.pickChipName {
+  padding: 0 4px 0 10px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.pickChipOff {
+  padding: 0 8px 0 4px;
+  opacity: 0.8;
+}
+
+.pickChipOff:hover {
+  opacity: 1;
+}
+
+/* Takes every pick out */
+.pickClear {
+  margin-left: auto;
+  padding: 4px 6px;
+  border: 0;
+  background: none;
+  color: var(--text-secondary);
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.pickClear:hover {
+  color: var(--text-primary);
+}
+
+/* Two or more picked, beside Filter: side by side */
+.pickGo {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 36px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 999px;
+  background-color: var(--text-primary);
+  color: var(--bg-canvas);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
 }

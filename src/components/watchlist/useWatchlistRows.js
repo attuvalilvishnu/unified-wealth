@@ -83,6 +83,8 @@ export function useWatchlistRows(holdings, { withProfiles = false } = {}) {
       name: holding?.securityName || quote?.name || '',
       currency: quote?.currency || holding?.currency || alerts[0]?.currency || 'CAD',
       dayPct: Number.isFinite(quote?.dayChangePct) ? quote.dayChangePct : null,
+      low52: quote?.fiftyTwoWeekLow ?? null,
+      high52: quote?.fiftyTwoWeekHigh ?? null,
       day: quote?.marketTime ? marketDayName(marketDayOf(quote.marketTime)) : '',
     };
   });

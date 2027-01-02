@@ -22,6 +22,10 @@ export function FilterPillDropdown({
   fullWidth = false,
   // On a phone: no prefix, and an option's `shortLabel` in place of its label, to save room.
   phoneShort = false,
+  // In place of the chosen option's name on the pill (a menu of several filters: "Filter")
+  label = null,
+  // Stays open after a pick, for a menu of several filters
+  keepOpen = false,
 }) {
   const [open, setOpen] = useState(false);
   const [menuPos, setMenuPos] = useState({ top: 0, left: 12, minWidth: 210 });
@@ -29,13 +33,14 @@ export function FilterPillDropdown({
   const btnRef = useRef(null);
   const menuRef = useRef(null);
 
+  const tall = options.some((o) => o.heading);
   const updatePosition = useCallback(() => {
     if (!btnRef.current || typeof window === 'undefined') return;
     const rect = btnRef.current.getBoundingClientRect();
     const vw = window.innerWidth;
     const vh = window.innerHeight;
     const menuWidth = Math.max(210, Math.min(rect.width + 40, vw - 24));
-    const estHeight = Math.min(300, options.length * 38 + 16);
+    const estHeight = Math.min(tall ? 460 : 300, options.length * 38 + 16);
 
     let left = align === 'left' ? rect.left : rect.right - menuWidth;
     left = Math.max(12, Math.min(left, vw - menuWidth - 12));
@@ -46,7 +51,7 @@ export function FilterPillDropdown({
     }
 
     setMenuPos({ top, left, minWidth: Math.max(210, rect.width) });
-  }, [align, options.length]);
+  }, [align, options.length, tall]);
 
   useLayoutEffect(() => {
     if (!open) return;
@@ -94,7 +99,7 @@ export function FilterPillDropdown({
       ref={menuRef}
       role="listbox"
       aria-label={ariaLabel}
-      className={styles.menu}
+      className={`${styles.menu} ${tall ? styles.menuTall : ''}`}
       style={{
         top: `${menuPos.top}px`,
         left: `${menuPos.left}px`,
@@ -102,7 +107,15 @@ export function FilterPillDropdown({
       }}
     >
       {options.map((opt) => {
-        const selected = opt.value === value;
+        // A section's name, in a menu of several filters
+        if (opt.heading) {
+          return (
+            <div key={`h-${opt.heading}`} role="presentation" className={styles.heading}>
+              {opt.heading}
+            </div>
+          );
+        }
+        const selected = opt.selected ?? opt.value === value;
         return (
           <button
             key={String(opt.value)}
@@ -112,7 +125,7 @@ export function FilterPillDropdown({
             className={`${styles.option} ${selected ? styles.optionActive : ''}`}
             onClick={() => {
               onChange?.(opt.value);
-              setOpen(false);
+              if (!keepOpen) setOpen(false);
             }}
           >
             <span className={styles.optionLeft}>
@@ -141,7 +154,9 @@ export function FilterPillDropdown({
         disabled={disabled}
       >
         {prefix && <span className={`${styles.prefix} ${phoneShort ? styles.phoneHide : ''}`}>{prefix}</span>}
-        {phoneShort && currentOpt?.shortLabel ? (
+        {label ? (
+          <span className={styles.current}>{label}</span>
+        ) : phoneShort && currentOpt?.shortLabel ? (
           <span className={styles.current}>
             <span className={styles.phoneHide}>{currentOpt.label}</span>
             <span className={styles.phoneOnly}>{currentOpt.shortLabel}</span>

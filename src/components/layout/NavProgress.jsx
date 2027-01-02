@@ -12,6 +12,8 @@ function appLinkOf(event) {
   if (!link || link.target === '_blank' || link.hasAttribute('download')) return null;
   // A row being picked to compare (a tick box for now): its click stays on the page.
   if (link.getAttribute('role') === 'checkbox') return null;
+  // A link the page handles itself, staying put (a Watchlist row shown in the quick view beside it)
+  if (link.hasAttribute('data-stays')) return null;
   const url = new URL(link.href, window.location.href);
   if (url.origin !== window.location.origin) return null;
   // Only the part after # changes: the page stays.
